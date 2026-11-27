@@ -1,0 +1,118 @@
+.wb-ecosystem-panel {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+  padding: 18px clamp(12px, 2vw, 24px);
+  color: var(--wb-text);
+}
+.wb-ecosystem-header, .wb-ecosystem-actions, .wb-ecosystem-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 6px 8px;
+}
+.wb-ecosystem-header { justify-content: space-between; }
+.wb-ecosystem-header h2 { margin: 0 0 3px; font-size: clamp(18px, 2vw, 22px); }
+.wb-ecosystem-header small, .wb-ecosystem-meta {
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: var(--wb-size);
+  overflow-wrap: anywhere;
+}
+.wb-ecosystem-actions { justify-content: flex-end; }
+.wb-ecosystem-panel button:not(.wb-icon-button), .wb-ecosystem-dialog button:not(.wb-icon-button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 29px;
+  padding: 5px 8px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  font-size: var(--wb-size);
+}
+.wb-ecosystem-panel button:not(.wb-icon-button):hover, .wb-ecosystem-dialog button:not(.wb-icon-button):hover {
+  background: var(--wb-hover);
+}
+.wb-ecosystem-panel button:focus-visible, .wb-ecosystem-dialog button:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+}
+.wb-ecosystem-panel button:disabled, .wb-ecosystem-dialog button:disabled { opacity: .55; cursor: default; }
+.wb-ecosystem-panel button.wb-ecosystem-primary:not(.wb-icon-button) {
+  color: var(--wb-accent-ink);
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+  font-weight: 620;
+}
+.wb-ecosystem-panel button.wb-ecosystem-primary:not(.wb-icon-button):hover {
+  background: color-mix(in srgb, var(--wb-accent) 92%, var(--wb-hover));
+}
+.wb-ecosystem-tabs { border-bottom: 1px solid var(--wb-border); padding-block: 4px; }
+.wb-ecosystem-tabs button[aria-pressed] { border-color: transparent; color: var(--wb-meta); background: transparent; }
+.wb-ecosystem-tabs button[aria-pressed="true"] { border-color: var(--wb-border); color: var(--wb-text); background: var(--wb-raised); }
+.wb-ecosystem-tabs small { color: var(--wb-meta); }
+
+.wb-ecosystem-list, .wb-ecosystem-preview, .wb-ecosystem-tools ul, .wb-ecosystem-source-issues ul {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-ecosystem-list > li {
+  min-width: 0;
+  padding-block: 9px;
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-ecosystem-server { display: grid; gap: 7px; }
+.wb-ecosystem-imported > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wb-ecosystem-titles { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.wb-ecosystem-titles strong { font-size: var(--wb-size); font-weight: 620; }
+.wb-ecosystem-titles small, .wb-ecosystem-status { color: var(--wb-meta); font-size: 11px; }
+.wb-ecosystem-panel code, .wb-ecosystem-dialog code { font-family: var(--wb-mono); overflow-wrap: anywhere; }
+.wb-ecosystem-status[data-state="connected"] { color: var(--wb-good); }
+.wb-ecosystem-status[data-state="connecting"] { color: var(--wb-wait); }
+.wb-ecosystem-status[data-state="failed"] { color: var(--wb-fail); }
+
+.wb-ecosystem-tools, .wb-ecosystem-source-issues {
+  min-width: 0;
+  padding: 6px 7px;
+  color: var(--wb-meta);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font-size: var(--wb-size);
+}
+.wb-ecosystem-tools summary, .wb-ecosystem-source-issues summary { cursor: pointer; }
+.wb-ecosystem-tools li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px 8px;
+  padding-block: 6px;
+}
+.wb-ecosystem-tools li + li { border-top: 1px solid var(--wb-border); }
+.wb-ecosystem-tools li > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.wb-ecosystem-tools li code { color: var(--wb-text); }
+
+dialog.wb-ecosystem-dialog { width: min(670px, calc(100vw - 28px)); }
+.wb-ecosystem-preview { max-height: min(41vh, 310px); overflow: auto; padding-inline: 2px; }
+.wb-ecosystem-preview li + li { border-top: 1px solid var(--wb-border); }
+.wb-ecosystem-preview li > label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.wb-ecosystem-preview input[type="checkbox"] { width: auto; margin-top: 2px; }
+.wb-ecosystem-env { display: grid; min-width: 0; margin: 0; gap: 4px; padding: 7px; border: 1px solid var(--wb-border); border-radius: 5px; }
+.wb-ecosystem-env legend { color: var(--wb-meta); font-size: var(--wb-size); }
+.wb-ecosystem-env .wb-check { display: flex; width: fit-content; }
+.wb-ecosystem-source-issues li { padding-block: 3px; overflow-wrap: anywhere; }
