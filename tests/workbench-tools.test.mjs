@@ -11,6 +11,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, RpcClient, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
 
 const rootDirectory = fileURLToPath(new URL("..", import.meta.url));
 const extension = path.join(rootDirectory, "resources", "pi-extensions", "workbench-tools.ts");
@@ -88,6 +89,23 @@ test("Pi registers the actual patch tool and its handler binds only the runtime 
   assert.deepEqual(validateToolArguments(tool, call), { patch });
   assert.throws(() => validateToolArguments(tool, { ...call, arguments: { patch, cwd: f.root } }), /cwd|additional properties/i);
 
+  // Exercise Pi's installed extension runner events without asking a model to respond.
+  const checkpoints = new WorkspaceCheckpoints({ stateDir: f.stateDir });
+  const scope = { cwd: f.cwd, sessionId: session.sessionManager.getSessionId() };
+  const user = { role: "user", content: "Before the first user turn", timestamp: 1 };
+  await session.extensionRunner.emit({ type: "message_start", message: user });
+  const point = (await checkpoints.list(scope))[0];
+  assert.equal(point.reason, "prompt");
+  assert.equal(point.entryId, null);
+  const activeUserId = session.sessionManager.appendMessage(user);
+  assert.equal(await session.extensionRunner.emitToolCall({ type: "tool_call", toolName: "apply_patch", toolCallId: "apply-approved-fixture", input: { patch } }), undefined);
+  const beforePatch = (await checkpoints.list(scope))[0];
+  assert.equal(beforePatch.reason, "tool");
+  assert.equal(beforePatch.entryId, activeUserId);
+  assert.equal(beforePatch.fileCount, 1);
+  const blocked = await session.extensionRunner.emitToolCall({ type: "tool_call", toolName: "write", toolCallId: "outside-fixture", input: { path: path.join(f.root, "outside.txt"), content: "outside" } });
+  assert.equal(blocked.block, true);
+
   const applied = await tool.execute("apply-approved-fixture", { patch });
   assert.deepEqual(applied.details.changes, [{ action: "update", path: "old.txt" }, { action: "add", path: "nested/new.txt" }]);
   assert.equal(await fs.readFile(path.join(f.cwd, "old.txt"), "utf8"), "a newer line\r\n");
@@ -96,7 +114,7 @@ test("Pi registers the actual patch tool and its handler binds only the runtime 
   await assert.rejects(fs.stat(path.join(f.cwd, "prior.txt")), { code: "ENOENT" });
   await assert.rejects(tool.execute("invalid-relative-path", { patch: document("*** Add File: ../outside.txt", "+must stay absent") }), /Unsafe workspace path/);
   await assert.rejects(fs.stat(path.join(f.root, "outside.txt")), { code: "ENOENT" });
-  assert.equal(session.sessionManager.getEntries().filter((entry) => entry.type === "message").length, 0);
+  assert.equal(session.sessionManager.getEntries().filter((entry) => entry.type === "message").length, 1);
 });
 
 test("bundled-path real Pi CLI recovers a killed workspace patch during session startup", { timeout: 30_000 }, async (t) => {

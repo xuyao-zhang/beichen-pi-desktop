@@ -99,7 +99,7 @@ class WorkbenchStore {
     `);
     this.selectSession = this.db.prepare("SELECT * FROM session_metadata WHERE id = ?");
     this.selectSessions = this.db.prepare("SELECT * FROM session_metadata");
-    this.saveFork = this.db.prepare("INSERT INTO session_metadata (id, parent_id, fork_entry_id, workspace_id) VALUES (?, ?, ?, ?)");
+    this.saveFork = this.db.prepare("INSERT INTO session_metadata (id, parent_id, fork_entry_id, workspace_id, archived) VALUES (?, ?, ?, ?, ?)");
     this.saveTask = this.db.prepare(`
       INSERT INTO tasks (id, title, cwd, updated_at, state, session_id, active_tool, owner_id, owner_pid)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -140,8 +140,8 @@ class WorkbenchStore {
     return this.session(id);
   }
 
-  addFork(id, { parentSessionId, forkEntryId, workspaceId }) {
-    this.saveFork.run(id, parentSessionId, forkEntryId, workspaceId ?? null);
+  addFork(id, { parentSessionId, forkEntryId, workspaceId, archived = false }) {
+    this.saveFork.run(id, parentSessionId, forkEntryId, workspaceId ?? null, Number(archived));
     return this.session(id);
   }
 

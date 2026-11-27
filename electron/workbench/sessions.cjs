@@ -234,7 +234,7 @@ class SessionCatalog {
   }
 
   async readFork(source, entryId) {
-    if (typeof entryId !== "string" || !entryId || entryId.length > 160) throw new Error("会话节点 ID 无效");
+    if (entryId !== null && (typeof entryId !== "string" || !entryId || entryId.length > 160)) throw new Error("会话节点 ID 无效");
     const { file } = await this.canonicalFile(source.path);
     const pi = await this.loadPi();
     const entries = pi.parseSessionEntries(await fsp.readFile(file, "utf8"));
@@ -245,11 +245,11 @@ class SessionCatalog {
     // Migrate an in-memory copy only. SessionManager.open would rewrite a
     // legacy source file as part of opening it.
     pi.migrateSessionEntries([header, ...entries]);
-    const branch = branchAt(entries, entryId);
+    const branch = entryId === null ? [] : branchAt(entries, entryId);
     return { branch, sourcePath: file };
   }
 
-  async writeFork(source, entryId, saved, worktree = undefined) {
+  async writeFork(source, entryId, saved, worktree = undefined, { archived = false } = {}) {
     const cwd = worktree?.cwd ?? source.cwd;
     if (!safeAbsolutePath(cwd) || !(await fsp.stat(cwd)).isDirectory()) throw new Error("会话工作目录不存在");
     const pi = await this.loadPi();
@@ -276,7 +276,7 @@ class SessionCatalog {
       // platform. Both paths are siblings on the same local volume.
       await fsp.link(temporary, sessionFile);
       destinationCreated = true;
-      this.store.addFork(header.id, { parentSessionId: source.id, forkEntryId: entryId, workspaceId: worktree?.workspaceId });
+      this.store.addFork(header.id, { parentSessionId: source.id, forkEntryId: entryId, workspaceId: worktree?.workspaceId, archived });
       return { id: header.id, path: sessionFile };
     } catch (error) {
       if (destinationCreated) await fsp.unlink(sessionFile).catch((cleanup) => { error.cleanupError = cleanup; });

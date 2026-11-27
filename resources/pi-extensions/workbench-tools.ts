@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const TOOL_NAME = "apply_patch";
 const MAX_PATCH_BYTES = 1_048_576;
@@ -11,13 +12,36 @@ type PatchHost = {
   apply(cwd: string, patch: string): Promise<{ changes: Change[] }>;
   recover(cwd: string): Promise<{ recovered: boolean }>;
 };
+type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool"; label: string; paths?: string[] };
+type CheckpointService = { capture(input: CheckpointSource): Promise<unknown> };
+
+function checkpointSource(ctx: ExtensionContext) {
+  const session = ctx.sessionManager;
+  const hasMessages = session.getBranch().some((entry) => entry.type === "message" || entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary");
+  return { cwd: ctx.cwd, sessionId: session.getSessionId(), entryId: hasMessages ? session.getLeafId() : null };
+}
+
+function snapshotPath(cwd: string, value: unknown) {
+  if (typeof value !== "string" || !value) throw new Error("文件修改缺少目标路径");
+  const expanded = /^~[/\\]/.test(value) ? path.join(os.homedir(), value.slice(2)) : value;
+  return path.relative(cwd, path.resolve(cwd, expanded));
+}
+
+function userText(content: unknown) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.find((block) => block?.type === "text" && typeof block.text === "string")?.text ?? "";
+  return "";
+}
 
 export default function workbenchTools(pi: ExtensionAPI) {
   const stateDir = process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE;
   if (!stateDir || !path.isAbsolute(stateDir)) return;
   const require = createRequire(import.meta.url);
   const { createPatchHost } = require("../../electron/workbench/patch-host.cjs") as { createPatchHost(stateDir: string): PatchHost };
+  const { WorkspaceCheckpoints } = require("../../electron/workspace/checkpoints.cjs") as { WorkspaceCheckpoints: new (input: { stateDir: string }) => CheckpointService };
+  const { parsePatch } = require("../../electron/workspace/patch-format.cjs") as { parsePatch(input: string): { file: string; destination?: string }[] };
   const host = createPatchHost(stateDir);
+  const checkpoints = new WorkspaceCheckpoints({ stateDir });
 
   pi.registerTool({
     name: TOOL_NAME,
@@ -59,7 +83,36 @@ export default function workbenchTools(pi: ExtensionAPI) {
       const { recovered } = await host.recover(ctx.cwd);
       if (recovered) ctx.ui.notify("已恢复工作区中的未完成补丁事务。", "info");
     } catch (error) {
-      ctx.ui.notify(`工作区补丁恢复需要处理：${error instanceof Error ? error.message : String(error)}`, "warning");
+      const reason = error instanceof Error ? error.message : String(error);
+      if (!reason.startsWith("Another process is applying or recovering")) ctx.ui.notify(`工作区补丁恢复需要处理：${reason}`, "warning");
+    }
+  });
+
+  // Pi emits this before adding the user message to its transcript, including
+  // queued instructions that are delivered after the current tool batch.
+  pi.on("message_start", async (event, ctx) => {
+    if (ctx.mode !== "rpc" || event.message.role !== "user") return;
+    try {
+      await checkpoints.capture({ ...checkpointSource(ctx), reason: "prompt", label: userText(event.message.content).slice(0, 320) });
+    } catch (error) {
+      ctx.ui.notify(`未能保存提问前的文件检查点：${error instanceof Error ? error.message : String(error)}`, "warning");
+    }
+  });
+
+  pi.on("tool_call", async (event, ctx) => {
+    if (ctx.mode !== "rpc" || !["write", "edit", TOOL_NAME].includes(event.toolName)) return;
+    try {
+      let paths: string[];
+      const args = event.input as Record<string, unknown>;
+      if (event.toolName === TOOL_NAME) {
+        if (typeof args.patch !== "string" || Buffer.byteLength(args.patch, "utf8") > MAX_PATCH_BYTES) throw new Error("补丁文本无效");
+        paths = parsePatch(args.patch).flatMap(({ file, destination }) => destination ? [file, destination] : [file]);
+      } else {
+        paths = [snapshotPath(ctx.cwd, args.path ?? args.file_path)];
+      }
+      await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${event.toolName} ${paths[0] ?? ""}`, paths });
+    } catch (error) {
+      return { block: true, reason: `文件修改需要可恢复的检查点：${error instanceof Error ? error.message : String(error)}` };
     }
   });
 }

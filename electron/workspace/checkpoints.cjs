@@ -7,7 +7,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { restoreWorkspaceImages } = require("./apply-patch.cjs");
+const { restoreWorkspaceImages, withWorkspaceImageLease } = require("./apply-patch.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
 
 const run = promisify(execFile);
@@ -32,6 +32,15 @@ function modeFor(stat) {
 
 function excluded(relative) {
   return relative.split(/[/\\]/).some((part) => OMITTED.has(part.toLowerCase()));
+}
+
+function vendorStateDirectory(root) {
+  const candidates = [
+    process.env.APPDATA && path.join(process.env.APPDATA, "Claude"),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "AnthropicClaude"),
+    process.env.PI_CODING_AGENT_DIR,
+  ].filter((value) => typeof value === "string" && path.isAbsolute(value));
+  return candidates.some((directory) => pathKey(directory) === pathKey(root) || isInside(directory, root));
 }
 
 function checkpointPath(input) {
@@ -231,7 +240,7 @@ class WorkspaceCheckpoints {
   async scope(cwd, sessionId) {
     if (typeof sessionId !== "string" || !APP_ID.test(sessionId)) throw new Error("检查点会话 ID 无效");
     const root = await realDirectory(cwd);
-    if (excluded(root)) throw new Error("当前目录不在文件检查点范围内");
+    if (excluded(root) || vendorStateDirectory(root)) throw new Error("当前目录不在文件检查点范围内");
     const configuredState = await projectedStorage(this.stateDir);
     if (pathKey(root) === pathKey(configuredState) || isInside(root, configuredState)) throw new Error("检查点状态必须位于项目目录之外");
     await fs.mkdir(configuredState, { recursive: true, mode: 0o700 });
@@ -292,14 +301,14 @@ class WorkspaceCheckpoints {
       throw new Error("检查点来源或节点 ID 无效");
     }
     const scoped = await this.scope(input.cwd, input.sessionId);
-    return this.withDb(scoped, async (db) => {
+    return withWorkspaceImageLease({ cwd: scoped.root, stateDir: scoped.storage }, () => this.withDb(scoped, async (db) => {
       const latest = db.prepare(`SELECT m.entries FROM checkpoints c INNER JOIN checkpoint_manifests m ON m.sha = c.manifest_sha
         WHERE c.session_id = ? AND c.scope_key = ? ORDER BY c.seq DESC LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root));
       const previous = latest ? JSON.parse(latest.entries) : { strictPaths: [], files: [] };
       const strictPaths = [...new Set([...previous.strictPaths, ...(input.paths ?? [])])];
       const snapshot = await scanWorkspace(scoped.root, { limits: this.limits, strictPaths, keepBytes: true, reuse: previous.files });
       return this.save(db, scoped, input, snapshot);
-    });
+    }));
   }
 
   async list(input) {

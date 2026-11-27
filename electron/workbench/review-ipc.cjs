@@ -11,7 +11,7 @@ function inputObject(input) {
   return input;
 }
 
-function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation }) {
+function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation, beforeSave }) {
   let comments;
   const commentStore = () => comments ??= new WorkspaceReviewComments(getDatabasePath());
   const routes = [];
@@ -22,7 +22,7 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
     }
   }
 
-  function register(channel, read, mutatesFiles = false) {
+  function register(channel, read, mutatesFiles = false, beforeMutation = undefined) {
     routes.push(channel);
     ipcMain.handle(channel, async (event, payload) => {
       const record = recordForEvent(event);
@@ -38,6 +38,8 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
         if (record.backendRestartPromise || state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) {
           throw new Error("Wait for the current run to finish before changing files or the Git index.");
         }
+        await beforeMutation?.(record, input, state);
+        checkRecord(record, cwd);
         return read(cwd, input);
       };
       return withMutation ? withMutation(record, run) : run();
@@ -46,7 +48,7 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
 
   register("workbench:review-files", listWorkspaceFiles);
   register("workbench:review-read-file", readWorkspaceFile);
-  register("workbench:review-save-file", saveWorkspaceFile, true);
+  register("workbench:review-save-file", saveWorkspaceFile, true, beforeSave);
   register("workbench:review-changes", listWorkspaceChanges);
   register("workbench:review-diff", readWorkspaceDiff);
   register("workbench:review-index", updateWorkspaceIndex, true);

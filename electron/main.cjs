@@ -21,6 +21,7 @@ const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { WorkbenchStore } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
+const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -280,6 +281,7 @@ function getWorkbench() {
       store,
       catalog: new SessionCatalog({ getRoots: sessionRoots, store }),
       workspace: createWorkspaceBridge(workspaceStateDirectory()),
+      checkpoints: new WorkspaceCheckpoints({ stateDir: workspaceStateDirectory() }),
       ensureBackend,
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
@@ -1907,12 +1909,16 @@ ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
   recordForEvent(event);
   return getWorkbench().removeWorktree(workspaceId);
 });
+ipcMain.handle("workbench:checkpoints", (event) => getWorkbench().listCheckpoints(recordForEvent(event)));
+ipcMain.handle("workbench:checkpoint-preview", (event, id) => getWorkbench().previewCheckpoint(recordForEvent(event), id));
+ipcMain.handle("workbench:checkpoint-restore", (event, input) => getWorkbench().restoreCheckpoint(recordForEvent(event), input));
 
 const disposeReview = registerReviewIpc({
   ipcMain,
   recordForEvent,
   getDatabasePath: () => path.join(app.getPath("userData"), "workbench", "review-comments.sqlite"),
-  withMutation: (record, operation) => getWorkbench().replace(record, operation),
+  withMutation: (record, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, operation)),
+  beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
 });
 
 ipcMain.handle("auth:list-providers", () => listProviders());

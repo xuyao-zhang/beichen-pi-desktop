@@ -439,6 +439,13 @@ async function recoverPatchTransactions({ cwd, stateDir }) {
   return withWorkspaceLock(cwd, stateDir, async (root, state) => ({ recovered: await recover(root, state) }));
 }
 
+async function withWorkspaceImageLease({ cwd, stateDir }, operation) {
+  return withWorkspaceLock(cwd, stateDir, async (root, state) => {
+    await recover(root, state);
+    return operation();
+  });
+}
+
 async function applyPatch({ cwd, patch, stateDir }) {
   const operations = parsePatch(patch);
   return withWorkspaceLock(cwd, stateDir, async (root, state) => {
@@ -500,4 +507,4 @@ async function restoreWorkspaceImages({ cwd, stateDir, files, afterApply }) {
   });
 }
 
-module.exports = { applyPatch, recoverPatchTransactions, restoreWorkspaceImages };
+module.exports = { applyPatch, recoverPatchTransactions, restoreWorkspaceImages, withWorkspaceImageLease };

@@ -8,6 +8,13 @@ const WAITING_UI = new Set(["select", "confirm", "input", "editor"]);
 const RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
 const REPLACEMENT_COMMANDS = new Set(["new_session", "switch_session", "fork", "clone"]);
 const RPC_CONTROL_TIMEOUT = 15_000;
+const REWIND_MODES = new Set(["code", "conversation", "both"]);
+
+class RewindCancelled extends Error {}
+
+function overlapping(left, right) {
+  return pathsEqual(left, right) || isPathInside(left, right) || isPathInside(right, left);
+}
 
 function isBusy(state) {
   return Boolean(state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0);
@@ -19,7 +26,7 @@ function taskTitle(input) {
 }
 
 class WorkbenchRuntime {
-  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, isShuttingDown = () => false }) {
+  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, isShuttingDown = () => false }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -27,11 +34,13 @@ class WorkbenchRuntime {
     this.invalidateTasks = invalidateTasks;
     this.openForkWindow = openForkWindow;
     this.workspace = workspace;
+    this.checkpoints = checkpoints;
     this.isShuttingDown = isShuttingDown;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
     this.removingWorktrees = new Set();
+    this.workspaceMutations = new Set();
   }
 
   life(record) {
@@ -50,6 +59,9 @@ class WorkbenchRuntime {
 
   assertStartAllowed(record, life) {
     this.assertOpen(record);
+    if ([...this.workspaceMutations].some((cwd) => overlapping(cwd, record.config.cwd))) {
+      throw new Error("工作区正在保存或恢复文件，请稍候");
+    }
     if (life.transition || record.backendRestartPromise) throw new Error("会话正在切换，请稍候");
     if (life.stop) throw new Error("正在停止当前运行，请稍候");
   }
@@ -158,7 +170,7 @@ class WorkbenchRuntime {
     return this.catalog.details(session.path);
   }
 
-  async persistFork(source, input, assertAvailable) {
+  async persistFork(source, input, assertAvailable, { archived = false } = {}) {
     const saved = await this.catalog.readFork(source, input.entryId);
     assertAvailable();
     let worktree;
@@ -169,7 +181,7 @@ class WorkbenchRuntime {
     let created;
     try {
       assertAvailable();
-      created = await this.catalog.writeFork(source, input.entryId, saved, worktree);
+      created = await this.catalog.writeFork(source, input.entryId, saved, worktree, { archived });
     } catch (error) {
       if (worktree?.workspaceId) {
         try {
@@ -195,6 +207,7 @@ class WorkbenchRuntime {
 
   fork(record, input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("分支参数无效");
+    if (typeof input.entryId !== "string") throw new Error("会话节点 ID 无效");
     if (input.useWorktree !== undefined && typeof input.useWorktree !== "boolean") throw new Error("工作树选项无效");
     return this.replace(record, async () => {
       const backend = this.ensureBackend(record);
@@ -219,6 +232,103 @@ class WorkbenchRuntime {
 
   listTasks() {
     return this.store.tasks().map((task) => ({ ...task, title: this.store.session(task.sessionId).title || task.title }));
+  }
+
+  async withWorkspaceMutation(record, operation) {
+    const cwd = record.config.cwd;
+    if ([...this.workspaceMutations].some((other) => overlapping(cwd, other))) throw new Error("工作区正在修改");
+    for (const open of this.getWindows()) {
+      if (open === record || open.closed || !overlapping(cwd, open.config.cwd)) continue;
+      const life = this.life(open);
+      if (life.submitting || life.transition || life.stop || isActiveTask(life.run?.task.state)) {
+        throw new Error("另一个窗口仍在使用该工作区，请等待其运行结束");
+      }
+    }
+    this.workspaceMutations.add(cwd);
+    try {
+      return await operation();
+    } finally {
+      this.workspaceMutations.delete(cwd);
+    }
+  }
+
+  checkpointScope(record, state) {
+    if (record.config.surface !== "codex" || record.config.routeTier !== "full" || !validSessionId(state?.sessionId) || !this.checkpoints) {
+      throw new Error("检查点需要完整的 Agent 会话");
+    }
+    return { cwd: record.config.cwd, sessionId: state.sessionId };
+  }
+
+  async listCheckpoints(record) {
+    const life = this.life(record);
+    if (life.transition) await life.transition;
+    const scope = this.checkpointScope(record, await this.readState(record));
+    return this.checkpoints.list(scope);
+  }
+
+  async previewCheckpoint(record, id) {
+    const life = this.life(record);
+    if (life.transition) await life.transition;
+    const scope = this.checkpointScope(record, await this.readState(record));
+    return this.checkpoints.preview({ ...scope, id });
+  }
+
+  async checkpointEditorSave(record, input, state) {
+    const scope = this.checkpointScope(record, state);
+    const timeline = await record.backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
+    this.assertOpen(record);
+    const hasMessages = timeline?.entries?.some(({ type }) => ["message", "custom_message", "compaction", "branch_summary"].includes(type));
+    await this.checkpoints.capture({ ...scope, entryId: hasMessages ? timeline.leafId : null, reason: "editor", label: input.path, paths: [input.path] });
+  }
+
+  restoreCheckpoint(record, input) {
+    if (!input || !REWIND_MODES.has(input.mode)) throw new Error("检查点恢复模式无效");
+    return this.replace(record, async () => {
+      const backend = this.ensureBackend(record);
+      const state = await this.idleState(record, backend);
+      const scope = this.checkpointScope(record, state);
+      const { id, mode, revision } = input;
+      const checkpoint = await this.checkpoints.get({ ...scope, id });
+      const code = mode !== "conversation";
+      const conversation = mode !== "code";
+      const source = conversation ? await this.catalog.details(state.sessionFile) : undefined;
+      let candidate;
+      let undo;
+      const restoreConversation = async () => {
+        this.assertOpen(record);
+        candidate = await this.persistFork(source, { entryId: checkpoint.entryId }, () => this.assertOpen(record), { archived: true });
+        const selected = await this.select(record, candidate, backend);
+        if (selected.cancelled) throw new RewindCancelled("Pi 取消了会话恢复");
+        this.store.updateSession(candidate.id, { archived: false });
+        candidate = { ...candidate, archived: false };
+      };
+      try {
+        if (code) {
+          const timeline = await backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
+          undo = await this.withWorkspaceMutation(record, () => this.checkpoints.restore({ ...scope, id, revision,
+            undoEntryId: timeline?.leafId, afterApply: conversation ? restoreConversation : undefined }));
+        } else {
+          await restoreConversation();
+        }
+      } catch (error) {
+        if (error instanceof RewindCancelled) return { checkpointId: id, codeRestored: false, conversationRestored: false, cancelled: true };
+        if (candidate && !record.closed && !this.isShuttingDown()) {
+          try {
+            if (!candidate.archived) this.store.updateSession(candidate.id, { archived: true });
+            const actual = await this.readState(record, backend);
+            if (actual?.sessionId === candidate.id && (await this.select(record, source, backend)).cancelled) {
+              throw new Error("Pi 未切回源会话");
+            }
+          } catch (recoveryError) {
+            throw new AggregateError([error, recoveryError], `恢复未完成，源会话仍已保留：${error.message}`);
+          }
+        }
+        throw error;
+      }
+      if (candidate) this.invalidateTasks();
+      return { checkpointId: id, codeRestored: code, conversationRestored: conversation, cancelled: false,
+        ...(candidate ? { session: candidate } : {}), ...(undo?.undoCheckpointId ? { undoCheckpointId: undo.undoCheckpointId } : {}) };
+    });
   }
 
   worktreeOwners() {

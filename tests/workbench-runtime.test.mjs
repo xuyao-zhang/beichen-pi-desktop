@@ -12,6 +12,7 @@ import { RpcClient, SessionManager, convertToLlm } from "@earendil-works/pi-codi
 import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
 import { SessionCatalog } from "../electron/workbench/sessions.cjs";
 import { WorkbenchStore } from "../electron/workbench/store.cjs";
+import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
 
 const now = Date.now();
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
@@ -54,15 +55,19 @@ async function localFixture(t) {
   }
   const store = openStore();
   const catalog = new SessionCatalog({ getRoots: () => [sessions], store });
+  const checkpoints = new WorkspaceCheckpoints({ stateDir: path.join(root, "userData", "workspace") });
 
-  async function rpc(file) {
+  async function rpc(file, blockedSwitch = false) {
     const cliPath = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js");
+    const guard = path.join(root, "cancel-switch.cjs");
+    if (blockedSwitch) await fs.writeFile(guard, "module.exports = (pi) => pi.on('session_before_switch', () => ({ cancel: true }));");
     const client = new RpcClient({
       cliPath,
       cwd: project,
       provider: "workbench-fixture",
       model: "fixture-model",
       args: ["--offline", "--no-context-files", "--no-skills", "--no-extensions", "--no-prompt-templates", "--no-tools", "--session-dir", sessions,
+        ...(blockedSwitch ? ["--extension", guard] : []),
         ...(file ? ["--session", file] : [])],
       env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CODING_AGENT_SESSION_DIR: sessions, PI_OFFLINE: "1" },
     });
@@ -71,7 +76,7 @@ async function localFixture(t) {
     return client;
   }
 
-  return { root, project, sessions, store, openStore, catalog, rpc };
+  return { root, project, sessions, store, openStore, catalog, checkpoints, rpc };
 }
 
 function prepareHistory(fixture) {
@@ -106,13 +111,14 @@ function createRuntime(fixture, backends) {
   const runtime = new WorkbenchRuntime({
     store: fixture.store,
     catalog: fixture.catalog,
+    checkpoints: fixture.checkpoints,
     getWindows: () => records,
     ensureBackend: (record) => record.backend,
     invalidateTasks: () => { invalidations++; },
     openForkWindow: (_record, session) => opened.push(session),
   });
   for (const backend of backends) {
-    records.push({ backend, config: { cwd: fixture.project }, window: { isDestroyed: () => false, isMinimized: () => false, focus: () => opened.push("focus") } });
+    records.push({ backend, config: { cwd: fixture.project, surface: "codex", routeTier: "full" }, window: { isDestroyed: () => false, isMinimized: () => false, focus: () => opened.push("focus") } });
   }
   return { runtime, records, opened, invalidations: () => invalidations };
 }
@@ -365,4 +371,79 @@ test("Stop prevents a pending desktop preflight from launching a later turn", as
   await assert.rejects(attempted, /消息发送已取消/);
   assert.deepEqual(seen, ["get_state", "clear_queue", "abort", "abort_bash"]);
   assert.deepEqual(runtime.listTasks(), []);
+});
+
+test("Rewind can restore code only or fork the first null entry to a genuinely empty Pi session", { timeout: 20_000 }, async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const original = await fs.readFile(source.file);
+  const target = path.join(f.project, "code.txt");
+  await fs.writeFile(target, "original code\n");
+  const checkpoint = await f.checkpoints.capture({ cwd: f.project, sessionId: source.id, entryId: null, reason: "prompt", label: "First user turn" });
+  await fs.writeFile(target, "edited code\n");
+  const rpc = await f.rpc(source.file);
+  const { runtime, records } = createRuntime(f, [rpcBackend(rpc)]);
+  const record = records[0];
+  assert.deepEqual(await runtime.listCheckpoints(record), [checkpoint]);
+  const preview = await runtime.previewCheckpoint(record, checkpoint.id);
+  const code = await runtime.restoreCheckpoint(record, { id: checkpoint.id, revision: preview.revision, mode: "code" });
+  assert.ok(code.undoCheckpointId);
+  assert.equal(code.codeRestored, true);
+  assert.equal(code.conversationRestored, false);
+  assert.equal((await rpc.getState()).sessionId, source.id);
+  assert.equal(await fs.readFile(target, "utf8"), "original code\n");
+
+  await fs.writeFile(target, "keep for conversation-only\n");
+  const conversation = await runtime.restoreCheckpoint(record, { id: checkpoint.id, mode: "conversation" });
+  assert.equal(conversation.conversationRestored, true);
+  assert.equal(conversation.codeRestored, false);
+  assert.equal(conversation.session.parentSessionId, source.id);
+  assert.equal(conversation.session.archived, false);
+  assert.notEqual(conversation.session.id, source.id);
+  assert.equal((await rpc.getState()).sessionId, conversation.session.id);
+  assert.deepEqual(await rpc.getMessages(), []);
+  assert.equal(await fs.readFile(target, "utf8"), "keep for conversation-only\n");
+  assert.deepEqual(await fs.readFile(source.file), original);
+});
+
+test("combined Rewind commits real files and the matching Pi branch", { timeout: 20_000 }, async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const original = await fs.readFile(source.file);
+  const target = path.join(f.project, "pair.bin");
+  await fs.writeFile(target, Buffer.from([0, 255, 13, 10]));
+  const checkpoint = await f.checkpoints.capture({ cwd: f.project, sessionId: source.id, entryId: source.resultId, reason: "tool" });
+  await fs.writeFile(target, Buffer.from([0, 8, 7]));
+  const rpc = await f.rpc(source.file);
+  const { runtime, records } = createRuntime(f, [rpcBackend(rpc)]);
+  const preview = await runtime.previewCheckpoint(records[0], checkpoint.id);
+  const result = await runtime.restoreCheckpoint(records[0], { id: checkpoint.id, mode: "both", revision: preview.revision });
+  assert.equal(result.cancelled, false);
+  assert.equal(result.session.forkEntryId, source.resultId);
+  assert.equal((await rpc.getState()).sessionId, result.session.id);
+  assert.equal((await rpc.getEntries()).leafId, source.resultId);
+  assert.deepEqual(await fs.readFile(target), Buffer.from([0, 255, 13, 10]));
+  assert.deepEqual(await fs.readFile(source.file), original);
+});
+
+test("real Pi rejects a combined Rewind; code rolls back and the original session remains active", { timeout: 20_000 }, async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const original = await fs.readFile(source.file);
+  const target = path.join(f.project, "pair.txt");
+  await fs.writeFile(target, "before snapshot\r\n");
+  const checkpoint = await f.checkpoints.capture({ cwd: f.project, sessionId: source.id, entryId: source.resultId, reason: "tool" });
+  await fs.writeFile(target, "independent current bytes\r\n");
+  const rpc = await f.rpc(source.file, true);
+  const { runtime, records } = createRuntime(f, [rpcBackend(rpc)]);
+  const preview = await runtime.previewCheckpoint(records[0], checkpoint.id);
+  assert.deepEqual(await runtime.restoreCheckpoint(records[0], { id: checkpoint.id, mode: "both", revision: preview.revision }), {
+    checkpointId: checkpoint.id, codeRestored: false, conversationRestored: false, cancelled: true,
+  });
+  assert.equal((await rpc.getState()).sessionId, source.id);
+  assert.equal(await fs.readFile(target, "utf8"), "independent current bytes\r\n");
+  assert.deepEqual(await fs.readFile(source.file), original);
+  assert.deepEqual((await f.catalog.list()).map(({ id }) => id), [source.id]);
+  const recovery = (await f.catalog.list({ includeArchived: true })).find((session) => session.parentSessionId === source.id);
+  assert.equal(recovery.archived, true);
 });
