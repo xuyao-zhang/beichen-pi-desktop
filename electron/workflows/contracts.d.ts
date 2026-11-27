@@ -3,9 +3,20 @@ import type { ArtifactScope } from "../artifacts/contracts";
 export type WorkflowRole = "planner" | "executor" | "reviewer";
 export type WorkflowModel = { provider: string; modelId: string; thinkingLevel: string };
 export type WorkflowArtifactPointer = { id: string; revision: number; contentHash: string };
+export type WorkflowCiSource = {
+  kind: "ci-repair";
+  evidenceId: string;
+  evidenceHash: string;
+  checksId: string;
+  checkIds: number[];
+  commit: string;
+  sourceRef: string;
+  target: { owner: string; repo: string };
+};
 export type WorkflowSource =
   | { kind: "plan"; artifact: WorkflowArtifactPointer; planner?: { id: string; attemptId: string; taskId: string } }
     | { kind: "authored" | "swarm" }
+  | WorkflowCiSource
   | { kind: "planner"; goal: string; models: Partial<Record<WorkflowRole, WorkflowModel>> };
 export type WorkflowStep = {
   key: string; title: string; role: WorkflowRole; text: string; dependsOn: string[];

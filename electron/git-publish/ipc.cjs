@@ -2,7 +2,7 @@
 
 const { issue } = require("./git.cjs");
 
-function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit, push, github, message, notify = () => {}, withMutation }) {
+function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit, push, github, message, ci, notify = () => {}, withMutation }) {
   const pending = new Set();
   let closed = false;
   const actions = {
@@ -26,6 +26,12 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
     "git-publish:preview-checks": (scope, input) => requireGithub().previewChecks(scope, input),
     "git-publish:confirm-checks": (scope, input) => requireGithub().confirmChecks(scope, input),
     "git-publish:checks-details": (scope, input) => requireGithub().details(scope, input, "checks"),
+    ...(ci ? {
+      "git-publish:preview-ci-repair": (scope, input) => ci.preview(scope, input),
+      "git-publish:confirm-ci-repair": (scope, input) => ci.confirm(scope, input),
+      "git-publish:ci-repair-details": (scope, input) => ci.details(scope, input),
+      "git-publish:create-ci-workflow": (scope, input, record) => ci.draft(scope, input, record),
+    } : {}),
   };
 
   function requireGithub() {
@@ -45,7 +51,7 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
         const bound = await scopeForRecord(record);
         const scope = { ...bound, assertCurrent() { authorize(); bound.assertCurrent?.(); } };
         scope.assertCurrent();
-        const perform = () => action(scope, input);
+        const perform = () => action(scope, input, record);
         const result = await (channel === "git-publish:confirm-commit" && withMutation ? withMutation(record, perform) : perform());
         scope.assertCurrent();
         if (channel.startsWith("git-publish:confirm-")) { try { notify(scope.cwd, scope.sessionId); } catch {} }

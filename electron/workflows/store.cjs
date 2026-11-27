@@ -113,9 +113,19 @@ class WorkflowStore {
       .all(cwd).map(workflowRow);
   }
 
-  create(scope, definition, now = Date.now()) {
+  create(scope, definition, now = Date.now(), stableId) {
     return this.transaction(() => {
-      const id = crypto.randomUUID();
+      const id = stableId === undefined ? crypto.randomUUID() : identifier(stableId);
+      if (stableId !== undefined) {
+        const prior = this.row(id);
+        if (prior) {
+          const saved = this.sourceScope(prior);
+          const body = workflowRow(prior);
+          if (!pathsEqual(body.cwd, definition.cwd) || !pathsEqual(saved.root, scope.root) || saved.sessionId !== scope.sessionId ||
+              saved.taskId !== scope.taskId || body.contentHash !== definition.contentHash) throw issue("ci_draft_conflict");
+          return body;
+        }
+      }
       this.db.prepare("INSERT INTO workflow_intents(id,cwd,session_id,task_id,definition,state,revision,created_at,updated_at,source_root)" +
         " VALUES(?,?,?,?,?,'draft',1,?,?,?)").run(id, definition.cwd, identifier(scope.sessionId),
         scope.taskId ? identifier(scope.taskId) : "", JSON.stringify(definition), now, now, scope.root);

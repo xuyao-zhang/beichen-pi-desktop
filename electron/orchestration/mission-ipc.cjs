@@ -8,6 +8,7 @@ const { MissionScheduler, validateGraph } = require("./mission-scheduler.cjs");
 const { createPiTaskAdapter } = require("./pi-adapter.cjs");
 const { createMissionTransportFactory, validSelection } = require("./mission-transport.cjs");
 const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
+const { worktreeBasePin } = require("../workspace/worktree-service.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -47,6 +48,11 @@ function isLocal(baseUrl) {
   } catch { return false; }
 }
 
+function verifyWorktreePin(pin, status, live = false) {
+  if (pin && (status.baseCommit !== pin.expectedBaseCommit || status.targetRef !== pin.expectedSourceRef ||
+      (live && status.head !== pin.expectedBaseCommit))) throw new Error("workflow_ci_base_changed");
+}
+
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
   autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false, workflowAccess }) {
   const preparingWorktrees = new Map();
@@ -64,9 +70,14 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     }
   }
   async function verifyWorkflowTask(task, signal) {
-    if (!workflowAccess?.ownsAttempt(task.missionId)) return;
+    const pin = worktreeBasePin(task.payload.workflowCheckoutPin);
+    if (!workflowAccess?.ownsAttempt(task.missionId)) {
+      if (pin) throw new Error("workflow_checkout_authority_unavailable");
+      return;
+    }
     if (task.payload.role === "executor" && !task.payload.workflowWriteScope) throw new Error("workflow_file_scope_unavailable");
     const checkout = await validateCheckout(task.resource.worktreeId, task.cwd);
+    verifyWorktreePin(pin, checkout, true);
     const scope = { missionId: task.missionId, workspaceId: task.resource.worktreeId, cwd: task.cwd, checkoutRoot: checkout.cwd };
     assertWorkflowCheckout(scope);
     await workflowAccess.verify(scope);
@@ -85,9 +96,11 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     validate(input) {
       if (!ROLE.has(input?.role) || !validSelection(input?.selection)) throw new Error("Invalid persisted Mission worker configuration");
       const scope = input.workflowWriteScope;
+      const pin = worktreeBasePin(input.workflowCheckoutPin);
       if (scope !== undefined && input.role !== "executor") throw new Error("Only Workflow Executors have a write scope");
       return { ...pi.validate(input), role: input.role, selection: input.selection,
-        ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }) };
+        ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
+        ...(pin ? { workflowCheckoutPin: pin } : {}) };
     },
     prepare: pi.prepare,
   };
@@ -138,11 +151,19 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   }
 
   async function prepareWorktree(plan, workspaceKey, known, fresh) {
+    const slots = plan.tasks.filter((item) => item.workspaceKey === workspaceKey).map(({ workflowCheckoutPin }) => worktreeBasePin(workflowCheckoutPin));
+    const pin = slots.find(Boolean);
+    if (pin && (!workflowAccess?.ownsAttempt(plan.id) || slots.some((entry) =>
+      entry?.expectedBaseCommit !== pin.expectedBaseCommit || entry?.expectedSourceRef !== pin.expectedSourceRef))) {
+      throw new Error("workflow_checkout_authority_unavailable");
+    }
     const matches = known.filter((entry) => entry.sessionId === plan.id && entry.entryId === workspaceKey);
     if (matches.length > 1) throw new Error("Duplicate Mission checkout registry entries");
     if (!matches.length) {
-      const created = await workspace.create({ cwd: plan.cwd, title: `${plan.title} ${workspaceKey}`, sessionId: plan.id, entryId: workspaceKey });
+      const created = await workspace.create({ cwd: plan.cwd, title: `${plan.title} ${workspaceKey}`, sessionId: plan.id,
+        entryId: workspaceKey, ...pin });
       fresh.push(created);
+      verifyWorktreePin(pin, created);
       if (!workflowAccess?.ownsAttempt(plan.id)) return created;
       const relative = path.relative(created.repository, plan.cwd);
       if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep)) throw new Error("workflow_checkout_authority_unavailable");
@@ -152,7 +173,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     const previous = matches[0];
     if (!pathsEqual(previous.repository, plan.cwd) && !isPathInside(previous.repository, plan.cwd)) throw new Error("Mission checkout no longer belongs to the original project");
     const cwd = await fs.realpath(path.join(previous.cwd, path.relative(previous.repository, plan.cwd)));
-    await validateCheckout(previous.workspaceId, cwd);
+    verifyWorktreePin(pin, await validateCheckout(previous.workspaceId, cwd), true);
     return { ...previous, cwd, checkoutRoot: previous.cwd };
   }
 
@@ -214,7 +235,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           const { selection, localModel } = selections.get(task.key);
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
-            payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope } };
+            payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
+              workflowCheckoutPin: task.workflowCheckoutPin } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {

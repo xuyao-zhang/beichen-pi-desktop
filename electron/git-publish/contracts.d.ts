@@ -82,3 +82,16 @@ export interface ChecksPreview extends PublicationRecord {
   remote: string; target: GithubTarget; headRef: string; sourceRef?: string; commit: string;
   pullRequestId?: string; receipt?: ChecksReceipt;
 }
+
+export interface CiEvidenceSelection { checksId: string; checksFingerprint: string; checkIds: number[] }
+export interface CiAnnotation {
+  path: string; startLine: number; endLine: number; level: "notice" | "warning" | "failure";
+  title: string; message: string; quote: string; quoteTruncated?: true;
+}
+export interface CiEvidencePreview extends PublicationRecord, CiEvidenceSelection {
+  commit: string; sourceRef: string; target: GithubTarget; checks: CommitCheck[];
+  receipt?: { evidenceHash: string; data: { commit: string; groups: { check: CommitCheck; annotations: CiAnnotation[]; discarded: number }[] } };
+}
+export interface CiWorkflowDraft extends PublicationApproval {
+  title?: string; focus?: string; fileScope: string[]; models: { executor: GitReviewerModel; reviewer: GitReviewerModel };
+}

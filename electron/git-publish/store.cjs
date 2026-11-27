@@ -8,7 +8,7 @@ const { pathKey } = require("../workspace/workspace-paths.cjs");
 const { issue } = require("./git.cjs");
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const KINDS = new Set(["commit", "push", "pull-request", "checks", "message"]);
+const KINDS = new Set(["commit", "push", "pull-request", "checks", "message", "ci-repair"]);
 const LIFE = 10 * 60_000;
 
 function fingerprint(kind, input) { return createHash("sha256").update(JSON.stringify([kind, input])).digest("hex"); }
@@ -77,7 +77,7 @@ class GitPublicationStore {
   }
 
   history(scope) {
-    return this.db.prepare(`SELECT * FROM git_publications WHERE cwd=? AND session_id=?
+    return this.db.prepare(`SELECT * FROM git_publications WHERE cwd=? AND session_id=? AND kind<>'ci-repair'
       AND (status<>'preview' OR expires_at>=?) ORDER BY created_at DESC,id LIMIT 48`)
       .all(pathKey(scope.cwd), scope.sessionId, Date.now()).map((row) => {
         const { id, kind, status, createdAt, proposal } = record(row);

@@ -9,6 +9,8 @@ const GITHUB_API = "https://api.github.com";
 const MAX_RESPONSE = 1024 * 1024;
 const CHECK_STATES = new Set(["queued", "in_progress", "completed", "waiting", "requested", "pending"]);
 const CONCLUSIONS = new Set(["action_required", "cancelled", "failure", "neutral", "success", "skipped", "stale", "timed_out", "startup_failure"]);
+const REPAIRABLE = new Set(["failure", "timed_out", "startup_failure"]);
+const failedCheck = (value) => value?.status === "completed" && REPAIRABLE.has(value.conclusion);
 const branchName = (ref) => branchRef(ref).slice("refs/heads/".length);
 const sha = (commit) => {
   if (!/^[a-f0-9]{40}$/.test(objectId(commit))) throw issue("github_object_format_unsupported");
@@ -283,6 +285,22 @@ class GitHubPublicationService {
     if (!["pull-request", "checks"].includes(row.kind)) throw issue("operation_invalid");
     return publicGithub(row.status === "applying" ? this.store.reconcile(scope, id, null) : row);
   }
+
+  async checkAnnotations(scope, { target, commit, check, credentialRevision }) {
+    if (!Number.isSafeInteger(check?.id) || check.id < 1 || !failedCheck(check)) throw issue("ci_check_invalid");
+    const token = () => this.credentials.token(scope.cwd, target, "checks", credentialRevision);
+    const endpoint = "/check-runs/" + check.id;
+    scope.assertCurrent?.();
+    const observed = await this.rest.request(target, endpoint, token());
+    if (observed?.id !== check.id || observed.head_sha !== sha(commit) || !failedCheck(observed) || observed.conclusion !== check.conclusion) {
+      throw issue("ci_check_changed");
+    }
+    scope.assertCurrent?.();
+    const response = await this.rest.request(target, endpoint + "/annotations?per_page=16", token());
+    scope.assertCurrent?.();
+    if (!Array.isArray(response) || response.length > 16) throw issue("github_response_invalid");
+    return response;
+  }
 }
 
-module.exports = { GitHubPublicationService };
+module.exports = { GitHubPublicationService, failedCheck };

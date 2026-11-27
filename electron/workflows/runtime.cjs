@@ -37,11 +37,12 @@ async function authorizedRoot(record) {
 }
 
 class WorkflowService {
-  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, notify = () => {}, ownsArtifactStore = false }) {
+  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false }) {
     this.store = new WorkflowStore(databasePath);
     this.missions = missionAdapter;
     this.artifacts = artifactStore;
     this.scopeForRecord = scopeForRecord;
+    this.verifyCiEvidence = verifyCiEvidence;
     this.ownsArtifactStore = ownsArtifactStore;
     this.notify = notify;
     this.starting = new Map();
@@ -71,6 +72,22 @@ class WorkflowService {
     const draft = this.store.create(scope, compiled);
     this.changed(root);
     return draft;
+  }
+
+  async createCiRepair(record, { origin, title, tasks }) {
+    const root = await authorizedRoot(record);
+    const scope = await this.scopeForRecord(record);
+    if (!this.verifyCiEvidence || origin?.kind !== "ci-repair" || !scope?.root || pathKey(scope.root) !== pathKey(root)) throw issue("ci_scope_unavailable");
+    await this.verifyCiEvidence(scope, origin);
+    const compiled = await compileWorkflow({ root, input: { source: "authored", title, tasks } });
+    const current = await this.scopeForRecord(record);
+    if (pathKey(await authorizedRoot(record)) !== pathKey(root) || current?.sessionId !== scope.sessionId ||
+        current.taskId !== scope.taskId || !current.root || pathKey(current.root) !== pathKey(root)) throw issue("ci_scope_unavailable");
+    await this.verifyCiEvidence(scope, origin);
+    const definition = { cwd: compiled.cwd, title: compiled.title, tasks: compiled.tasks, origin };
+    const workflow = this.store.create(scope, { ...definition, contentHash: hashValue(definition) }, Date.now(), origin.evidenceId);
+    this.changed(root);
+    return workflow;
   }
 
   async createPlanner(record, input) {
@@ -143,16 +160,25 @@ class WorkflowService {
     return linked;
   }
 
-  async verifySource(row) {
+  async verifySource(row, record) {
     const body = workflowRow(row);
     if (body.origin.kind === "plan") await this.readPlan(this.store.sourceScope(row), body.origin.artifact);
+    if (body.origin.kind === "ci-repair") {
+      const owner = this.store.sourceScope(row);
+      const current = await this.scopeForRecord(record);
+      if (!this.verifyCiEvidence || current?.sessionId !== owner.sessionId || current.taskId !== owner.taskId ||
+          !current.root || pathKey(current.root) !== pathKey(owner.root)) {
+        throw issue("ci_scope_unavailable");
+      }
+      await this.verifyCiEvidence(owner, body.origin);
+    }
   }
 
   async approve(record, id, input) {
     const root = await authorizedRoot(record);
     const row = this.store.scoped(id, root);
     this.store.verifyRevision(row, input?.revision, input?.contentHash);
-    await this.verifySource(row);
+    await this.verifySource(row, record);
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     const approved = this.store.approve(id, root, input);
     this.changed(root);
@@ -208,7 +234,7 @@ class WorkflowService {
     const row = this.store.scoped(id, root);
     const current = this.store.verifyRevision(row, input?.revision, input?.contentHash);
     if (current.origin.kind === "planner" && !this.missions.plannerArtifacts) throw issue("planner_artifacts_unavailable");
-    await this.verifySource(row);
+    await this.verifySource(row, record);
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     if (this.starting.has(id)) throw issue("start_in_progress");
     let layout;

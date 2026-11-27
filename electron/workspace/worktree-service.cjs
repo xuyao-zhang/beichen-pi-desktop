@@ -50,6 +50,14 @@ function gitLine(stdout) {
   return stdout.replace(/\r?\n$/, "");
 }
 
+function worktreeBasePin({ expectedBaseCommit, expectedSourceRef } = {}) {
+  if (expectedBaseCommit === undefined && expectedSourceRef === undefined) return undefined;
+  if (typeof expectedBaseCommit !== "string" || !OBJECT_ID.test(expectedBaseCommit) || typeof expectedSourceRef !== "string" ||
+      !expectedSourceRef.startsWith("refs/heads/") || expectedSourceRef.length <= "refs/heads/".length || expectedSourceRef.length > 1024 ||
+      /[\x00-\x20\x7f]/.test(expectedSourceRef)) throw new Error("workflow_ci_base_invalid");
+  return { expectedBaseCommit, expectedSourceRef };
+}
+
 async function repositoryAt(cwd) {
   if (typeof cwd !== "string" || !cwd) throw new Error("A Git workspace directory is required");
   const selected = await realDirectory(cwd);
@@ -381,8 +389,9 @@ function createWorktreeService({ stateDir } = {}) {
     }
   }
 
-  async function create({ cwd, title, sessionId, entryId, snapshot }) {
+  async function create({ cwd, title, sessionId, entryId, snapshot, expectedBaseCommit, expectedSourceRef }) {
     const selection = snapshotSelection(snapshot);
+    const basePin = worktreeBasePin({ expectedBaseCommit, expectedSourceRef });
     const repository = await repositoryAt(cwd);
     if (isInside(repository.root, storage) || pathKey(repository.root) === pathKey(storage)) {
       throw new Error("Worktree storage must be outside the source checkout");
@@ -391,12 +400,15 @@ function createWorktreeService({ stateDir } = {}) {
     if (!OBJECT_ID.test(head)) throw new Error("Git returned an invalid checkout commit");
     const target = await git(repository.root, ["symbolic-ref", "--quiet", "HEAD"], [1]);
     const targetRef = target.code === 0 ? gitLine(target.stdout) : null;
+    if (basePin && (head !== basePin.expectedBaseCommit || targetRef !== basePin.expectedSourceRef)) {
+      throw new Error("workflow_ci_base_changed");
+    }
     const plan = selection && await captureSnapshot(git, repository.root, selection, head, targetRef);
-    return publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId,
+    return publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId, basePin,
       verifySource: plan ? () => validateSnapshotSource(git, repository.root, plan) : undefined });
   }
 
-  async function publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId, verifySource }) {
+  async function publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId, verifySource, basePin }) {
     const label = typeof title === "string" ? title.trim() || "Worktree" : "Worktree";
     const workspaceId = randomUUID();
     const branch = `agent/task-${slugFor(label)}-${workspaceId.slice(0, 8)}`;
@@ -421,6 +433,9 @@ function createWorktreeService({ stateDir } = {}) {
         added = true;
         const identity = await captureIdentity(repository, targetPath);
         await writeRegistry(() => db.prepare("INSERT INTO worktree_identities VALUES (?, ?)").run(workspaceId, JSON.stringify(identity)));
+        if (basePin && (await linkedWorktree(getRecord(db, workspaceId)))?.head !== basePin.expectedBaseCommit) {
+          throw new Error("workflow_ci_base_changed");
+        }
         if (plan) {
           const record = getRecord(db, workspaceId);
           const actual = await actualStatus(state, record);
@@ -435,7 +450,7 @@ function createWorktreeService({ stateDir } = {}) {
         });
       } catch (error) {
         const record = getRecord(db, workspaceId);
-        if (added && plan) {
+        if (added && (plan || basePin)) {
           try {
             await remove({ workspaceId });
           } catch (cleanup) {
@@ -543,4 +558,4 @@ function createWorktreeService({ stateDir } = {}) {
   });
 }
 
-module.exports = { createWorktreeService };
+module.exports = { createWorktreeService, worktreeBasePin };

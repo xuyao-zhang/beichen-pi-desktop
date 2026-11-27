@@ -46,7 +46,8 @@ function createGit({ executable, environment = process.env, configGlobal, config
   if (!path.isAbsolute(executable ?? "")) throw issue("git_unavailable");
   const base = Object.fromEntries(Object.entries(environment).filter(([name]) => PASSTHROUGH.test(name)));
   const fixed = {
-    ...base, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1", GIT_NO_REPLACE_OBJECTS: "1", LC_ALL: "C",
+    ...base, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1", GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", LC_ALL: "C",
     ...(configGlobal ? { GIT_CONFIG_GLOBAL: configGlobal } : {}), ...(configNoSystem ? { GIT_CONFIG_NOSYSTEM: "1" } : {}),
   };
   return (cwd, args, { input, index, allowed = [0], timeout = 15_000, networkEnv } = {}) => new Promise((resolve, reject) => {

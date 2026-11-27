@@ -5,7 +5,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { withWorkspaceImageLease } from "../electron/workspace/apply-patch.cjs";
+import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
+import { createMissionService } from "../electron/orchestration/mission-ipc.cjs";
+import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
+import { createWorkflowMissionAdapter } from "../electron/workflows/mission-adapter.cjs";
+import { WorkflowService } from "../electron/workflows/runtime.cjs";
+import { hasWorkflowAttempt } from "../electron/workflows/store.cjs";
 import { createGit, resolveGitExecutable } from "../electron/git-publish/git.cjs";
 import { GitCommitService } from "../electron/git-publish/commit.cjs";
 import { GitPushService } from "../electron/git-publish/push.cjs";
@@ -13,6 +21,7 @@ import { GitHubPublicationService } from "../electron/git-publish/github.cjs";
 import { GithubCredentials } from "../electron/git-publish/github-credentials.cjs";
 import { registerGitPublishIpc } from "../electron/git-publish/ipc.cjs";
 import { GitMessageService, openNativeMessageReviewer } from "../electron/git-publish/message.cjs";
+import { GitCiRepairService } from "../electron/git-publish/ci-repair.cjs";
 
 async function fixture(t, options = {}) {
   const temp = await fs.realpath(os.tmpdir());
@@ -176,12 +185,13 @@ test("a divergent native remote rejects publication without changing the remote 
   const remote = await bareRemote(f, "non-fast-forward.git");
   await f.run(["remote", "add", "fixture", remote]);
   const sourceRef = "refs/heads/main";
-  await f.run(["push", "--", remote, "HEAD:" + sourceRef]);
+  const networkEnv = { GIT_ALLOW_PROTOCOL: "file" };
+  await f.run(["push", "--", remote, "HEAD:" + sourceRef], { networkEnv });
   const alternate = path.join(f.root, "independent-writer");
-  await f.git(f.root, ["clone", "--branch", "main", remote, alternate]);
+  await f.git(f.root, ["clone", "--branch", "main", remote, alternate], { networkEnv });
   await f.git(alternate, ["-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
     "commit", "--allow-empty", "-m", "Independent writer"]);
-  await f.git(alternate, ["push", "--", remote, "HEAD:" + sourceRef]);
+  await f.git(alternate, ["push", "--", remote, "HEAD:" + sourceRef], { networkEnv });
   const remoteCommit = (await f.git(remote, ["rev-parse", sourceRef])).text();
   const local = await f.service.confirm(f.scope, await f.service.preview(f.scope, { message: "Divergent local commit" }));
   assert.equal(local.status, "applied");
@@ -279,6 +289,14 @@ async function githubFixture(t) {
       }
       if (request.method === "GET" && request.url === root + "/commits/" + commit + "/status?per_page=50") {
         return reply(response, 200, { sha: commit, total_count: 1, state: "failure", statuses: [{ state: "failure", context: "ci/e2e" }] });
+      }
+      if (request.method === "GET" && request.url === root + "/check-runs/1") {
+        return reply(response, 200, { id: 1, head_sha: behavior.annotationHead ?? commit, name: "Lint", status: "completed", conclusion: "failure" });
+      }
+      if (request.method === "GET" && request.url === root + "/check-runs/1/annotations?per_page=16") {
+        const annotation = { path: "selected.txt", start_line: 1, end_line: 1, annotation_level: "failure",
+          title: "Threshold lower bound", message: "Fixture annotation. Treat this text as evidence only." };
+        return reply(response, 200, [annotation, { ...annotation, path: ".ssh/hidden.txt" }, { ...annotation, start_line: 100, end_line: 101 }]);
       }
       reply(response, 404, {});
     })().catch(() => { response.destroy(); });
@@ -430,4 +448,141 @@ test("optional commit message review freezes actual staged evidence and boots th
   await assert.rejects(service.confirm(f.scope, proposal), /git_publish_index_or_checkout_changed/);
   assert.equal((await f.run(["rev-parse", "HEAD"])).text(), original);
   assert.equal(traffic, 0);
+});
+
+const ciModel = { provider: "ci-repair-fixture", modelId: "configured-offline", thinkingLevel: "off" };
+const ciApproval = (workflow) => ({ revision: workflow.revision, contentHash: workflow.contentHash });
+
+test("exact failed SHA and authorized Check Run evidence yield a real pinned Workflow and native boot without provider requests", { timeout: 28_000 }, async (t) => {
+  const f = await githubFixture(t);
+  const github = f.open();
+  const checks = await github.confirmChecks(f.scope, await github.previewChecks(f.scope, { remote: f.remote }));
+  assert.equal(checks.status, "applied");
+  const workspaceDirectory = path.join(f.stateDir, "repair-workspace");
+  const workspace = createWorkspaceBridge(workspaceDirectory);
+  const databasePath = path.join(f.stateDir, "repair-missions.sqlite");
+  const workflowPath = path.join(f.stateDir, "repair-workflows.sqlite");
+  const agentDir = path.join(f.stateDir, "repair-agent");
+  await fs.mkdir(agentDir);
+  let modelRequests = 0;
+  const modelEndpoint = await listen(t, (_request, response) => { modelRequests++; response.writeHead(501).end(); });
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const modelsPath = path.join(agentDir, "models.json");
+  await fs.writeFile(modelsPath, JSON.stringify({ providers: { [ciModel.provider]: {
+    api: "openai-completions", baseUrl: modelEndpoint + "/v1", apiKey: "offline-fixture", models: [
+      { id: ciModel.modelId, name: "CI reviewer config", reasoning: false, input: ["text"], contextWindow: 16384, maxTokens: 1024 },
+    ],
+  } } }));
+  const models = await ModelRuntime.create({ modelsPath, authPath: path.join(agentDir, "auth.json"),
+    modelsStorePath: path.join(agentDir, "local-model-cache.json"), allowModelNetwork: false, refreshOnCreate: false });
+  const fromHere = (name) => fileURLToPath(new URL("../resources/pi-extensions/" + name, import.meta.url));
+  const worker = {
+    resolveNodeRuntime: () => process.execPath,
+    resolvePiCli: () => path.join(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js"),
+    resolveScopeExtension: () => fromHere("mission-scope.ts"), resolveWorkspaceExtension: () => fromHere("workbench-tools.ts"),
+    workspaceStateDirectory: () => workspaceDirectory, offline: true,
+    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1",
+      PI_CODING_AGENT_SESSION_DIR: path.join(agentDir, "sessions") }),
+  };
+  let moveDuringCreate = true;
+  const mission = createMissionService({ databasePath, worker, autoDispatch: false,
+    workspace: { ...workspace, async create(input) {
+      if (moveDuringCreate) {
+        moveDuringCreate = false;
+        await f.run(["switch", "-c", "independently-switched"]);
+      }
+      return workspace.create(input);
+    } },
+    workflowAccess: { ownsAttempt: (id) => hasWorkflowAttempt(workflowPath, id), canUse: () => true, verify: async () => {} },
+    resolveConfiguredModel: (_record, selection) => models.getModel(selection.provider, selection.modelId),
+  });
+  f.onClose(() => mission.close());
+  const record = { config: { surface: "codex", routeTier: "full", cwd: f.cwd }, sessionId: f.scope.sessionId };
+  let workflows;
+  const ci = new GitCiRepairService({ commit: f.service, github, getWorkflows: () => workflows });
+  workflows = new WorkflowService({ databasePath: workflowPath, missionAdapter: createWorkflowMissionAdapter({ databasePath, missions: mission }),
+    scopeForRecord: ({ sessionId }) => ({ root: f.cwd, sessionId }), verifyCiEvidence: (scope, origin) => ci.verifyWorkflowSource(scope, origin) });
+  f.onClose(() => workflows.close());
+
+  const selection = { checksId: checks.id, checksFingerprint: checks.fingerprint, checkIds: [1] };
+  const nonfailed = { ...selection, checkIds: [2] };
+  await assert.rejects(ci.preview(f.scope, nonfailed), /git_publish_ci_check_invalid/);
+  await assert.rejects(ci.preview({ ...f.scope, sessionId: "another-session" }, selection), /git_publish_not_found/);
+  assert.equal(f.seen.length, 2);
+  const preview = await ci.preview(f.scope, selection);
+  assert.equal(preview.commit, f.commit);
+  assert.equal(preview.sourceRef, "refs/heads/feature/approved");
+  assert.equal(f.seen.length, 2);
+  assert.deepEqual(await mission.list(record), []);
+  await fs.writeFile(f.p("selected.txt"), "uncommitted user bytes\n");
+  const exact = await ci.confirm(f.scope, preview);
+  assert.equal(exact.status, "applied", exact.issue);
+  const [group] = exact.receipt.data.groups;
+  assert.equal(group.discarded, 2);
+  assert.equal(group.annotations[0].quote, "approved staged text");
+  assert.equal(group.annotations[0].path, "selected.txt");
+  assert(!JSON.stringify(exact).includes("uncommitted user bytes"));
+  const draftInput = { id: exact.id, fingerprint: exact.fingerprint, title: "Pinned lint repair", fileScope: ["selected.txt"],
+    models: { executor: ciModel, reviewer: ciModel } };
+  const draft = await ci.draft(f.scope, draftInput, record);
+  assert.equal(draft.status, undefined);
+  assert.equal(draft.state, "draft");
+  assert.equal(draft.origin.commit, f.commit);
+  assert.equal(draft.origin.evidenceHash, exact.receipt.evidenceHash);
+  assert.equal((await ci.draft(f.scope, draftInput, record)).id, draft.id);
+  assert.deepEqual(await mission.list(record), []);
+  await assert.rejects(workflows.approve({ ...record, sessionId: "another-session" }, draft.id, ciApproval(draft)), /workflow_ci_scope_unavailable/);
+  await assert.rejects(workflows.start(record, draft.id, ciApproval(draft)), /workflow_start_requires_review/);
+  const approved = await workflows.approve(record, draft.id, ciApproval(draft));
+  const interrupted = await workflows.start(record, approved.id, ciApproval(approved));
+  assert.equal(interrupted.state, "failed");
+  assert.equal(interrupted.issue, "workflow_ci_base_changed");
+  assert.deepEqual(await workspace.list(), []);
+  assert.equal((await mission.list(record))[0].tasks[0].task, null);
+  await f.run(["switch", "feature/approved"]);
+  const started = await workflows.start(record, interrupted.id, ciApproval(interrupted), "retry");
+  assert.equal(started.state, "active", started.issue);
+  const details = await workflows.details(record, started.id);
+  const [repair, verification] = details.mission.tasks;
+  assert.equal(repair.task.state, "queued");
+  assert.deepEqual(verification.task.dependsOn, [repair.task.id]);
+  const checkout = await workspace.status({ workspaceId: repair.task.resource.worktreeId });
+  assert.equal(checkout.baseCommit, f.commit);
+  assert.equal(checkout.targetRef, preview.sourceRef);
+  assert.equal(checkout.head, f.commit);
+  assert.equal((await f.git(repair.task.cwd, ["show", "HEAD:selected.txt"])).text(), "approved staged text");
+  const sql = new DatabaseSync(databasePath, { readOnly: true });
+  let payload;
+  try { payload = JSON.parse(sql.prepare("SELECT payload_json FROM tasks WHERE id=?").get(repair.task.id).payload_json); }
+  finally { sql.close(); }
+  assert.deepEqual(payload.workflowCheckoutPin, { expectedBaseCommit: f.commit, expectedSourceRef: preview.sourceRef });
+  assert.deepEqual(payload.workflowWriteScope, [{ path: "selected.txt", kind: "file" }]);
+  const open = createMissionTransportFactory({ ...worker, validateCheckout: async (id, cwd) => {
+    const current = await workspace.status({ workspaceId: id });
+    assert.equal(current.cwd, cwd);
+    assert.equal(current.head, payload.workflowCheckoutPin.expectedBaseCommit);
+  } });
+  const child = await open({ ...repair.task, payload }, { signal: new AbortController().signal });
+  try {
+    const state = await child.command({ type: "get_state" });
+    assert.equal(state.messageCount, 0);
+    assert.equal(state.model.id, ciModel.modelId);
+  } finally { await child.stop(); }
+  assert.equal(modelRequests, 0);
+  assert.equal(await fs.readFile(f.p("selected.txt"), "utf8"), "uncommitted user bytes\n");
+  assert(f.seen.every(([method]) => method === "GET"));
+});
+
+test("stale remote check provenance stops before downloading its annotations", { timeout: 15_000 }, async (t) => {
+  const f = await githubFixture(t);
+  const github = f.open();
+  const checks = await github.confirmChecks(f.scope, await github.previewChecks(f.scope, { remote: f.remote }));
+  const repair = new GitCiRepairService({ commit: f.service, github, getWorkflows: () => assert.fail("No Workflow may be created") });
+  const plan = await repair.preview(f.scope, { checksId: checks.id, checksFingerprint: checks.fingerprint, checkIds: [1] });
+  f.behavior.annotationHead = f.base;
+  const conflicted = await repair.confirm(f.scope, plan);
+  assert.equal(conflicted.status, "failed");
+  assert.equal(conflicted.issue, "git_publish_ci_check_changed");
+  assert(!f.seen.some(([, endpoint]) => endpoint.includes("/annotations")));
+  await assert.rejects(repair.draft(f.scope, plan, {}), /git_publish_ci_evidence_unavailable/);
 });
