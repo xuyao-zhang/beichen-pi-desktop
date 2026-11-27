@@ -1,0 +1,526 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Win32.SafeHandles;
+
+internal static class Program
+{
+    private static readonly Regex Id = new Regex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+    private static readonly Regex WorkspaceName = new Regex("^sandbox-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+    private const int MissingProfile = unchecked((int)0x80070002);
+    private const string ProfilePrefix = "Beichen.Workbench.Sandbox.";
+
+    private sealed class RunControl
+    {
+        private readonly object gate = new object();
+        private IntPtr job;
+        private bool cancelled, finished;
+
+        internal void WatchInput()
+        {
+            while (true)
+            {
+                string request = Console.ReadLine();
+                if (request != null && request != "cancel") continue;
+                Cancel();
+                return;
+            }
+        }
+
+        internal void WatchOwner(IntPtr owner)
+        {
+            for (;;)
+            {
+                if (Win32.WaitForSingleObject(owner, 50) != Win32.WaitTimeout)
+                {
+                    Cancel();
+                    return;
+                }
+                lock (gate) if (finished) return;
+            }
+        }
+
+        private void Cancel()
+        {
+            lock (gate)
+            {
+                if (finished) return;
+                cancelled = true;
+                if (job != IntPtr.Zero) Win32.TerminateJobObject(job, Win32.CancelExitCode);
+            }
+        }
+
+        internal bool Attach(IntPtr handle)
+        {
+            lock (gate)
+            {
+                job = handle;
+                return cancelled;
+            }
+        }
+
+        internal bool Finish()
+        {
+            lock (gate)
+            {
+                finished = true;
+                job = IntPtr.Zero;
+                return cancelled;
+            }
+        }
+    }
+
+    private sealed class Pipes : IDisposable
+    {
+        internal SafeFileHandle InputRead, InputWrite, OutputRead, OutputWrite, ErrorRead, ErrorWrite;
+
+        internal Pipes()
+        {
+            var attributes = new Win32.SecurityAttributes
+            {
+                Length = Marshal.SizeOf(typeof(Win32.SecurityAttributes)),
+                Inherit = true,
+            };
+            try
+            {
+                Win32.Check(Win32.CreatePipe(out InputRead, out InputWrite, ref attributes, 0), "Create stdin pipe");
+                Win32.Check(Win32.CreatePipe(out OutputRead, out OutputWrite, ref attributes, 0), "Create stdout pipe");
+                Win32.Check(Win32.CreatePipe(out ErrorRead, out ErrorWrite, ref attributes, 0), "Create stderr pipe");
+                foreach (var parent in new[] { InputWrite, OutputRead, ErrorRead })
+                    Win32.Check(Win32.SetHandleInformation(parent, Win32.HandleInherit, 0), "Secure parent pipe");
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        internal IntPtr[] ChildHandles()
+        {
+            return new[] { InputRead.DangerousGetHandle(), OutputWrite.DangerousGetHandle(), ErrorWrite.DangerousGetHandle() };
+        }
+
+        internal void CloseChildEnds()
+        {
+            InputRead.Dispose();
+            InputWrite.Dispose(); // The restricted command sees EOF on stdin.
+            OutputWrite.Dispose();
+            ErrorWrite.Dispose();
+        }
+
+        public void Dispose()
+        {
+            foreach (var handle in new[] { InputRead, InputWrite, OutputRead, OutputWrite, ErrorRead, ErrorWrite })
+                if (handle != null) handle.Dispose();
+        }
+    }
+
+    private static string Quote(string arg)
+    {
+        if (arg.Length > 0 && arg.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0) return arg;
+        var result = new StringBuilder("\"");
+        int slashes = 0;
+        foreach (char character in arg)
+        {
+            if (character == '\\')
+            {
+                slashes++;
+                continue;
+            }
+            result.Append('\\', character == '"' ? (slashes * 2) + 1 : slashes);
+            result.Append(character);
+            slashes = 0;
+        }
+        result.Append('\\', slashes * 2);
+        result.Append('"');
+        return result.ToString();
+    }
+
+    private static string ValidDirectory(string input, string leaf)
+    {
+        if (!Path.IsPathRooted(input)) throw new ArgumentException("Sandbox location must be absolute");
+        var directory = new DirectoryInfo(input);
+        if (!directory.Exists || directory.Name != leaf) throw new ArgumentException("Invalid sandbox location");
+        for (DirectoryInfo part = directory; part != null; part = part.Parent)
+            if ((part.Attributes & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Sandbox location contains a reparse point");
+        return directory.FullName;
+    }
+
+    private static bool Inside(string root, string candidate)
+    {
+        return candidate.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string OwnedParent(string workspace, string temporary)
+    {
+        var parent = new DirectoryInfo(Path.GetDirectoryName(workspace));
+        if (!WorkspaceName.IsMatch(parent.Name) ||
+            !String.Equals(parent.FullName, Path.GetDirectoryName(temporary), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Sandbox directories must share an owned work area");
+        return parent.FullName;
+    }
+
+    private static string ValidExecutable(string input, string workspace, string windows)
+    {
+        if (!Path.IsPathRooted(input) || input.StartsWith("\\\\") || input.IndexOf(':', 2) >= 0)
+            throw new ArgumentException("A local executable path is required");
+        string file = Path.GetFullPath(input);
+        string system = Path.Combine(windows, "System32");
+        if (!Inside(system, file) && !Inside(workspace, file))
+            throw new ArgumentException("Executable must be an OS binary or be in the disposable workspace");
+        if (!File.Exists(file) || Path.GetExtension(file).ToLowerInvariant() != ".exe" ||
+            (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
+            throw new ArgumentException("Sandbox executable is unavailable");
+        string boundary = Inside(workspace, file) ? workspace : system;
+        for (var parent = new FileInfo(file).Directory; parent != null && Inside(boundary, parent.FullName); parent = parent.Parent)
+            if ((parent.Attributes & FileAttributes.ReparsePoint) != 0) throw new ArgumentException("Sandbox executable has a reparse parent");
+        return file;
+    }
+
+    private static IntPtr EnvironmentBlock(string windows, string workspace, string temporary)
+    {
+        string system = Path.Combine(windows, "System32");
+        var values = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            {"APPDATA", temporary},
+            {"BEICHEN_SANDBOX_TEMP", temporary},
+            {"BEICHEN_SANDBOX_WORKSPACE", workspace},
+            {"ComSpec", Path.Combine(system, "cmd.exe")},
+            {"LOCALAPPDATA", temporary},
+            {"Path", system + ";" + windows},
+            {"SystemDrive", Path.GetPathRoot(windows).TrimEnd('\\')},
+            {"SystemRoot", windows},
+            {"TEMP", temporary},
+            {"TMP", temporary},
+            {"USERPROFILE", temporary},
+            {"WinDir", windows},
+        };
+        return Marshal.StringToHGlobalUni(String.Join("\0", values.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0");
+    }
+
+    private static void SetLowIntegrity(string location)
+    {
+        IntPtr descriptor;
+        uint size;
+        Win32.Check(Win32.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            "S:(ML;OICI;NW;;;LW)", 1, out descriptor, out size), "Build low-integrity label");
+        try
+        {
+            bool present, defaulted;
+            IntPtr sacl;
+            Win32.Check(Win32.GetSecurityDescriptorSacl(descriptor, out present, out sacl, out defaulted),
+                "Read low-integrity label");
+            uint result = Win32.SetNamedSecurityInfo(location, 1, 0x10,
+                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, sacl);
+            if (result != 0) throw new Win32Exception((int)result, "Label disposable sandbox directory");
+        }
+        finally
+        {
+            Win32.LocalFree(descriptor);
+        }
+    }
+
+    private static void SetAccess(string location, SecurityIdentifier sid, bool grant)
+    {
+        var security = Directory.GetAccessControl(location, AccessControlSections.Access);
+        var rule = new FileSystemAccessRule(sid, FileSystemRights.Modify,
+            InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit,
+            PropagationFlags.None, AccessControlType.Allow);
+        if (grant) security.AddAccessRule(rule);
+        else security.RemoveAccessRuleSpecific(rule);
+        Directory.SetAccessControl(location, security);
+    }
+
+    private static void VerifyToken(IntPtr process, IntPtr expectedSid)
+    {
+        IntPtr token;
+        Win32.Check(Win32.OpenProcessToken(process, Win32.TokenQuery, out token), "Open restricted child token");
+        IntPtr info = IntPtr.Zero;
+        try
+        {
+            int size;
+            info = Marshal.AllocHGlobal(4);
+            Win32.Check(Win32.GetTokenInformation(token, Win32.TokenIsAppContainer, info, 4, out size), "Query AppContainer token");
+            if (Marshal.ReadInt32(info) != 1) throw new InvalidOperationException("Child did not receive an AppContainer token");
+            Marshal.FreeHGlobal(info);
+            info = IntPtr.Zero;
+            Win32.GetTokenInformation(token, Win32.TokenAppContainerSid, IntPtr.Zero, 0, out size);
+            if (size < IntPtr.Size) throw new InvalidOperationException("Child has no AppContainer SID");
+            info = Marshal.AllocHGlobal(size);
+            Win32.Check(Win32.GetTokenInformation(token, Win32.TokenAppContainerSid, info, size, out size), "Query AppContainer SID");
+            IntPtr actualSid = Marshal.ReadIntPtr(info);
+            if (actualSid == IntPtr.Zero || !Win32.EqualSid(actualSid, expectedSid))
+                throw new InvalidOperationException("Child received an unexpected AppContainer SID");
+            Marshal.FreeHGlobal(info);
+            info = IntPtr.Zero;
+            Win32.GetTokenInformation(token, Win32.TokenCapabilities, IntPtr.Zero, 0, out size);
+            if (size < 4) throw new InvalidOperationException("Child capability data is unavailable");
+            info = Marshal.AllocHGlobal(size);
+            Win32.Check(Win32.GetTokenInformation(token, Win32.TokenCapabilities, info, size, out size),
+                "Query effective AppContainer capabilities");
+            if (Marshal.ReadInt32(info) != 0) throw new InvalidOperationException("Child received unexpected capabilities");
+        }
+        finally
+        {
+            if (info != IntPtr.Zero) Marshal.FreeHGlobal(info);
+            Win32.CloseHandle(token);
+        }
+    }
+
+    private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string temporary,
+        string windows, IntPtr sid, Pipes pipes)
+    {
+        IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
+        bool initialized = false;
+        try
+        {
+            IntPtr size = IntPtr.Zero;
+            Win32.InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
+            attributes = Marshal.AllocHGlobal(size);
+            Win32.Check(Win32.InitializeProcThreadAttributeList(attributes, 2, 0, ref size), "Initialize process attributes");
+            initialized = true;
+            int capSize = Marshal.SizeOf(typeof(Win32.SecurityCapabilities));
+            cap = Marshal.AllocHGlobal(capSize);
+            Marshal.StructureToPtr(new Win32.SecurityCapabilities { AppContainerSid = sid }, cap, false);
+            Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.SecurityCapabilitiesAttribute,
+                cap, new IntPtr(capSize), IntPtr.Zero, IntPtr.Zero), "Set AppContainer without capabilities");
+
+            IntPtr[] childHandles = pipes.ChildHandles();
+            int handleSize = childHandles.Length * IntPtr.Size;
+            handles = Marshal.AllocHGlobal(handleSize);
+            Marshal.Copy(childHandles, 0, handles, childHandles.Length);
+            Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.HandleListAttribute,
+                handles, new IntPtr(handleSize), IntPtr.Zero, IntPtr.Zero), "Limit inherited handles to sandbox pipes");
+
+            var startup = new Win32.StartupInfoEx
+            {
+                Attributes = attributes,
+                Startup = new Win32.StartupInfo
+                {
+                    Size = Marshal.SizeOf(typeof(Win32.StartupInfoEx)),
+                    Flags = Win32.UseStandardHandles,
+                    Input = childHandles[0],
+                    Output = childHandles[1],
+                    Error = childHandles[2],
+                },
+            };
+            environment = EnvironmentBlock(windows, workspace, temporary);
+            Win32.ProcessInfo child;
+            string command = Quote(executable) + (args.Length == 0 ? "" : " " + String.Join(" ", args.Select(Quote)));
+            uint flags = Win32.CreateSuspended | Win32.ExtendedStartupInfoPresent | Win32.CreateUnicodeEnvironment | Win32.CreateNoWindow;
+            Win32.Check(Win32.CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero,
+                true, flags, environment, workspace, ref startup, out child), "Create restricted process");
+            return child;
+        }
+        finally
+        {
+            if (initialized) Win32.DeleteProcThreadAttributeList(attributes);
+            foreach (var allocation in new[] { attributes, cap, handles, environment })
+                if (allocation != IntPtr.Zero) Marshal.FreeHGlobal(allocation);
+        }
+    }
+
+    private static uint Execute(string executable, string[] args, string workspace, string temporary,
+        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result)
+    {
+        Win32.ProcessInfo child = new Win32.ProcessInfo();
+        IntPtr job = Win32.CreateJobObject(IntPtr.Zero, null);
+        Win32.Check(job != IntPtr.Zero, "Create sandbox job");
+        try
+        {
+            var limits = new Win32.ExtendedJobLimits
+            {
+                Basic = new Win32.BasicJobLimits { Flags = Win32.KillOnJobClose },
+            };
+            Win32.Check(Win32.SetInformationJobObject(job, Win32.JobExtendedLimitInformation,
+                ref limits, Marshal.SizeOf(typeof(Win32.ExtendedJobLimits))), "Set kill-on-close job");
+            using (var pipes = new Pipes())
+            {
+                child = Spawn(executable, args, workspace, temporary, windows, sid, pipes);
+                Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
+                VerifyToken(child.Process, sid);
+                result["appContainer"] = true;
+                result["jobAssigned"] = true;
+                result["capabilityCount"] = 0;
+                result["childPid"] = child.Pid;
+                pipes.CloseChildEnds();
+
+                using (var stdout = new FileStream(pipes.OutputRead, FileAccess.Read))
+                using (var stderr = new FileStream(pipes.ErrorRead, FileAccess.Read))
+                {
+                    Task readOut = stdout.CopyToAsync(Console.OpenStandardOutput());
+                    Task readErr = stderr.CopyToAsync(Console.OpenStandardError());
+                    if (control.Attach(job))
+                        Win32.Check(Win32.TerminateJobObject(job, Win32.CancelExitCode), "Cancel before resuming child");
+                    else
+                        Win32.Check(Win32.ResumeThread(child.Thread) != UInt32.MaxValue, "Resume restricted child");
+                    Win32.Check(Win32.WaitForSingleObject(child.Process, UInt32.MaxValue) == 0, "Wait for restricted child");
+                    uint status;
+                    Win32.Check(Win32.GetExitCodeProcess(child.Process, out status), "Read restricted child exit code");
+                    result["cancelled"] = control.Finish();
+                    // Descendants can outlive the direct child and hold stdout open.
+                    Win32.CloseHandle(job);
+                    job = IntPtr.Zero;
+                    Task.WaitAll(readOut, readErr);
+                    return status;
+                }
+            }
+        }
+        finally
+        {
+            result["cancelled"] = control.Finish();
+            if (job != IntPtr.Zero) Win32.CloseHandle(job);
+            if (child.Process != IntPtr.Zero)
+            {
+                Win32.TerminateProcess(child.Process, Win32.CancelExitCode);
+                Win32.WaitForSingleObject(child.Process, 10000);
+                Win32.CloseHandle(child.Process);
+            }
+            if (child.Thread != IntPtr.Zero) Win32.CloseHandle(child.Thread);
+        }
+    }
+
+    private static int Cleanup(string runId)
+    {
+        int status = Win32.DeleteAppContainerProfile(ProfilePrefix + runId);
+        return status == MissingProfile ? 0 : status;
+    }
+
+    private static int Recover(string runId, string[] args)
+    {
+        try
+        {
+            if (args.Length == 4)
+            {
+                string workspace = ValidDirectory(args[2], "workspace");
+                string temporary = ValidDirectory(args[3], "temporary");
+                OwnedParent(workspace, temporary);
+                IntPtr sid;
+                Marshal.ThrowExceptionForHR(Win32.DeriveAppContainerSidFromAppContainerName(ProfilePrefix + runId, out sid));
+                try
+                {
+                    var identifier = new SecurityIdentifier(sid);
+                    SetAccess(workspace, identifier, false);
+                    SetAccess(temporary, identifier, false);
+                }
+                finally
+                {
+                    Win32.FreeSid(sid);
+                }
+            }
+            int status = Cleanup(runId);
+            if (status != 0) Console.Error.WriteLine("AppContainer cleanup HRESULT=" + status);
+            return status == 0 ? 0 : 1;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.GetBaseException().Message);
+            return 1;
+        }
+    }
+
+    public static int Main(string[] args)
+    {
+        if ((args.Length == 2 || args.Length == 4) && args[0] == "cleanup" && Id.IsMatch(args[1]))
+            return Recover(args[1], args);
+        uint ownerPid;
+        if (args.Length < 7 || args[0] != "run" || !Id.IsMatch(args[1]) ||
+            !UInt32.TryParse(args[2], out ownerPid) || ownerPid == 0) return 2;
+        string runId = args[1];
+        string workspace, temporary, pathToReport, executable;
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        try
+        {
+            workspace = ValidDirectory(args[3], "workspace");
+            temporary = ValidDirectory(args[4], "temporary");
+            pathToReport = Path.Combine(OwnedParent(workspace, temporary), "report-" + runId + ".json");
+            if (!String.Equals(pathToReport, Path.GetFullPath(args[5]), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Invalid sandbox report location");
+            executable = ValidExecutable(args[6], workspace, windows);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 2;
+        }
+
+        var control = new RunControl();
+        Task.Run((Action)control.WatchInput);
+        var outcome = new Dictionary<string, object> { {"appContainer", false}, {"jobAssigned", false}, {"cancelled", false} };
+        IntPtr sid = IntPtr.Zero;
+        IntPtr owner = IntPtr.Zero;
+        Task ownerMonitor = null;
+        bool registered = false;
+        var granted = new List<string>();
+        try
+        {
+            owner = Win32.OpenProcess(Win32.Synchronize, false, ownerPid);
+            Win32.Check(owner != IntPtr.Zero, "Open application lifetime handle");
+            if (Win32.WaitForSingleObject(owner, 0) != Win32.WaitTimeout) throw new InvalidOperationException("The application process has exited");
+            ownerMonitor = Task.Run(() => control.WatchOwner(owner));
+            string profile = ProfilePrefix + runId;
+            Marshal.ThrowExceptionForHR(Win32.CreateAppContainerProfile(profile, "Beichen disposable sandbox",
+                "Local restricted task lifetime", IntPtr.Zero, 0, out sid));
+            registered = true;
+            var identifier = new SecurityIdentifier(sid);
+            foreach (string directory in new[] { workspace, temporary })
+            {
+                SetAccess(directory, identifier, true);
+                granted.Add(directory);
+                SetLowIntegrity(directory);
+            }
+            outcome["exitCode"] = Execute(executable, args.Skip(7).ToArray(), workspace, temporary, windows, sid, control, outcome);
+        }
+        catch (Exception error)
+        {
+            outcome["error"] = error.GetBaseException().Message;
+        }
+        finally
+        {
+            control.Finish();
+            if (ownerMonitor != null) ownerMonitor.Wait();
+            if (owner != IntPtr.Zero) Win32.CloseHandle(owner);
+            bool aclCleanup = true;
+            foreach (string directory in granted)
+            {
+                try { SetAccess(directory, new SecurityIdentifier(sid), false); }
+                catch (Exception error)
+                {
+                    aclCleanup = false;
+                    outcome["error"] = "Remove AppContainer directory grant: " + error.GetBaseException().Message;
+                }
+            }
+            if (sid != IntPtr.Zero) Win32.FreeSid(sid);
+            int profileCleanup = registered ? Cleanup(runId) : 0;
+            outcome["profileCleanup"] = profileCleanup;
+            outcome["aclCleanup"] = aclCleanup;
+            if (profileCleanup != 0) outcome["error"] = "DeleteAppContainerProfile HRESULT=" + profileCleanup;
+        }
+
+        try
+        {
+            using (var report = new FileStream(pathToReport, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                var data = new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(outcome));
+                report.Write(data, 0, data.Length);
+                report.Flush(true);
+            }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
+        return outcome.ContainsKey("error") ? 1 : 0;
+    }
+}

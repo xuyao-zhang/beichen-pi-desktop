@@ -1,0 +1,186 @@
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+internal static class Win32
+{
+    internal const uint CreateSuspended = 0x00000004;
+    internal const uint CreateUnicodeEnvironment = 0x00000400;
+    internal const uint ExtendedStartupInfoPresent = 0x00080000;
+    internal const uint CreateNoWindow = 0x08000000;
+    internal const int UseStandardHandles = 0x00000100;
+    internal const uint HandleInherit = 1;
+    internal const uint KillOnJobClose = 0x00002000;
+    internal const int JobExtendedLimitInformation = 9;
+    internal const int TokenQuery = 8;
+    internal const int TokenIsAppContainer = 29;
+    internal const int TokenCapabilities = 30;
+    internal const int TokenAppContainerSid = 31;
+    internal const uint CancelExitCode = 1223;
+    internal const uint Synchronize = 0x00100000;
+    internal const uint WaitTimeout = 258;
+    internal static readonly IntPtr HandleListAttribute = new IntPtr(0x00020002);
+    internal static readonly IntPtr SecurityCapabilitiesAttribute = new IntPtr(0x00020009);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SecurityCapabilities
+    {
+        internal IntPtr AppContainerSid, Capabilities;
+        internal uint CapabilityCount, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SecurityAttributes
+    {
+        internal int Length;
+        internal IntPtr Descriptor;
+        [MarshalAs(UnmanagedType.Bool)] internal bool Inherit;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct StartupInfo
+    {
+        internal int Size;
+        internal IntPtr Reserved, Desktop, Title;
+        internal int X, Y, XSize, YSize, Columns, Rows, Fill, Flags;
+        internal short Show, ReservedCount;
+        internal IntPtr ReservedData, Input, Output, Error;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct StartupInfoEx
+    {
+        internal StartupInfo Startup;
+        internal IntPtr Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ProcessInfo
+    {
+        internal IntPtr Process, Thread;
+        internal uint Pid, Tid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct BasicJobLimits
+    {
+        internal long ProcessTime, JobTime;
+        internal uint Flags;
+        internal UIntPtr MinimumWorkingSet, MaximumWorkingSet;
+        internal uint ActiveProcesses;
+        internal UIntPtr Affinity;
+        internal uint PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct IoCounters
+    {
+        internal ulong ReadOperations, WriteOperations, OtherOperations;
+        internal ulong ReadBytes, WriteBytes, OtherBytes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ExtendedJobLimits
+    {
+        internal BasicJobLimits Basic;
+        internal IoCounters Io;
+        internal UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+    }
+
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    internal static extern int CreateAppContainerProfile(string name, string displayName, string description,
+        IntPtr capabilities, uint capabilityCount, out IntPtr sid);
+
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    internal static extern int DeleteAppContainerProfile(string name);
+
+    [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+    internal static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
+
+    [DllImport("advapi32.dll")]
+    internal static extern IntPtr FreeSid(IntPtr sid);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool InitializeProcThreadAttributeList(IntPtr list, int attributeCount, int flags, ref IntPtr size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value,
+        IntPtr size, IntPtr previous, IntPtr returnedSize);
+
+    [DllImport("kernel32.dll")]
+    internal static extern void DeleteProcThreadAttributeList(IntPtr list);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool CreateProcessW(string executable, StringBuilder commandLine, IntPtr processSecurity,
+        IntPtr threadSecurity, bool inheritHandles, uint flags, IntPtr environment, string cwd,
+        ref StartupInfoEx startup, out ProcessInfo process);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr buffer, int size, out int length);
+
+    [DllImport("advapi32.dll")]
+    internal static extern bool EqualSid(IntPtr first, IntPtr second);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref ExtendedJobLimits info, int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool CreatePipe(out SafeFileHandle read, out SafeFileHandle write,
+        ref SecurityAttributes attributes, int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool SetHandleInformation(SafeFileHandle handle, uint mask, uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern uint ResumeThread(IntPtr thread);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern IntPtr OpenProcess(uint access, bool inherit, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+
+    [DllImport("kernel32.dll")]
+    internal static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string text, uint revision,
+        out IntPtr descriptor, out uint size);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool GetSecurityDescriptorSacl(IntPtr descriptor, out bool present, out IntPtr sacl, out bool defaulted);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    internal static extern uint SetNamedSecurityInfo(string name, int kind, int information,
+        IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+
+    [DllImport("kernel32.dll")]
+    internal static extern IntPtr LocalFree(IntPtr memory);
+
+    internal static void Check(bool result, string operation)
+    {
+        if (result) return;
+        int code = Marshal.GetLastWin32Error();
+        throw new Win32Exception(code, operation + " failed (Windows " + code + ")");
+    }
+}
