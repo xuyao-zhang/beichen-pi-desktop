@@ -422,7 +422,15 @@ test("pausing preserves a truly started child even before the automation receipt
   await f.service.pulse();
   assert.equal(f.service.store.receipt(receipt.id).state, "running");
   assert.equal(f.scheduler.list(receipt.id)[0].state, "running");
-  assert.equal(await fs.readFile(path.join(started.cwd, "status.txt"), "utf8"), "started child\n");
+  const childStatus = await until(async () => {
+    try {
+      return await fs.readFile(path.join(started.cwd, "status.txt"), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    }
+  });
+  assert.equal(childStatus, "started child\n");
   f.service.cancel(f.project, { receiptId: receipt.id });
   await f.service.pulse();
   await until(() => f.scheduler.list(receipt.id).find((task) => task.state === "cancelled"));
