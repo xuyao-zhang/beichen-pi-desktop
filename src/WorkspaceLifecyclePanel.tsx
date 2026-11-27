@@ -160,6 +160,8 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
   const scopeKey = JSON.stringify([projectKey, selected]);
   const currentScope = useRef(scopeKey);
   currentScope.current = scopeKey;
+  const currentProject = useRef(projectKey);
+  currentProject.current = projectKey;
   const apiRef = useRef(api);
   apiRef.current = api;
   const [data, setData] = useState<{
@@ -179,7 +181,7 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
   const requestCounter = useRef(0);
   const operating = useRef(false);
   const active = data?.scope === scopeKey ? data : null;
-  const confirm = confirmation?.scope === scopeKey ? confirmation : null;
+  const confirm = confirmation && confirmation.scope === (confirmation.kind === "create" ? projectKey : scopeKey) ? confirmation : null;
   const preview = active?.preview ?? null;
   const integrations = active?.integrations ?? [];
   const integration = integrations.find(({ mergeId }) => mergeId === integrationChoice) ??
@@ -209,13 +211,13 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
   }, [scopeKey, selected]);
 
   useEffect(() => {
-    setConfirm(null);
+    setConfirm((current) => current?.kind === "create" && current.scope === projectKey ? current : null);
     setRecovery("");
     setError("");
     setLoading(false);
     void refresh();
     return () => { requestCounter.current++; };
-  }, [refresh]);
+  }, [projectKey, refresh]);
 
   const perform = async (operation: () => Promise<void>, changed = false) => {
     if (busy || operating.current) return;
@@ -238,16 +240,17 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
   };
 
   const showSnapshot = (kind: "create" | "preview" | "return") => void perform(async () => {
+    const current = () => kind === "create" ? currentProject.current === projectKey : currentScope.current === scopeKey;
     const plan = await api.snapshotPreview(kind === "preview" ? { workspaceId: selected } :
       kind === "return" ? { previewId: preview?.previewId } : undefined).catch((failure: unknown) => {
-        if (currentScope.current === scopeKey) setError(failure instanceof Error ? failure.message : String(failure));
+        if (current()) setError(failure instanceof Error ? failure.message : String(failure));
         return null;
       });
-    if (currentScope.current !== scopeKey) return;
+    if (!current()) return;
     setTitle("");
     setFiles([]);
     setInclude(kind === "preview" && Boolean(plan?.stagedPaths.length || plan?.unstagedPaths.length));
-    setConfirm({ scope: scopeKey, kind, plan });
+    setConfirm({ scope: kind === "create" ? projectKey : scopeKey, kind, plan });
   });
 
   const submit = (event: FormEvent) => {
@@ -258,7 +261,10 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
       if (confirm.kind === "create") {
         const created = await api.create({ ...(title.trim() ? { title: title.trim() } : {}),
           ...(snapshot ? { snapshot } : {}) });
-        if (currentScope.current === scopeKey) await onCreated?.(created);
+        if (currentProject.current === projectKey) {
+          setConfirm(null);
+          await onCreated?.(created);
+        }
       } else if (confirm.kind === "preview") {
         await api.previewBegin({ workspaceId: selected, ...(snapshot ? { snapshot } : {}) });
       } else if (confirm.kind === "return" && preview) {
