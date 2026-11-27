@@ -148,16 +148,17 @@ class SessionCatalog {
       if (query && !match) match = matchesEntry(entry, query);
     }
     if (!header) throw new Error("会话缺少有效的 Pi 会话头");
+    const explicitTitle = nativeTitle || (typeof header.name === "string" ? concise(header.name) : "");
     const session = {
       id: header.id,
       path: file,
       cwd: typeof header.cwd === "string" ? header.cwd : "",
-      title: nativeTitle || (typeof header.name === "string" && concise(header.name)) || firstUser || path.basename(file, ".jsonl"),
+      title: explicitTitle || firstUser || path.basename(file, ".jsonl"),
       createdAt: Number.isFinite(Date.parse(header.timestamp)) ? Date.parse(header.timestamp) : stat.birthtimeMs,
       updatedAt: stat.mtimeMs,
     };
     const parentPath = safeAbsolutePath(header.parentSession) ? path.resolve(header.parentSession) : undefined;
-    const data = { session, parentPath };
+    const data = { session, parentPath, explicitTitle };
     this.cache.set(file, { ...data, size: stat.size, mtime: stat.mtimeMs });
     return { ...data, match };
   }
@@ -202,8 +203,8 @@ class SessionCatalog {
     };
   }
 
-  async list(options = {}) {
-    const query = typeof options?.query === "string" ? options.query.trim().slice(0, 300).toLowerCase() : "";
+  async list(options = {}, { referenceTitles = false } = {}) {
+    const query = !referenceTitles && typeof options?.query === "string" ? options.query.trim().slice(0, 300).toLowerCase() : "";
     const roots = await this.canonicalRoots();
     const files = await this.files(roots);
     const inspected = [];
@@ -216,10 +217,12 @@ class SessionCatalog {
     const sessionIds = new Map(inspected.map((item) => [comparablePath(item.session.path), item.session.id]));
     const meta = this.store.sessions();
     return inspected
-      .map((item) => ({
-        match: item.match,
-        view: this.decorate(item.session, meta.get(item.session.id) ?? { pinned: false, archived: false }, item.parentPath, sessionIds.get(comparablePath(item.parentPath))),
-      }))
+      .map((item) => {
+        const metadata = meta.get(item.session.id) ?? { pinned: false, archived: false };
+        const view = this.decorate(item.session, metadata, item.parentPath, sessionIds.get(comparablePath(item.parentPath)));
+        if (referenceTitles) view.title = metadata.title || item.explicitTitle || item.session.id;
+        return { match: item.match, view };
+      })
       .filter(({ view, match }) => (options?.includeArchived || !view.archived)
         && (!query || match || view.title.toLowerCase().includes(query) || view.cwd.toLowerCase().includes(query)))
       .map(({ view }) => view)

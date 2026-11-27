@@ -187,9 +187,9 @@ test("selected references resolve against live indexed identities and carry only
   const verified = await index.resolveReferences(f.project, { targets: selected }, sessions);
   assert.deepEqual(verified, selected);
   const payload = withWorkspaceReferences("Inspect selected project sources", verified);
-  assert(!/never send source chat|private file|Alpha foreign/.test(payload));
+  assert(!/never send source chat|private file|Alpha notebook|Alpha foreign/.test(payload));
   assert.deepEqual(JSON.parse(payload.split("\n").at(-1)).find(({ kind }) => kind === "session"),
-    { kind: "session", title: "Alpha notebook", sessionId: "allowed" });
+    { kind: "session", sessionId: "allowed" });
   await assert.rejects(index.resolveReferences(f.project, { targets: [{ kind: "session", sessionId: "foreign" }] }, sessions), /index_reference_changed/);
   await assert.rejects(index.resolveReferences(f.project, { targets: [{ kind: "file", path: "../outside/private.ts" }] }), /index_reference_changed/);
   const symbol = hits.find(({ kind }) => kind === "symbol");
@@ -198,6 +198,9 @@ test("selected references resolve against live indexed identities and carry only
   await assert.rejects(index.resolveReferences(f.project, { targets: [hits.find(({ kind }) => kind === "branch")] }), /index_reference_changed/);
   await fs.unlink(path.join(f.project, "src", "source.ts"));
   await assert.rejects(index.resolveReferences(f.project, { targets: files }), /index_reference_changed/);
+  const refreshed = await index.refresh(f.project);
+  assert.equal(refreshed.root, f.project);
+  assert.equal(refreshed.stats.found, 0);
 });
 
 test("an in-flight index result cannot cross a Pi session switch in the same project", async (t) => {

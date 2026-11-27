@@ -77,7 +77,7 @@ import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecy
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
-import { workspaceIndexTitle, workspaceReferenceError } from "./workspaceIndexApi";
+import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
 import type { IndexHit } from "../electron/indexing/contracts";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
@@ -3004,7 +3004,7 @@ export default function App() {
         type: "prompt",
         message: message || "请查看附件",
         ...(selectedRefs.length ? { workspaceReferences: {
-          sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => target),
+          sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => workspaceReferenceTarget(target)),
         } } : {}),
         ...(outgoingAttachments.length
           ? {
@@ -3383,7 +3383,7 @@ export default function App() {
   const openIndexTarget = async (target: IndexHit, scope: string) => {
     if (!workspaceIndex || indexScopeRef.current !== scope) return;
     try {
-      const [current] = await workspaceIndex.resolveReferences({ targets: [target] });
+      const [current] = await workspaceIndex.resolveReferences({ targets: [workspaceReferenceTarget(target)] });
       if (!current || indexScopeRef.current !== scope) return;
       if (current.kind === "branch") {
         setIndexBranch({ scope, hit: current });

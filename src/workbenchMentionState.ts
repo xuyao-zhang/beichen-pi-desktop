@@ -87,6 +87,7 @@ export function reconcileReferences(
 }
 
 function tokenFor(target: IndexHit) {
+  if (target.kind === "session") return "@" + target.sessionId;
   const value = target.kind === "file" || target.kind === "directory" ? target.path : target.label;
   const safe = value.replace(/[\x00-\x1f\x7f]/g, " ").trim();
   return BARE_END.test(safe) || safe.includes("\\") ? "@" + JSON.stringify(safe) : "@" + safe;

@@ -3,6 +3,7 @@
 const { watch } = require("node:fs");
 const path = require("node:path");
 const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
+const { validSessionId } = require("../workbench/sessions.cjs");
 const { inventory, findRepository, branches, indexPath, pathKey, canonicalRoot, inspectPath, readIndexText } = require("./inventory.cjs");
 const { declarations, languageFor, CONFIG_FILES, MAX_SOURCE_BYTES, MAX_SEMANTIC_FILES, MAX_SEMANTIC_BYTES, languageService, positions } = require("./typescript.cjs");
 const { verifyRipgrep, searchText } = require("./search-text.cjs");
@@ -36,7 +37,7 @@ function sessionCandidates(items, root) {
   if (!Array.isArray(items)) return [];
   return items.slice(0, 300).flatMap((item) => {
     const cwd = item?.cwd ?? item?.projectRoot;
-    if (!pathsEqual(cwd, root) || typeof item.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(item.id) ||
+    if (!pathsEqual(cwd, root) || !validSessionId(item.id) ||
       typeof item.title !== "string" || !item.title.trim() || item.title.length > 300) return [];
     return [toItem({ kind: "session", sessionId: item.id, label: item.title, updatedAt: Number.isSafeInteger(item.updatedAt) ? item.updatedAt : undefined })];
   });
@@ -436,7 +437,8 @@ class WorkspaceIndex {
     const index = await this.project(cwd);
     if (index.scanning) await index.scanning;
     index.fullRequested = true;
-    return index.flush();
+    await index.flush();
+    return index.status(await this.rg(index.root));
   }
 
   close() {

@@ -410,7 +410,8 @@ async function indexProjectSessions(record, { root, fresh }) {
   const workbench = getWorkbench();
   const own = workbench.life(record).session?.id;
   if (fresh || !indexSessionMetadata || indexSessionMetadata.expires <= Date.now()) {
-    indexSessionMetadata = { expires: Date.now() + 1000, list: workbench.catalog.list({ includeArchived: true }) };
+    indexSessionMetadata = { expires: Date.now() + 1000,
+      list: workbench.catalog.list({ includeArchived: true }, { referenceTitles: true }) };
   }
   const rows = await indexSessionMetadata.list;
   const counts = new Map();

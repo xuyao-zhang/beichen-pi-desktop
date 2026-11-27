@@ -91,6 +91,22 @@ test("binding a verified managed workspace is durable, idempotent and preserves 
   assert.deepEqual(f.openStore().session(sessionId), bound);
 });
 
+test("reference labels use explicit titles or IDs while ordinary session search still sees the conversation", async (t) => {
+  const fixture = await localFixture(t);
+  const id = "opaque-unnamed-session";
+  const marker = "Private first-turn canary 189";
+  const stamp = new Date(now).toISOString();
+  await fs.writeFile(path.join(fixture.sessions, "opaque.jsonl"), [
+    { type: "session", version: 3, id, cwd: fixture.project, timestamp: stamp },
+    { type: "message", id: "first", parentId: null, timestamp: stamp, message: user(marker) },
+  ].map((value) => JSON.stringify(value)).join("\n") + "\n");
+  const regular = await fixture.catalog.list({ query: "CANARY 189" });
+  assert.equal(regular[0]?.title, marker);
+  assert.equal((await fixture.catalog.list(undefined, { referenceTitles: true }))[0]?.title, id);
+  fixture.store.updateSession(id, { title: "Explicit reference title" });
+  assert.equal((await fixture.catalog.list(undefined, { referenceTitles: true }))[0]?.title, "Explicit reference title");
+});
+
 function prepareHistory(fixture) {
   const manager = SessionManager.create(fixture.project, fixture.sessions);
   const modelId = manager.appendModelChange("workbench-fixture", "fixture-model");

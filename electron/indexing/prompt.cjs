@@ -5,7 +5,7 @@ function withWorkspaceReferences(message, targets) {
   const references = targets.map((target) => {
     switch (target.kind) {
       case "session":
-        return { kind: target.kind, title: target.label, sessionId: target.sessionId };
+        return { kind: target.kind, sessionId: target.sessionId };
       case "branch":
         return { kind: target.kind, ref: target.ref, commit: target.commit };
       case "symbol":
