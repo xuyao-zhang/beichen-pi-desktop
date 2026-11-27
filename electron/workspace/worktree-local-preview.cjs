@@ -91,7 +91,7 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
           if (row.phase !== "prepared" || !current.clean || originalPosition(row, current) !== "original") {
             throw new Error("The original checkout changed before the local preview started");
           }
-          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--detach", row.preview_head]);
+          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--no-recurse-submodules", "--detach", row.preview_head]);
           const switched = await observe(row);
           if (originalPosition(row, switched) !== "preview" || !switched.clean) {
             throw new Error("The local preview changed during checkout");
@@ -146,9 +146,9 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
         if (row.original_ref) {
           const branch = await git(row.cwd, ["rev-parse", "--verify", row.original_ref]);
           if (gitLine(branch.stdout) !== row.original_head) throw new Error("The original branch moved during the local preview");
-          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--no-guess", "--", row.original_ref.slice(BRANCH.length)]);
+          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--no-recurse-submodules", "--no-guess", "--", row.original_ref.slice(BRANCH.length)]);
         } else {
-          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--detach", row.original_head]);
+          await git(row.cwd, ["switch", "--no-overwrite-ignore", "--no-recurse-submodules", "--detach", row.original_head]);
         }
       }
       const restored = await observe(row);

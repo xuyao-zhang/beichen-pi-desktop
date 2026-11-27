@@ -288,3 +288,120 @@ test("local preview checks out the task in the actual source checkout and return
   assert.equal(await fs.readFile(path.join(task.cwd, "source.txt"), "utf8"), "task preview\n");
   assert.deepEqual(await reopened.listLocalPreviews(), []);
 });
+
+async function commitText(cwd, file, text, message) {
+  await fs.writeFile(path.join(cwd, file), text);
+  await git(cwd, "add", "--", file);
+  await git(cwd, "commit", "-m", message);
+  return git(cwd, "rev-parse", "HEAD");
+}
+
+test("squash publishes one reviewed commit and collects only the clean applied Worktree", { timeout: 30000 }, async (t) => {
+  const { repository, stateDir, service, scratch } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Two squashed commits" });
+  await commitText(task.cwd, "source.txt", "task source\n", "first task change");
+  const taskHead = await commitText(task.cwd, "task.txt", "task work\n", "second task change");
+  const targetHead = await commitText(repository, "target.txt", "target only\n", "advanced target");
+  const originalFile = path.join(repository, "source.txt");
+  await fs.writeFile(originalFile, "dirty original checkout\n");
+
+  const ready = await service.prepareMerge({ workspaceId: task.workspaceId, strategy: "squash", message: "Reviewed squash" });
+  assert.equal(ready.phase, "ready");
+  assert.equal(ready.targetHead, targetHead);
+  assert.equal(ready.taskHead, taskHead);
+  assert.notEqual(ready.resultHead, taskHead);
+  assert.equal(await git(ready.cwd, "rev-list", "--count", targetHead + "..HEAD"), "1");
+  assert.equal(await git(ready.cwd, "log", "-1", "--format=%s"), "Reviewed squash");
+  assert.equal(await fs.readFile(path.join(ready.cwd, "target.txt"), "utf8"), "target only\n");
+  assert.equal(await fs.readFile(originalFile, "utf8"), "dirty original checkout\n");
+  await assert.rejects(service.applyMerge({ mergeId: ready.mergeId }), /clean original working tree/);
+  assert.equal(await git(repository, "rev-parse", "HEAD"), targetHead);
+  await assert.rejects(service.remove({ workspaceId: task.workspaceId }), /active integration/);
+  await fs.writeFile(originalFile, "baseline\n");
+
+  const resumed = createWorktreeService({ stateDir });
+  const applied = await resumed.applyMerge({ mergeId: ready.mergeId });
+  assert.equal(applied.phase, "applied");
+  assert.equal(await git(repository, "rev-parse", "HEAD"), ready.resultHead);
+  assert.equal(await git(repository, "rev-parse", "HEAD^"), targetHead);
+  assert.equal(await fs.readFile(originalFile, "utf8"), "task source\n");
+  assert.equal(await fs.readFile(path.join(repository, "task.txt"), "utf8"), "task work\n");
+  assert.equal(await git(task.cwd, "rev-parse", "HEAD"), taskHead);
+  assert.equal((await resumed.status({ workspaceId: task.workspaceId })).merged, true);
+  assert.equal((await resumed.applyMerge({ mergeId: ready.mergeId })).resultHead, applied.resultHead);
+
+  await assert.rejects(resumed.collectMerged({ workspaceId: task.workspaceId, isInUse: () => true }), /still in use/);
+  await fs.writeFile(path.join(task.cwd, "keep.txt"), "protect this independent file\n");
+  await assert.rejects(resumed.collectMerged({ workspaceId: task.workspaceId }), /clean, unlocked, merged/);
+  await fs.unlink(path.join(task.cwd, "keep.txt"));
+  const independentHead = await commitText(ready.cwd, "candidate-only.txt", "save this independent commit\n", "outside receipt");
+  await assert.rejects(resumed.collectMerged({ workspaceId: task.workspaceId }), /independently created commits/);
+  assert.equal(await git(ready.cwd, "rev-parse", "HEAD"), independentHead);
+  await git(ready.cwd, "reset", "--keep", ready.resultHead);
+  const canary = path.join(scratch, "unmanaged-canary.txt");
+  await fs.writeFile(canary, "unmanaged");
+  assert.equal((await resumed.collectMerged({ workspaceId: task.workspaceId })).removed, true);
+  await assert.rejects(fs.lstat(task.cwd), { code: "ENOENT" });
+  await assert.rejects(fs.lstat(ready.cwd), { code: "ENOENT" });
+  assert.equal(await fs.readFile(canary, "utf8"), "unmanaged");
+  assert.equal(await git(repository, "rev-parse", "refs/beichen/landed/" + ready.mergeId), taskHead);
+  assert.equal((await resumed.mergeStatus({ mergeId: ready.mergeId })).phase, "applied");
+});
+
+test("rebase preserves the task commit sequence and refuses to overwrite an advanced target", { timeout: 30000 }, async (t) => {
+  const { repository, service } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Replay two changes" });
+  await commitText(task.cwd, "source.txt", "rebase first\n", "one");
+  const taskHead = await commitText(task.cwd, "task.txt", "rebase second\n", "two");
+  const firstTarget = await commitText(repository, "target.txt", "first target\n", "target one");
+  const old = await service.prepareMerge({ workspaceId: task.workspaceId, strategy: "rebase" });
+  assert.equal(old.phase, "ready");
+  assert.equal(await git(old.cwd, "log", "--reverse", "--format=%s", firstTarget + "..HEAD"), "one\ntwo");
+  const newTarget = await commitText(repository, "target.txt", "advanced after review\n", "target two");
+  await assert.rejects(service.applyMerge({ mergeId: old.mergeId }), /unchanged target branch/);
+  assert.equal(await git(repository, "rev-parse", "HEAD"), newTarget);
+  assert.equal((await service.closeMerge({ mergeId: old.mergeId })).phase, "abandoned");
+  const fresh = await service.prepareMerge({ workspaceId: task.workspaceId, strategy: "rebase" });
+  assert.equal(fresh.phase, "ready");
+  assert.equal(await git(fresh.cwd, "log", "--reverse", "--format=%s", newTarget + "..HEAD"), "one\ntwo");
+  assert.equal(await git(fresh.cwd, "rev-parse", "HEAD~2"), newTarget);
+  const applied = await service.applyMerge({ mergeId: fresh.mergeId });
+  assert.equal(await git(repository, "rev-parse", "HEAD"), applied.resultHead);
+  assert.equal(await fs.readFile(path.join(repository, "target.txt"), "utf8"), "advanced after review\n");
+  assert.equal(await fs.readFile(path.join(repository, "task.txt"), "utf8"), "rebase second\n");
+  assert.equal(await git(task.cwd, "rev-parse", "HEAD"), taskHead);
+});
+
+for (const strategy of ["squash", "rebase"]) {
+  test(`${strategy} resumes an actual conflict after native Git index resolution`, { timeout: 30000 }, async (t) => {
+    const { repository, stateDir, service } = await fixture(t);
+    const task = await service.create({ cwd: repository, title: "Conflict wording" });
+    await commitText(task.cwd, "source.txt", "task side\n", "task owns line");
+    const targetHead = await commitText(repository, "source.txt", "target side\n", "target owns line");
+    const pending = await service.prepareMerge({ workspaceId: task.workspaceId, strategy });
+    assert.equal(pending.phase, "conflicts");
+    assert.deepEqual(pending.conflicts, [{ path: "source.txt", base: true, target: true, task: true }]);
+    assert.equal((await git(pending.cwd, "ls-files", "--unmerged")).split("\n").length, 3);
+    await assert.rejects(service.applyMerge({ mergeId: pending.mergeId }), /completed integration/);
+    await assert.rejects(service.closeMerge({ mergeId: pending.mergeId }), /Save pending integration edits/);
+    const reopened = createWorktreeService({ stateDir });
+    assert.deepEqual((await reopened.mergeStatus({ mergeId: pending.mergeId })).conflicts, pending.conflicts);
+    const scope = { mergeId: pending.mergeId, path: "source.txt" };
+    await assert.rejects(reopened.resolveMerge({ ...scope, path: "../source.txt", choice: "task" }), /Unsafe workspace path/);
+    if (strategy === "squash") {
+      await fs.writeFile(path.join(pending.cwd, "source.txt"), "verified edited resolution\n");
+      await reopened.resolveMerge({ ...scope, choice: "working" });
+    } else {
+      await reopened.resolveMerge({ ...scope, choice: "task" });
+    }
+    assert.equal(await git(pending.cwd, "ls-files", "--unmerged"), "");
+    const ready = await reopened.continueMerge({ mergeId: pending.mergeId });
+    assert.equal(ready.phase, "ready");
+    assert.equal(await git(repository, "rev-parse", "HEAD"), targetHead);
+    assert.equal(await fs.readFile(path.join(repository, "source.txt"), "utf8"), "target side\n");
+    const landed = await reopened.applyMerge({ mergeId: pending.mergeId });
+    assert.equal(landed.phase, "applied");
+    assert.equal(await fs.readFile(path.join(repository, "source.txt"), "utf8"),
+      strategy === "squash" ? "verified edited resolution\n" : "task side\n");
+  });
+}

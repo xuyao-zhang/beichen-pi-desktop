@@ -10,6 +10,7 @@ const { promisify } = require("node:util");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("./workspace-paths.cjs");
 const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot } = require("./worktree-snapshot.cjs");
 const { createLocalPreviewService } = require("./worktree-local-preview.cjs");
+const { createMergeService } = require("./worktree-merge.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -17,6 +18,7 @@ const WORKSPACE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{
 const CONTEXT_ENV = [
   "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG",
   "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
 ];
 
 async function git(directory, args, validExitCodes = [], input = undefined) {
@@ -178,11 +180,21 @@ async function branchHead(record, ref) {
   return head;
 }
 
-async function mergedIntoOriginal(record, head) {
+async function mergedIntoOriginal(record, head, db) {
   const target = record.target_ref ? await branchHead(record, record.target_ref) : record.base_commit;
   if (!target || !head || !OBJECT_ID.test(head)) return false;
   const { code } = await git(record.repository, ["merge-base", "--is-ancestor", head, target], [1]);
-  return code === 0;
+  if (code === 0) return true;
+  if (!db || !record.target_ref) return false;
+  const receipts = db.prepare(`SELECT merge_id, result_head FROM worktree_merges
+    WHERE workspace_id = ? AND task_head = ? AND target_ref = ? AND phase = 'applied'`)
+    .all(record.workspace_id, head, record.target_ref);
+  for (const { merge_id: receiptId, result_head: integrated } of receipts) {
+    if (OBJECT_ID.test(integrated) &&
+      await branchHead(record, "refs/beichen/landed/" + receiptId) === head &&
+      (await git(record.repository, ["merge-base", "--is-ancestor", integrated, target], [1, 128])).code === 0) return true;
+  }
+  return false;
 }
 
 function statusCounts(porcelain) {
@@ -202,7 +214,7 @@ function statusCounts(porcelain) {
   return counts;
 }
 
-async function actualStatus(state, record) {
+async function actualStatus(state, record, db) {
   const exists = await verifyManagedPath(state, record);
   const registration = await linkedWorktree(record);
   const branchMatches = registration?.branch === record.branch_ref;
@@ -215,7 +227,7 @@ async function actualStatus(state, record) {
     exists, registered: true, branchMatches, locked: registration.locked,
     head: registration.head, ...counts,
     clean: Object.values(counts).every((count) => count === 0),
-    merged: await mergedIntoOriginal(record, registration.head),
+    merged: await mergedIntoOriginal(record, registration.head, db),
   };
 }
 
@@ -259,6 +271,23 @@ function createWorktreeService({ stateDir } = {}) {
           created_at TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS worktree_preview_source ON worktree_previews(source_key) WHERE phase <> 'returned';
+        CREATE TABLE IF NOT EXISTS worktree_merges (
+          merge_id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          cwd TEXT NOT NULL UNIQUE,
+          repository TEXT NOT NULL,
+          common_dir TEXT NOT NULL,
+          task_head TEXT NOT NULL,
+          target_ref TEXT NOT NULL,
+          target_head TEXT NOT NULL,
+          strategy TEXT NOT NULL CHECK (strategy IN ('squash', 'rebase')),
+          message TEXT NOT NULL,
+          phase TEXT NOT NULL CHECK (phase IN ('preparing', 'conflicts', 'ready', 'applied', 'abandoned')),
+          result_head TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS worktree_current_merge ON worktree_merges(workspace_id)
+          WHERE phase IN ('preparing', 'conflicts', 'ready');
       `));
       return await callback(db, state);
     } finally {
@@ -339,7 +368,7 @@ function createWorktreeService({ stateDir } = {}) {
   async function status({ workspaceId }) {
     return withRegistry(async (db, state) => {
       const record = getRecord(db, workspaceId);
-      const actual = await actualStatus(state, record);
+      const actual = await actualStatus(state, record, db);
       if (record.phase === "creating" && !record.snapshot_workspace_id && actual.exists && actual.registered && actual.branchMatches) {
         await writeRegistry(() => db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId));
         record.phase = "active";
@@ -356,7 +385,10 @@ function createWorktreeService({ stateDir } = {}) {
         if (db.prepare("SELECT 1 FROM worktree_previews WHERE workspace_id = ? AND phase <> 'returned'").get(workspaceId)) {
           throw new Error("Return the active local preview before removing this managed Worktree");
         }
-        const actual = await actualStatus(state, record);
+        if (db.prepare(`SELECT 1 FROM worktree_merges WHERE workspace_id = ? AND phase IN ('preparing', 'conflicts', 'ready')`).get(workspaceId)) {
+          throw new Error("Finish the active integration before removing this managed Worktree");
+        }
+        const actual = await actualStatus(state, record, db);
         const currentHead = await branchHead(record, record.branch_ref);
         if (actual.exists || actual.registered) {
           if (!actual.exists || !actual.registered || !actual.branchMatches || actual.locked || !actual.clean || !actual.merged ||
@@ -374,7 +406,7 @@ function createWorktreeService({ stateDir } = {}) {
           if ((await gitWorktrees(record)).some(({ branch }) => branch === record.branch_ref)) {
             throw new Error("Worktree branch is registered at a different path");
           }
-          if (!await mergedIntoOriginal(record, currentHead)) throw new Error("Worktree branch still has unmerged commits");
+          if (!await mergedIntoOriginal(record, currentHead, db)) throw new Error("Worktree branch still has unmerged commits");
           await git(record.repository, ["update-ref", "-d", record.branch_ref, currentHead]);
         }
       deleteRecord(db, workspaceId);
@@ -388,11 +420,23 @@ function createWorktreeService({ stateDir } = {}) {
   }
 
   const localPreview = createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt });
+  const integration = createMergeService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, gitWorktrees });
   return Object.freeze({
     ...localPreview,
+    ...integration,
     create, list, status, remove,
     async inspectSnapshot({ cwd }) {
       return inspectSnapshot(git, (await repositoryAt(cwd)).root);
+    },
+    async collectMerged({ workspaceId, isInUse = () => false }) {
+      if (await isInUse(workspaceId)) throw new Error("The task Worktree is still in use");
+      const record = await status({ workspaceId });
+      if (!record.clean || !record.merged || record.locked) throw new Error("Only a clean, unlocked, merged worktree can be collected");
+      for (const receipt of await integration.listMerges({ workspaceId })) {
+        if (receipt.phase === "applied") await integration.closeMerge(receipt);
+      }
+      if (await isInUse(workspaceId)) throw new Error("The task Worktree is still in use");
+      return remove({ workspaceId });
     },
   });
 }
