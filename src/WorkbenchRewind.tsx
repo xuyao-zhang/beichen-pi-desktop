@@ -8,12 +8,13 @@ import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, Workb
 
 const explanation = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onRestored }: {
+export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onRestoring, onRestored }: {
   sessionId?: string;
   locale: Locale;
   active: boolean;
   busy: boolean;
   revision: number;
+  onRestoring: (active: boolean) => void;
   onRestored: (result: WorkbenchCheckpointRestore) => Promise<void>;
 }) {
   const text = rewindText(locale);
@@ -31,6 +32,7 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
   const checkpoints = useMemo(() => listed && listed.sessionId === sessionId
     ? chronologicalCheckpoints(listed.items, listed.sessionId) : [], [listed, sessionId]);
   const preview = shown?.checkpoint.sessionId === sessionId && shown?.checkpoint.id === selectedId ? shown : null;
+  const checkpoint = preview?.checkpoint ?? checkpoints.find((item) => item.id === selectedId);
 
   useEffect(() => {
     const list = window.beichen.listWorkbenchCheckpoints;
@@ -52,26 +54,29 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
 
   const restore = async (mode: RewindMode) => {
     const change = window.beichen.restoreWorkbenchCheckpoint;
-    if (!change || !preview || pending || busy) return;
-    if (mode !== "conversation" && (confirmation?.id !== preview.checkpoint.id || confirmation.revision !== preview.revision)) {
+    if (!change || !checkpoint || pending || busy) return;
+    if (mode !== "conversation" && (!preview || confirmation?.id !== checkpoint.id || confirmation.revision !== preview.revision)) {
       setConfirmation(null);
       setError(text.stale);
       return;
     }
     setPending(true);
+    onRestoring(true);
     setError("");
     setNotice("");
     try {
-      const result = await change({ id: preview.checkpoint.id, mode, revision: mode === "conversation" ? undefined : preview.revision });
+      const result = await change({ id: checkpoint.id, mode, revision: mode === "conversation" ? undefined : preview?.revision });
       if (!result.cancelled) {
         await onRestored(result);
         setNotice(result.undoCheckpointId ? `${text.completed}. ${text.undo}` : text.completed);
       }
     } catch (error) {
       setError(explanation(error));
+      setShown(null);
     } finally {
       setConfirmation(null);
       setPending(false);
+      onRestoring(false);
       setTick((value) => value + 1);
     }
   };
@@ -125,16 +130,18 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
               </li>
             ))}
           </ul>
-          <p className="wb-empty">{text.newBranch}</p>
-          <div className="wb-review-actions">
-            <button type="button" disabled={busy || pending} onClick={() => void restore("conversation")}>{text.conversation}</button>
-            {(["code", "both"] as const).map((mode) => (
-              <button type="button" disabled={busy || pending} key={mode} onClick={() =>
-                setConfirmation({ id: preview.checkpoint.id, revision: preview.revision, mode })}>{text[mode]}</button>
-            ))}
-          </div>
         </>
       ) : checkpoints.length && !error ? <p className="wb-empty">{selectedId ? text.loading : text.pick}</p> : null}
+      {checkpoint ? <>
+        <p className="wb-empty">{text.newBranch}</p>
+        <div className="wb-review-actions">
+          <button type="button" disabled={busy || pending} onClick={() => void restore("conversation")}>{text.conversation}</button>
+          {preview ? (["code", "both"] as const).map((mode) => (
+            <button type="button" disabled={busy || pending} key={mode} onClick={() =>
+              setConfirmation({ id: preview.checkpoint.id, revision: preview.revision, mode })}>{text[mode]}</button>
+          )) : null}
+        </div>
+      </> : null}
       {confirmation ? <WorkbenchDialog label={text.confirm} close={() => { if (!pending) setConfirmation(null); }}>
         <div className="wb-session-editor">
           <h2>{text[confirmation.mode]}</h2>

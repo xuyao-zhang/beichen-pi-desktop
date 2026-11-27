@@ -75,6 +75,9 @@ import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
 import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import { WorkbenchFileEditor } from "./WorkbenchFileEditor";
 import { WorkbenchDiff } from "./WorkbenchDiff";
+import { WorkbenchRewind } from "./WorkbenchRewind";
+import { rewindEscapeTap } from "./rewindState";
+import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
@@ -2235,6 +2238,7 @@ export default function App() {
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
   const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
+  const [rewinding, setRewinding] = useState(false);
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
@@ -2290,6 +2294,7 @@ export default function App() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusedPaneRef = useRef<WorkbenchPane>("conversation");
   const workbenchKeyHandler = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
+  const lastRewindEscape = useRef<number | null>(null);
   const autoScrollRef = useRef(true);
   const configRef = useRef<WindowConfig | null>(null);
   const settleRef = useRef<() => void>(() => undefined);
@@ -2312,7 +2317,15 @@ export default function App() {
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
   const reviewChangesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
+  const rewindAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchCheckpoints &&
+    window.beichen.previewWorkbenchCheckpoint && window.beichen.restoreWorkbenchCheckpoint);
   const review = reviewText(locale);
+  const rewind = rewindText(locale);
+  const showRewind = useCallback(() => {
+    setWorkbenchView("code");
+    setMaxPane(null);
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "rewind"));
+  }, [updateWorkbenchLayout]);
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const taskData = useWorkbenchTasks(missionVisible);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
@@ -2803,9 +2816,15 @@ export default function App() {
       pendingAttachmentCount > 0 ||
       switching ||
       stopping ||
+      rewinding ||
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    if (rewindAvailable && message.toLowerCase() === "/rewind" && !attachments.length) {
+      setInput("");
+      showRewind();
+      return;
+    }
     const codeSurface = configRef.current?.surface === "codex";
     const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
       ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
@@ -2883,7 +2902,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, routeRestoring, stopping, switching, wb.noForkPoint, workbenchTree]);
+  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, showRewind, stopping, switching, wb.noForkPoint, workbenchTree]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSubmitComposer({
@@ -3160,12 +3179,13 @@ export default function App() {
   const showLive = Boolean(liveMessage && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
-  const busy = switching || isStreaming || isCompacting || routeRestoring;
+  const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
-    (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable)
+    (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
+    (preferredInspectorTab === "rewind" && !rewindAvailable)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3252,6 +3272,7 @@ export default function App() {
     ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
+    ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3267,8 +3288,27 @@ export default function App() {
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
   }));
   workbenchKeyHandler.current = (event) => {
+    const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
+      workbenchFork || document.querySelector("dialog[open]"));
+    const tap = rewindEscapeTap(lastRewindEscape.current, performance.now(), {
+      key: event.key,
+      composerFocused: document.activeElement === composerRef.current,
+      draft: input,
+      attachments: attachments.length,
+      modal: modal || !rewindAvailable || !securityNoticeAccepted || event.defaultPrevented,
+      busy,
+      composing: event.isComposing || event.keyCode === 229,
+      repeat: event.repeat,
+      modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey,
+    });
+    lastRewindEscape.current = tap.previous;
+    if (tap.open) {
+      event.preventDefault();
+      showRewind();
+      return;
+    }
     if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
-    if (settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen || workbenchFork) return;
+    if (modal) return;
     const primary = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (primary && !event.shiftKey && !event.altKey && key === "k") {
@@ -3327,6 +3367,21 @@ export default function App() {
       tab: "changes" as const, label: review.changes,
       panel: <WorkbenchDiff cwd={config.cwd} active={inspectorVisible && inspectorTab === "changes"} busy={busy}
         revision={workbenchRevision} text={review} onChanged={refreshWorkbenchViews} onReview={insertReviewText} />,
+    }] : []),
+    ...(rewindAvailable ? [{
+      tab: "rewind" as const, label: rewind.title,
+      panel: <WorkbenchRewind sessionId={sessionStats?.sessionId} locale={locale}
+        active={inspectorVisible && inspectorTab === "rewind"} busy={busy} revision={workbenchRevision}
+        onRestoring={setRewinding} onRestored={async (result) => {
+          if (result.conversationRestored && result.session?.cwd && configRef.current) {
+            const next = { ...configRef.current, cwd: result.session.cwd };
+            configRef.current = next;
+            setConfig(next);
+            autoScrollRef.current = true;
+          }
+          await loadEngineState();
+          setSessions(await window.beichen.listSessions());
+        }} />,
     }] : []),
   ];
 
@@ -3762,7 +3817,7 @@ export default function App() {
         customApis={customApis}
         customApiFormOpen={bootstrap.customApiFormOverride}
         commands={commands}
-        busy={switching || isStreaming || isCompacting || routeRestoring}
+        busy={busy}
         onPickDirectory={() => void pickDirectory()}
         onNewWindow={() => window.beichen.newWindow()}
         onConnect={() => void connectProvider()}

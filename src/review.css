@@ -167,3 +167,52 @@
 .wb-review-notes li { padding-block: 5px; border-bottom: 1px solid var(--wb-border); overflow-wrap: anywhere; }
 .wb-review-notes p { margin: 3px 0; white-space: pre-wrap; }
 .wb-review-notes small { margin-inline-start: 5px; color: var(--wb-meta); }
+
+.wb-checkpoint-list, .wb-checkpoint-changes {
+  flex: none;
+  max-height: 210px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border-block: 1px solid var(--wb-border);
+  list-style: none;
+}
+.wb-checkpoint-list button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding: 7px;
+  color: var(--wb-text);
+  background: transparent;
+  border: 0;
+  text-align: start;
+}
+.wb-checkpoint-list button[aria-current="true"], .wb-checkpoint-list button:hover {
+  background: var(--wb-hover);
+}
+.wb-checkpoint-list button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
+.wb-checkpoint-list strong, .wb-checkpoint-changes code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-checkpoint-list time, .wb-checkpoint-list small, .wb-checkpoint-changes small {
+  color: var(--wb-meta);
+  font-size: 10px;
+}
+.wb-checkpoint-list time { text-align: end; }
+.wb-checkpoint-list small { grid-column: 1 / -1; }
+.wb-checkpoint-summary { display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: baseline; }
+.wb-checkpoint-summary span { color: var(--wb-accent); }
+.wb-checkpoint-summary small { flex-basis: 100%; color: var(--wb-meta); }
+.wb-checkpoint-changes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 7px;
+  padding: 6px;
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-checkpoint-changes code { font: 11px var(--wb-mono); }
+.wb-checkpoint-changes span { color: var(--wb-meta); font-size: 10px; }
