@@ -19,6 +19,7 @@ import type {
   WorkspaceChanges, WorkspaceDiff, WorkspaceDiffInput, WorkspaceFileList, WorkspaceIndexUpdate,
   WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceTextFile,
 } from "./reviewTypes";
+import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore } from "./rewindTypes";
 
 declare global {
   interface Window {
@@ -56,6 +57,9 @@ declare global {
       listWorkbenchReviewComments?(input: Pick<WorkspaceDiffInput, "path" | "staged">): Promise<WorkspaceReviewComment[]>;
       saveWorkbenchReviewComment?(input: WorkspaceReviewCommentInput): Promise<WorkspaceReviewComment>;
       removeWorkbenchReviewComment?(input: { id: string }): Promise<boolean>;
+      listWorkbenchCheckpoints?(): Promise<WorkbenchCheckpoint[]>;
+      previewWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointPreview>;
+      restoreWorkbenchCheckpoint?(input: { id: string; mode: RewindMode; revision?: string }): Promise<WorkbenchCheckpointRestore>;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;

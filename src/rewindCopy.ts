@@ -1,0 +1,30 @@
+import type { Locale } from "./types";
+
+const messages = {
+  en: {
+    title: "Rewind", noCheckpoints: "No checkpoints for this session.", pick: "Select a checkpoint to review it.",
+    loading: "Reading checkpoints…", refresh: "Refresh", start: "Start of conversation",
+    prompt: "Prompt", tool: "Tool edit", editor: "File editor", before_restore: "Recovery snapshot",
+    code: "Restore code only", conversation: "Restore conversation only", both: "Restore code and conversation",
+    create: "Recreate", update: "Update", remove: "Remove", binary: "Binary", tooLarge: "Line counts unavailable",
+    bytes: "bytes", current: "Current → checkpoint", files: "files", unmeasured: "files without line counts",
+    confirm: "Restore files", cancel: "Cancel", stale: "The workspace changed. Review the refreshed preview before restoring.",
+    confirmCopy: "Apply the listed file changes to this workspace? A recovery checkpoint captures the current files.",
+    completed: "Checkpoint restored", undo: "A recovery checkpoint is available.",
+    newBranch: "Conversation restore creates a new branch from this checkpoint.",
+  },
+  zh: {
+    title: "回退", noCheckpoints: "此会话没有检查点。", pick: "选择一个检查点以查看恢复范围。",
+    loading: "正在读取检查点…", refresh: "刷新", start: "对话起点",
+    prompt: "提问", tool: "工具编辑", editor: "文件编辑器", before_restore: "恢复快照",
+    code: "只恢复代码", conversation: "只恢复对话", both: "恢复代码与对话",
+    create: "重建", update: "更新", remove: "移除", binary: "二进制", tooLarge: "无法统计行数",
+    bytes: "字节", current: "当前 → 检查点", files: "个文件", unmeasured: "个文件无法统计行数",
+    confirm: "恢复文件", cancel: "取消", stale: "工作区已变化，请先查看刷新后的恢复预览。",
+    confirmCopy: "将列出的文件改动应用到此工作区？恢复前会保存当前文件的恢复检查点。",
+    completed: "已恢复检查点", undo: "可以使用恢复检查点。",
+    newBranch: "恢复对话会从检查点创建新分支。",
+  },
+} satisfies Record<Locale, Record<string, string>>;
+
+export const rewindText = (locale: Locale) => messages[locale];
