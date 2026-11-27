@@ -214,6 +214,7 @@ export interface WorkbenchTask {
   cwd: string;
   updatedAt: number;
   state: "idle" | "queued" | "running" | "awaiting_input" | "completed" | "failed" | "cancelled";
+  missionState?: import("./missionTypes").MissionTaskState;
   activeTool?: string;
   artifactCount?: number;
   progress?: { completed: number; total: number };

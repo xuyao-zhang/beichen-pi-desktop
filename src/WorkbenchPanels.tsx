@@ -5,6 +5,7 @@ import { workspaceLabel } from "./uiUtils";
 import type { Locale, SessionStats, WorkbenchTask } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import { WORKBENCH_PANE_DRAG, type InspectorTab } from "./workbenchState";
+import { missionText } from "./missionCopy";
 
 export interface WorkbenchTurn {
   id: string;
@@ -134,6 +135,7 @@ export function MissionControl({ text, locale, tasks, loading, error, onRetry, o
     TASK_ORDER[left.state] - TASK_ORDER[right.state] || right.updatedAt - left.updatedAt), [tasks]);
   const visible = ordered.filter((task) => inTaskFilter(task, filter));
   const labels = { all: text.allTasks, active: text.active, waiting: text.waiting, finished: text.finished };
+  const missionLabels = missionText(locale);
   const date = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
     <section className="wb-mission" aria-label={text.mission}>
@@ -150,35 +152,39 @@ export function MissionControl({ text, locale, tasks, loading, error, onRetry, o
         {error ? <button type="button" onClick={onRetry}>{text.retry}</button> : null}</p> : null}
       {visible.length ? (
         <ol className="wb-mission-tasks">
-          {visible.map((task) => (
-            <li key={task.id}>
-              <button type="button" className="wb-mission-task" data-state={task.state} disabled={opening !== null}
-                onClick={async () => {
-                  setOpening(task.id);
-                  setOpenError("");
-                  try {
-                    await onOpen(task.id);
-                  } catch (failure) {
-                    setOpenError(failure instanceof Error ? failure.message : String(failure));
-                  } finally {
-                    setOpening(null);
-                  }
-                }}>
-                <span className="wb-task-state"><i />{taskLabel(task, text)}</span>
-                <strong>{task.title}</strong>
-                <span className="wb-task-workspace" title={task.cwd}>{workspaceLabel(task.cwd)}</span>
-                {task.activeTool ? <code>{task.activeTool}</code> : null}
-                {task.progress && task.progress.total > 0 && task.progress.completed >= 0 && task.progress.completed <= task.progress.total ? (
-                  <progress aria-label={task.title} value={task.progress.completed} max={task.progress.total} />
-                ) : null}
-                {typeof task.artifactCount === "number" && task.artifactCount > 0 ? (
-                  <span className="wb-task-artifacts">{text.artifacts} {task.artifactCount}</span>
-                ) : null}
-                {Number.isFinite(task.updatedAt) ? <time>{date.format(task.updatedAt)}</time> : null}
-                <ArrowDownRight size={15} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+          {visible.map((task) => {
+            const TaskRow = task.missionState ? "div" : "button";
+            return (
+              <li key={task.id}>
+                <TaskRow type={task.missionState ? undefined : "button"} className="wb-mission-task" data-state={task.state}
+                  disabled={task.missionState ? undefined : opening !== null}
+                  onClick={task.missionState ? undefined : async () => {
+                    setOpening(task.id);
+                    setOpenError("");
+                    try {
+                      await onOpen(task.id);
+                    } catch (failure) {
+                      setOpenError(failure instanceof Error ? failure.message : String(failure));
+                    } finally {
+                      setOpening(null);
+                    }
+                  }}>
+                  <span className="wb-task-state"><i />{task.missionState ? missionLabels[task.missionState] : taskLabel(task, text)}</span>
+                  <strong>{task.title}</strong>
+                  <span className="wb-task-workspace" title={task.cwd}>{workspaceLabel(task.cwd)}</span>
+                  {task.activeTool ? <code>{task.activeTool}</code> : null}
+                  {task.progress && task.progress.total > 0 && task.progress.completed >= 0 && task.progress.completed <= task.progress.total ? (
+                    <progress aria-label={task.title} value={task.progress.completed} max={task.progress.total} />
+                  ) : null}
+                  {typeof task.artifactCount === "number" && task.artifactCount > 0 ? (
+                    <span className="wb-task-artifacts">{text.artifacts} {task.artifactCount}</span>
+                  ) : null}
+                  {Number.isFinite(task.updatedAt) ? <time>{date.format(task.updatedAt)}</time> : null}
+                  {!task.missionState && <ArrowDownRight size={15} aria-hidden="true" />}
+                </TaskRow>
+              </li>
+            );
+          })}
         </ol>
       ) : <p className="wb-empty" role="status">{loading ? text.loadingTasks : text.noTasks}</p>}
     </section>

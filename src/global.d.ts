@@ -56,7 +56,9 @@ declare global {
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
       setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;
-      createManagedWorkbenchSession?(input?: { title?: string }): Promise<{ cancelled: boolean; session: WorkbenchSession }>;
+      createManagedWorkbenchSession?(input?: { title?: string }): Promise<{
+        cancelled: boolean; openedInNewWindow?: boolean; session: WorkbenchSession;
+      }>;
       getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean; checkpointSummary?: boolean }>;
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;

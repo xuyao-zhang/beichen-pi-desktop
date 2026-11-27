@@ -3318,7 +3318,7 @@ export default function App() {
     setSwitching(true);
     try {
       const result = await create();
-      if (!result.cancelled) {
+      if (!result.cancelled && !result.openedInNewWindow) {
         setView("code");
         await refreshAfterRewind(result.session);
       }

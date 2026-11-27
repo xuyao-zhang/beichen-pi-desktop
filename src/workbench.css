@@ -821,7 +821,7 @@
   text-align: start;
   font-size: var(--wb-size);
 }
-.wb-mission-task:hover { background: var(--wb-hover); }
+button.wb-mission-task:hover { background: var(--wb-hover); }
 .wb-mission-task strong,
 .wb-task-workspace,
 .wb-mission-task code {
