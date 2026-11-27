@@ -64,8 +64,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **G04 · Codex · I/U** 工作树存在冲突时提供可执行的解决流程，冲突解决结果可从真实 Git 索引和提交核对。
 - [x] **G05 · Codex · I/U** Squash 合并产生包含任务完整变更的单个目标提交。桌面创建实际审阅记录并打开其隔离目录，确认应用后通过 Git 核对目标仅新增一个提交，结果提交 ID 与审阅记录一致。 [工作树测试](tests/workspace-worktrees.test.mjs)。
 - [ ] **G06 · Codex · I/U** Rebase 合并在正确基线上重放任务提交，原始变更和验证结果可核对。
-- [ ] **G07 · Codex · I** 归档未提交工作树时保留可恢复修改的 stash 或快照，恢复后内容哈希一致。
-- [ ] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。
+- [x] **G07 · Codex · I** 归档未提交工作树时保留可恢复修改的 stash 或快照，恢复后内容哈希一致。实际 Windows 打包界面选择未跟踪文件、保存并确认恢复，核验新 Worktree 的暂存版本、未暂存字节和所选文件一致，原 Git 工作区及源 Pi 会话文件保留。 [归档回归](tests/worktree-archive-gc.test.mjs)、[归档入口](electron/workbench/worktree-archive-ipc.cjs)。
+- [x] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。打包界面关闭会话后，真实 ConPTY 继续持有已合并工作树，退出后目录和原生临时文件回收，已合并提交和会话恢复快照保留。回归覆盖未合并、目录替换及后台租约不可读取的拒绝路径。 [归档和回收](tests/worktree-archive-gc.test.mjs)、[原生终端](tests/windows-terminal.test.mjs)。
 - [ ] **G09 · Codex · I/U** 文件与整体 +X/-Y 徽章跟随实时仓库变化，与 Git 统计一致。
 - [ ] **G10 · Codex · U/V** Diff 可切换 Unified/Split，语法高亮与忽略空白可在同一份真实改动上验证。
 - [x] **G11 · Codex · I/U** 文件与单独 Hunk 可 Stage 和 Unstage，真实 Git index 反映所选范围。Windows 隔离 Electron 在 `155a8e3` 对一个有两个独立 Hunk 的文件做单块和整文件暂存及取消暂存，检查 Git index 的内容和 Blob ID，同时核对工作区字节。证据为本机 TEMP 中的 `beichen-review-bridge-qa-6b0268b0ea0845248e8d6fec5baec12d/report.json`。 [测试](tests/workbench-review.test.mjs)。
@@ -113,8 +113,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **E12 · Claude · I/H/U** Bypass Permissions 在受控容器内可执行，无宿主工作区外写入。
 - [ ] **E13 · Codex · I/H/U** Local、WSL 与容器选择将命令送到实际目标，文件系统和进程证据对应各环境。
 - [ ] **E14 · Codex · I/H/U** SSH 使用现有密钥配置连接授权主机，支持主机身份验证、安全端口转发与断开清理。
-- [ ] **E15 · Claude/Codex/Antigravity · I/U** 全局及多级仓库的 CLAUDE.md、AGENTS.md、GEMINI.md 和 GUARDRAILS.md 按实际目录加载。
-- [ ] **E16 · 北辰 · I/U** 规则管理器展示来源、作用域与冲突优先顺序，有效指令与 Agent 收到的规则一致。
+- [x] **E15 · Claude/Codex/Antigravity · I/U** 全局及多级仓库的 CLAUDE.md、AGENTS.md、GEMINI.md 和 GUARDRAILS.md 按实际目录加载。打包界面明确确认导入一份全局规则，四种项目来源与有效规则同时可见。Git 测试覆盖多级目录、独立 Worktree、路径筛选与覆盖文件。 [规则发现](tests/workbench-rules.test.mjs)、[规则面板](src/WorkbenchRulesPanel.tsx)。
+- [x] **E16 · 北辰 · I/U** 规则管理器展示来源、作用域与冲突优先顺序，有效指令与 Agent 收到的规则一致。打包程序核对实际 Pi 扩展准备的系统提示词和界面摘要，核验重叠章节的优先顺序、应用预算、重复排除和原生上层指令保留。真实提供商请求与模型任务验收待测。 [Pi 事件与摘要](tests/workbench-hooks.test.mjs)。
 - [ ] **E17 · Claude/Codex/Antigravity · I/U** 一键预览并确认导入三种本机来源的 MCP、技能、全局指令与常用项目，来源保持原样。
 - [ ] **E18 · Claude/Codex/Antigravity · I** JSON 和 TOML 兼容 `url` 与 `serverUrl`，重复导入幂等，冲突可辨且凭据不出现在日志或预览。
 - [ ] **E19 · Claude/Antigravity · I** MCP stdio 完成实际初始化、工具发现、调用和断开。
@@ -122,7 +122,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **E21 · Claude/Codex · I/U/V** MCP 工具可单独禁用，未使用服务保持懒加载，记录首轮与按需加载的耗时和工具定义体积。
 - [ ] **E22 · Claude/Codex · I/U** `.claude/skills/` 和 `.agents/skills/` 的 SKILL.md 按需加载，并可在独立上下文中运行。
 - [ ] **E23 · Claude/Codex · I/U** 技能可一键导出团队共享包，另一测试环境能导入并保留完整内容。
-- [ ] **E24 · Claude · I** PreToolUse、PostToolUse、UserPromptSubmit 和 Stop 钩子在实际生命周期触发，拒绝或改写被执行管道遵循。
+- [x] **E24 · Claude · I** PreToolUse、PostToolUse、UserPromptSubmit 和 Stop 钩子在实际生命周期触发，拒绝或改写被执行管道遵循。离线用 Pi 原生生命周期调用已明确批准的脚本，经真实 Windows AppContainer 执行拦截和格式化，并通过打包程序的停止控制取消正在执行的前置钩子。 [钩子与 Pi](tests/workbench-hooks.test.mjs)、[原生隔离与暂存](tests/windows-sandbox-hook.test.mjs)。
 
 ## W 自动化与编码工作台
 
