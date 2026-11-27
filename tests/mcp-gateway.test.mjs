@@ -177,7 +177,9 @@ async function eventually(predicate, timeoutMs = 2500) {
 }
 
 const serverPermission = (item, extra = {}) => ({ revision: item.revision, enabled: true, ...extra });
-const toolPermission = (status, name, enabled = true) => ({ revision: status.item.revision, name, enabled });
+const toolPermission = (status, name, enabled = true) => ({
+  revision: status.item.revision, name, enabled, definitionHash: status.tools?.find((tool) => tool.name === name)?.definitionHash,
+});
 
 test("lazy stdio starts one real SDK process only after diagnosis and retains explicit tool approvals across reopen", async (t) => {
   const envValue = "test-credential";
@@ -217,7 +219,7 @@ test("lazy stdio starts one real SDK process only after diagnosis and retains ex
   const [connected, concurrent] = await Promise.all([setup.gateway.diagnose(server.id, scope), setup.gateway.diagnose(server.id, scope)]);
   assert.equal(connected.connection, "connected");
   assert.equal(connected.protocolVersion, "2025-11-25");
-  assert.deepEqual(connected.tools, [{ name: "echo", enabled: false }]);
+  assert.deepEqual(connected.tools.map(({ name, enabled }) => ({ name, enabled })), [{ name: "echo", enabled: false }]);
   assert.ok(connected.timings.definitionBytes > 0);
   assert.deepEqual(concurrent.tools, connected.tools);
   assert.deepEqual(credentialReads, ["ALLOWED_TOKEN"]);
@@ -276,7 +278,7 @@ test("negotiates legacy SSE and performs a live tool call with source include/ex
   const connected = await setup.gateway.diagnose(item.id, scope);
   assert.equal(connected.connection, "connected");
   assert.equal(connected.protocolVersion, "2025-11-25");
-  assert.deepEqual(connected.tools, [{ name: "echo", enabled: false }]);
+  assert.deepEqual(connected.tools.map(({ name, enabled }) => ({ name, enabled })), [{ name: "echo", enabled: false }]);
   await setup.gateway.setToolEnabled(item.id, toolPermission(connected, "echo"), scope);
   const response = await setup.gateway.callTool({ serverId: item.id, name: "echo", args: { text: "legacy result" } }, scope);
   assert.equal(response.content[0].text, "legacy result");
@@ -439,11 +441,14 @@ test("negotiates the current stateless Streamable HTTP revision and verifies eac
   assert.ok(requests.some((entry) => entry.rpc === "server/discover"));
   assert.ok(requests.some((entry) => entry.rpc === "tools/call" && entry.name === "echo" && entry.protocol === "2026-07-28"));
 
+  const previousApproval = toolPermission(status, "echo");
   description = "Different stateless tool schema";
   await assert.rejects(setup.gateway.callTool(call, scope), { code: "tool_permission_required" });
   assert.equal(invoked, 1);
   status = setup.gateway.status(item.id, scope);
-  assert.deepEqual(status.tools, [{ name: "echo", enabled: false }]);
+  assert.deepEqual(status.tools.map(({ name, enabled }) => ({ name, enabled })), [{ name: "echo", enabled: false }]);
+  assert.equal(previousApproval.revision, status.item.revision);
+  await assert.rejects(setup.gateway.setToolEnabled(item.id, previousApproval, scope), { code: "tool_definition_changed" });
   await setup.gateway.setToolEnabled(item.id, toolPermission(status, "echo"), scope);
   await setup.gateway.callTool(call, scope);
   assert.equal(invoked, 2);

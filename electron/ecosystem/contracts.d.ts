@@ -47,7 +47,7 @@ export interface McpServerStatus {
   protocolVersion?: string;
   issue?: string;
   approvedTools: string[];
-  tools?: { name: string; enabled: boolean }[];
+  tools?: { name: string; enabled: boolean; definitionHash: string }[];
   timings?: { connectionMs: number; discoveryMs: number; definitionBytes: number };
 }
 
@@ -58,11 +58,7 @@ export interface McpServerAuthorization {
   environmentGrants?: string[];
 }
 
-export interface McpToolAuthorization {
-  id: string;
-  revision: number;
-  name: string;
-  enabled: boolean;
-}
+export type McpToolAuthorization = { id: string; revision: number; name: string } &
+  ({ enabled: true; definitionHash: string } | { enabled: false });
 
 export interface McpToolCall { serverId: string; name: string; args?: Record<string, unknown> }

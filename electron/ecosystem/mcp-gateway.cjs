@@ -154,7 +154,9 @@ class McpGateway {
       issue: entry?.issue,
       approvedTools: [...permission].filter(([, fingerprint]) => Boolean(fingerprint)).map(([name]) => name),
       ...(connected ? {
-        tools: [...entry.tools.values()].map((tool) => ({ name: tool.name, enabled: permission.get(tool.name) === tool.fingerprint })),
+        tools: [...entry.tools.values()].map((tool) => ({
+          name: tool.name, enabled: permission.get(tool.name) === tool.fingerprint, definitionHash: tool.fingerprint,
+        })),
         timings: { connectionMs: entry.connectionMs, discoveryMs: entry.discoveryMs, definitionBytes: entry.definitionBytes },
       } : {}),
     };
@@ -183,6 +185,7 @@ class McpGateway {
     if (input.enabled) {
       const tool = entry?.state === "connected" && entry.revision === item.revision && !entry.dirty && entry.tools.get(input.name);
       if (!tool) throw new ImportError("tool_discovery_required");
+      if (input.definitionHash !== tool.fingerprint) throw new ImportError("tool_definition_changed");
       ({ fingerprint } = tool);
     }
     this.store.setToolEnabled(id, { revision: input.revision, name: input.name, enabled: input.enabled, fingerprint });

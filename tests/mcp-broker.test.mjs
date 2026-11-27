@@ -85,7 +85,8 @@ async function fixture(t) {
   async function authorize() {
     const state = await gateway.diagnose(item.id, rootScope);
     assert.equal(state.connection, "connected");
-    await gateway.setToolEnabled(item.id, { revision: state.item.revision, name: "echo", enabled: true }, rootScope);
+    await gateway.setToolEnabled(item.id, { revision: state.item.revision, name: "echo", enabled: true,
+      definitionHash: state.tools.find((tool) => tool.name === "echo").definitionHash }, rootScope);
     await gateway.disconnect(item.id, rootScope);
   }
   return { root, project, sibling, agent, startupMarker, callMarker, item, gateway, broker, rootScope, enable, authorize };
