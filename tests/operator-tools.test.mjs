@@ -236,3 +236,29 @@ test("renderer IPC can only answer the authenticated current scope and cannot is
   dispose();
   assert.equal(handlers.size, 0);
 });
+
+test("renderer IPC rejects delayed replies after an A to B to A scope or native child replacement", async () => {
+  const handlers = new Map();
+  const scope = { sessionId: "native-session", taskId: "native-task", cwd: path.resolve(os.tmpdir(), "canonical-root") };
+  let binding = { backend: {}, child: {}, generation: 7, key: "A" };
+  let finishView;
+  const broker = {
+    view: () => new Promise((resolve) => { finishView = () => resolve({ pending: { id: "secret" } }); }),
+    answer: async () => ({ accepted: true }), cancel: async () => ({ cancelled: true }),
+  };
+  registerOperatorIpc({
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), removeHandler: (name) => handlers.delete(name) },
+    broker, recordForEvent: () => ({}), canAccess: () => true,
+    scopeForRecord: async () => ({ scope, ...binding }),
+    assertCurrent: async (_record, initial) => binding.backend === initial.backend && binding.child === initial.child &&
+      binding.generation === initial.generation && binding.key === initial.key,
+  });
+  const invoke = handlers.get("operator:view")({});
+  await until(() => finishView, "view did not reach delayed broker");
+  // Return to the same visible scope after A -> B -> A and a child restart.
+  // Tuple-only validation would incorrectly release the stale response.
+  binding = { ...binding, key: "B" };
+  binding = { ...binding, generation: 9, child: {}, key: "A" };
+  finishView();
+  await assert.rejects(invoke, { code: "operator_scope_unavailable" });
+});

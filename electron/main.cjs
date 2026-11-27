@@ -2686,7 +2686,8 @@ async function captureOperatorScope(record, expectedBackend = record?.backend) {
   if (!canAccessOperator(record) || capture.backend !== expectedBackend || expectedBackend.child !== child) {
     throw new Error("operator_scope_unavailable");
   }
-  return { capture, child, scope: { sessionId: capture.scope.sessionId, cwd: capture.cwd } };
+  return { capture, child, scope: { sessionId: capture.scope.sessionId, taskId: capture.scope.taskId ?? null,
+    cwd: capture.scope.root } };
 }
 
 function bindBackendOperator(record, backend) {
@@ -2706,10 +2707,15 @@ function cancelBackendOperator(record, cause) {
 }
 
 function notifyOperatorChanged({ scope }) {
-  if (!workbenchRuntime || scope.taskId) return;
+  if (!workbenchRuntime) return;
   for (const record of windows.values()) {
-    if (canAccessOperator(record) && workbenchRuntime.life(record).session?.id === scope.sessionId &&
-      pathsEqual(record.config.cwd, scope.cwd)) record.window.webContents.send("operator:changed");
+    if (!canAccessOperator(record)) continue;
+    void captureOperatorScope(record).then(({ scope: current }) => {
+      if (canAccessOperator(record) && current.sessionId === scope.sessionId && current.taskId === (scope.taskId ?? null) &&
+        pathsEqual(current.cwd, scope.cwd) && current.sessionId === workbenchRuntime.life(record).session?.id) {
+        record.window.webContents.send("operator:changed");
+      }
+    }).catch(() => undefined);
   }
 }
 
@@ -3177,7 +3183,12 @@ app.whenReady().then(async () => {
     }
     disposeOperatorIpc = registerOperatorIpc({
       ipcMain, broker, recordForEvent, canAccess: canAccessOperator,
-      scopeForRecord: async (record) => (await captureOperatorScope(record)).scope,
+      scopeForRecord: async (record) => captureOperatorScope(record),
+      assertCurrent: async (record, initial) => {
+        const now = await captureOperatorScope(record);
+        return now.capture.backend === initial.capture.backend && now.child === initial.child &&
+          now.capture.generation === initial.capture.generation && now.capture.key === initial.capture.key;
+      },
     });
     operatorBroker = broker;
   } catch {
