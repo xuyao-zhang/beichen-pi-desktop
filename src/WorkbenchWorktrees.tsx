@@ -3,18 +3,43 @@ import { FolderOpen, GitBranch, RefreshCw, Trash2 } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import { workbenchLayoutKey } from "./workbenchState";
-import type { WorkbenchWorktree, WorkbenchWorktreeStatus } from "./types";
+import type { Locale, WorkbenchWorktree, WorkbenchWorktreeStatus } from "./types";
+import { WorkspaceLifecyclePanel, WorkspaceSnapshotChoice } from "./WorkspaceLifecyclePanel";
+import { selectedSnapshot, type LifecycleCheckout, type LifecycleCreateResult, type SnapshotPlan, type SnapshotSelection } from "./workspaceLifecycleTypes";
 
 const STATUS_COUNTS = ["staged", "unstaged", "untracked", "ignored", "conflicts"] as const;
 
-export function WorkbenchForkDialog({ text, close, fork }: {
+function useWorkspaceSnapshot(reader: (() => Promise<SnapshotPlan>) | undefined, active: boolean) {
+  const [plan, setPlan] = useState<SnapshotPlan | null>(null);
+  const [error, setError] = useState("");
+  const [include, setInclude] = useState(false);
+  const [chosen, setChosen] = useState<string[]>([]);
+  useEffect(() => {
+    if (!active || !reader) return;
+    let current = true;
+    setPlan(null);
+    setError("");
+    setInclude(false);
+    setChosen([]);
+    void reader().then((result) => { if (current) setPlan(result); },
+      (failure) => { if (current) setError(failure instanceof Error ? failure.message : String(failure)); });
+    return () => { current = false; };
+  }, [active, reader]);
+  return { plan, error, include, setInclude, chosen, setChosen,
+    options: active && include && plan ? selectedSnapshot(plan, chosen) : undefined };
+}
+
+export function WorkbenchForkDialog({ text, locale, close, fork, snapshotPreview }: {
   text: WorkbenchText;
+  locale: Locale;
   close: () => void;
-  fork: (useWorktree: boolean) => Promise<boolean>;
+  fork: (useWorktree: boolean, snapshot?: SnapshotSelection) => Promise<boolean>;
+  snapshotPreview?: () => Promise<SnapshotPlan>;
 }) {
   const [useWorktree, setUseWorktree] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
+  const snapshot = useWorkspaceSnapshot(snapshotPreview, useWorktree);
   return (
     <WorkbenchDialog label={text.forkSession} close={() => { if (!pending) close(); }}>
       <form className="wb-session-editor" onSubmit={async (event) => {
@@ -23,7 +48,7 @@ export function WorkbenchForkDialog({ text, close, fork }: {
         setPending(true);
         setError(false);
         try {
-          if (await fork(useWorktree)) close();
+          if (await fork(useWorktree, snapshot.options)) close();
           else setError(true);
         } finally {
           setPending(false);
@@ -34,7 +59,10 @@ export function WorkbenchForkDialog({ text, close, fork }: {
           <input type="checkbox" checked={useWorktree} disabled={pending} onChange={(event) => setUseWorktree(event.currentTarget.checked)} />
           {text.forkWorktree}
         </label>
-        <p className="wb-empty">{text.forkWorktreeHelp}</p>
+        {!snapshot.include ? <p className="wb-empty">{text.forkWorktreeHelp}</p> : null}
+        {useWorktree && snapshot.plan ? <WorkspaceSnapshotChoice plan={snapshot.plan} enabled={snapshot.include} locale={locale}
+          chosen={snapshot.chosen} onChosen={snapshot.setChosen} onEnabled={snapshot.setInclude} disabled={pending} /> : null}
+        {useWorktree && snapshot.error ? <p className="wb-error" role="alert">{snapshot.error}</p> : null}
         {error ? <p className="wb-error" role="alert">{text.forkError}</p> : null}
         <div className="wb-modal-actions">
           <button type="button" disabled={pending} onClick={close}>{text.cancel}</button>
@@ -43,6 +71,65 @@ export function WorkbenchForkDialog({ text, close, fork }: {
       </form>
     </WorkbenchDialog>
   );
+}
+
+export function WorkbenchManagedSessionDialog({ text, locale, close, snapshotPreview, create }: {
+  text: WorkbenchText; locale: Locale; close: () => void; snapshotPreview: () => Promise<SnapshotPlan>;
+  create: (snapshot?: SnapshotSelection) => Promise<boolean>;
+}) {
+  const snapshot = useWorkspaceSnapshot(snapshotPreview, true);
+  const [pending, setPending] = useState(false);
+  return <WorkbenchDialog label={text.newManagedSession} close={() => { if (!pending) close(); }}>
+    <form className="wb-session-editor" onSubmit={(event) => {
+      event.preventDefault();
+      if (pending) return;
+      setPending(true);
+      void create(snapshot.options).then((success) => { if (success) close(); }).finally(() => setPending(false));
+    }}>
+      <h2>{text.newManagedSession}</h2>
+      {!snapshot.include ? <p>{text.managedStart}</p> : null}
+      {snapshot.plan ? <WorkspaceSnapshotChoice plan={snapshot.plan} enabled={snapshot.include} locale={locale}
+        chosen={snapshot.chosen} onChosen={snapshot.setChosen} onEnabled={snapshot.setInclude} disabled={pending} /> : null}
+      {snapshot.error ? <p className="wb-error" role="alert">{snapshot.error}</p> : null}
+      <div className="wb-modal-actions">
+        <button type="button" disabled={pending} onClick={close}>{text.cancel}</button>
+        <button type="submit" disabled={pending}>{text.newManagedSession}</button>
+      </div>
+    </form>
+  </WorkbenchDialog>;
+}
+
+export function WorkbenchLifecycle({ api, cwd, active, locale, busy, revision, onCreated, onChanged, onError }: {
+  api: NonNullable<Window["beichen"]["workspaceLifecycle"]>;
+  cwd: string;
+  active: boolean;
+  locale: Locale;
+  busy: boolean;
+  revision: number;
+  onCreated: (result: LifecycleCreateResult) => Promise<void>;
+  onChanged: () => void;
+  onError: (message: string) => void;
+}) {
+  const [inventory, setInventory] = useState<{ cwd: string; items: LifecycleCheckout[] } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    const refresh = () => { void api.listWorktrees().then((items) => {
+      if (current) { setInventory({ cwd, items }); setError(""); }
+    }, (failure) => { if (current) setError(failure instanceof Error ? failure.message : String(failure)); }); };
+    refresh();
+    const unsubscribe = window.beichen.onWorkbenchTasks?.(refresh);
+    return () => { current = false; unsubscribe?.(); };
+  }, [active, api, cwd, revision]);
+  const notifyFailure = (failure: unknown) => onError(failure instanceof Error ? failure.message : String(failure));
+  return <>
+    {error ? <p className="wb-error" role="alert">{error}</p> : null}
+    <WorkspaceLifecyclePanel api={api} projectKey={cwd} locale={locale} busy={busy}
+      worktrees={inventory?.cwd === cwd ? inventory.items : []} onCreated={onCreated} onChanged={onChanged}
+      onReview={api.openReview ? (receipt, file) => { void api.openReview?.({ mergeId: receipt.mergeId, ...(file ? { path: file } : {}) }).catch(notifyFailure); } : undefined}
+      onOpenRecovery={api.openRecovery ? (id) => { void api.openRecovery?.(id).catch(notifyFailure); } : undefined} />
+  </>;
 }
 
 export function WorkbenchWorktrees({ cwd, text, revision, active: shown }: {

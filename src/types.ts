@@ -52,6 +52,7 @@ export interface BootstrapData {
   securityNoticeAccepted: boolean;
   starSeen: boolean;
   platform: string;
+  initialWorkbenchReview?: { tab: "files" | "changes"; path?: string };
   visualThemeOverride?: VisualTheme;
   localeOverride?: Locale;
   settingsTabOverride?: string;

@@ -72,7 +72,8 @@ import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, Workben
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
-import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
+import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
+import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
@@ -2243,9 +2244,11 @@ export default function App() {
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
   const [sourceRequest, setSourceRequest] = useState<WorkspaceSourceRequest>();
+  const openedStartupReview = useRef(false);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
   const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
+  const [managedDialogOpen, setManagedDialogOpen] = useState(false);
   const [rewinding, setRewinding] = useState(false);
   const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
   const [managedSessionScope, setManagedSessionScope] = useState("");
@@ -2326,6 +2329,7 @@ export default function App() {
   const permissionScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.permissionMode]);
   const permissionStatus = fullCode && permissions?.scope === permissionScope ? permissions.status : null;
   const canCreateManaged = fullCode && Boolean(window.beichen.createManagedWorkbenchSession) && managedSessionScope === config?.cwd;
+  const lifecycleApi = canCreateManaged ? window.beichen.workspaceLifecycle : undefined;
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
@@ -2795,13 +2799,22 @@ export default function App() {
     void restartWith(surfaceSwitchRestartPatch(surface));
   }, [isStreaming, restartWith, routeRestoring, switching]);
 
-  const forkFromNode = useCallback(async (entryId: string, useWorktree = false) => {
+  useEffect(() => {
+    const initial = bootstrap?.initialWorkbenchReview;
+    if (initial === undefined || !config?.cwd || openedStartupReview.current) return;
+    openedStartupReview.current = true;
+    if (initial.path) setSourceRequest({ cwd: config.cwd, source: { path: initial.path } });
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, initial.tab));
+  }, [bootstrap?.initialWorkbenchReview, config?.cwd, updateWorkbenchLayout]);
+
+  const forkFromNode = useCallback(async (entryId: string, useWorktree = false, snapshot?: SnapshotSelection) => {
     const fork = window.beichen.forkWorkbenchSession;
     if (!fork || switching || isStreaming || isCompacting || routeRestoring) return false;
     if (!workbenchTree || workbenchTree.sessionId !== sessionStats?.sessionId || !workbenchTree.nodes.some((node) => node.id === entryId)) return false;
     setSwitching(true);
     try {
-      const result = await fork({ entryId, sessionId: workbenchTree.sessionId, ...(useWorktree ? { useWorktree } : {}) });
+      const result = await fork({ entryId, sessionId: workbenchTree.sessionId, ...(useWorktree ? { useWorktree } : {}),
+        ...(snapshot ? { snapshot } : {}) });
       if (result.cancelled) return false;
       if (result.session?.cwd && configRef.current) {
         const next = { ...configRef.current, cwd: result.session.cwd };
@@ -3318,21 +3331,30 @@ export default function App() {
       setSwitching(false);
     }
   };
-  const newManagedSession = async () => {
+  const completeManagedSession = async (result: LifecycleCreateResult) => {
+    if ("session" in result && !result.cancelled && !result.openedInNewWindow) {
+      setView("code");
+      await refreshAfterRewind(result.session);
+    }
+  };
+  const newManagedSession = async (snapshot?: SnapshotSelection) => {
     const create = window.beichen.createManagedWorkbenchSession;
-    if (!create || !canCreateManaged || busy) return;
+    if (!create || !canCreateManaged || busy) return false;
     setSwitching(true);
     try {
-      const result = await create();
-      if (!result.cancelled && !result.openedInNewWindow) {
-        setView("code");
-        await refreshAfterRewind(result.session);
-      }
+      const result = await create(snapshot ? { snapshot } : undefined);
+      await completeManagedSession(result);
+      return !result.cancelled;
     } catch (error) {
       setToast(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       setSwitching(false);
     }
+  };
+  const requestManagedSession = () => {
+    if (lifecycleApi) setManagedDialogOpen(true);
+    else void newManagedSession();
   };
   const respondToExtension = async (response: Record<string, unknown>) => {
     const dialogId = extensionDialog?.id;
@@ -3373,7 +3395,7 @@ export default function App() {
   const commandActions: WorkbenchCommand[] = [
     { id: "composer", label: wb.focusComposer, action: focusComposer },
     ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: `${primaryKey} N`, action: () => void newSession() }]),
-    ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, detail: wb.managedStart, action: () => void newManagedSession() }] : []),
+    ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, action: requestManagedSession }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
@@ -3575,7 +3597,7 @@ export default function App() {
             archived={workbenchArchived} canArchive={Boolean(window.beichen.listWorkbenchSessions && window.beichen.updateWorkbenchSession)}
             busy={busy} maximized={maxPane === "navigation"} onQuery={setSessionSearch}
             onArchive={() => setWorkbenchArchived((value) => !value)}
-            onNew={() => void newSession()} onNewManaged={canCreateManaged ? () => void newManagedSession() : undefined}
+            onNew={() => void newSession()} onNewManaged={canCreateManaged ? requestManagedSession : undefined}
             onWorkspace={() => void pickDirectory()}
             onOpen={(session) => void selectSession(session)}
             onOptions={window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined}
@@ -3903,8 +3925,11 @@ export default function App() {
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
             visible={inspectorVisible} tab={inspectorTab} side={workbenchLayout.inspectorSide}
             maximized={maxPane === "inspector"}
-            worktrees={worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
-              revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
+            worktrees={lifecycleApi ? <WorkbenchLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
+              revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"}
+              onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast} /> :
+              worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
+                revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             review={reviewPanels}
             onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
@@ -3925,11 +3950,16 @@ export default function App() {
           }} />
       ) : null}
       {workbench && workbenchFork ? (
-        <WorkbenchForkDialog text={wb} close={() => setWorkbenchFork(null)} fork={async (useWorktree) => {
-          const success = await forkFromNode(workbenchFork.entryId, useWorktree);
+        <WorkbenchForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}
+          close={() => setWorkbenchFork(null)} fork={async (useWorktree, snapshot) => {
+          const success = await forkFromNode(workbenchFork.entryId, useWorktree, snapshot);
           if (success && workbenchFork.clearInput) setInput("");
           return success;
         }} />
+      ) : null}
+      {workbench && managedDialogOpen && lifecycleApi ? (
+        <WorkbenchManagedSessionDialog text={wb} locale={locale} snapshotPreview={lifecycleApi.snapshotPreview}
+          close={() => setManagedDialogOpen(false)} create={newManagedSession} />
       ) : null}
 
       <SettingsPanel

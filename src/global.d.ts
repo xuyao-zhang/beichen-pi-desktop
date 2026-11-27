@@ -22,6 +22,7 @@ import type {
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
+import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
@@ -44,7 +45,7 @@ declare global {
       listWorkbenchSessions?(options?: { query?: string; includeArchived?: boolean }): Promise<WorkbenchSession[]>;
       getWorkbenchSessionNodes?(): Promise<WorkbenchSessionTree>;
       switchWorkbenchSession?(id: string): Promise<{ cancelled: boolean; cwd?: string; sessionId?: string }>;
-      forkWorkbenchSession?(input: { entryId: string; sessionId?: string; useWorktree?: boolean }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;
+      forkWorkbenchSession?(input: { entryId: string; sessionId?: string; useWorktree?: boolean; snapshot?: SnapshotSelection }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;
       updateWorkbenchSession?(id: string, patch: WorkbenchSessionPatch): Promise<WorkbenchSession>;
       listWorkbenchTasks?(): Promise<WorkbenchTask[]>;
       onWorkbenchTasks?(callback: () => void): () => void;
@@ -59,13 +60,18 @@ declare global {
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
       setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;
-      createManagedWorkbenchSession?(input?: { title?: string }): Promise<{
+      createManagedWorkbenchSession?(input?: { title?: string; snapshot?: SnapshotSelection }): Promise<{
         cancelled: boolean; openedInNewWindow?: boolean; session: WorkbenchSession;
       }>;
       getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean; checkpointSummary?: boolean }>;
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;
       removeWorkbenchWorktree?(id: string): Promise<{ workspaceId: string; removed: boolean; branchRemoved: boolean }>;
+      workspaceLifecycle?: WorkspaceLifecycleApi & {
+        listWorktrees(): Promise<LifecycleCheckout[]>;
+        openReview?(input: { mergeId: string; path?: string }): Promise<boolean>;
+        openRecovery?(workspaceId: string): Promise<boolean>;
+      };
       listWorkbenchFiles?(options?: { path?: string; limit?: number }): Promise<WorkspaceFileList>;
       readWorkbenchFile?(input: { path: string }): Promise<WorkspaceTextFile>;
       saveWorkbenchFile?(input: { path: string; revision: string; text: string }): Promise<WorkspaceTextFile>;
