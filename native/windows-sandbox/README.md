@@ -31,3 +31,11 @@ A Windows-native identity handle pins the root while the helper records and appl
 The linked Worktree's Git metadata can live outside the lowbox's write boundary. Read or mutation of shared Git metadata should go through the trusted Worktree service with its own path and approval checks. The command runner exposes a scoped child process and never dispatches host-level Git or file actions on its behalf.
 
 The Windows tests grant read/write access to disposable fixtures, verify an outside canary remains intact, compare a reachable host loopback connection against the restricted process, and observe real child and descendant PIDs after cancellation. Separate tests use a disposable Git repository to check physical subdirectory execution, original checkout preservation and managed ACL restoration across normal and abruptly stopped runs. The AppContainer can access OS resources granted to its token. [AppContainer isolation](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation), [mandatory integrity control](https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control), [AppContainer capabilities](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-security_capabilities), [Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects).
+
+## Interactive Windows terminal
+
+The managed terminal attaches Windows ConPTY to the same verified AppContainer and kill-on-close Job Object used for managed PowerShell. A terminal retains its Windows process and input state while the owning application is alive. The child receives a pseudoconsole, and the broker uses separate private streams for lifecycle receipts. No network capabilities are assigned.
+
+ConPTY requires Windows 10 version 1809 or later. The compiled helper and broker also require the existing Windows x64 sandbox prerequisites. The broker holds one isolation lease per managed Git Worktree while the terminal is active. Terminals in separate managed Worktrees can run concurrently. Worktree ACLs and the AppContainer profile are restored through the existing verified cleanup path.
+
+[Microsoft ConPTY host and process guidance](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)

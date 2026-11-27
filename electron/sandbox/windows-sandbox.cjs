@@ -75,14 +75,14 @@ async function replaceReceipt(staged, receipt) {
   }
 }
 
-function capture(stream) {
+function capture(stream, limit = OUTPUT_LIMIT) {
   const chunks = [];
   let retained = 0;
   let received = 0;
   stream.on("data", (chunk) => {
     received += chunk.length;
-    if (retained < OUTPUT_LIMIT) {
-      const part = chunk.subarray(0, OUTPUT_LIMIT - retained);
+    if (retained < limit) {
+      const part = chunk.subarray(0, limit - retained);
       chunks.push(part);
       retained += part.length;
     }
@@ -257,7 +257,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return true;
   }
 
-  async function launch(workspaceId, executable, args, runId, operation, binding) {
+  async function launch(workspaceId, executable, args, runId, operation, binding, terminal) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
     await verifyTree(binding?.root || workspace.cwd);
@@ -272,15 +272,22 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     const reportPath = path.join(workspace.parent, `report-${runId}.json`);
     const receiptData = { id: runId, ownerPid: process.pid, ...(binding ? { worktreeId: binding.workspaceId } : {}) };
     await writeReceipt(receipt, receiptData);
-    const command = [binding ? "run-managed" : "run", runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
+    const mode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
+    const command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
     if (binding) command.push(binding.root, binding.cwd);
+    if (terminal) command.push(String(terminal.columns), String(terminal.rows));
     const child = spawn(helper, [...command, ...args], {
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
     operation.child = child;
     child.stdin.on("error", () => {}); // Cancellation can race normal pipe closure.
-    const readOutput = capture(child.stdout);
-    const readError = capture(child.stderr);
+    const readOutput = capture(child.stdout, terminal ? 0 : OUTPUT_LIMIT);
+    const readError = capture(child.stderr, terminal ? 16_384 : OUTPUT_LIMIT);
+    if (terminal) {
+      child.stdout.on("data", terminal.onOutput);
+      child.stderr.on("data", terminal.onControl);
+      terminal.onScratch?.(workspace.temporaryDir);
+    }
     const closed = new Promise((resolve) => {
       let error;
       child.on("error", (failure) => { error = failure; });
@@ -319,14 +326,16 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
     if (receiptError) throw receiptError;
     if (exit.code !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.capabilityCount !== 0 ||
+      (terminal && report.conpty !== true) ||
       report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
       throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
     }
     return {
       runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
       appContainer: true, jobAssigned: true, capabilityCount: 0,
+      ...(terminal ? { conpty: true } : {}),
       stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
-      truncated: output.truncated || errorOutput.truncated,
+      truncated: !terminal && (output.truncated || errorOutput.truncated),
     };
   }
 
@@ -374,7 +383,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
-  function runManaged({ workspaceId, relativeCwd = "", executable, args = [], signal } = {}) {
+  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal } = {}, terminal) {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
     }
@@ -384,7 +393,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
         await recoverOwnedWorkspaces(workspaceId);
         const capsule = await createWorkspace();
         try {
-          return await launch(capsule.workspaceId, executable, args, runId, operation, binding);
+          return await launch(capsule.workspaceId, executable, args, runId, operation, binding, terminal);
         } finally {
           await cleanOwnedWorkspace(capsule);
         }
@@ -397,6 +406,39 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       await recoverOwnedWorkspaces(workspaceId);
       return operation();
     });
+  }
+
+  function runManaged(request) {
+    return startManaged(request);
+  }
+
+  function openManagedTerminal(request, terminal) {
+    if (!terminal || !Number.isInteger(terminal.columns) || terminal.columns < 20 || terminal.columns > 240 ||
+      !Number.isInteger(terminal.rows) || terminal.rows < 4 || terminal.rows > 120 ||
+      typeof terminal.onOutput !== "function" || typeof terminal.onControl !== "function" ||
+      (terminal.onScratch !== undefined && typeof terminal.onScratch !== "function")) {
+      throw new Error("Invalid Windows terminal configuration");
+    }
+    const run = startManaged(request, terminal);
+    return {
+      ...run,
+      sendControl(line) {
+        const operation = active.get(run.runId);
+        if (!operation?.child || operation.cancelled || operation.child.stdin.destroyed) {
+          return Promise.reject(new Error("The native terminal is closed"));
+        }
+        if (typeof line !== "string" || !line.length || line.length > 90_032 || /[\r\n\0]/.test(line)) {
+          return Promise.reject(new Error("Invalid terminal control request"));
+        }
+        return new Promise((resolve, reject) => {
+          operation.child.stdin.write(line + "\n", (error) => error ? reject(error) : resolve());
+        });
+      },
+      stopSupervisor() {
+        const child = active.get(run.runId)?.child;
+        return child?.exitCode === null && child.signalCode === null ? child.kill() : false;
+      },
+    };
   }
 
   async function probe() {
@@ -429,7 +471,19 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return capabilities;
   }
 
-  return Object.freeze({ getCapabilities, createWorkspace, run, runManaged, withManagedWorktreeLease, cancel });
+  async function getTerminalCapabilities() {
+    const capabilities = await getCapabilities();
+    if (!capabilities.available) return capabilities;
+    try {
+      await exec(helper, ["probe-terminal"], { windowsHide: true, timeout: 6_000 });
+      return { ...capabilities, conpty: true };
+    } catch (error) {
+      return { available: false, kind: capabilities.kind, reason: error.stderr?.trim() || "Windows ConPTY is unavailable" };
+    }
+  }
+
+  return Object.freeze({ getCapabilities, getTerminalCapabilities, createWorkspace, run, runManaged,
+    withManagedWorktreeLease, openManagedTerminal, cancel });
 }
 
 module.exports = { createSandboxRunner, replaceReceipt };

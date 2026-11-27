@@ -24,6 +24,18 @@ internal static class Win32
     internal const uint LabelSecurityInformation = 0x00000010;
     internal static readonly IntPtr HandleListAttribute = new IntPtr(0x00020002);
     internal static readonly IntPtr SecurityCapabilitiesAttribute = new IntPtr(0x00020009);
+    internal static readonly IntPtr PseudoConsoleAttribute = new IntPtr(0x00020016);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Coord
+    {
+        internal short X, Y;
+        internal Coord(int columns, int rows)
+        {
+            X = (short)columns;
+            Y = (short)rows;
+        }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct SecurityCapabilities
@@ -163,6 +175,15 @@ internal static class Win32
 
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern bool SetHandleInformation(SafeFileHandle handle, uint mask, uint flags);
+
+    [DllImport("kernel32.dll")]
+    internal static extern int CreatePseudoConsole(Coord size, SafeFileHandle input, SafeFileHandle output, uint flags, out IntPtr console);
+
+    [DllImport("kernel32.dll")]
+    internal static extern int ResizePseudoConsole(IntPtr console, Coord size);
+
+    [DllImport("kernel32.dll")]
+    internal static extern void ClosePseudoConsole(IntPtr console);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern uint ResumeThread(IntPtr thread);

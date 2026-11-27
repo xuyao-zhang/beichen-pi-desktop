@@ -26,14 +26,17 @@ internal static class Program
         private IntPtr job;
         private bool cancelled, finished;
 
-        internal void WatchInput()
+        internal void WatchInput(PseudoTerminal terminal = null)
         {
             while (true)
             {
                 string request = Console.ReadLine();
-                if (request != null && request != "cancel") continue;
-                Cancel();
-                return;
+                if (request == null || request == "cancel")
+                {
+                    Cancel();
+                    return;
+                }
+                if (terminal != null) terminal.HandleControl(request);
             }
         }
 
@@ -287,7 +290,7 @@ internal static class Program
     }
 
     private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, IntPtr sid, Pipes pipes)
+        string windows, IntPtr sid, Pipes pipes, PseudoTerminal terminal = null)
     {
         IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
         bool initialized = false;
@@ -304,31 +307,43 @@ internal static class Program
             Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.SecurityCapabilitiesAttribute,
                 cap, new IntPtr(capSize), IntPtr.Zero, IntPtr.Zero), "Set AppContainer without capabilities");
 
-            IntPtr[] childHandles = pipes.ChildHandles();
-            int handleSize = childHandles.Length * IntPtr.Size;
-            handles = Marshal.AllocHGlobal(handleSize);
-            Marshal.Copy(childHandles, 0, handles, childHandles.Length);
-            Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.HandleListAttribute,
-                handles, new IntPtr(handleSize), IntPtr.Zero, IntPtr.Zero), "Limit inherited handles to sandbox pipes");
-
             var startup = new Win32.StartupInfoEx
             {
                 Attributes = attributes,
                 Startup = new Win32.StartupInfo
                 {
                     Size = Marshal.SizeOf(typeof(Win32.StartupInfoEx)),
-                    Flags = Win32.UseStandardHandles,
-                    Input = childHandles[0],
-                    Output = childHandles[1],
-                    Error = childHandles[2],
                 },
             };
+            if (terminal == null)
+            {
+                IntPtr[] childHandles = pipes.ChildHandles();
+                int handleSize = childHandles.Length * IntPtr.Size;
+                handles = Marshal.AllocHGlobal(handleSize);
+                Marshal.Copy(childHandles, 0, handles, childHandles.Length);
+                Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.HandleListAttribute,
+                    handles, new IntPtr(handleSize), IntPtr.Zero, IntPtr.Zero), "Limit inherited handles to sandbox pipes");
+                startup.Startup.Flags = Win32.UseStandardHandles;
+                startup.Startup.Input = childHandles[0];
+                startup.Startup.Output = childHandles[1];
+                startup.Startup.Error = childHandles[2];
+            }
+            else
+            {
+                // Explicit null standard handles let ConPTY supply the console
+                // streams. Leaving the flag unset can duplicate the broker's
+                // redirected control pipes into the child.
+                startup.Startup.Flags = Win32.UseStandardHandles;
+                Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.PseudoConsoleAttribute,
+                    terminal.Handle, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero), "Attach restricted pseudoconsole");
+            }
             environment = EnvironmentBlock(windows, workspace, temporary);
             Win32.ProcessInfo child;
             string command = Quote(executable) + (args.Length == 0 ? "" : " " + String.Join(" ", args.Select(Quote)));
-            uint flags = Win32.CreateSuspended | Win32.ExtendedStartupInfoPresent | Win32.CreateUnicodeEnvironment | Win32.CreateNoWindow;
+            uint flags = Win32.CreateSuspended | Win32.ExtendedStartupInfoPresent | Win32.CreateUnicodeEnvironment;
+            if (terminal == null) flags |= Win32.CreateNoWindow;
             Win32.Check(Win32.CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero,
-                true, flags, environment, cwd, ref startup, out child), "Create restricted process");
+                terminal == null, flags, environment, cwd, ref startup, out child), "Create restricted process");
             return child;
         }
         finally
@@ -339,10 +354,8 @@ internal static class Program
         }
     }
 
-    private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result)
+    private static IntPtr CreateSandboxJob()
     {
-        Win32.ProcessInfo child = new Win32.ProcessInfo();
         IntPtr job = Win32.CreateJobObject(IntPtr.Zero, null);
         Win32.Check(job != IntPtr.Zero, "Create sandbox job");
         try
@@ -353,15 +366,47 @@ internal static class Program
             };
             Win32.Check(Win32.SetInformationJobObject(job, Win32.JobExtendedLimitInformation,
                 ref limits, Marshal.SizeOf(typeof(Win32.ExtendedJobLimits))), "Set kill-on-close job");
+            return job;
+        }
+        catch
+        {
+            Win32.CloseHandle(job);
+            throw;
+        }
+    }
+
+    private static void VerifyChild(IntPtr job, Win32.ProcessInfo child, IntPtr sid, Dictionary<string, object> result)
+    {
+        Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
+        VerifyToken(child.Process, sid);
+        result["appContainer"] = true;
+        result["jobAssigned"] = true;
+        result["capabilityCount"] = 0;
+        result["childPid"] = child.Pid;
+    }
+
+    private static void CloseChild(Win32.ProcessInfo child)
+    {
+        if (child.Process != IntPtr.Zero)
+        {
+            Win32.TerminateProcess(child.Process, Win32.CancelExitCode);
+            Win32.WaitForSingleObject(child.Process, 10000);
+            Win32.CloseHandle(child.Process);
+        }
+        if (child.Thread != IntPtr.Zero) Win32.CloseHandle(child.Thread);
+    }
+
+    private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
+        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result)
+    {
+        Win32.ProcessInfo child = new Win32.ProcessInfo();
+        IntPtr job = CreateSandboxJob();
+        try
+        {
             using (var pipes = new Pipes())
             {
                 child = Spawn(executable, args, workspace, cwd, temporary, windows, sid, pipes);
-                Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
-                VerifyToken(child.Process, sid);
-                result["appContainer"] = true;
-                result["jobAssigned"] = true;
-                result["capabilityCount"] = 0;
-                result["childPid"] = child.Pid;
+                VerifyChild(job, child, sid, result);
                 pipes.CloseChildEnds();
 
                 using (var stdout = new FileStream(pipes.OutputRead, FileAccess.Read))
@@ -389,13 +434,51 @@ internal static class Program
         {
             result["cancelled"] = control.Finish();
             if (job != IntPtr.Zero) Win32.CloseHandle(job);
-            if (child.Process != IntPtr.Zero)
+            CloseChild(child);
+        }
+    }
+
+    private static uint ExecuteTerminal(string executable, string[] args, string workspace, string cwd, string temporary,
+        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result, int columns, int rows)
+    {
+        var child = new Win32.ProcessInfo();
+        IntPtr job = CreateSandboxJob();
+        PseudoTerminal terminal = null;
+        Task output = null;
+        try
+        {
+            terminal = new PseudoTerminal(columns, rows);
+            child = Spawn(executable, args, workspace, cwd, temporary, windows, sid, null, terminal);
+            VerifyChild(job, child, sid, result);
+            terminal.StartPumps(out output);
+            Task.Run(() => control.WatchInput(terminal));
+            if (control.Attach(job))
+                Win32.Check(Win32.TerminateJobObject(job, Win32.CancelExitCode), "Cancel before resuming terminal");
+            else
             {
-                Win32.TerminateProcess(child.Process, Win32.CancelExitCode);
-                Win32.WaitForSingleObject(child.Process, 10000);
-                Win32.CloseHandle(child.Process);
+                Win32.Check(Win32.ResumeThread(child.Thread) != UInt32.MaxValue, "Resume restricted terminal");
+                terminal.Ready(child.Pid);
             }
-            if (child.Thread != IntPtr.Zero) Win32.CloseHandle(child.Thread);
+            Win32.Check(Win32.WaitForSingleObject(child.Process, UInt32.MaxValue) == 0, "Wait for restricted terminal");
+            uint code;
+            Win32.Check(Win32.GetExitCodeProcess(child.Process, out code), "Read terminal exit code");
+            result["conpty"] = true;
+            return code;
+        }
+        finally
+        {
+            result["cancelled"] = control.Finish();
+            Win32.CloseHandle(job);
+            CloseChild(child);
+            if (terminal != null)
+            {
+                try
+                {
+                    terminal.Shutdown();
+                    if (output != null) output.Wait();
+                }
+                finally { terminal.Dispose(); }
+            }
         }
     }
 
@@ -454,11 +537,20 @@ internal static class Program
             try { Console.WriteLine(ManagedLabelLease.Inspect(ManagedRoot(args[1]))); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
         }
-        bool managed = args.Length >= 9 && args[0] == "run-managed";
+        if (args.Length == 1 && args[0] == "probe-terminal")
+        {
+            try { using (var terminal = new PseudoTerminal(80, 25)) { } return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
+        }
+        bool terminalMode = args.Length >= 11 && args[0] == "run-managed-terminal";
+        bool managed = terminalMode || (args.Length >= 9 && args[0] == "run-managed");
         uint ownerPid;
         if (args.Length < 7 || (args[0] != "run" && !managed) || !Id.IsMatch(args[1]) ||
             !UInt32.TryParse(args[2], out ownerPid) || ownerPid == 0) return 2;
         string runId = args[1];
+        int columns = 0, rows = 0;
+        if (terminalMode && (!Int32.TryParse(args[9], out columns) || !Int32.TryParse(args[10], out rows) ||
+            !PseudoTerminal.ValidSize(columns, rows))) return 2;
         string workspace, cwd, temporary, pathToReport, integrity, executable;
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         try
@@ -483,7 +575,7 @@ internal static class Program
         }
 
         var control = new RunControl();
-        Task.Run((Action)control.WatchInput);
+        if (!terminalMode) Task.Run(() => control.WatchInput());
         var outcome = new Dictionary<string, object> { {"appContainer", false}, {"jobAssigned", false}, {"cancelled", false} };
         IntPtr sid = IntPtr.Zero;
         IntPtr owner = IntPtr.Zero;
@@ -510,8 +602,9 @@ internal static class Program
                 if (labelLease != null && directory == workspace) labelLease.GrantLowIntegrity();
                 else SetLowIntegrity(directory);
             }
-            outcome["exitCode"] = Execute(executable, args.Skip(managed ? 9 : 7).ToArray(),
-                workspace, cwd, temporary, windows, sid, control, outcome);
+            outcome["exitCode"] = terminalMode
+                ? ExecuteTerminal(executable, args.Skip(11).ToArray(), workspace, cwd, temporary, windows, sid, control, outcome, columns, rows)
+                : Execute(executable, args.Skip(managed ? 9 : 7).ToArray(), workspace, cwd, temporary, windows, sid, control, outcome);
         }
         catch (Exception error)
         {
