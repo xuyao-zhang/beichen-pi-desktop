@@ -13,6 +13,10 @@ const strings = {
     queued: "Queued", dispatching: "Sending", delivered: "Received by Pi", unconfirmed: "Delivery unconfirmed",
     passed: "Passed", failed: "Failed", skipped: "Skipped", inspect: "Inspect recording",
     lines: "Lines", textSelection: "Selected lines", noValue: "—", loading: "Loading artifact…",
+    fromLine: "First line", toLine: "Last line", linkedFiles: "Source files", connections: "Connections",
+    reset: "Reset controls", emptyData: "No rows match the controls.",
+    previousRevision: "Previous revision", nextRevision: "Next revision", currentRevision: "Current revision",
+    revisionChanged: "Open the current revision to add feedback.",
   },
   zh: {
     title: "交付物", empty: "此会话没有已保存的交付物。", refresh: "刷新",
@@ -26,6 +30,10 @@ const strings = {
     queued: "排队中", dispatching: "正在发送", delivered: "Pi 已接收", unconfirmed: "交付未确认",
     passed: "通过", failed: "失败", skipped: "已跳过", inspect: "检查录制",
     lines: "行", textSelection: "所选行", noValue: "—", loading: "正在读取交付物…",
+    fromLine: "起始行", toLine: "结束行", linkedFiles: "相关源文件", connections: "架构连接",
+    reset: "重置控件", emptyData: "没有符合当前条件的数据。",
+    previousRevision: "上一版本", nextRevision: "下一版本", currentRevision: "当前版本",
+    revisionChanged: "请打开当前版本以添加反馈。",
   },
 } satisfies Record<Locale, Record<string, string>>;
 

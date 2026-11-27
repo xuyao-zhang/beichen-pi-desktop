@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, RefreshCw } from "lucide-react";
+import type {
+  ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, SourceLink,
+} from "../electron/artifacts/contracts";
+import { ArtifactDocument } from "./ArtifactDocument";
+import { artifactText, type ArtifactText } from "./artifactCopy";
+import { artifactFeedbackComments } from "./artifactState";
+import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
+import type { Locale } from "./types";
+import "./artifacts.css";
+
+type Editable = Pick<ArtifactRecord, "id" | "revision" | "contentHash">;
+type NoteDraft = { artifact: Editable; anchor: ArtifactAnchor; comment?: never } |
+  { artifact: Editable; anchor?: never; comment: ArtifactComment };
+
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function ArtifactNote({ draft, text, close, submit }: {
+  draft: NoteDraft; text: ArtifactText; close: () => void; submit: (value: string) => Promise<void>;
+}) {
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const label = draft.comment ? text.resolve : text.ask;
+  const anchor = draft.comment?.anchor ?? draft.anchor;
+  const quote = anchor?.kind === "lines" ? anchor.quote : undefined;
+  return (
+    <WorkbenchDialog className="wb-artifact-note-dialog" label={label} close={() => { if (!saving) close(); }}>
+      <form className="wb-session-editor" onSubmit={(event) => {
+        event.preventDefault();
+        if (!value.trim() || saving || new TextEncoder().encode(value).length > 8192) return;
+        setSaving(true);
+        setError("");
+        void submit(value).then(close, (failure) => { setError(errorText(failure)); setSaving(false); });
+      }}>
+        <h2>{label}</h2>
+        {quote ? <blockquote>{quote}</blockquote> : null}
+        <label>{draft.comment ? text.resolution : text.commentText}
+          <textarea rows={4} value={value} maxLength={8192} onChange={(event) => setValue(event.currentTarget.value)} />
+        </label>
+        {error ? <p className="wb-error" role="alert">{error}</p> : null}
+        <div className="wb-modal-actions">
+          <button type="button" onClick={close} disabled={saving}>{text.close}</button>
+          <button type="submit" disabled={saving || !value.trim() || new TextEncoder().encode(value).length > 8192}>
+            {draft.comment ? text.resolve : text.save}
+          </button>
+        </div>
+      </form>
+    </WorkbenchDialog>
+  );
+}
+
+function ArtifactComments({ artifact, comments, capable, text, checked, onComment, onCheck, onResolve }: {
+  artifact: ArtifactRecord; comments: ArtifactComment[]; capable: boolean; text: ArtifactText; checked: string[];
+  onComment: (revision: number) => void; onCheck: (id: string) => void;
+  onResolve?: (comment: ArtifactComment) => void;
+}) {
+  if (!comments.length) return null;
+  return (
+    <section className="wb-artifact-comments" aria-label={text.comments}>
+      <h3>{text.comments}</h3>
+      <ul>{comments.map((comment) => {
+        const earlier = comment.revision !== artifact.revision;
+        const lines = comment.anchor.kind === "lines" ? comment.anchor : null;
+        const affordance = lines ? `${text.lines} ${lines.startLine}–${lines.endLine}` : comment.anchor.sectionId;
+        return <li key={comment.id}>
+          <header>
+            {capable && !earlier && comment.state === "open" ? <label><input type="checkbox"
+              checked={checked.includes(comment.id)} disabled={checked.length >= 24 && !checked.includes(comment.id)}
+              onChange={() => onCheck(comment.id)} /><span>{affordance}</span></label> : <span>{affordance}</span>}
+            <small>{text[comment.state]}</small>
+            {earlier ? <button type="button" onClick={() => onComment(comment.revision)}>{text.previous} {comment.revision}</button> : null}
+          </header>
+          {lines ? <blockquote>{lines.quote}</blockquote> : null}
+          <p>{comment.body}</p>
+          {comment.resolution ? <p className="wb-artifact-muted">{text.resolution} · {comment.resolution.text}</p> : null}
+          {onResolve && comment.state === "open" ? <button type="button" onClick={() => onResolve(comment)}>{text.resolve}</button> : null}
+        </li>;
+      })}</ul>
+    </section>
+  );
+}
+
+export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecording }: {
+  active: boolean;
+  canSteer: boolean;
+  locale: Locale;
+  onSource?: (source: SourceLink) => void;
+  onRecording?: (id: string) => void;
+}) {
+  const text = artifactText(locale);
+  const [items, setItems] = useState<ArtifactMetadata[]>([]);
+  const [selected, setSelected] = useState("");
+  const [version, setVersion] = useState<number | null>(null);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [snapshot, setSnapshot] = useState<{ artifact: ArtifactRecord; comments: ArtifactComment[]; feedback: ArtifactFeedback[] } | null>(null);
+  const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [refreshIndex, setRefreshIndex] = useState(0);
+  const refresh = useCallback(() => setRefreshIndex((value) => value + 1), []);
+  const chosen = items.find(({ id }) => id === selected) ?? items[0];
+  const requestedVersion = version ?? chosen?.revision;
+  const visible = snapshot?.artifact.id === chosen?.id && snapshot?.artifact.revision === requestedVersion ? snapshot : null;
+  const artifact = visible?.artifact;
+  const isLatest = artifact?.revision === chosen?.revision;
+
+  useEffect(() => {
+    if (!active) return;
+    return window.beichen.onWorkbenchArtifactsChanged?.(refresh);
+  }, [active, refresh]);
+  useEffect(() => {
+    const list = window.beichen.listWorkbenchArtifacts;
+    if (!active || !list) return;
+    let live = true;
+    void list().then((next) => {
+      if (!live) return;
+      setItems(next);
+      setLoading(false);
+    }, (failure) => {
+      if (!live) return;
+      setError(errorText(failure));
+      setLoading(false);
+    });
+    return () => { live = false; };
+  }, [active, refreshIndex]);
+  useEffect(() => {
+    const read = window.beichen.readWorkbenchArtifact;
+    if (!active || !chosen || !read) return;
+    const id = chosen.id;
+    let live = true;
+    void Promise.all([
+      read({ id, revision: requestedVersion }),
+      window.beichen.listWorkbenchArtifactComments?.({ artifactId: id }) ?? [],
+      window.beichen.listWorkbenchArtifactFeedback?.(id) ?? [],
+    ]).then(([next, comments, feedback]) => {
+      if (!live) return;
+      setSnapshot({ artifact: next, comments, feedback });
+    }, (failure) => { if (live) setError(errorText(failure)); });
+    return () => { live = false; };
+  }, [active, chosen?.id, requestedVersion, refreshIndex]);
+
+  const openVersion = (number: number | null) => { setVersion(number); setSelection([]); setError(""); };
+  const action = async (run: () => Promise<unknown>) => {
+    setWorking(true);
+    setError("");
+    try { await run(); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setWorking(false); refresh(); }
+  };
+  const saveNote = async (value: string) => {
+    if (!draft) return;
+    const { id: artifactId, revision, contentHash } = draft.artifact;
+    if (draft.comment) {
+      await window.beichen.resolveWorkbenchArtifactComment?.({
+        artifactId, revision, contentHash, id: draft.comment.id, expectedVersion: draft.comment.version, resolution: value,
+      });
+    } else if (draft.anchor) {
+      await window.beichen.addWorkbenchArtifactComment?.({ artifactId, revision, contentHash, anchor: draft.anchor, body: value });
+    }
+    refresh();
+  };
+  const queue = window.beichen.queueWorkbenchArtifactFeedback;
+  const deliver = window.beichen.deliverWorkbenchArtifactFeedback;
+  const checked = artifact && visible ? artifactFeedbackComments(artifact, selection, visible.comments) : [];
+  return (
+    <section className="wb-review-panel wb-artifact-panel" aria-label={text.title}>
+      <div className="wb-review-toolbar">
+        <strong>{text.title}</strong>
+        <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); refresh(); }}><RefreshCw size={14} /></WorkbenchIconButton>
+      </div>
+      {items.length ? <select className="wb-artifact-picker" aria-label={text.title} value={chosen?.id ?? ""}
+        onChange={(event) => { setSelected(event.currentTarget.value); openVersion(null); }}>
+        {items.map((item) => <option key={item.id} value={item.id}>{item.title} · {text[item.kind]}</option>)}
+      </select> : null}
+      {error ? <p className="wb-error" role="alert">{error}</p> : null}
+      {!error && (loading || (chosen && !artifact)) ? <p className="wb-empty" role="status">{text.loading}</p> : null}
+      {!loading && !items.length && !error ? <p className="wb-empty">{text.empty}</p> : null}
+      {artifact && chosen && visible ? <>
+        <div className="wb-artifact-version">
+          <span>{text.revision} {artifact.revision}</span>
+          <button type="button" aria-label={text.previousRevision} title={text.previousRevision} disabled={artifact.revision <= 1}
+            onClick={() => openVersion(artifact.revision - 1)}><ArrowLeft size={14} /></button>
+          <button type="button" aria-label={text.nextRevision} title={text.nextRevision} disabled={isLatest}
+            onClick={() => openVersion(artifact.revision + 1)}><ArrowRight size={14} /></button>
+          {!isLatest ? <button type="button" onClick={() => openVersion(null)}>{text.currentRevision}</button> : null}
+        </div>
+        {!isLatest ? <p className="wb-artifact-muted">{text.revisionChanged}</p> : null}
+        <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={text} locale={locale} current={isLatest}
+          onSource={onSource} onRecording={onRecording}
+          onAnchor={isLatest && window.beichen.addWorkbenchArtifactComment ? (anchor) => setDraft({ artifact, anchor }) : undefined} />
+        <ArtifactComments artifact={artifact} comments={visible.comments} text={text} checked={checked}
+          capable={Boolean(isLatest && queue)} onComment={openVersion}
+          onCheck={(id) => setSelection((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
+          onResolve={isLatest && window.beichen.resolveWorkbenchArtifactComment ? (comment) => setDraft({ artifact, comment }) : undefined} />
+        {checked.length && isLatest && queue ? <button type="button" disabled={working} onClick={() => void action(async () => {
+          await queue({ artifactId: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash, commentIds: checked });
+          setSelection([]);
+        })}>{text.queue}</button> : null}
+        {visible.feedback.length ? <section className="wb-artifact-feedback" aria-label={text.feedback}>
+          <h3>{text.feedback}</h3>
+          <ul>{visible.feedback.map((item) => <li key={item.id}>
+            <span role="status">{text[item.state]}</span><small>{text.revision} {item.revision} · {item.commentIds.length} {text.comments}</small>
+            {canSteer && isLatest && deliver && item.state === "queued" && item.revision === artifact.revision ?
+              <button type="button" disabled={working} onClick={() => void action(() => deliver(item.id))}>{text.deliver}</button> : null}
+          </li>)}</ul>
+        </section> : null}
+      </> : null}
+      {draft && active ? <ArtifactNote draft={draft} text={text} close={() => setDraft(null)} submit={saveNote} /> : null}
+    </section>
+  );
+}
