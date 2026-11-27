@@ -9,6 +9,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("./workspace-paths.cjs");
 const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot } = require("./worktree-snapshot.cjs");
+const { createLocalPreviewService } = require("./worktree-local-preview.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -120,7 +121,7 @@ function deleteRecord(db, workspaceId) {
 async function registryTransaction(db, operation) {
   await writeRegistry(() => db.exec("BEGIN IMMEDIATE"));
   try {
-    const result = operation();
+    const result = await operation();
     await writeRegistry(() => db.exec("COMMIT"));
     return result;
   } catch (error) {
@@ -245,6 +246,19 @@ function createWorktreeService({ stateDir } = {}) {
           workspace_id TEXT PRIMARY KEY,
           coverage_json TEXT
         );
+        CREATE TABLE IF NOT EXISTS worktree_previews (
+          preview_id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          source_key TEXT NOT NULL,
+          cwd TEXT NOT NULL,
+          common_dir TEXT NOT NULL,
+          original_head TEXT NOT NULL,
+          original_ref TEXT,
+          preview_head TEXT NOT NULL,
+          phase TEXT NOT NULL CHECK (phase IN ('prepared', 'active', 'returned')),
+          created_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS worktree_preview_source ON worktree_previews(source_key) WHERE phase <> 'returned';
       `));
       return await callback(db, state);
     } finally {
@@ -339,6 +353,9 @@ function createWorktreeService({ stateDir } = {}) {
       await writeRegistry(() => db.exec("BEGIN IMMEDIATE"));
       try {
         const record = getRecord(db, workspaceId);
+        if (db.prepare("SELECT 1 FROM worktree_previews WHERE workspace_id = ? AND phase <> 'returned'").get(workspaceId)) {
+          throw new Error("Return the active local preview before removing this managed Worktree");
+        }
         const actual = await actualStatus(state, record);
         const currentHead = await branchHead(record, record.branch_ref);
         if (actual.exists || actual.registered) {
@@ -370,7 +387,9 @@ function createWorktreeService({ stateDir } = {}) {
     });
   }
 
+  const localPreview = createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt });
   return Object.freeze({
+    ...localPreview,
     create, list, status, remove,
     async inspectSnapshot({ cwd }) {
       return inspectSnapshot(git, (await repositoryAt(cwd)).root);

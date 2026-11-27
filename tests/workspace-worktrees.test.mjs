@@ -244,3 +244,47 @@ test("a concurrent same-status source edit aborts a snapshot and removes only it
   assert.equal(await git(repository, "worktree", "list", "--porcelain"), originalWorktrees);
   assert.equal(await git(repository, "branch", "--format=%(refname)"), originalBranches);
 });
+
+test("local preview checks out the task in the actual source checkout and returns using a reopened receipt", { timeout: 20000 }, async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Preview task" });
+  const original = await git(repository, "rev-parse", "HEAD");
+  await fs.writeFile(path.join(task.cwd, "source.txt"), "task preview\n");
+  await git(task.cwd, "add", "--", "source.txt");
+  await git(task.cwd, "commit", "-m", "preview task");
+  const taskHead = await git(task.cwd, "rev-parse", "HEAD");
+  const sourceFile = path.join(repository, "source.txt");
+
+  await fs.writeFile(sourceFile, "protect dirty original\n");
+  await assert.rejects(service.beginLocalPreview({ workspaceId: task.workspaceId }), /original checkout has local changes/);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), "protect dirty original\n");
+  assert.equal(await git(repository, "symbolic-ref", "HEAD"), "refs/heads/primary");
+  await fs.writeFile(sourceFile, "baseline\n");
+
+  const preview = await service.beginLocalPreview({ workspaceId: task.workspaceId });
+  assert.equal(preview.cwd, repository);
+  assert.equal(preview.originalHead, original);
+  assert.equal(preview.previewHead, taskHead);
+  assert.equal(preview.phase, "active");
+  assert.equal(preview.position, "preview");
+  await assert.rejects(git(repository, "symbolic-ref", "--quiet", "HEAD"));
+  assert.equal(await git(repository, "rev-parse", "HEAD"), taskHead);
+  assert.equal(await git(task.cwd, "symbolic-ref", "--short", "HEAD"), task.branch);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), "task preview\n");
+  await assert.rejects(service.remove({ workspaceId: task.workspaceId }), /active local preview/);
+
+  const reopened = createWorktreeService({ stateDir });
+  assert.deepEqual(await reopened.listLocalPreviews({ workspaceId: task.workspaceId }), [preview]);
+  await fs.writeFile(sourceFile, "protect a new local edit\n");
+  await assert.rejects(reopened.returnLocalPreview({ previewId: preview.previewId }), /Save your changes/);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), "protect a new local edit\n");
+  await fs.writeFile(sourceFile, "task preview\n");
+  const returned = await reopened.returnLocalPreview({ previewId: preview.previewId });
+  assert.equal(returned.phase, "returned");
+  assert.equal(returned.position, "original");
+  assert.equal(await git(repository, "symbolic-ref", "HEAD"), "refs/heads/primary");
+  assert.equal(await git(repository, "rev-parse", "HEAD"), original);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), "baseline\n");
+  assert.equal(await fs.readFile(path.join(task.cwd, "source.txt"), "utf8"), "task preview\n");
+  assert.deepEqual(await reopened.listLocalPreviews(), []);
+});
