@@ -1,0 +1,47 @@
+"use strict";
+
+const { MissionStore } = require("../orchestration/mission-store.cjs");
+const { pathsEqual } = require("../runtime-utils.cjs");
+const { issue } = require("./compiler.cjs");
+
+function nativeDraft(body) {
+  return {
+    id: body.activeAttemptId, cwd: body.cwd, title: body.title, createdAt: Date.now(),
+    tasks: body.tasks.map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope }) => ({
+      key, title, role, text, workspaceKey, dependsOn, model, fileScope,
+    })),
+  };
+}
+
+function createWorkflowMissionAdapter({ databasePath, missions }) {
+  const store = new MissionStore(databasePath);
+  return {
+    ensureDraft(body) {
+      const plan = nativeDraft(body);
+      return store.transaction(() => {
+        const existing = store.plans().find((entry) => entry.id === plan.id);
+        if (existing) {
+          if (!pathsEqual(existing.cwd, body.cwd) || existing.title !== body.title || JSON.stringify(existing.tasks) !== JSON.stringify(plan.tasks)) {
+            throw issue("native_plan_conflict");
+          }
+          return existing;
+        }
+        store.addPlan(plan);
+        return plan;
+      });
+    },
+    async find(record, id) {
+      return (await missions.list(record)).find((entry) => entry.id === id);
+    },
+    start(record, id) { return missions.start(record, id); },
+    async cancel(record, id) {
+      if (!(await this.find(record, id))) return undefined;
+      return missions.cancel(record, id);
+    },
+    approvals(record, id) { return missions.approvals(record, id); },
+    reply(record, input) { return missions.reply(record, input); },
+    close() { store.close(); },
+  };
+}
+
+module.exports = { createWorkflowMissionAdapter, nativeDraft };

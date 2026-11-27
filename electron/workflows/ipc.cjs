@@ -1,0 +1,45 @@
+"use strict";
+
+const { authorizedRoot } = require("./runtime.cjs");
+const { commandIntent } = require("./compiler.cjs");
+
+function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
+  let service;
+  const pending = new Set();
+  const runtime = () => service ??= createService();
+  const handlers = {
+    "workflow:list": (record) => runtime().list(record),
+    "workflow:details": (record, data) => runtime().details(record, data?.id),
+    "workflow:create": (record, data) => runtime().create(record, data),
+    "workflow:approve": (record, data) => runtime().approve(record, data?.id, data),
+    "workflow:start": (record, data) => runtime().start(record, data?.id, data),
+    "workflow:retry": (record, data) => runtime().start(record, data?.id, data, "retry"),
+    "workflow:cancel": (record, data) => runtime().cancel(record, data?.id),
+    "workflow:approvals": (record, data) => runtime().approvals(record, data?.id),
+    "workflow:approval-reply": (record, data) => runtime().reply(record, data?.id, data),
+    "workflow:command": async (record, data) => {
+      await authorizedRoot(record);
+      return commandIntent(data?.text);
+    },
+  };
+  for (const [name, request] of Object.entries(handlers)) {
+    ipcMain.handle(name, async (event, input) => {
+      const operation = Promise.resolve().then(() => request(recordForEvent(event), input));
+      pending.add(operation);
+      try { return await operation; }
+      catch (error) {
+        const code = /^workflow_[a-z_]+$/.test(error?.message ?? "") ? error.message : "workflow_unavailable";
+        throw new Error(code);
+      } finally {
+        pending.delete(operation);
+      }
+    });
+  }
+  return async () => {
+    for (const name of Object.keys(handlers)) ipcMain.removeHandler(name);
+    await Promise.allSettled(pending);
+    await service?.close();
+  };
+}
+
+module.exports = { registerWorkflowIpc };

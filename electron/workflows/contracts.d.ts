@@ -1,0 +1,43 @@
+import type { ArtifactScope } from "../artifacts/contracts";
+
+export type WorkflowRole = "planner" | "executor" | "reviewer";
+export type WorkflowModel = { provider: string; modelId: string; thinkingLevel: string };
+export type WorkflowArtifactPointer = { id: string; revision: number; contentHash: string };
+export type WorkflowSource =
+  | { kind: "plan"; artifact: WorkflowArtifactPointer }
+  | { kind: "authored" | "swarm" };
+export type WorkflowStep = {
+  key: string; title: string; role: WorkflowRole; text: string; dependsOn: string[];
+  model: WorkflowModel; workspaceKey: string; fileScope: string[];
+};
+export type WorkflowStepInput = Omit<WorkflowStep, "dependsOn" | "model" | "workspaceKey" | "fileScope"> & {
+  dependsOn?: string[]; model?: WorkflowModel; workspaceKey?: string; fileScope?: string[];
+};
+export type WorkflowDraftInput =
+  | { source: "plan"; artifact: WorkflowArtifactPointer; title?: string; models?: Partial<Record<WorkflowRole, WorkflowModel>>;
+      overrides?: Record<string, Partial<Pick<WorkflowStep, "role" | "model" | "workspaceKey">>> }
+  | { source: "authored" | "swarm"; title: string; tasks: WorkflowStepInput[]; models?: Partial<Record<WorkflowRole, WorkflowModel>> };
+
+export type WorkflowState =
+  | "draft" | "approved" | "starting" | "active" | "awaiting_input" | "cancelling" | "cancelled" | "failed" | "succeeded";
+export type WorkflowAuthority = ArtifactScope;
+export interface Workflow {
+  id: string;
+  cwd: string;
+  title: string;
+  origin: WorkflowSource;
+  contentHash: string;
+  tasks: WorkflowStep[];
+  revision: number;
+  state: WorkflowState;
+  activeAttemptId?: string;
+  issue?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface WorkflowDecision { id: string; revision: number; contentHash: string }
+export interface WorkflowAttempt {
+  id: string; workflowId: string; number: number; state: WorkflowState; issue?: string; createdAt: number; updatedAt: number;
+}
+export interface WorkflowEvent { seq: number; kind: string; at: number; attemptId?: string; detail?: unknown }
+export interface WorkflowCommand { mode: "authored" | "swarm"; initialText: string }

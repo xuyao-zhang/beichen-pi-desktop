@@ -1,0 +1,181 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
+const { pathsEqual } = require("../runtime-utils.cjs");
+const { identifier, issue } = require("./compiler.cjs");
+
+function workflowRow(row) {
+  if (!row) return undefined;
+  return { id: row.id, ...JSON.parse(row.definition), revision: row.revision, state: row.state,
+    activeAttemptId: row.attempt_id ?? undefined, issue: row.issue ?? undefined,
+    createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+function attemptRow(row) {
+  return { id: row.id, workflowId: row.workflow_id, number: row.ordinal, state: row.state,
+    issue: row.issue ?? undefined, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+class WorkflowStore {
+  constructor(file) {
+    if (!path.isAbsolute(file)) throw issue("storage_unavailable");
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    for (const target of [file, file + "-wal", file + "-shm"]) {
+      const checked = fs.lstatSync(target, { throwIfNoEntry: false });
+      if (checked && (!checked.isFile() || checked.isSymbolicLink() || checked.nlink !== 1)) throw issue("storage_unavailable");
+    }
+    this.db = new DatabaseSync(file);
+    try {
+      this.db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
+      if (this.db.prepare("PRAGMA user_version").get().user_version > 1) throw issue("storage_version");
+      this.db.exec(
+        "CREATE TABLE IF NOT EXISTS workflow_intents(id TEXT PRIMARY KEY, cwd TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT NOT NULL," +
+        " definition TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL," +
+        " attempt_id TEXT,issue TEXT);" +
+        "CREATE TABLE IF NOT EXISTS workflow_attempts(id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
+        " ordinal INTEGER NOT NULL,state TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,issue TEXT,UNIQUE(workflow_id,ordinal));" +
+        "CREATE TABLE IF NOT EXISTS workflow_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
+        " attempt_id TEXT,kind TEXT NOT NULL,at INTEGER NOT NULL,detail TEXT);" +
+        "CREATE INDEX IF NOT EXISTS workflow_history ON workflow_events(workflow_id,seq);" +
+        "PRAGMA user_version=1;",
+      );
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
+  }
+
+  close() { this.db.close(); }
+
+  transaction(operation) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = operation();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  event(id, attemptId, kind, now, detail) {
+    this.db.prepare("INSERT INTO workflow_events(workflow_id,attempt_id,kind,at,detail) VALUES(?,?,?,?,?)")
+      .run(id, attemptId ?? null, kind, now, detail === undefined ? null : JSON.stringify(detail));
+  }
+
+  row(id) {
+    return this.db.prepare("SELECT * FROM workflow_intents WHERE id=?").get(identifier(id));
+  }
+
+  scoped(id, cwd) {
+    const row = this.row(id);
+    if (!row || !pathsEqual(row.cwd, cwd)) throw issue("not_found");
+    return row;
+  }
+
+  sourceScope(row) {
+    return { root: row.cwd, sessionId: row.session_id, ...(row.task_id ? { taskId: row.task_id } : {}) };
+  }
+
+  list(cwd) {
+    const collate = process.platform === "win32" ? " COLLATE NOCASE" : "";
+    return this.db.prepare("SELECT * FROM workflow_intents WHERE cwd=?" + collate + " ORDER BY updated_at DESC,rowid DESC LIMIT 200")
+      .all(cwd).map(workflowRow);
+  }
+
+  create(scope, definition, now = Date.now()) {
+    return this.transaction(() => {
+      const id = crypto.randomUUID();
+      this.db.prepare("INSERT INTO workflow_intents(id,cwd,session_id,task_id,definition,state,revision,created_at,updated_at)" +
+        " VALUES(?,?,?,?,?,'draft',1,?,?)").run(id, definition.cwd, identifier(scope.sessionId),
+        scope.taskId ? identifier(scope.taskId) : "", JSON.stringify(definition), now, now);
+      this.event(id, undefined, "drafted", now, { contentHash: definition.contentHash, origin: definition.origin });
+      return workflowRow(this.row(id));
+    });
+  }
+
+  verifyRevision(row, revision, contentHash) {
+    const body = workflowRow(row);
+    if (!Number.isSafeInteger(revision) || revision !== row.revision || contentHash !== body.contentHash) throw issue("stale_intent");
+    return body;
+  }
+
+  approve(id, cwd, input, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      const body = this.verifyRevision(row, input.revision, input.contentHash);
+      if (row.state !== "draft") throw issue("review_unavailable");
+      this.db.prepare("UPDATE workflow_intents SET state='approved',revision=revision+1,updated_at=? WHERE id=?").run(now, id);
+      this.event(id, undefined, "review_approved", now, { revision: body.revision, contentHash: body.contentHash, origin: body.origin });
+      return workflowRow(this.row(id));
+    });
+  }
+
+  begin(id, cwd, input, action, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      const body = this.verifyRevision(row, input.revision, input.contentHash);
+      if (row.state === "starting" && row.attempt_id && action === "start") return body;
+      const next = action === "start" ? "approved" : "failed";
+      if (row.state !== next) throw issue("start_requires_review");
+      const idAttempt = crypto.randomUUID();
+      const ordinal = this.db.prepare("SELECT COALESCE(MAX(ordinal),0) AS number FROM workflow_attempts WHERE workflow_id=?").get(id).number + 1;
+      if (ordinal > 20) throw issue("attempt_limit");
+      this.db.prepare("INSERT INTO workflow_attempts VALUES(?,?,?,'starting',?,?,NULL)").run(idAttempt, id, ordinal, now, now);
+      this.db.prepare("UPDATE workflow_intents SET state='starting',attempt_id=?,issue=NULL,revision=revision+1,updated_at=? WHERE id=?")
+        .run(idAttempt, now, id);
+      this.event(id, idAttempt, action === "start" ? "start_requested" : "retry_requested", now, { contentHash: body.contentHash });
+      return workflowRow(this.row(id));
+    });
+  }
+
+  ensureStarting(body, action) {
+    return this.transaction(() => {
+      const current = this.row(body.id);
+      if (current?.attempt_id !== body.activeAttemptId || current.state !== "starting") throw issue("dispatch_rejected");
+      // This callback only inserts a durable draft in the local Mission database.
+      return action();
+    });
+  }
+
+  settle(id, attemptId, state, diagnostic, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.row(id);
+      if (!row || row.attempt_id !== attemptId || !["starting", "active", "awaiting_input", "cancelling"].includes(row.state)) return workflowRow(row);
+      if (row.state === "cancelling" && !["cancelling", "cancelled", "succeeded", "failed"].includes(state)) return workflowRow(row);
+      if (row.state === state && (row.issue ?? undefined) === diagnostic) return workflowRow(row);
+      this.db.prepare("UPDATE workflow_attempts SET state=?,issue=?,updated_at=? WHERE id=?").run(state, diagnostic ?? null, now, attemptId);
+      this.db.prepare("UPDATE workflow_intents SET state=?,issue=?,updated_at=?,revision=revision+1 WHERE id=?").run(state, diagnostic ?? null, now, id);
+      this.event(id, attemptId, state, now, diagnostic ? { issue: diagnostic } : undefined);
+      return workflowRow(this.row(id));
+    });
+  }
+
+  cancel(id, cwd, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      if (["failed", "succeeded", "cancelled", "cancelling"].includes(row.state)) return workflowRow(row);
+      const state = row.attempt_id ? "cancelling" : "cancelled";
+      this.db.prepare("UPDATE workflow_intents SET state=?,updated_at=?,revision=revision+1 WHERE id=?").run(state, now, id);
+      if (row.attempt_id) this.db.prepare("UPDATE workflow_attempts SET state=?,updated_at=? WHERE id=?").run(state, now, row.attempt_id);
+      this.event(id, row.attempt_id, "cancel_requested", now);
+      return workflowRow(this.row(id));
+    });
+  }
+
+  attempts(id) {
+    return this.db.prepare("SELECT * FROM workflow_attempts WHERE workflow_id=? ORDER BY ordinal").all(id).map(attemptRow);
+  }
+
+  events(id) {
+    return this.db.prepare("SELECT * FROM workflow_events WHERE workflow_id=? ORDER BY seq").all(id).map((row) => ({
+      seq: row.seq, kind: row.kind, at: row.at, attemptId: row.attempt_id ?? undefined, detail: row.detail ? JSON.parse(row.detail) : undefined,
+    }));
+  }
+}
+
+module.exports = { WorkflowStore, workflowRow };
