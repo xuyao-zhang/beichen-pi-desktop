@@ -18,3 +18,27 @@ export interface CommitPreview extends PublicationRecord {
   message: string;
   receipt?: CommitReceipt;
 }
+
+export type GitPushProtocol = "https" | "file";
+export interface GitRemote {
+  name: string;
+  protocol?: GitPushProtocol;
+  destination?: string;
+  issue?: string;
+}
+export interface PushProposal { remote: string; targetRef?: string }
+export interface PushReceipt {
+  commit: string;
+  destination: string;
+  ref: string;
+  result: "created" | "fast-forward" | "up-to-date";
+}
+export interface PushPreview extends PublicationRecord {
+  remote: string;
+  sourceRef: string;
+  destinationRef: string;
+  protocol: GitPushProtocol;
+  destination: string;
+  commit: string;
+  receipt?: PushReceipt;
+}

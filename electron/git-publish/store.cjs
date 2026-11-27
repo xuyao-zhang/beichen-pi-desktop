@@ -106,7 +106,7 @@ class GitPublicationStore {
       if (["applying", "uncertain"].includes(prior.status) && !processIsActive(prior.owner)) {
         const status = receipt ? "applied" : prior.candidate ? "uncertain" : "failed";
         this.db.prepare("UPDATE git_publications SET status=?,receipt=?,issue=?,owner_pid=NULL WHERE id=?")
-          .run(status, receipt ? JSON.stringify(receipt) : null, receipt ? null : "git_publish_interrupted", id);
+          .run(status, receipt ? JSON.stringify(receipt) : null, receipt ? null : prior.issue ?? "git_publish_interrupted", id);
       }
       return this.get(scope, id);
     });

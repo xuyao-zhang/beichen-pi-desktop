@@ -6,6 +6,7 @@ import test from "node:test";
 import { withWorkspaceImageLease } from "../electron/workspace/apply-patch.cjs";
 import { createGit, resolveGitExecutable } from "../electron/git-publish/git.cjs";
 import { GitCommitService } from "../electron/git-publish/commit.cjs";
+import { GitPushService } from "../electron/git-publish/push.cjs";
 
 async function fixture(t, options = {}) {
   const temp = await fs.realpath(os.tmpdir());
@@ -114,4 +115,73 @@ test("initial branch commits work and configured active Git/signing policy block
   assert.equal((await f.run(["rev-list", "--count", "HEAD"])).text(), "1");
   assert.deepEqual(proposal.changes, [{ status: "A", path: "selected.txt" }]);
   assert.equal(await fs.readFile(f.p(".ssh/policy-fixture.txt"), "utf8"), "protected fixture bytes");
+});
+
+async function bareRemote(f, name) {
+  const remote = path.join(f.root, name);
+  await fs.mkdir(remote);
+  await f.git(remote, ["init", "--bare"]);
+  return remote;
+}
+
+test("explicit non-force push updates only the approved ref on a real disposable bare remote", { timeout: 18_000 }, async (t) => {
+  const f = await fixture(t);
+  const first = await bareRemote(f, "approved-remote.git");
+  const alternate = await bareRemote(f, "other-remote.git");
+  await f.run(["remote", "add", "fixture", first]);
+  await f.run(["config", "remote.fixture.mirror", "true"]);
+  await f.run(["config", "remote.fixture.push", "+refs/heads/*:refs/heads/*"]);
+  await f.run(["tag", "other-history"]);
+  await f.run(["remote", "add", "embedded", "https://fixture-private-token@127.0.0.1:1/owner/project.git"]);
+  const commit = await f.service.confirm(f.scope, await f.service.preview(f.scope, { message: "Review the staged revision" }));
+  assert.equal(commit.status, "applied", commit.issue);
+  const create = () => new GitPushService({ git: f.git, store: f.service.store, stateDir: f.stateDir,
+    allowLocalRemote: (directory) => directory === first || directory === alternate });
+  let push = create();
+  const remotes = await push.remotes(f.scope);
+  assert.deepEqual(remotes.find(({ name }) => name === "embedded"), { name: "embedded", issue: "git_publish_remote_embedded_credentials" });
+  assert(!JSON.stringify(remotes).includes("fixture-private-token"));
+  const targetRef = "refs/heads/review/approved";
+  const preview = await push.preview(f.scope, { remote: "fixture", targetRef });
+  assert.equal(preview.commit, commit.receipt.oid);
+  assert.equal(preview.destination, first);
+  assert.equal(preview.destinationRef, targetRef);
+  assert.equal((await f.git(first, ["show-ref"], { allowed: [0, 1] })).code, 1);
+  await f.run(["remote", "set-url", "--push", "fixture", alternate]);
+  await assert.rejects(push.confirm(f.scope, preview), /git_publish_remote_or_commit_changed/);
+  assert.equal((await f.git(alternate, ["show-ref"], { allowed: [0, 1] })).code, 1);
+  await f.run(["remote", "set-url", "--push", "fixture", first]);
+  await assert.rejects(push.confirm(f.scope, { id: preview.id, fingerprint: "0".repeat(64) }), /git_publish_approval_invalid/);
+  const receipt = await push.confirm(f.scope, preview);
+  assert.equal(receipt.status, "applied", receipt.issue);
+  assert.deepEqual(receipt.receipt, { commit: commit.receipt.oid, destination: first, ref: targetRef, result: "created" });
+  assert.equal((await f.git(first, ["show-ref"])).text(), commit.receipt.oid + " " + targetRef);
+  f.reopen();
+  push = create();
+  assert.deepEqual(await push.confirm(f.scope, preview), receipt);
+  assert.equal((await f.git(alternate, ["show-ref"], { allowed: [0, 1] })).code, 1);
+});
+
+test("a divergent native remote rejects publication without changing the remote branch", { timeout: 18_000 }, async (t) => {
+  const f = await fixture(t);
+  const remote = await bareRemote(f, "non-fast-forward.git");
+  await f.run(["remote", "add", "fixture", remote]);
+  const sourceRef = "refs/heads/main";
+  await f.run(["push", "--", remote, "HEAD:" + sourceRef]);
+  const alternate = path.join(f.root, "independent-writer");
+  await f.git(f.root, ["clone", "--branch", "main", remote, alternate]);
+  await f.git(alternate, ["-c", "user.name=Fixture", "-c", "user.email=fixture@invalid",
+    "commit", "--allow-empty", "-m", "Independent writer"]);
+  await f.git(alternate, ["push", "--", remote, "HEAD:" + sourceRef]);
+  const remoteCommit = (await f.git(remote, ["rev-parse", sourceRef])).text();
+  const local = await f.service.confirm(f.scope, await f.service.preview(f.scope, { message: "Divergent local commit" }));
+  assert.equal(local.status, "applied");
+  const service = new GitPushService({ git: f.git, store: f.service.store, stateDir: f.stateDir, allowLocalRemote: (value) => value === remote });
+  const preview = await service.preview(f.scope, { remote: "fixture" });
+  const outcome = await service.confirm(f.scope, preview);
+  assert.equal(outcome.status, "failed", outcome.issue);
+  assert.equal(outcome.issue, "git_publish_push_rejected");
+  assert.equal(outcome.receipt, undefined);
+  assert.equal((await f.git(remote, ["rev-parse", sourceRef])).text(), remoteCommit);
+  assert.notEqual(remoteCommit, local.receipt.oid);
 });
