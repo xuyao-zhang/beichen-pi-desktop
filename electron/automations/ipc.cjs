@@ -1,8 +1,9 @@
 "use strict";
 
 const { canonicalProjectRoot } = require("./git.cjs");
+const { pathsEqual } = require("../runtime-utils.cjs");
 
-function registerAutomationIpc({ ipcMain, recordForEvent, createService }) {
+function registerAutomationIpc({ ipcMain, recordForEvent, createService, isShuttingDown = () => false }) {
   const handlers = {
     "automation:list": (service, root) => service.list(root),
     "automation:create": (service, root, input) => service.create(root, input),
@@ -20,9 +21,12 @@ function registerAutomationIpc({ ipcMain, recordForEvent, createService }) {
     ipcMain.handle(channel, async (event, input) => {
       const operation = (async () => {
         const record = recordForEvent(event);
-        if (!record || record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" ||
-          record.config.routeTier !== "full") throw new Error("automation_scope_unavailable");
-        const root = await canonicalProjectRoot(record.config.cwd);
+        const current = () => !isShuttingDown() && record && !record.closed && !record.window?.isDestroyed?.() &&
+          record.config?.surface === "codex" && record.config.routeTier === "full";
+        if (!current()) throw new Error("automation_scope_unavailable");
+        const cwd = record.config.cwd;
+        const root = await canonicalProjectRoot(cwd);
+        if (!current() || !pathsEqual(cwd, record.config.cwd)) throw new Error("automation_scope_unavailable");
         return method(runtime(), root, input);
       })();
       pending.add(operation);

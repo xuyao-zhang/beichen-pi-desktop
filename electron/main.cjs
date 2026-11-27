@@ -33,6 +33,9 @@ const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
 const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecycle-ipc.cjs");
+const { AutomationService } = require("./automations/runtime.cjs");
+const { registerAutomationIpc } = require("./automations/ipc.cjs");
+const { createNativeAutomationRunner } = require("./automations/managed-runner.cjs");
 const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -284,6 +287,10 @@ function artifactDatabasePath() {
   return path.join(app.getPath("userData"), "workbench", "artifacts.sqlite");
 }
 
+function missionDatabasePath() {
+  return path.join(app.getPath("userData"), "workbench", "missions.sqlite");
+}
+
 function getPowerShellHost() {
   powerShellHost ||= createPowerShellHost({
     stateDir: workspaceStateDirectory(), sessionDatabase: sessionDatabasePath(), helperPath: resolveSandboxHelper(),
@@ -311,6 +318,26 @@ function getModelRuntime() {
 
 function missionSessionDirectory(task) {
   return path.join(app.getPath("userData"), "workbench", "mission-sessions", task.id);
+}
+
+function backgroundWorkerOptions() {
+  return {
+    resolveNodeRuntime,
+    resolvePiCli,
+    resolveScopeExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mission-scope.ts")),
+    resolveWorkspaceExtension,
+    resolveArtifactExtension,
+    resolveArtifactDatabase: artifactDatabasePath,
+    workspaceStateDirectory,
+    sessionDirectory: missionSessionDirectory,
+    offline: process.env.PI_OFFLINE === "1",
+    childEnvironment: () => {
+      applyCustomApiEnvironment();
+      const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
+      delete env.ELECTRON_RUN_AS_NODE;
+      return env;
+    },
+  };
 }
 
 function sessionRoots() {
@@ -2317,31 +2344,49 @@ const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
   createService: () => createMissionService({
-    databasePath: path.join(app.getPath("userData"), "workbench", "missions.sqlite"),
+    databasePath: missionDatabasePath(),
     workspace: getWorkbench().workspace,
     readSelectedState: (record) => getWorkbench().readState(record),
     resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
     notify: invalidateWorkbenchTasks,
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
-    worker: {
-      resolveNodeRuntime,
-      resolvePiCli,
-      resolveScopeExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mission-scope.ts")),
-      resolveWorkspaceExtension,
-      resolveArtifactExtension,
-      resolveArtifactDatabase: artifactDatabasePath,
-      workspaceStateDirectory,
-      sessionDirectory: missionSessionDirectory,
-      offline: process.env.PI_OFFLINE === "1",
-      childEnvironment: () => {
-        applyCustomApiEnvironment();
-        const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
-        delete env.ELECTRON_RUN_AS_NODE;
-        return env;
-      },
-    },
+    worker: backgroundWorkerOptions(),
   }),
+});
+
+const automationIpc = registerAutomationIpc({
+  ipcMain,
+  recordForEvent,
+  isShuttingDown: () => appShutdownStarted,
+  createService: () => {
+    const workbench = getWorkbench();
+    const runner = createNativeAutomationRunner({
+      schedulerOptions: {
+        databasePath: missionDatabasePath(), onChange: invalidateWorkbenchTasks, canDispatch: () => !appShutdownStarted,
+      },
+      worker: backgroundWorkerOptions(),
+      workspace: workbench.workspace,
+      resolveConfiguredModel: async ({ selection }) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
+      isWorkspaceBusy: (cwd) => workbench.hasWorkspaceMutation(cwd),
+    });
+    try {
+      return new AutomationService({
+        databasePath: path.join(app.getPath("userData"), "workbench", "automations.sqlite"),
+        runner,
+        notify: () => {
+          for (const record of windows.values()) {
+            if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config)) {
+              record.window.webContents.send("automation:changed");
+            }
+          }
+        },
+      });
+    } catch (error) {
+      void runner.close();
+      throw error;
+    }
+  },
 });
 
 ipcMain.handle("auth:list-providers", () => listProviders());
@@ -2438,6 +2483,11 @@ app.whenReady().then(async () => {
   } catch (error) {
     process.stderr.write(`Mission scheduler startup failed: ${error.message}\n`);
   }
+  try {
+    automationIpc.start();
+  } catch {
+    process.stderr.write("Automation runtime startup failed.\n");
+  }
   const smokeModelArg = process.argv.find((arg) => arg.startsWith("--smoke-model="));
   const autoRouteSmoke = process.argv.includes("--smoke-auto-route");
   const captureSessionArg = process.argv.find((arg) => arg.startsWith("--capture-session="));
@@ -2488,7 +2538,7 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose(), disposeArtifacts(), disposeWorkspaceLifecycle()];
+  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), disposeArtifacts(), disposeWorkspaceLifecycle()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

@@ -42,7 +42,7 @@ function observed(task, status) {
 }
 
 function createManagedAutomationRunner({ scheduler, workspace, resolveConfiguredModel, kind = AUTOMATION_KIND,
-  taskPayload = (job) => ({ text: job.instructions, selection: job.selection, role: job.role }) }) {
+  taskPayload = (job) => ({ text: job.instructions, selection: job.selection, role: job.role }), isWorkspaceBusy = () => false }) {
   async function decide(job, signal) {
     const root = await canonicalProjectRoot(job.projectRoot);
     const repository = await gitRepositoryFor(root, signal);
@@ -108,6 +108,7 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
       const assertCurrent = () => {
         signal.throwIfAborted();
         if (!canPublish()) throw new Error("automation_dispatch_no_longer_authorized");
+        if (isWorkspaceBusy(root)) throw new Error("automation_project_busy");
       };
       try {
         assertCurrent();
@@ -170,7 +171,7 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
   };
 }
 
-function createNativeAutomationRunner({ schedulerOptions, worker, workspace, resolveConfiguredModel }) {
+function createNativeAutomationRunner({ schedulerOptions, worker, workspace, resolveConfiguredModel, isWorkspaceBusy }) {
   const transport = createMissionTransportFactory({
     ...worker,
     async validateCheckout(workspaceId, cwd) {
@@ -190,7 +191,7 @@ function createNativeAutomationRunner({ schedulerOptions, worker, workspace, res
   } } });
   // The host may share the normal Mission database so both dispatchers see
   // the same worktree, memory, and local-model reservations.
-  return Object.assign(createManagedAutomationRunner({ scheduler, workspace, resolveConfiguredModel }), {
+  return Object.assign(createManagedAutomationRunner({ scheduler, workspace, resolveConfiguredModel, isWorkspaceBusy }), {
     startDispatcher: () => scheduler.start(),
     close: () => scheduler.close(),
   });
