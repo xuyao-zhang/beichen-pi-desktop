@@ -101,7 +101,7 @@ class BrowserVerifier {
         authorize: () => this.authorize(scope),
         readCapture: async (id) => {
           try {
-            const { screenshot, origin } = await this.readScreenshot(scope, id);
+            const { screenshot, origin } = await this.readScreenshot(approval.scope, id);
             return { ...screenshot, origin };
           }
           catch { throw new Error("baseline_unavailable"); }

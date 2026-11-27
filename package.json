@@ -76,6 +76,7 @@
       "electron/documents/**",
       "electron/browser/browser-artifacts.cjs",
       "electron/browser/browser-policy.cjs",
+      "electron/browser-verifier/**",
       "electron/workspace/**",
       "resources/pi-extensions/**"
     ],

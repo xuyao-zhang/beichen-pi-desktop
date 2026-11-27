@@ -8,7 +8,7 @@ export interface BrowserVerificationModelChoice extends Pick<BrowserVerification
 }
 
 export interface BrowserVerificationDesktopApi {
-  inspect(): Promise<{ models: BrowserVerificationModelChoice[]; role: BrowserVerificationRoleStatus | null }>;
+  inspect(): Promise<{ canRun: boolean; models: BrowserVerificationModelChoice[]; role: BrowserVerificationRoleStatus | null }>;
   prepare(input: Omit<BrowserVerificationRoleRequest, "scope"> & { locale: Locale }):
     Promise<BrowserVerificationRoleStatus | { cancelled: true }>;
   start(id: string): Promise<BrowserVerificationRoleStatus>;

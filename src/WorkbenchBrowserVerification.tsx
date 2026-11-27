@@ -18,6 +18,7 @@ const copy = {
     closeImage: "Close screenshot", invalid: "Enter a local URL and verification instructions up to 2,400 UTF-8 bytes.",
     approval: "Preparation opens the approved origin. Start sends the instructions to the selected model.",
     denied: "Origin approval was cancelled.", noModels: "Choose a configured model in Settings to start verification.",
+    plan: "Saved verification runs are available in Plan mode.",
     error: "Verification is unavailable for this session or model. Reopen this panel after your selection is ready.",
     failure: "The browser worker ended before verification completed.",
     action: { navigate: "Navigate", snapshot: "Inspect page", click: "Click", fill: "Fill", select: "Select", key: "Key",
@@ -36,6 +37,7 @@ const copy = {
     closeImage: "关闭截图", invalid: "请输入本机 URL，验证说明最多 2,400 个 UTF-8 字节。",
     approval: "准备操作会打开授权来源。启动时向所选模型发送验证说明。",
     denied: "来源授权已取消。", noModels: "请先在设置中选择已配置的模型。",
+    plan: "计划模式可查看已保存的验证记录。",
     error: "此会话或模型的验证暂不可用。准备好所选配置后重新打开此面板。",
     failure: "浏览器进程在验证完成前结束。",
     action: { navigate: "导航", snapshot: "查看页面", click: "点击", fill: "填写", select: "选择", key: "按键",
@@ -64,6 +66,7 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
   const [instructions, setInstructions] = useState("");
   const [viewport, setViewport] = useState("desktop");
   const [models, setModels] = useState<BrowserVerificationModelChoice[]>();
+  const [canRun, setCanRun] = useState(true);
   const [model, setModel] = useState("");
   const [thinking, setThinking] = useState<BrowserVerificationModelChoice["thinkingLevels"][number]>("off");
   const [role, setRole] = useState<BrowserVerificationRoleStatus | null>(null);
@@ -86,6 +89,7 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
       try {
         const state = await api.inspect();
         if (!isMounted.current || generation !== inspections.current) return;
+        setCanRun(state.canRun);
         setModels(state.models);
         setRole(state.role);
       } catch {
@@ -169,7 +173,7 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
   };
 
   return <section className="wb-browser-verification" aria-label={text.title}>
-    <form onSubmit={prepare}>
+    {canRun ? <form onSubmit={prepare}>
       <label>{text.address}
         <input autoComplete="off" spellCheck={false} type="url" placeholder="http://127.0.0.1:5173/"
           maxLength={4096} value={address} disabled={!editable} onChange={(event) => setAddress(event.currentTarget.value)} />
@@ -202,7 +206,7 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
       <p>{text.approval}</p>
       {models ? (models.length ? null : <p role="status">{text.noModels}</p>) : !notice ? <p role="status">{text.pending}</p> : null}
       <button type="submit" disabled={!editable || !selected}>{pending === "prepare" ? text.preparing : text.prepare}</button>
-    </form>
+    </form> : <p role="status">{text.plan}</p>}
     {notice ? <p className={notice === "denied" ? "" : "wb-error"} role={notice === "denied" ? "status" : "alert"}>{text[notice]}</p> : null}
     {role ? <div className="wb-browser-verification-run">
       <div role="status"><strong>{text.phase[role.phase]}</strong> <code>{role.origin + role.startPath}</code></div>

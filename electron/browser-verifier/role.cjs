@@ -79,7 +79,7 @@ class BrowserVerificationRole {
   find(id, scope) {
     const slot = this.slots.get(artifactId(id));
     if (typeof scope?.root !== "string" || !path.isAbsolute(scope.root) || !slot || slot.scope.key !== pathKey(scope.root) ||
-      slot.scope.sessionId !== scope.sessionId || slot.scope.taskId !== (scope.taskId ?? "")) {
+      slot.scope.sessionId !== scope.sessionId || (slot.scope.taskId ?? "") !== (scope.taskId ?? "")) {
       throw new Error("browser_role_unavailable");
     }
     return slot;
@@ -94,7 +94,8 @@ class BrowserVerificationRole {
     this.pending.add(controller);
     let slot;
     try {
-      const scope = Object.freeze(await authorizeScope(input.scope));
+      const { root, key, sessionId, taskId } = await authorizeScope(input.scope);
+      const scope = Object.freeze({ root, key, sessionId, ...(taskId ? { taskId } : {}) });
       const selection = Object.freeze({ ...input.selection });
       const expected = await this.expected(scope, selection);
       controller.signal.throwIfAborted();

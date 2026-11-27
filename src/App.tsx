@@ -158,6 +158,8 @@ const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ Wo
   ({ default: WorkbenchRulesPanel })));
 const DeferredArchivePanel = lazy(() => import("./WorkbenchArchivePanel").then(({ WorkbenchArchivePanel }) =>
   ({ default: WorkbenchArchivePanel })));
+const DeferredBrowserVerification = lazy(() => import("./WorkbenchBrowserVerification").then(({ WorkbenchBrowserVerification }) =>
+  ({ default: WorkbenchBrowserVerification })));
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -2450,6 +2452,7 @@ export default function App() {
   const browserAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.getWorkbenchPreview &&
     window.beichen.openWorkbenchPreview && window.beichen.navigateWorkbenchPreview &&
     window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
+  const browserVerification = fullCode && sessionStats?.sessionId ? window.beichen.browserVerification : undefined;
   const artifactsAvailable = fullCode && Boolean(window.beichen.listWorkbenchArtifacts && window.beichen.readWorkbenchArtifact);
   const sideChatApi = fullCode ? window.beichen.sideChat : undefined;
   const terminalApi = fullCode ? window.beichen.terminal : undefined;
@@ -3504,12 +3507,18 @@ export default function App() {
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "documents" && !documentsApi) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
+    (preferredInspectorTab === "browser-verification" && !browserVerification) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
     (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
     (preferredInspectorTab === "archives" && !worktreeArchiveApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
+  const browserVerificationVisible = Boolean(browserVerification && inspectorVisible && inspectorTab === "browser-verification");
+  const [openedBrowserVerification, setOpenedBrowserVerification] = useState("");
+  useEffect(() => {
+    if (browserVerificationVisible) setOpenedBrowserVerification(indexScope);
+  }, [browserVerificationVisible, indexScope]);
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
@@ -3714,6 +3723,8 @@ export default function App() {
     ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, action: () => openInspectorTab("archives") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
+    ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle,
+      action: () => openInspectorTab("browser-verification") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
     ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
@@ -3878,6 +3889,12 @@ export default function App() {
       panel: <WorkbenchBrowser cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale} active={inspectorVisible && inspectorTab === "browser"}
         covered={Boolean(settingsOpen || authPrompt || extensionDialog || commandCenterOpen || workbenchFork ||
           workbenchSessionEditor || !securityNoticeAccepted)} />,
+    }] : []),
+    ...(browserVerification ? [{
+      tab: "browser-verification" as const, label: browser.verificationTitle,
+      panel: browserVerificationVisible || openedBrowserVerification === indexScope ? <Suspense fallback={null}>
+        <DeferredBrowserVerification api={browserVerification} locale={locale} scopeKey={indexScope} />
+      </Suspense> : null,
     }] : []),
     ...(artifactsAvailable ? [{
       tab: "artifacts" as const, label: artifacts.title,

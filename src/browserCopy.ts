@@ -2,7 +2,7 @@ import type { Locale } from "./types";
 
 const labels = {
   en: {
-    title: "Browser", address: "Loopback address", open: "Open preview", navigate: "Go to address",
+    title: "Browser", verificationTitle: "Browser verification", address: "Loopback address", open: "Open preview", navigate: "Go to address",
     close: "Close preview", authorize: "Opening an address approves its origin for this preview.",
     empty: "Open a local development URL to preview it here.", loading: "Loading preview…", fit: "Fit viewport to pane",
     viewport: "Viewport size", record: "Record actions", stopRecord: "Save recording", capture: "Capture screenshot",
@@ -15,7 +15,7 @@ const labels = {
     action: { click: "Click", input: "Type", navigate: "Navigate", viewport: "Viewport", scroll: "Scroll", screenshot: "Screenshot check" },
   },
   zh: {
-    title: "浏览器", address: "本机环回地址", open: "打开预览", navigate: "转到地址",
+    title: "浏览器", verificationTitle: "浏览器验证", address: "本机环回地址", open: "打开预览", navigate: "转到地址",
     close: "关闭预览", authorize: "打开地址即授权此预览访问该来源。",
     empty: "打开本机开发地址，在此预览。", loading: "正在载入预览…", fit: "视口适应面板",
     viewport: "视口大小", record: "录制操作", stopRecord: "保存录制", capture: "截取画面",

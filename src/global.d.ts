@@ -21,6 +21,7 @@ import type {
 } from "./reviewTypes";
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
+import type { BrowserVerificationDesktopApi } from "./browserVerificationTypes";
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
@@ -123,6 +124,7 @@ declare global {
       readWorkbenchBrowserArtifact?(input: { artifactId: string }): Promise<BrowserArtifactDetails>;
       closeWorkbenchPreview?(): Promise<boolean>;
       onWorkbenchPreviewChanged?(callback: () => void): () => void;
+      browserVerification?: BrowserVerificationDesktopApi;
       listWorkbenchArtifacts?(): Promise<ArtifactMetadata[]>;
       readWorkbenchArtifact?(input: { id: string; revision?: number }): Promise<ArtifactRecord>;
       evaluateWorkbenchArtifact?(input: { id: string; revision: number; contentHash: string; controls: Record<string, Cell> }): Promise<EvaluatedArtifact>;

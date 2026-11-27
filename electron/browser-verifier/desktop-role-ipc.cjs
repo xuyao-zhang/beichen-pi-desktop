@@ -37,8 +37,8 @@ function modelChoices(input) {
 }
 
 function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForRecord, modelsForScope,
-  createVerifier, createRole, showApproval }) {
-  if (![recordForEvent, scopeForRecord, modelsForScope, createVerifier, createRole, showApproval].every((method) => typeof method === "function")) {
+  createVerifier, createRole, showApproval, canRun }) {
+  if (![recordForEvent, scopeForRecord, modelsForScope, createVerifier, createRole, showApproval, canRun].every((method) => typeof method === "function")) {
     throw new Error("Browser verification needs trusted desktop bindings.");
   }
   const owners = new Map();
@@ -135,19 +135,21 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
 
   const routes = {
     async inspect(binding) {
-      const models = modelChoices(await modelsForScope(binding.scope));
+      const allowed = canRun(binding.record);
+      const models = allowed ? modelChoices(await modelsForScope(binding.scope)) : [];
       const owner = owners.get(binding.record);
-      return { models, role: owner && await current(owner) ? owner.view ?? null : null };
+      return { canRun: allowed, models, role: owner && await current(owner) ? owner.view ?? null : null };
     },
     async prepare(binding, input) {
       inputObject(input, ["url", "instructions", "selection", "viewport", "locale"]);
+      if (!canRun(binding.record)) throw new Error("browser_verification_plan_mode");
       const owner = await own(binding);
       const offered = modelChoices(await modelsForScope(binding.scope));
       const selected = input.selection;
       const known = offered.find((model) => model.provider === selected?.provider && model.modelId === selected?.modelId &&
         model.thinkingLevels.includes(selected?.thinkingLevel));
       if (!known) throw new Error("browser_role_model_unavailable");
-      if (!await current(owner) || owner.preparing || (owner.view && !TERMINAL.has(owner.view.phase))) {
+      if (!await current(owner) || !canRun(binding.record) || owner.preparing || (owner.view && !TERMINAL.has(owner.view.phase))) {
         throw new Error("browser_verification_busy");
       }
       owner.preparing = true;
@@ -166,6 +168,7 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
     async start(binding, input) {
       inputObject(input, ["id"]);
       const owner = await requireOwner(binding, input.id);
+      if (!canRun(binding.record)) throw new Error("browser_verification_plan_mode");
       const status = await runtime().role.start(input.id, owner.binding.scope);
       owner.view = status;
       return status;

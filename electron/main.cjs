@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -29,6 +29,9 @@ const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolic
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
+const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
+const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
+const { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval } = require("./browser-verifier/desktop-role-ipc.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
@@ -619,6 +622,7 @@ function getWorkbench() {
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
         record.backend?.mcpBinding?.invalidateScope();
+        void browserVerificationIpc.revoke(record);
       },
       onSessionChanged(record, previous) {
         closeSideChatForRecord(record);
@@ -707,6 +711,7 @@ function makeBackend(record, config) {
     workbenchRuntime?.observe(record, backend, channel, payload);
     if (backend === record.backend && channel === "backend:status" && (payload.state === "stopped" || payload.state === "error")) {
       closeSideChatForRecord(record);
+      void browserVerificationIpc.revoke(record);
     }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
@@ -2063,6 +2068,7 @@ async function performBackendRestart(record, patch) {
   }
 
   closeSideChatForRecord(record);
+  await browserVerificationIpc.revoke(record);
   if (record.backend) await record.backend.stop();
   if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
   if (appShutdownStarted) throw new Error("应用正在退出");
@@ -2597,6 +2603,33 @@ const disposeBrowserPreview = registerBrowserPreviewIpc({
   getArtifactScope: async (record) => (await artifactBinding(record)).scope,
   isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
 });
+const browserVerificationIpc = registerBrowserVerificationRoleIpc({
+  ipcMain, recordForEvent, async scopeForRecord(record) {
+    assertStableCodeScope(record, "browser_verification_scope_unavailable");
+    return (await artifactBinding(record)).scope;
+  },
+  canRun: (record) => normalizePermissionMode(record.config.permissionMode) !== "plan",
+  async modelsForScope() {
+    const module = unpackedPath(path.join(__dirname, "browser-verifier", "model-choices.mjs"));
+    const { configuredBrowserModels } = await import(pathToFileURL(module).href);
+    return configuredBrowserModels(await getModelRuntime());
+  },
+  createVerifier: (binding) => createBrowserVerifier({ ...binding, BaseWindow, WebContentsView, nativeImage,
+    stateDirectory: workspaceStateDirectory() }),
+  createRole: (binding) => createBrowserVerificationRole({
+    ...binding, resolveNodeRuntime, resolvePiCli,
+    resolveRoleHost: () => unpackedPath(path.join(__dirname, "browser-verifier", "role-host.mjs")),
+    resolveVerificationExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "browser-verification.ts")),
+    agentDirectory: () => PI_AGENT_DIR,
+    childEnvironment: () => Object.fromEntries(Object.entries(configuredChildEnvironment()).filter(([name]) =>
+      !/^BEICHEN_(?:WORKBENCH|ARTIFACT|DOCUMENT|WEB_TOOLS)_/i.test(name))),
+    async resolveConfiguredModel(_scope, selection) {
+      return (await getModelRuntime()).getAvailableSnapshot().find(({ provider, id }) =>
+        provider === selection.provider && id === selection.modelId);
+    },
+  }),
+  showApproval: createBrowserVerificationApproval(dialog),
+});
 function authorizeDocumentRecord(record) { assertStableCodeScope(record, "document_scope_unavailable"); }
 const disposeDocuments = registerDocumentIpc({ ipcMain, recordForEvent, createService: () => new DocumentService(),
   authorizeRecord: authorizeDocumentRecord,
@@ -3013,7 +3046,8 @@ app.on("before-quit", (event) => {
   rulesIpc.dispose();
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
-    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(), disposeDocuments()];
+    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
+    disposeDocuments(), browserVerificationIpc.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
