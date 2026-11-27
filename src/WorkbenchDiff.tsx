@@ -166,7 +166,7 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, onChanged, on
   };
 
   return (
-    <section className="wb-review-panel wb-diff" aria-label={text.changes}>
+    <section className="wb-review-panel wb-diff" aria-label={text.changes} aria-busy={pending || Boolean(selected && !diff && !error)}>
       <div className="wb-review-toolbar">
         <GitBranch size={14} /><strong title={status?.branch ?? undefined}>{status?.branch || text.changes}</strong>
         <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
@@ -192,16 +192,16 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, onChanged, on
             <button type="button" aria-pressed={!staged} disabled={pending} onClick={() => { setAnchor(null); setStaged(false); }}>{text.unstaged}</button>
             <button type="button" aria-pressed={staged} disabled={pending} onClick={() => { setAnchor(null); setStaged(true); }}>{text.staged}</button>
           </div>
+          <div className="wb-review-actions">
+            <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
+            <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
+            <label><input type="checkbox" checked={ignoreWhitespace} disabled={pending}
+              onChange={(event) => { setAnchor(null); setIgnoreWhitespace(event.currentTarget.checked); }} />{text.ignore}</label>
+            {diff?.canUpdateIndex && window.beichen.updateWorkbenchIndex ? (
+              <button type="button" disabled={pending || busy} onClick={() => editIndex()}>{diff.staged ? text.unstageFile : text.stageFile}</button>
+            ) : null}
+          </div>
           {diff ? <>
-            <div className="wb-review-actions">
-              <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
-              <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
-              <label><input type="checkbox" checked={ignoreWhitespace} disabled={pending}
-                onChange={(event) => { setAnchor(null); setIgnoreWhitespace(event.currentTarget.checked); }} />{text.ignore}</label>
-              {diff.canUpdateIndex && window.beichen.updateWorkbenchIndex ? (
-                <button type="button" disabled={pending || busy} onClick={() => editIndex()}>{diff.staged ? text.unstageFile : text.stageFile}</button>
-              ) : null}
-            </div>
             {diff.truncated ? <p className="wb-empty">{text.truncated}</p> : null}
             {diff.hunks.length ? (
               <DiffScroller key={`${diff.revision}:${split}`} diff={diff} split={split} text={text} mutating={pending || busy}
