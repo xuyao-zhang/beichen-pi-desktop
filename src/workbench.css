@@ -591,6 +591,7 @@
 }
 .wb-conversation .suggestion-grid button:hover { color: var(--wb-text); background: var(--wb-hover); }
 .wb-message { position: relative; scroll-margin-top: 8px; }
+.wb-message:has(> .wb-fork-message) { padding-inline-end: 32px; }
 .wb-message .message-card { margin-bottom: var(--wb-space); }
 .wb-message .message-content { color: var(--wb-text); font-size: var(--wb-size); line-height: 1.65; }
 .wb-message .message-content :is(code, pre), .wb-tool-step pre { font-family: var(--wb-mono); }
