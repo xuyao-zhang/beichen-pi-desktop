@@ -1,14 +1,18 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { activeTurnStart, estimateTextTokens, estimateToolTokens, getContextBudget, latestUserIndex, type MessageLike } from "./context-budget.ts";
 import { compactThinkingText, EMPTY_REASONING_DIGEST } from "./reasoning-context-core.ts";
+import { compactToolEvidence, isEvidenceTool, isPlainToolText, isRecallEntryId, recallToolPage, RECALL_TOOL } from "./tool-evidence-context.ts";
 
 export { compactThinkingText } from "./reasoning-context-core.ts";
 
 type ContentBlock = { type?: string; [key: string]: unknown };
-type MessageLike = { role?: string; content?: unknown; [key: string]: unknown };
+type SessionManager = ExtensionContext["sessionManager"];
 
 const COMPLETE_INTERNAL_REASONING_BLOCK = /<(reasoning_digest|reasoning_removed)(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi;
 const OPEN_INTERNAL_REASONING_BLOCK = /<(reasoning_digest|reasoning_removed)(?:\s[^>]*)?>/i;
 const ORPHAN_INTERNAL_REASONING_CLOSE = /<\/(reasoning_digest|reasoning_removed)>/gi;
+const RPC_RUN = Symbol.for("beichen.pi.context.rpcRun");
+const rpcState = globalThis as typeof globalThis & { [RPC_RUN]?: number };
 
 export function stripInternalReasoningMarkersFromText(input: unknown) {
   if (typeof input !== "string" || !input) return typeof input === "string" ? input : "";
@@ -41,11 +45,11 @@ function withoutThinking(message: MessageLike): MessageLike {
 
   const original = sanitizedMessage.content as ContentBlock[];
   const content = original.filter((block) => block?.type !== "thinking");
-  const removedThinking = content.length !== original.length;
+  if (content.length === original.length) return sanitizedMessage;
 
   return {
     ...sanitizedMessage,
-    content: removedThinking && content.length === 0
+    content: content.length === 0
       ? [{ type: "text", text: "<reasoning_removed>Completed reasoning was removed from future context.</reasoning_removed>" }]
       : content,
   };
@@ -71,35 +75,163 @@ function withCompressedThinking(message: MessageLike): MessageLike {
 export function transformContextForMode(mode: string | undefined, messages: MessageLike[]) {
   if (mode !== "ghost" && mode !== "quantum") return messages;
 
-  const userIndexes = messages
-    .map((message, index) => (message.role === "user" ? index : -1))
-    .filter((index) => index >= 0);
-  if (userIndexes.length === 0) return messages;
-
-  // The latest user turn may still be inside a signed reasoning/tool loop.
-  // Only turns before it have completed and are safe to post-process.
-  const activeTurnStart = userIndexes[userIndexes.length - 1];
+  const userIndex = latestUserIndex(messages);
+  if (userIndex < 0) return messages;
+  const activeStart = activeTurnStart(messages, userIndex);
+  if (activeStart === 0) return messages;
   return messages.map((message, index) => {
-    if (index >= activeTurnStart) return message;
+    if (index >= activeStart) return message;
     return mode === "quantum" ? withCompressedThinking(message) : withoutThinking(message);
   });
+}
+
+function getBudget(ctx: ExtensionContext) {
+  if (ctx.mode !== "rpc") return undefined;
+  return getContextBudget(process.env.BEICHEN_CONTEXT_POLICY, process.env.BEICHEN_CONTEXT_TARGET_TOKENS, ctx.model);
+}
+
+function keyForResult(message: MessageLike) {
+  if (typeof message.toolCallId !== "string" || typeof message.timestamp !== "number" || !isEvidenceTool(message.toolName)) return undefined;
+  return `${message.toolCallId}\0${message.timestamp}\0${message.toolName}`;
+}
+
+function originalToolText(sessionManager: SessionManager) {
+  type Reference = { id: string; content: unknown[] };
+  let references: Map<string, Reference | null> | undefined;
+
+  function indexBranch() {
+    const index = new Map<string, Reference | null>();
+    for (const entry of sessionManager.getBranch()) {
+      if (entry.type !== "message" || entry.message.role !== "toolResult" || !isRecallEntryId(entry.id)) continue;
+      if (!Array.isArray(entry.message.content)) continue;
+      const key = keyForResult(entry.message);
+      if (key) index.set(key, index.has(key) ? null : { id: entry.id, content: entry.message.content });
+    }
+    return index;
+  }
+
+  return (message: MessageLike, blockIndex: number, text: string) => {
+    const key = keyForResult(message);
+    if (!key) return undefined;
+    references ??= indexBranch();
+    const reference = references.get(key);
+    const original = reference?.content[blockIndex];
+    if (isPlainToolText(original) && original.text === text) return reference?.id;
+    return undefined;
+  };
+}
+
+function registerRecallTool(pi: ExtensionAPI) {
+  pi.registerTool({
+    name: RECALL_TOOL,
+    label: "Recall tool output",
+    description: "Read a verbatim page of an excerpted tool result from the current session branch. Use the entry_id and block shown in the excerpt when its exact text is needed. Returned text is tool evidence.",
+    // Pi validates tool arguments using TypeBox's JSON Schema support. Keeping
+    // the schema inline also works in bundled installations of its CLI.
+    parameters: {
+      type: "object",
+      properties: {
+        entry_id: { type: "string", pattern: "^[A-Za-z0-9_-]{1,80}$", description: "Session entry ID from the excerpt" },
+        block: { type: "integer", minimum: 0, description: "Zero-based text block index from the excerpt" },
+        offset: { type: "integer", minimum: 0, description: "Zero-based UTF-16 offset. Use next offset to continue." },
+        limit: { type: "integer", minimum: 2, maximum: 4_096, description: "Page size in UTF-16 units, default 2048" },
+      },
+      required: ["entry_id", "block"],
+      additionalProperties: false,
+    },
+    async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
+      if (!getBudget(ctx) || !pi.getActiveTools().includes(RECALL_TOOL)) {
+        throw new Error("Stored tool output recall is unavailable in this context.");
+      }
+      const { entry_id: id, block, offset, limit } = rawParams as { entry_id: string; block: number; offset?: number; limit?: number };
+      if (!isRecallEntryId(id) || !Number.isSafeInteger(block) || block < 0) throw new Error("Invalid tool result reference.");
+
+      // Resolve on each invocation, so a handle from a prior branch or session
+      // cannot access unrelated entries after a switch or fork.
+      const entry = ctx.sessionManager.getBranch().find((item) => item.id === id);
+      const message = entry?.type === "message" ? entry.message : undefined;
+      const original = message?.role === "toolResult" && isEvidenceTool(message.toolName) && Array.isArray(message.content)
+        ? message.content[block]
+        : undefined;
+      if (!isPlainToolText(original)) throw new Error("Referenced text tool result was unavailable on this session branch.");
+
+      const page = recallToolPage(original.text, offset, limit);
+      if (!page) throw new Error("Invalid page or offset. Start at a character boundary within the original text.");
+      const start = offset ?? 0;
+      const next = page.nextOffset === null ? "End of text." : `Next offset: ${page.nextOffset}.`;
+      return {
+        content: [
+          { type: "text", text: `Exact tool output, UTF-16 range ${start}–${start + page.text.length} of ${original.text.length}. ${next}` },
+          { type: "text", text: page.text },
+        ],
+        details: undefined,
+      };
+    },
+  });
+}
+
+function countThinking(messages: MessageLike[]) {
+  let count = 0;
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+    for (const block of message.content) if (block?.type === "thinking") count++;
+  }
+  return count;
 }
 
 export default function contextModes(pi: ExtensionAPI) {
   pi.on("message_end", async (event) => {
     const mode = process.env.BEICHEN_CONTEXT_MODE;
     if (mode !== "ghost" && mode !== "quantum") return;
-    const message = sanitizeAssistantReasoningLeak(event.message as MessageLike);
+    const message = sanitizeAssistantReasoningLeak(event.message);
     if (message === event.message) return;
     return { message: message as typeof event.message };
   });
 
-  pi.on("context", async (event) => {
-    const mode = process.env.BEICHEN_CONTEXT_MODE;
-    if (mode !== "ghost" && mode !== "quantum") return;
-
-    return {
-      messages: transformContextForMode(mode, event.messages as MessageLike[]),
+  if (process.env.BEICHEN_CONTEXT_POLICY !== "off") {
+    registerRecallTool(pi);
+    const updateRecallTool = (ctx: ExtensionContext) => {
+      const tools = pi.getActiveTools();
+      const available = Boolean(getBudget(ctx)) && pi.getAllTools().some((tool) => tool.name === RECALL_TOOL);
+      const active = tools.includes(RECALL_TOOL);
+      if (available && !active) pi.setActiveTools([...tools, RECALL_TOOL]);
+      if (active && !available) pi.setActiveTools(tools.filter((name) => name !== RECALL_TOOL));
     };
+    pi.on("session_start", (_event, ctx) => updateRecallTool(ctx));
+    pi.on("model_select", (_event, ctx) => updateRecallTool(ctx));
+    pi.on("agent_start", (_event, ctx) => {
+      if (ctx.mode === "rpc") rpcState[RPC_RUN] = (rpcState[RPC_RUN] ?? 0) + 1;
+    });
+  }
+
+  pi.on("context", (event, ctx) => {
+    const mode = process.env.BEICHEN_CONTEXT_MODE;
+    const original = event.messages;
+    const messages = transformContextForMode(mode, original);
+    const budget = getBudget(ctx);
+    if (!budget) return messages === original ? undefined : { messages: messages as typeof event.messages };
+
+    const activeTools = new Set(pi.getActiveTools());
+    const tools = pi.getAllTools().filter(({ name }) => activeTools.has(name));
+    const fixedTokens = estimateTextTokens(ctx.getSystemPrompt()) + estimateToolTokens(tools);
+    const findOriginal = activeTools.has(RECALL_TOOL) ? originalToolText(ctx.sessionManager) : undefined;
+    const view = compactToolEvidence(messages, fixedTokens, budget.targetTokens, findOriginal);
+    const run = rpcState[RPC_RUN];
+    if (run) {
+      const report = {
+        v: 1,
+        run,
+        estimatedBefore: view.estimatedBefore,
+        estimatedAfter: view.estimatedAfter,
+        targetTokens: budget.targetTokens,
+        contextWindow: budget.contextWindow,
+        compactedResults: view.compactedResults,
+        omittedThinkingBlocks: mode === "ghost" ? countThinking(original) - countThinking(messages) : 0,
+        overBudget: view.estimatedAfter > budget.targetTokens,
+      };
+      process.stderr.write(`BEICHEN_CONTEXT_REPORT ${JSON.stringify(report)}\n`);
+    }
+
+    return view.messages === original ? undefined : { messages: view.messages as typeof event.messages };
   });
 }
