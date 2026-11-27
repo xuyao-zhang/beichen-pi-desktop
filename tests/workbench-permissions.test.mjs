@@ -16,17 +16,18 @@ import permissions from "../electron/workbench/permissions.cjs";
 const exec = promisify(execFile);
 const { WorkbenchStore } = storeModule;
 const { createWorktreeService } = worktreeModule;
+const { POWERSHELL_TOOL, POLICY_COMMAND, hasNativePermissionPolicy } = permissions;
 const rootDirectory = fileURLToPath(new URL("..", import.meta.url));
 const bundledResources = process.env.BEICHEN_PERMISSION_PACKED_RESOURCES;
 const runtimeRoot = bundledResources ? path.join(bundledResources, "app.asar.unpacked") : rootDirectory;
-const sdk = bundledResources
-  ? pathToFileURL(path.join(runtimeRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "index.js")).href
-  : import.meta.resolve("@earendil-works/pi-coding-agent");
+const piBundle = path.join(runtimeRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle");
+const sdk = pathToFileURL(path.join(piBundle, "index.js")).href;
 const nativeNode = bundledResources ? path.join(bundledResources, "runtime", "node.exe") : process.execPath;
 const extension = path.join(runtimeRoot, "resources", "pi-extensions", "workbench-permissions.ts");
 const windows = process.env.SystemRoot || "C:\\Windows";
 const winShell = path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const windowsOnly = process.platform === "win32" && process.arch === "x64";
+const tools = ["read", "write", "edit", POWERSHELL_TOOL, "grep", "find", "ls"];
 
 async function fixture(t) {
   const scratch = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "beichen-permissions-fixture-"));
@@ -85,7 +86,7 @@ async function fixture(t) {
   await fs.writeFile(testDriver, [
     'const sdk = await import(process.env.BEICHEN_FIXTURE_SDK);',
     'const { cwd, agentDir, sessionFile, extension } = JSON.parse(process.env.BEICHEN_FIXTURE_DATA);',
-    'const tools = ["read", "write", "edit", "powershell", "grep", "find", "ls"];',
+    `const tools = ${JSON.stringify(tools)};`,
     'const runtime = await sdk.createAgentSessionRuntime(async ({ cwd, sessionManager, sessionStartEvent }) => {',
     '  const settingsManager = sdk.SettingsManager.create(cwd, agentDir);',
     '  const modelRuntime = await sdk.ModelRuntime.create({ agentDir, allowModelNetwork: false });',
@@ -114,14 +115,19 @@ async function fixture(t) {
     'await sdk.runRpcMode(runtime);',
   ].join("\n"));
 
-  async function start(mode, session = bound, executable = helperPath) {
-    const child = spawn(nativeNode, [testDriver], {
+  async function start(mode, session = bound, { cli = false, loadPolicy = true } = {}) {
+    const args = cli ? [
+      path.join(piBundle, "cli.js"), "--mode", "rpc", "--offline", "--approve", "--session", session.file,
+      "--no-extensions", "--no-skills", "--no-context-files", "--tools", tools.join(","),
+      ...(loadPolicy ? ["--extension", extension] : []),
+    ] : [testDriver];
+    const child = spawn(nativeNode, args, {
       cwd: session.cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe", "ipc"],
       env: {
         ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: agentDir,
         BEICHEN_FIXTURE_SDK: sdk, BEICHEN_FIXTURE_DATA: JSON.stringify({ cwd: session.cwd, agentDir, sessionFile: session.file, extension }),
         BEICHEN_WORKBENCH_WORKSPACE_STATE: stateDir, BEICHEN_WORKBENCH_SESSION_DATABASE: database,
-        BEICHEN_WORKBENCH_SANDBOX_HELPER: executable, BEICHEN_WORKBENCH_PERMISSION_MODE: mode,
+        BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_PERMISSION_MODE: mode,
       },
     });
     const exited = once(child, "exit");
@@ -154,6 +160,14 @@ async function fixture(t) {
           await new Promise((resolve) => setTimeout(resolve, 40));
         }
       },
+      async command(type) {
+        const id = `fixture-${type}`;
+        api.send({ type, id });
+        await api.waitFor(() => events.some((event) => event.id === id), type);
+        const response = events.find((event) => event.id === id);
+        assert.equal(response.success, true, response.error);
+        return response.data;
+      },
       async close() {
         if (child.exitCode === null) child.stdin.end();
         await exited;
@@ -175,13 +189,27 @@ async function fixture(t) {
 test("permission modes consistently gate scoped file actions and isolated shell decisions", () => {
   assert.equal(permissions.permissionFor("manual", "read"), "confirm");
   assert.equal(permissions.permissionFor("accept-edits", "write"), "allow");
-  assert.equal(permissions.permissionFor("accept-edits", "powershell"), "confirm");
+  assert.equal(permissions.permissionFor("accept-edits", POWERSHELL_TOOL), "confirm");
   assert.equal(permissions.permissionFor("plan", "apply_patch"), "deny");
-  assert.equal(permissions.permissionFor("plan", "powershell"), "deny");
-  assert.equal(permissions.permissionFor("auto", "powershell", { command: "Get-ChildItem" }), "allow");
-  assert.equal(permissions.permissionFor("auto", "powershell", { command: "Get-ChildItem; Remove-Item old.txt" }), "confirm");
-  assert.equal(permissions.permissionFor("bypass", "powershell", { command: "Write-Output okay" }), "allow");
+  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL), "deny");
+  assert.equal(permissions.permissionFor("auto", POWERSHELL_TOOL, { command: "Get-ChildItem" }), "allow");
+  assert.equal(permissions.permissionFor("auto", POWERSHELL_TOOL, { command: "Get-ChildItem; Remove-Item old.txt" }), "confirm");
+  assert.equal(permissions.permissionFor("bypass", POWERSHELL_TOOL, { command: "Write-Output okay" }), "allow");
+  assert.equal(permissions.permissionFor("bypass", "powershell"), "deny");
   assert.equal(permissions.permissionFor("bypass", "bash"), "deny");
+});
+
+test("the actual offline Pi CLI proves the bundled policy source and rejects missing or substituted markers", {
+  skip: !windowsOnly, timeout: 30_000,
+}, async (t) => {
+  const f = await fixture(t);
+  const cli = await f.start("manual", f.bound, { cli: true });
+  const { commands } = await cli.command("get_commands");
+  assert.ok(hasNativePermissionPolicy(commands, extension), JSON.stringify(commands));
+  assert.equal(hasNativePermissionPolicy(commands, path.join(f.scratch, "other-policy.ts")), false);
+  assert.equal(hasNativePermissionPolicy([{ name: POLICY_COMMAND, source: "skill" }], extension), false);
+  const missing = await f.start("manual", f.unbound, { cli: true, loadPolicy: false });
+  assert.equal(hasNativePermissionPolicy((await missing.command("get_commands")).commands, extension), false);
 });
 
 test("real Pi RPC one-time approval runs the packaged-capable native PowerShell tool in the selected Worktree", {
@@ -190,16 +218,17 @@ test("real Pi RPC one-time approval runs the packaged-capable native PowerShell 
   const f = await fixture(t);
   const client = await f.start("manual");
   const { tools } = await client.call({ id: "active-tools", type: "tools" });
-  assert.ok(tools.includes("powershell"));
+  assert.ok(tools.includes(POWERSHELL_TOOL));
+  assert.ok(!tools.includes("powershell"));
   const command = "Set-Content -LiteralPath 'accepted.txt' -Value 'kernel sandbox'; Get-Location";
-  const denied = client.call({ id: "denied", type: "tool", name: "powershell", input: { command } });
+  const denied = client.call({ id: "denied", type: "tool", name: POWERSHELL_TOOL, input: { command } });
   await client.waitFor(() => client.ui.some(({ method }) => method === "confirm"), "first RPC approval");
   const first = client.ui.find(({ method }) => method === "confirm");
   assert.match(first.message, /Set-Content/);
   client.send({ type: "extension_ui_response", id: first.id, confirmed: false });
   assert.equal((await denied).decision.block, true);
   await assert.rejects(fs.lstat(path.join(f.cwd, "accepted.txt")), { code: "ENOENT" });
-  const accepted = client.call({ id: "accepted", type: "tool", name: "powershell", input: { command } });
+  const accepted = client.call({ id: "accepted", type: "tool", name: POWERSHELL_TOOL, input: { command } });
   await client.waitFor(() => client.ui.filter(({ method }) => method === "confirm").length === 2, "second RPC approval");
   const second = client.ui.filter(({ method }) => method === "confirm").at(-1);
   assert.notEqual(second.id, first.id);
@@ -210,7 +239,7 @@ test("real Pi RPC one-time approval runs the packaged-capable native PowerShell 
   assert.equal(result.result.details.exitCode, 0, result.result.content[0].text);
   assert.match(await fs.readFile(path.join(f.cwd, "accepted.txt"), "utf8"), /kernel sandbox/);
   await assert.rejects(fs.lstat(path.join(f.source, "module", "accepted.txt")), { code: "ENOENT" });
-  const replay = await client.call({ id: "accepted", type: "tool", name: "powershell", input: { command }, direct: true });
+  const replay = await client.call({ id: "accepted", type: "tool", name: POWERSHELL_TOOL, input: { command }, direct: true });
   assert.match(replay.error, /一次性授权/);
 });
 
@@ -221,14 +250,14 @@ test("Plan and unavailable Windows authority hide native shell and prevent direc
   const plan = await f.start("plan");
   const { tools } = await plan.call({ id: "plan-tools", type: "tools" });
   assert.ok(tools.includes("read"));
-  assert.ok(!tools.includes("powershell") && !tools.includes("write") && !tools.includes("edit"));
+  assert.ok(!tools.includes(POWERSHELL_TOOL) && !tools.includes("write") && !tools.includes("edit"));
   const result = await plan.call({ id: "blocked-write", type: "tool", name: "write", input: { path: "bad.txt", content: "bad" } });
   assert.equal(result.decision.block, true);
   await assert.rejects(fs.lstat(path.join(f.cwd, "bad.txt")), { code: "ENOENT" });
   const unattached = await f.start("auto", f.unbound);
   const active = await unattached.call({ id: "unbound-tools", type: "tools" });
-  assert.ok(!active.tools.includes("powershell"));
-  const shell = await unattached.call({ id: "unbound-shell", type: "tool", name: "powershell", input: { command: "Get-Location" } });
+  assert.ok(!active.tools.includes(POWERSHELL_TOOL));
+  const shell = await unattached.call({ id: "unbound-shell", type: "tool", name: POWERSHELL_TOOL, input: { command: "Get-Location" } });
   assert.match(shell.decision.reason, /绑定受控 Git 工作树/);
 });
 

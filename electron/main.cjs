@@ -23,7 +23,8 @@ const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require(
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
 const { runNativeBranchSummary } = require("./workbench/summary.cjs");
-const { normalizePermissionMode, requirePermissionMode } = require("./workbench/permissions.cjs");
+const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
+  require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -54,6 +55,7 @@ let appShutdownStarted = false;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
 const CONTEXT_SCOPE_COMMANDS = new Set(["new_session", "switch_session", "set_model", "cycle_model", "fork", "clone"]);
+const GOVERNED_RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact"]);
 const DIAGNOSTIC_TAIL_LINES = 24;
 
 function openExternalSafely(rawUrl, sender) {
@@ -371,7 +373,7 @@ class PiBackend {
     } else if (this.config.surface === "chatgpt") {
       args.push("--no-tools");
     } else {
-      const tools = ["read", "powershell", "edit", "write", "grep", "find", "ls"];
+      const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch");
       args.push("--no-extensions");
@@ -554,7 +556,19 @@ class PiBackend {
     }
   }
 
-  command(payload, timeoutMs) {
+  async command(payload, timeoutMs) {
+    if (workspaceToolsEnabled(this.config) && GOVERNED_RUN_COMMANDS.has(payload.type)) {
+      const policy = await this.sendCommand({ type: "get_commands" }, 15_000);
+      if (!hasNativePermissionPolicy(policy?.commands, resolvePermissionExtension())) throw new Error(POLICY_REQUIRED);
+    }
+    const result = await this.sendCommand(payload, timeoutMs);
+    if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
+      return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND) };
+    }
+    return result;
+  }
+
+  sendCommand(payload, timeoutMs) {
     this.start();
     const child = this.child;
     const id = payload.id || `desktop-${Date.now()}-${++this.sequence}`;

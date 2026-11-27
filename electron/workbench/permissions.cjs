@@ -6,6 +6,9 @@ const { parsePatch } = require("../workspace/patch-format.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory } = require("../workspace/workspace-paths.cjs");
 
 const MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
+const POWERSHELL_TOOL = "beichen_powershell";
+const POLICY_COMMAND = "beichen-native-permission-policy";
+const POLICY_REQUIRED = "Pi 受控权限扩展未验证。请重新启动北辰或检查安装，恢复后才能运行 Agent。";
 const EDITS = new Set(["write", "edit", "apply_patch"]);
 const SCANS = new Set(["grep", "find", "ls"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
@@ -19,9 +22,15 @@ function requirePermissionMode(mode) {
   return mode;
 }
 
+function hasNativePermissionPolicy(commands, extensionPath) {
+  return Array.isArray(commands) && commands.some((entry) =>
+    entry?.name === POLICY_COMMAND && entry.source === "extension" &&
+    typeof entry.sourceInfo?.path === "string" && pathKey(path.resolve(entry.sourceInfo.path)) === pathKey(path.resolve(extensionPath)));
+}
+
 function permissionFor(mode, tool, input) {
   const selected = normalizePermissionMode(mode);
-  const shell = tool === "powershell";
+  const shell = tool === POWERSHELL_TOOL;
   const writable = EDITS.has(tool);
   if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result") return "deny";
   if (selected === "plan" && (shell || writable)) return "deny";
@@ -99,7 +108,7 @@ async function findInWorkspace(pattern, cwd, options, signal) {
 
 async function prepareTool(tool, input, cwd) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("工具参数无效");
-  if (tool === "powershell") {
+  if (tool === POWERSHELL_TOOL) {
     if (typeof input.command !== "string" || !input.command.trim() || input.command.includes("\0")) {
       throw new Error("PowerShell 命令无效");
     }
@@ -126,4 +135,7 @@ async function prepareTool(tool, input, cwd) {
   return path.relative(root, target) || ".";
 }
 
-module.exports = { normalizePermissionMode, requirePermissionMode, permissionFor, prepareTool, findInWorkspace, RAW_SHELL_BLOCK };
+module.exports = {
+  normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
+  POWERSHELL_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK,
+};

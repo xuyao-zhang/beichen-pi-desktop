@@ -1,9 +1,10 @@
 import { createRequire } from "node:module";
 import path from "node:path";
-import { createFindToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type Policy = {
+  POWERSHELL_TOOL: string;
+  POLICY_COMMAND: string;
   normalizePermissionMode(value: unknown): string;
   permissionFor(mode: string, tool: string, input: unknown): "allow" | "confirm" | "deny";
   prepareTool(tool: string, input: unknown, cwd: string): Promise<string>;
@@ -29,7 +30,7 @@ function scope(ctx: ExtensionContext) {
   return { sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd };
 }
 
-export default function workbenchPermissions(pi: ExtensionAPI) {
+export default async function workbenchPermissions(pi: ExtensionAPI) {
   const stateDir = process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE;
   const sessionDatabase = process.env.BEICHEN_WORKBENCH_SESSION_DATABASE;
   const helperPath = process.env.BEICHEN_WORKBENCH_SANDBOX_HELPER;
@@ -37,7 +38,8 @@ export default function workbenchPermissions(pi: ExtensionAPI) {
     throw new Error("受控工作台启动配置无效");
   }
   const require = createRequire(import.meta.url);
-  const { normalizePermissionMode, permissionFor, prepareTool, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
+  const { POWERSHELL_TOOL, POLICY_COMMAND, normalizePermissionMode, permissionFor, prepareTool, findInWorkspace } =
+    require("../../electron/workbench/permissions.cjs") as Policy;
   const { createPowerShellHost } = require("../../electron/workbench/powershell-host.cjs") as {
     createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string }): ShellHost;
   };
@@ -47,6 +49,9 @@ export default function workbenchPermissions(pi: ExtensionAPI) {
   let requestedShell = false;
 
   // Keep Pi's parameter validation, result formatting and display controls.
+  // The external Node runtime cannot resolve package files inside app.asar.
+  const bundledSdk = new URL("../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js", import.meta.url);
+  const { createFindToolDefinition } = await import(bundledSdk.href) as typeof import("@earendil-works/pi-coding-agent");
   const find = createFindToolDefinition(process.cwd());
   pi.registerTool({
     ...find,
@@ -68,7 +73,7 @@ export default function workbenchPermissions(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
-    name: "powershell",
+    name: POWERSHELL_TOOL,
     label: "Isolated PowerShell",
     description: "Run PowerShell inside the current session's app-managed Git Worktree with Windows AppContainer isolation. Shared Git metadata and outside workspace files are unavailable. stdout, stderr and the exit code are returned.",
     promptSnippet: "Run PowerShell in the managed Worktree sandbox",
@@ -103,15 +108,15 @@ export default function workbenchPermissions(pi: ExtensionAPI) {
   pi.on("session_start", async (_event, ctx) => {
     admitted.clear();
     const active = pi.getActiveTools();
-    requestedShell ||= active.includes("powershell");
+    requestedShell ||= active.includes(POWERSHELL_TOOL);
     if (mode === "plan") {
       pi.setActiveTools(active.filter((name) => permissionFor(mode, name, undefined) !== "deny"));
     } else if (requestedShell) {
       const { shell } = await host.inspect(scope(ctx));
-      if (!shell.available && active.includes("powershell")) {
-        pi.setActiveTools(active.filter((name) => name !== "powershell"));
-      } else if (shell.available && !active.includes("powershell")) {
-        pi.setActiveTools([...active, "powershell"]);
+      if (!shell.available && active.includes(POWERSHELL_TOOL)) {
+        pi.setActiveTools(active.filter((name) => name !== POWERSHELL_TOOL));
+      } else if (shell.available && !active.includes(POWERSHELL_TOOL)) {
+        pi.setActiveTools([...active, POWERSHELL_TOOL]);
       }
     }
   });
@@ -123,19 +128,24 @@ export default function workbenchPermissions(pi: ExtensionAPI) {
     if (ctx.mode !== "rpc" || decision === "deny") return { block: true, reason: "当前权限模式不允许此工具操作。" };
     try {
       const summary = await prepareTool(event.toolName, event.input, ctx.cwd);
-      if (event.toolName === "powershell") {
+      if (event.toolName === POWERSHELL_TOOL) {
         const availability = await host.inspect(scope(ctx));
         if (!availability.shell.available) return { block: true, reason: availability.shell.reason || "原生隔离不可用。" };
       }
       if (decision === "confirm") {
-        const confirmed = ctx.hasUI && await ctx.ui.confirm(`工作台权限 · ${event.toolName}`,
+        const confirmed = ctx.hasUI && await ctx.ui.confirm(`工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
           `允许这一次操作？\n\n${summary}`, { signal: ctx.signal });
         if (!confirmed) return { block: true, reason: "操作未获得本次授权。" };
       }
       ctx.signal?.throwIfAborted();
-      if (event.toolName === "powershell") admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary });
+      if (event.toolName === POWERSHELL_TOOL) admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary });
     } catch (error) {
       return { block: true, reason: error instanceof Error ? error.message : String(error) };
     }
+  });
+
+  pi.registerCommand(POLICY_COMMAND, {
+    description: "Verify the built-in workbench permission policy is active.",
+    handler: async () => {},
   });
 }
