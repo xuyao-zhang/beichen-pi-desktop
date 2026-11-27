@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
-import { createMissionService } from "../electron/orchestration/mission-ipc.cjs";
+import { createMissionService, registerMissionIpc } from "../electron/orchestration/mission-ipc.cjs";
 import { MissionScheduler } from "../electron/orchestration/mission-scheduler.cjs";
 import { createProcessTaskAdapter } from "../electron/orchestration/process-adapter.cjs";
 import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
@@ -19,6 +19,7 @@ import { WorkflowService } from "../electron/workflows/runtime.cjs";
 import { createWorkflowMissionAdapter } from "../electron/workflows/mission-adapter.cjs";
 import { registerWorkflowIpc } from "../electron/workflows/ipc.cjs";
 import { createWorkflowWorkspaceBridge } from "../electron/workflows/resume.cjs";
+import { hasWorkflowAttempt } from "../electron/workflows/store.cjs";
 
 const run = promisify(execFile);
 const source = fileURLToPath(new URL("..", import.meta.url));
@@ -95,7 +96,7 @@ async function fixture(t) {
   };
   openService();
   closes.push(() => current.close());
-  return { root, cwd, other, scope, record, missions, artifacts, worker, worktree, databasePath, closes,
+  return { root, cwd, other, scope, record, missions, artifacts, worker, worktree, databasePath, workflowPath, closes,
     get service() { return current; },
     async reopen() { await current.close(); return openService(); },
   };
@@ -148,6 +149,14 @@ test("an actual published and exact reviewed Plan controls native Pi Mission cre
   const details = await f.service.details(f.record, active.id);
   const [edit, check, standalone] = details.mission.tasks;
   assert.equal(details.mission.id, active.activeAttemptId);
+  const routes = new Map();
+  const missionIpc = registerMissionIpc({ ipcMain: { handle: (channel, handler) => routes.set(channel, handler),
+    removeHandler: (channel) => routes.delete(channel) }, recordForEvent: () => f.record,
+    isWorkflowAttempt: (id) => hasWorkflowAttempt(f.workflowPath, id), createService: () => ({ ...f.missions, close: () => {} }) });
+  await assert.rejects(routes.get("workbench:mission-start")({}, active.activeAttemptId), /从工作流审核/);
+  assert.deepEqual(await routes.get("workbench:mission-list")({}), []);
+  assert.equal(missionIpc.listTasks().length, 3);
+  await missionIpc.dispose();
   assert.equal(edit.task.resource.worktreeId, check.task.resource.worktreeId);
   assert.notEqual(edit.task.resource.worktreeId, standalone.task.resource.worktreeId);
   assert.deepEqual(check.task.dependsOn, [edit.task.id]);

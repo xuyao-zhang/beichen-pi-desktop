@@ -86,6 +86,9 @@ import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
 import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
 import { automationCopy } from "./automationPanelCopy";
+import { workflowCopy } from "./workbenchWorkflowCopy";
+import type { WorkflowCommand } from "../electron/workflows/contracts";
+import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
@@ -137,6 +140,8 @@ const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then
   ({ default: WorkbenchTerminalPanel })));
 const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ AutomationPanel }) =>
   ({ default: AutomationPanel })));
+const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then(({ WorkbenchWorkflowPanel }) =>
+  ({ default: WorkbenchWorkflowPanel })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
   ({ default: WorkbenchIndexPanel })));
 const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
@@ -2258,6 +2263,8 @@ export default function App() {
   const [config, setConfig] = useState<WindowConfig | null>(null);
   const [workbenchLayout, updateWorkbenchLayout] = useWorkbenchLayout(config?.cwd ?? "");
   const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
+  const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
+  const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
@@ -2377,6 +2384,8 @@ export default function App() {
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const automationApi = fullCode ? window.beichen.automations : undefined;
   const automationLabel = automationApi ? automationCopy(locale).heading : undefined;
+  const workflowApi = fullCode ? window.beichen.workflows : undefined;
+  const workflowLabel = workflowApi ? workflowCopy(locale).title : undefined;
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
@@ -2416,11 +2425,34 @@ export default function App() {
   };
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const automationVisible = Boolean(automationApi && workbenchView === "automation");
-  const secondaryViewVisible = missionVisible || automationVisible;
+  const workflowVisible = Boolean(workflowApi && workbenchView === "workflow");
+  const secondaryViewVisible = missionVisible || automationVisible || workflowVisible;
   const taskData = useWorkbenchTasks(missionVisible);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
+
+  useEffect(() => {
+    if (workbenchView !== "workflow") setWorkflowIntent(undefined);
+  }, [workbenchView]);
+
+  useEffect(() => {
+    const list = window.beichen.listWorkbenchArtifacts;
+    if (!workflowVisible || !list) return;
+    let active = true;
+    let generation = 0;
+    const refresh = () => {
+      if (!active) return;
+      const issued = ++generation;
+      void list().then((items) => {
+        if (active && generation === issued) setWorkflowPlans({ scope: indexScope,
+          items: items.filter((item): item is ArtifactMetadata<"plan"> => item.kind === "plan") });
+      }, () => { if (active && generation === issued) setWorkflowPlans(undefined); });
+    };
+    refresh();
+    const remove = window.beichen.onWorkbenchArtifactsChanged?.(refresh);
+    return () => { active = false; remove?.(); };
+  }, [indexScope, workflowVisible]);
 
   useEffect(() => {
     const inspect = window.beichen.getWorkbenchPermissions;
@@ -2944,6 +2976,23 @@ export default function App() {
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    const codeSurface = configRef.current?.surface === "codex";
+    if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
+      if (!workflowApi || attachments.length) {
+        setToast(attachments.length ? (locale === "zh" ? "请先从工作流命令中移除附件。" : "Remove attachments before opening a workflow command.") :
+          workflowCopy(locale).networkFailure);
+        return;
+      }
+      try {
+        const intent = await workflowApi.command(message);
+        if (!intent || indexScopeRef.current !== indexScope) return;
+        setWorkflowIntent({ scope: indexScope, request: { ...intent, requestId: crypto.randomUUID() } });
+        setInput("");
+        setWorkbenchView("workflow");
+        setMaxPane(null);
+      } catch { setToast(workflowCopy(locale).networkFailure); }
+      return;
+    }
     const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;
     if (sideQuestion) {
       setInput("");
@@ -2955,7 +3004,6 @@ export default function App() {
       showRewind();
       return;
     }
-    const codeSurface = configRef.current?.surface === "codex";
     const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
       ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
     if (forkCommand) {
@@ -3038,7 +3086,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workspaceIndex]);
+  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (workspaceIndex && mentions.keyDown(event)) return;
@@ -3535,6 +3583,7 @@ export default function App() {
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
     ...(automationLabel ? [{ id: "automation", label: automationLabel, action: () => setView("automation") }] : []),
+    ...(workflowLabel ? [{ id: "workflows", label: workflowLabel, detail: "/plan · /swarm · /run-workflow", action: () => setView("workflow") }] : []),
     ...(!busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession ? [{
       id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); },
     }] : []),
@@ -3725,8 +3774,8 @@ export default function App() {
       </header>
 
       {workbench ? (
-        <WorkbenchHeader text={wb} view={automationVisible ? "automation" : missionVisible ? "mission" : "code"}
-          missionAvailable={missionAvailable} automationLabel={automationLabel}
+        <WorkbenchHeader text={wb} view={workflowVisible ? "workflow" : automationVisible ? "automation" : missionVisible ? "mission" : "code"}
+          missionAvailable={missionAvailable} workflowLabel={workflowLabel} automationLabel={automationLabel}
           navigation={navigationVisible} inspector={inspectorVisible} compact={workbenchLayout.density === "compact"}
           primaryKey={primaryKey} canSwitchSurface={!busy} onView={setView} onChat={() => switchSurface("chatgpt")}
           onNavigation={toggleNavigation} onInspector={toggleInspector} onCommands={openCommandCenter}
@@ -3837,6 +3886,17 @@ export default function App() {
               <DeferredAutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
                 allowedThinkingLevels={thinkingOptions}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} />
+            </Suspense>
+          </main>
+        ) : null}
+        {workflowVisible && workflowApi && (!maxPane || maxPane === "conversation") ? (
+          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+            <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取工作流…" : "Loading workflows…"}</p>}>
+              <DeferredWorkflowPanel api={workflowApi} projectRoot={config.cwd} locale={locale} models={engineModels}
+                allowedThinkingLevels={thinkingOptions}
+                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+                planArtifacts={workflowPlans?.scope === indexScope ? workflowPlans.items : undefined}
+                intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined} />
             </Suspense>
           </main>
         ) : null}

@@ -30,6 +30,12 @@ const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolic
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
+const { WorkflowService } = require("./workflows/runtime.cjs");
+const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
+const { createWorkflowMissionAdapter } = require("./workflows/mission-adapter.cjs");
+const { createWorkflowWorkspaceBridge } = require("./workflows/resume.cjs");
+const { hasWorkflowAttempt } = require("./workflows/store.cjs");
+const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
@@ -325,6 +331,10 @@ function artifactDatabasePath() {
 
 function missionDatabasePath() {
   return path.join(app.getPath("userData"), "workbench", "missions.sqlite");
+}
+
+function workflowDatabasePath() {
+  return path.join(app.getPath("userData"), "workbench", "workflows.sqlite");
 }
 
 function getPowerShellHost() {
@@ -2309,7 +2319,13 @@ ipcMain.handle("app:bootstrap", async (event) => {
   };
 });
 
-ipcMain.handle("pi:command", async (event, payload) => getWorkbench().command(recordForEvent(event), payload));
+ipcMain.handle("pi:command", async (event, payload) => {
+  const record = recordForEvent(event);
+  if (record.config.surface === "codex" && payload?.type === "prompt" && workflowCommandIntent(payload.message)) {
+    throw new Error("请在工作流面板中审核此工作流命令。");
+  }
+  return getWorkbench().command(record, payload);
+});
 ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
 
 ipcMain.handle("backend:restart", async (event, patch) => {
@@ -2627,9 +2643,17 @@ const rulesIpc = registerRulesIpc({
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
+  isWorkflowAttempt: (id) => hasWorkflowAttempt(workflowDatabasePath(), id),
   createService: () => createMissionService({
     databasePath: missionDatabasePath(),
-    workspace: getWorkbench().workspace,
+    workspace: createWorkflowWorkspaceBridge({
+      workspace: getWorkbench().workspace,
+      databasePath: workflowDatabasePath(),
+      isCheckoutBusy: async (cwd, id) => getWorkbench().hasWorkspaceMutation(cwd) ||
+        getWorkbench().removingWorktrees.has(id) || terminalIpc.usesWorktree(id) || missionIpc.usesWorktree(id) ||
+        automationIpc.readWorktreeLease(id) === true ||
+        (await getWorkbench().workspace.lifecycle.listWorktreeArchives({ workspaceId: id })).length > 0,
+    }),
     readSelectedState: (record) => getWorkbench().readState(record),
     resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
     notify: notifyMissionChanged,
@@ -2639,8 +2663,37 @@ const missionIpc = registerMissionIpc({
   }),
 });
 
+const disposeWorkflows = registerWorkflowIpc({
+  ipcMain,
+  recordForEvent: (event) => appShutdownStarted ? undefined : recordForEvent(event),
+  createService: () => {
+    const missions = createWorkflowMissionAdapter({ databasePath: missionDatabasePath(), missions: missionIpc.service(),
+      plannerArtifacts: true, resume: true });
+    let artifacts;
+    try {
+      artifacts = openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
+      return new WorkflowService({ databasePath: workflowDatabasePath(), missionAdapter: missions, artifactStore: artifacts,
+        ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged });
+    } catch (error) {
+      artifacts?.close();
+      void missions.close().catch(() => {});
+      throw error;
+    }
+  },
+});
+
+function notifyWorkflowsChanged(cwd) {
+  if (appShutdownStarted) return;
+  for (const record of windows.values()) {
+    if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) && (!cwd || pathsEqual(cwd, record.config.cwd))) {
+      record.window.webContents.send("workflow:changed");
+    }
+  }
+}
+
 function notifyMissionChanged() {
   invalidateWorkbenchTasks();
+  notifyWorkflowsChanged();
   worktreeArchiveIpc.wake();
 }
 
@@ -2829,7 +2882,7 @@ app.on("before-quit", (event) => {
   disposeBrowserPreview();
   rulesIpc.dispose();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
+  const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close())];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition

@@ -32,7 +32,12 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
   };
   for (const [name, request] of Object.entries(handlers)) {
     ipcMain.handle(name, async (event, input) => {
-      const operation = Promise.resolve().then(() => request(recordForEvent(event), input));
+      const operation = Promise.resolve().then(() => {
+        const record = recordForEvent(event);
+        if (!record || record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" ||
+            record.config.routeTier !== "full") throw new Error("workflow_scope_unavailable");
+        return request(record, input);
+      });
       pending.add(operation);
       try { return await operation; }
       catch (error) {

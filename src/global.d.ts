@@ -24,6 +24,8 @@ import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationAr
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
+import type { WorkflowPanelActions } from "./workbenchWorkflowTypes";
+import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { SideChatApi } from "./SideChatPane";
 import type { TerminalApi } from "./terminalTypes";
 import type { WorkspaceIndexApi } from "./workspaceIndexApi";
@@ -58,6 +60,7 @@ declare global {
       openWorkbenchTask?(id: string): Promise<void>;
       listWorkbenchMissions?(): Promise<WorkbenchMission[]>;
       automations?: AutomationPanelActions;
+      workflows?: WorkflowPanelActions & { command(text: string): Promise<WorkflowCommand | undefined> };
       sideChat?: SideChatApi;
       terminal?: TerminalApi;
       workspaceIndex?: WorkspaceIndexApi;

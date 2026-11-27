@@ -37,11 +37,12 @@ async function authorizedRoot(record) {
 }
 
 class WorkflowService {
-  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, notify = () => {} }) {
+  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, notify = () => {}, ownsArtifactStore = false }) {
     this.store = new WorkflowStore(databasePath);
     this.missions = missionAdapter;
     this.artifacts = artifactStore;
     this.scopeForRecord = scopeForRecord;
+    this.ownsArtifactStore = ownsArtifactStore;
     this.notify = notify;
     this.starting = new Map();
   }
@@ -281,8 +282,11 @@ class WorkflowService {
   close() {
     return this.closing ??= (async () => {
       await Promise.allSettled(this.starting.values());
-      await this.missions.close();
-      this.store.close();
+      try {
+        await this.missions.close();
+      } finally {
+        try { this.store.close(); } finally { if (this.ownsArtifactStore) this.artifacts.close(); }
+      }
     })();
   }
 }

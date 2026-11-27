@@ -242,7 +242,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   };
 }
 
-function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
+function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflowAttempt = () => false }) {
   let service;
   const pending = new Set();
   const runtime = () => service ??= createService();
@@ -254,14 +254,19 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
       const record = recordForEvent(event);
+      if (method === "start" && isWorkflowAttempt(input)) throw new Error("请从工作流审核并启动此任务。");
       const operation = runtime()[method](record, input);
       pending.add(operation);
-      try { return await operation; }
+      try {
+        const result = await operation;
+        return method === "list" ? result.filter(({ id }) => !isWorkflowAttempt(id)) : result;
+      }
       finally { pending.delete(operation); }
     });
   }
   return {
     start: () => { runtime(); },
+    service: runtime,
     listTasks: () => service?.listTasks() ?? [],
     taskSession: (record, id) => service?.taskSession(record, id),
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,

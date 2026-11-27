@@ -3,7 +3,7 @@ import type { AgentMessage, ToolRun, WorkbenchSession, WorkbenchSessionTree } fr
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
 export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "changes" | "index" | "rules" | "archives" | "rewind" | "browser" | "artifacts" | "side-chat" | "terminal";
-export type WorkbenchView = "code" | "mission" | "automation";
+export type WorkbenchView = "code" | "mission" | "workflow" | "automation";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
 export const PANEL_BOUNDS = {

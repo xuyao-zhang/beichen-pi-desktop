@@ -20,6 +20,21 @@ function attemptRow(row) {
     ...(row.layout ? { resumedFrom: JSON.parse(row.layout).fromAttemptId, carriedSteps: JSON.parse(row.layout).completedKeys } : {}) };
 }
 
+function hasWorkflowAttempt(file, id) {
+  if (typeof id !== "string" || id.length > 128) return false;
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) return false;
+  for (const candidate of [entry, ...["-wal", "-shm"].map((suffix) => fs.lstatSync(file + suffix, { throwIfNoEntry: false }))]) {
+    if (candidate && (!candidate.isFile() || candidate.isSymbolicLink() || candidate.nlink !== 1)) throw issue("storage_unavailable");
+  }
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM workflow_attempts WHERE id=?").get(id));
+  } finally {
+    db.close();
+  }
+}
+
 class WorkflowStore {
   constructor(file) {
     if (!path.isAbsolute(file)) throw issue("storage_unavailable");
@@ -269,4 +284,4 @@ class WorkflowStore {
   }
 }
 
-module.exports = { WorkflowStore, workflowRow };
+module.exports = { WorkflowStore, workflowRow, hasWorkflowAttempt };
