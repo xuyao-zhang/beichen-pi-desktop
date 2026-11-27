@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { applyMultiEdit, parseMultiEdit } from "../electron/workspace/multi-edit.cjs";
 import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
 import { createPowerShellHost } from "../electron/workbench/powershell-host.cjs";
+import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 
 const revision = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -127,4 +129,76 @@ test("MultiEdit shares the real Windows managed Worktree lease with native shell
   assert.equal((await command()).changes[0].path, "code.txt");
   assert.equal((await fs.readFile(staged, "utf8")).trim(), "updated code");
   assert.equal((await fs.readFile(path.join(current.cwd, "code.txt"), "utf8")).trim(), "original code");
+});
+
+test("native MultiEdit schemas and permission hooks guard one undoable batch without model requests", { timeout: 15_000 }, async (t) => {
+  const current = await fixture(t);
+  const registry = new WorkspaceCheckpoints({ stateDir: current.stateDir });
+  const agentDir = path.join(current.stateDir, "pi-fixture");
+  await fs.mkdir(agentDir);
+  const a = path.join(current.cwd, "first.txt");
+  const b = path.join(current.cwd, "second.txt");
+  await fs.writeFile(a, "original A\n");
+  await fs.writeFile(b, "original B\n");
+  const opts = { BEICHEN_WORKBENCH_WORKSPACE_STATE: current.stateDir,
+    BEICHEN_WORKBENCH_SESSION_DATABASE: path.join(current.stateDir, "sessions.sqlite"),
+    BEICHEN_WORKBENCH_SANDBOX_HELPER: path.join(current.stateDir, "beichen-windows-sandbox.exe"),
+    BEICHEN_WORKBENCH_PERMISSION_MODE: "auto", BEICHEN_MISSION_ROLE: "", BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: "" };
+  const previous = Object.fromEntries(Object.keys(opts).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, opts);
+  const sessions = [];
+  try {
+    const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"),
+      modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false });
+    const extension = (name) => fileURLToPath(new URL("../resources/pi-extensions/" + name, import.meta.url));
+    async function bind(mode) {
+      process.env.BEICHEN_WORKBENCH_PERMISSION_MODE = mode;
+      const settingsManager = SettingsManager.inMemory();
+      const resourceLoader = new DefaultResourceLoader({ cwd: current.cwd, agentDir, settingsManager, noExtensions: true,
+        noContextFiles: true, noSkills: true, additionalExtensionPaths: [extension("workbench-permissions.ts"), extension("workbench-tools.ts")] });
+      await resourceLoader.reload();
+      assert.deepEqual(resourceLoader.getExtensions().errors, []);
+      const { session } = await createAgentSession({ cwd: current.cwd, agentDir, settingsManager, resourceLoader, modelRuntime,
+        sessionManager: SessionManager.inMemory(current.cwd), tools: ["read", "multi_edit"] });
+      sessions.push(session);
+      await session.bindExtensions({ mode: "rpc" });
+      return session;
+    }
+    const workbench = await bind("auto");
+    assert.deepEqual(workbench.getActiveToolNames(), ["read", "multi_edit"]);
+    const validation = new URL("../node_modules/@earendil-works/pi-ai/dist/index.js", import.meta.resolve("@earendil-works/pi-coding-agent"));
+    const { validateToolArguments } = await import(validation.href);
+    const input = { files: [editFile("first.txt", "original", "edited"), editFile("second.txt", "original", "changed")] };
+    const tool = workbench.agent.state.tools.find(({ name }) => name === "multi_edit");
+    const validated = validateToolArguments(tool, { type: "toolCall", id: "fixture", name: "multi_edit", arguments: input });
+    assert.deepEqual(validated, input);
+    assert.throws(() => validateToolArguments(tool, { type: "toolCall", id: "invalid", name: "multi_edit",
+      arguments: { files: [editFile("first.txt", "original", "edited", 0)] } }));
+    const hook = (toolCallId, input) => workbench.extensionRunner.emitToolCall({ type: "tool_call", toolCallId, toolName: "multi_edit", input });
+    assert.equal((await hook("escape", { files: [editFile("../outside.txt", "x", "y")] })).block, true);
+    const admitted = await hook("fixture", validated);
+    assert.notEqual(admitted?.block, true, admitted?.reason);
+    const result = await tool.execute("fixture", validated);
+    assert.deepEqual(result.details.changes.map(({ path }) => path), ["first.txt", "second.txt"]);
+    assert.equal(await fs.readFile(a, "utf8"), "edited A\n");
+    assert.equal(await fs.readFile(b, "utf8"), "changed B\n");
+    const scope = { cwd: current.cwd, sessionId: workbench.sessionManager.getSessionId() };
+    const [checkpoint] = await registry.list(scope);
+    assert.equal(checkpoint.reason, "tool");
+    assert.equal(checkpoint.label, "multi_edit first.txt");
+    const undo = await registry.preview({ ...scope, id: checkpoint.id });
+    assert.equal(undo.totals.updates, 2);
+    assert.deepEqual(workbench.messages, []);
+
+    const planner = await bind("plan");
+    assert.deepEqual(planner.getActiveToolNames(), ["read"]);
+    assert.equal((await planner.extensionRunner.emitToolCall({ type: "tool_call", toolCallId: "plan", toolName: "multi_edit", input })).block, true);
+    assert.deepEqual(planner.messages, []);
+  } finally {
+    await Promise.allSettled(sessions.map((session) => session.dispose()));
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

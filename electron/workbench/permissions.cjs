@@ -3,13 +3,14 @@
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { parsePatch } = require("../workspace/patch-format.cjs");
+const { parseMultiEdit } = require("../workspace/multi-edit.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory } = require("../workspace/workspace-paths.cjs");
 
 const MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
 const POWERSHELL_TOOL = "beichen_powershell";
 const POLICY_COMMAND = "beichen-native-permission-policy";
 const POLICY_REQUIRED = "Pi 受控权限扩展未验证。请重新启动北辰或检查安装，恢复后才能运行 Agent。";
-const EDITS = new Set(["write", "edit", "apply_patch"]);
+const EDITS = new Set(["write", "edit", "apply_patch", "multi_edit"]);
 const SCANS = new Set(["grep", "find", "ls"]);
 const INTERNAL_ARTIFACT_TOOLS = new Set(["read_artifact", "publish_artifact"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
@@ -128,6 +129,14 @@ async function prepareTool(tool, input, cwd) {
     return `MCP 工具 ${input.name}\n${input.serverId}`;
   }
   const root = await realDirectory(cwd);
+  if (tool === "multi_edit") {
+    const groups = parseMultiEdit(input);
+    for (const file of groups) {
+      const target = await inspectWorkspacePath(root, file.path);
+      if (!target.info || target.info.nlink !== 1) throw new Error("多处编辑需要工作区内已有的单链接文件");
+    }
+    return groups.map(({ path }) => path).join(", ");
+  }
   if (tool === "apply_patch") {
     const operations = parsePatch(input.patch);
     for (const operation of operations) {

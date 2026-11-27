@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const TOOL_NAME = "apply_patch";
+const MULTI_EDIT_TOOL = "multi_edit";
 const MAX_PATCH_BYTES = 1_048_576;
 
 type Change = { action: "add" | "update" | "delete" | "move"; path: string; from?: string };
@@ -16,6 +17,14 @@ type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null
 type CheckpointService = { capture(input: CheckpointSource): Promise<unknown> };
 type WorkspaceLease = { withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T> };
 type MissionFileClaim = { path: string; kind: "file" | "directory" };
+type MultiEditChange = { path: string; replacements: number; revision: string };
+type MultiEditHost = {
+  applyMultiEdit(input: {
+    cwd: string; stateDir: string; input: unknown; signal?: AbortSignal;
+    withNativeLease?: WorkspaceLease["withWorkspaceWriteLease"];
+    beforeCommit(authority: { cwd: string; paths: string[] }): Promise<void>;
+  }): Promise<{ changes: MultiEditChange[] }>;
+};
 
 function checkpointSource(ctx: ExtensionContext) {
   const session = ctx.sessionManager;
@@ -90,11 +99,53 @@ export default function workbenchTools(pi: ExtensionAPI) {
     },
   });
 
+  if (!process.env.BEICHEN_MISSION_ROLE) {
+    const { applyMultiEdit } = require("../../electron/workspace/multi-edit.cjs") as MultiEditHost;
+    pi.registerTool({
+      name: MULTI_EDIT_TOOL,
+      label: "Apply exact edits",
+      description: "Apply ordered literal UTF-8 replacements in existing workspace files as one recoverable transaction. Each replacement defaults to one exact match. Supply the actual line endings in the matched text. A file may include a SHA-256 revision to require the exact source bytes.",
+      promptSnippet: "Apply ordered exact text replacements across workspace files",
+      executionMode: "sequential",
+      parameters: {
+        type: "object", required: ["files"], additionalProperties: false,
+        properties: { files: {
+          type: "array", minItems: 1, maxItems: 32, items: {
+            type: "object", required: ["path", "edits"], additionalProperties: false,
+            properties: {
+              path: { type: "string", minLength: 1, maxLength: 1024 },
+              revision: { type: "string", pattern: "^[a-f0-9]{64}$" },
+              edits: { type: "array", minItems: 1, maxItems: 64, items: {
+                type: "object", required: ["oldText", "newText"], additionalProperties: false,
+                properties: { oldText: { type: "string", minLength: 1, maxLength: MAX_PATCH_BYTES },
+                  newText: { type: "string", maxLength: MAX_PATCH_BYTES }, matches: { type: "integer", minimum: 1, maximum: 1000 } },
+              } },
+            },
+          },
+        } },
+      },
+      async execute(_id, input, signal, _update, ctx) {
+        if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(MULTI_EDIT_TOOL) || !await host.available(ctx.cwd)) {
+          throw new Error("Exact edits are unavailable in this workspace.");
+        }
+        const result = await applyMultiEdit({ cwd: ctx.cwd, stateDir, input, signal, withNativeLease: native?.withWorkspaceWriteLease,
+          async beforeCommit({ paths }) {
+            await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${MULTI_EDIT_TOOL} ${paths[0]}`, paths });
+          },
+        });
+        const text = result.changes.length
+          ? result.changes.map(({ path, replacements }) => `${path} · ${replacements} replacements`).join("\n")
+          : "The ordered edits produced identical file contents.";
+        return { content: [{ type: "text", text }], details: result };
+      },
+    });
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     const names = pi.getActiveTools();
-    if (!names.includes(TOOL_NAME)) return;
+    if (!names.includes(TOOL_NAME) && !names.includes(MULTI_EDIT_TOOL)) return;
     if (ctx.mode !== "rpc" || !await host.available(ctx.cwd)) {
-      pi.setActiveTools(names.filter((name) => name !== TOOL_NAME));
+      pi.setActiveTools(names.filter((name) => name !== TOOL_NAME && name !== MULTI_EDIT_TOOL));
       return;
     }
     try {
