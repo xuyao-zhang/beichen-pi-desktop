@@ -1,0 +1,31 @@
+.wb-virtual-transcript {
+  min-block-size: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.wb-transcript-rows {
+  overflow-anchor: none;
+}
+
+.wb-transcript-slot {
+  display: flow-root;
+  min-inline-size: 0;
+}
+
+.wb-transcript-slot:focus-visible {
+  outline: 1px solid var(--wb-accent, currentColor);
+  outline-offset: -1px;
+}
+
+.wb-transcript-markdown-fallback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wb-live-reasoning-scroll {
+  block-size: clamp(4.5rem, 18vh, 10rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
