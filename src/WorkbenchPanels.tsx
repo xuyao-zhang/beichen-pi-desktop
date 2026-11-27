@@ -31,7 +31,7 @@ export function WorkbenchInspector({
   side: "start" | "end";
   maximized: boolean;
   worktrees?: ReactNode;
-  review: Array<{ tab: "files" | "changes" | "rewind" | "browser" | "artifacts" | "side-chat"; label: string; panel: ReactNode }>;
+  review: Array<{ tab: "files" | "changes" | "rewind" | "browser" | "artifacts" | "side-chat" | "terminal"; label: string; panel: ReactNode }>;
   onTab: (tab: InspectorTab) => void;
   onDock: () => void;
   onClose: () => void;

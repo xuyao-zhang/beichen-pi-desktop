@@ -130,6 +130,8 @@ const markdownModule = import("./MarkdownRenderer").then((module) => {
   return module;
 });
 const DeferredMarkdownRenderer = lazy(() => markdownModule);
+const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
+  ({ default: WorkbenchTerminalPanel })));
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
@@ -2249,6 +2251,7 @@ export default function App() {
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
   const [sourceRequest, setSourceRequest] = useState<WorkspaceSourceRequest>();
   const [sideChatContext, setSideChatContext] = useState<{ scope: string; question?: string }>();
+  const [terminalFocusRequest, setTerminalFocusRequest] = useState(0);
   const openedStartupReview = useRef(false);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
@@ -2350,6 +2353,8 @@ export default function App() {
     window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
   const artifactsAvailable = fullCode && Boolean(window.beichen.listWorkbenchArtifacts && window.beichen.readWorkbenchArtifact);
   const sideChatApi = fullCode ? window.beichen.sideChat : undefined;
+  const terminalApi = fullCode ? window.beichen.terminal : undefined;
+  const terminalLabel = locale === "zh" ? "终端" : "Terminal";
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
   const side = sideChatText(locale);
@@ -3278,9 +3283,14 @@ export default function App() {
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
-    (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen)
+    (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
+    (preferredInspectorTab === "terminal" && !terminalApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
+  const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
+  useEffect(() => {
+    if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
+  }, [terminalVisible]);
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? workbenchTurns[0]?.label ?? wb.newSession;
@@ -3331,6 +3341,12 @@ export default function App() {
   const openInspectorTab = (tab: InspectorTab) => {
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
+  };
+  const focusTerminal = () => {
+    setWorkbenchView("code");
+    setMaxPane((current) => current === "inspector" ? current : null);
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "terminal"));
+    setTerminalFocusRequest((value) => value + 1);
   };
   const insertReviewText = (value: string) => {
     setInput((current) => [current.trimEnd(), value].filter(Boolean).join("\n\n"));
@@ -3440,6 +3456,7 @@ export default function App() {
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3482,6 +3499,9 @@ export default function App() {
     if (primary && !event.shiftKey && !event.altKey && key === "k") {
       event.preventDefault();
       openCommandCenter();
+    } else if (primary && !event.shiftKey && !event.altKey && terminalApi && (event.code === "Backquote" || key === "`")) {
+      event.preventDefault();
+      focusTerminal();
     } else if (primary && !event.shiftKey && !event.altKey && key === "n" && !busy) {
       event.preventDefault();
       void newSession();
@@ -3563,6 +3583,16 @@ export default function App() {
       tab: "side-chat" as const, label: side.title,
       panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorVisible && inspectorTab === "side-chat"}
         scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} />,
+    }] : []),
+    ...(terminalApi ? [{
+      tab: "terminal" as const, label: terminalLabel,
+      panel: terminalFocusRequest || terminalVisible ? <Suspense fallback={null}>
+        <DeferredTerminalPanel api={terminalApi} cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale}
+          tone={workbenchTone === "parchment" ? "parchment" : "charcoal"} visible={terminalVisible}
+          focusRequest={terminalFocusRequest} onVisibilityChange={(visible) => {
+            if (!visible) updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "overview"));
+          }} />
+      </Suspense> : null,
     }] : []),
   ];
 
@@ -3977,7 +4007,11 @@ export default function App() {
               worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
                 revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             review={reviewPanels}
-            onTab={(tab) => tab === "side-chat" ? showSideChat() : updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
+            onTab={(tab) => {
+              if (tab === "side-chat") showSideChat();
+              else if (tab === "terminal") focusTerminal();
+              else updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
+            }}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
             onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />
         </> : null}

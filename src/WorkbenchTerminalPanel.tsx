@@ -35,6 +35,7 @@ type TerminalProps = {
   locale: Locale;
   tone?: Tone;
   visible?: boolean;
+  focusRequest?: number;
   onVisibilityChange?: (visible: boolean) => void;
 };
 const OUTPUT_LIMIT = 256 * 1024;
@@ -49,12 +50,13 @@ function terminalTheme(tone: Tone) {
       white: "#e6dece", brightBlack: "#a79b89" };
 }
 
-function TerminalViewport({ api, tab, build, tone, text, onError }: {
+function TerminalViewport({ api, tab, build, tone, text, onError, focusRequest }: {
   api: TerminalApi;
   tab: TerminalTab;
   build?: number;
   tone: Tone;
   text: typeof copy.en;
+  focusRequest?: number;
   onError: (message: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -217,6 +219,7 @@ function TerminalViewport({ api, tab, build, tone, text, onError }: {
 
   useEffect(() => { if (term.current) term.current.options.theme = terminalTheme(tone); }, [tone]);
   useEffect(() => { if (term.current) term.current.options.disableStdin = tab.state !== "running"; }, [tab.state]);
+  useEffect(() => { if (focusRequest) term.current?.focus(); }, [focusRequest, tab.childPid]);
 
   return <div className="wb-terminal-output">
     {clipped ? <p className="wb-terminal-clipped" role="status">{text.clipped}</p> : null}
@@ -224,7 +227,7 @@ function TerminalViewport({ api, tab, build, tone, text, onError }: {
   </div>;
 }
 
-export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, tone = "charcoal", visible, onVisibilityChange }: TerminalProps) {
+export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, tone = "charcoal", visible, focusRequest, onVisibilityChange }: TerminalProps) {
   const text = copy[locale];
   const [expanded, setExpanded] = useState(true);
   const show = visible ?? expanded;
@@ -248,7 +251,7 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
   const openingRef = useRef(false);
 
   useEffect(() => {
-    if (!sessionId || !cwd) return;
+    if (!show || !sessionId || !cwd) return;
     let current = true;
     const apply = (tab: TerminalTab) => {
       if (!current || !terminalScopeMatches(tab, sessionId, cwd)) return;
@@ -276,7 +279,7 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
       });
     }).catch((failure: Error) => { if (current) setNotice({ key, message: failure.message }); });
     return () => { current = false; unsubscribe(); };
-  }, [cwd, key, sessionId]);
+  }, [cwd, key, sessionId, show]);
 
   const open = async (terminalId?: string) => {
     if (!available || hasRunning || openingRef.current) return;
@@ -343,7 +346,8 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
     {show ? <>
       {selected ? <div className="wb-terminal-status"><code title={selected.cwd}>{selected.cwd}</code></div> : null}
       {selected ? <TerminalViewport key={key + selected.terminalId + (selected.childPid ?? "")}
-        api={api} tab={selected} tone={tone} text={text} build={active?.capability?.windowsBuild} onError={showError} /> : null}
+        api={api} tab={selected} tone={tone} text={text} build={active?.capability?.windowsBuild} onError={showError}
+        focusRequest={focusRequest} /> : null}
       {!available && (!selected || active?.capability?.available === false) ? <p className="wb-terminal-message">
         {active?.capability?.reason || (sessionId && cwd && !active?.capability && !error ? text.loading : text.unavailable)}
       </p> : null}
