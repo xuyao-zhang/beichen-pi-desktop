@@ -66,7 +66,7 @@ class BrowserArtifactStore {
     };
   }
 
-  async list() {
+  async list(accept) {
     let directory;
     try {
       directory = await fs.opendir(this.directory);
@@ -83,7 +83,8 @@ class BrowserArtifactStore {
       const id = name.name.slice(0, -5);
       if (!ID_PATTERN.test(id)) continue;
       try {
-        records.push(this.publicRecord(await this.read(id)));
+        const record = await this.read(id);
+        if (!accept || accept(record)) records.push(this.publicRecord(record));
       } catch {
         // Another process may still be writing a newly created record.
       }

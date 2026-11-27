@@ -1,0 +1,50 @@
+.wb-browser-verification {
+  display: grid;
+  gap: var(--wb-space);
+  padding: var(--wb-space);
+  color: var(--wb-text);
+  font-size: var(--wb-size);
+  overflow-wrap: anywhere;
+}
+
+.wb-browser-verification form,
+.wb-browser-verification-run {
+  display: grid;
+  gap: 8px;
+}
+
+.wb-browser-verification label {
+  display: grid;
+  gap: 4px;
+  color: var(--wb-meta);
+}
+
+.wb-browser-verification-selects {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 7px;
+}
+
+.wb-browser-verification :is(input, textarea, select, button) {
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.wb-browser-verification button {
+  justify-self: start;
+  text-align: start;
+}
+
+.wb-browser-verification button:disabled { color: var(--wb-meta); }
+.wb-browser-verification textarea { resize: vertical; }
+.wb-browser-verification p { margin: 0; color: var(--wb-meta); }
+.wb-browser-verification .wb-error { color: var(--wb-fail); }
+.wb-browser-verification :is(ul, ol) { margin: 0; padding-inline-start: 20px; }
+.wb-browser-verification li + li { margin-top: 5px; }
+.wb-browser-verification figure { display: grid; gap: 6px; margin: 0; }
+.wb-browser-verification img { max-width: 100%; height: auto; border: 1px solid var(--wb-border); }

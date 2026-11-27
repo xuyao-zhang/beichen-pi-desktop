@@ -177,6 +177,10 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
       owner.view = status;
       return status;
     },
+    async list(binding) {
+      const owner = await own(binding);
+      return runtime().verifier.listVerifications(owner.binding.scope);
+    },
     async read(binding, input) {
       inputObject(input, ["id"]);
       const owner = await own(binding);
@@ -203,7 +207,7 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
     });
   }
 
-  return () => disposal ??= (async () => {
+  const dispose = () => disposal ??= (async () => {
     closing = true;
     for (const name of Object.keys(routes)) ipcMain.removeHandler("browser-verification:" + name);
     await Promise.allSettled([...owners.values()].map(retire));
@@ -211,6 +215,10 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
     await resources?.verifier.dispose();
     await Promise.allSettled(running);
   })();
+  return { dispose, revoke(record) {
+    const owner = owners.get(record);
+    return owner ? retire(owner) : Promise.resolve();
+  } };
 }
 
 module.exports = { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval };

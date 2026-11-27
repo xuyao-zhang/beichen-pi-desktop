@@ -279,6 +279,15 @@ class BrowserVerifier {
     return entry ? this.complete(entry, true) : { ...known.report };
   }
 
+  async listVerifications(input) {
+    const scope = await authorizeScope(input);
+    await this.authorize(scope);
+    const recordings = await this.store(scope).list((record) => record.format === FORMAT && record.kind === "recording" &&
+      record.authority?.sessionId === scope.sessionId && (record.authority?.taskId ?? "") === scope.taskId);
+    await this.authorize(scope);
+    return recordings.map(reportMetadata);
+  }
+
   async readVerification(input, id) {
     const scope = await authorizeScope(input);
     await this.authorize(scope);
