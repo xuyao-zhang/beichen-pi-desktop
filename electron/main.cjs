@@ -32,6 +32,8 @@ const { createMissionService, registerMissionIpc } = require("./orchestration/mi
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
+const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecycle-ipc.cjs");
+const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -340,6 +342,78 @@ function invalidateWorkbenchArtifacts(records = windows.values()) {
       record.window.webContents.send("workbench:artifacts-changed");
     }
   }
+}
+
+function overlapsWorkspace(left, right) {
+  return pathsEqual(left, right) || isPathInside(left, right) || isPathInside(right, left);
+}
+
+function withNativeWorktreeLeases(workspaceIds, operation) {
+  if (process.platform !== "win32" || process.arch !== "x64" || !workspaceIds.length) return operation();
+  if (!fs.existsSync(resolveSandboxHelper()) && !fs.existsSync(path.join(workspaceStateDirectory(), "native-isolation"))) return operation();
+  const host = getPowerShellHost();
+  const ids = [...new Set(workspaceIds)].sort();
+  return ids.reduceRight((next, id) => () => host.withManagedWorktreeLease(id, next), operation)();
+}
+
+function withLifecycleMutation(record, authority, operation) {
+  const workbench = getWorkbench();
+  const selectsSession = authority.action === "create" || authority.action === "fork";
+  const run = async () => {
+    const { workspaceId, projectCwd, worktreeCwd, originalCwd, integrationCwd, action } = authority;
+    const collecting = action === "collect";
+    const integrationToCollect = collecting ?
+      (await workbench.workspace.lifecycle.listMerges({ workspaceId })).filter(({ phase }) => phase === "applied").map(({ cwd }) => cwd)
+      : [];
+    const directories = [projectCwd, worktreeCwd, originalCwd, integrationCwd, ...integrationToCollect].filter(Boolean);
+    return workbench.withWorkspaceMutation(record, async () => {
+      workbench.assertOpen(record);
+      const scope = await workbench.workspace.list({ cwd: projectCwd });
+      const ids = scope.filter(({ cwd }) => directories.some((directory) => overlapsWorkspace(cwd, directory)))
+        .map((item) => item.workspaceId);
+      if (workspaceId && !ids.includes(workspaceId)) throw new Error("当前工作树已离开项目范围");
+      const ensureAvailable = () => {
+        workbench.assertOpen(record);
+        if (ids.some((id) => missionIpc.usesWorktree(id) || workbench.removingWorktrees.has(id))) {
+          throw new Error("工作树正在供计划任务使用或清理");
+        }
+        const closing = collecting ? [worktreeCwd, ...integrationToCollect] : action === "merge-close" ? [integrationCwd] : [];
+        if (closing.some((directory) => workbench.hasWindowInWorkspace(directory))) {
+          throw new Error("请先关闭正在使用此工作树的窗口");
+        }
+      };
+      ensureAvailable();
+      return withNativeWorktreeLeases(ids, async () => {
+        if (!selectsSession) await workbench.idleState(record);
+        ensureAvailable();
+        if (!pathsEqual(await fs.promises.realpath(record.config.cwd), await fs.promises.realpath(projectCwd))) {
+          throw new Error("当前工作目录已变更");
+        }
+        if (collecting) workbench.removingWorktrees.add(workspaceId);
+        try {
+          const result = await operation();
+          workbench.invalidateTasks();
+          return result;
+        } finally {
+          if (collecting) workbench.removingWorktrees.delete(workspaceId);
+        }
+      });
+    }, directories);
+  };
+  return selectsSession ? run() : workbench.replace(record, run);
+}
+
+async function scopedLifecycleWorktrees(record) {
+  const workbench = getWorkbench();
+  workbench.assertOpen(record);
+  if (!workspaceToolsEnabled(record.config)) throw new Error("工作树管理仅用于完整 Agent 工作台");
+  const cwd = record.config.cwd;
+  const before = await fs.promises.realpath(cwd);
+  const worktrees = await workbench.listWorktrees({ cwd: before });
+  workbench.assertOpen(record);
+  if (!workspaceToolsEnabled(record.config) || !pathsEqual(cwd, record.config.cwd) ||
+    !pathsEqual(before, await fs.promises.realpath(cwd))) throw new Error("当前工作目录已变更");
+  return worktrees;
 }
 
 function getWorkbench() {
@@ -870,7 +944,8 @@ function createWindow(overrides = {}) {
   });
 
   const webContentsId = win.webContents.id;
-  const record = { window: win, config, backend: null, backendRestartPromise: null, closed: false };
+  const record = { window: win, config, backend: null, backendRestartPromise: null, closed: false,
+    initialWorkbenchReview: overrides.initialWorkbenchReview };
   windows.set(webContentsId, record);
 
   const allowedRendererPermissions = new Set(["clipboard-sanitized-write"]);
@@ -2046,6 +2121,7 @@ ipcMain.handle("app:bootstrap", async (event) => {
       : automatedUiRun || settings.securityNoticeAcceptedVersion === SECURITY_NOTICE_VERSION,
     starSeen: settings.starSeenVersion === app.getVersion(),
     platform: process.platform,
+    initialWorkbenchReview: record.initialWorkbenchReview,
     visualThemeOverride: visualThemeArg?.slice("--capture-theme=".length),
     localeOverride: localeArg?.slice("--capture-locale=".length),
     settingsTabOverride: settingsTabArg?.slice("--capture-settings=".length),
@@ -2090,9 +2166,14 @@ ipcMain.handle("workbench:switch-session", (event, id) => getWorkbench().switchS
 ipcMain.handle("workbench:fork-session", (event, input) => {
   const record = recordForEvent(event);
   if (input?.useWorktree && !workspaceToolsEnabled(record.config)) throw new Error("工作树分叉仅用于完整 Agent 路由");
-  return getWorkbench().fork(record, input);
+  const fork = () => getWorkbench().fork(record, input);
+  return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "fork" }, fork) : fork();
 });
-ipcMain.handle("workbench:create-managed-session", (event, input) => getWorkbench().createManagedSession(recordForEvent(event), input));
+ipcMain.handle("workbench:create-managed-session", (event, input) => {
+  const record = recordForEvent(event);
+  const create = () => getWorkbench().createManagedSession(record, input);
+  return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "create" }, create) : create();
+});
 ipcMain.handle("workbench:update-session", (event, id, patch) => {
   recordForEvent(event);
   return getWorkbench().updateSession(id, patch);
@@ -2146,7 +2227,53 @@ ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
   recordForEvent(event);
   const isLeased = () => missionIpc.usesWorktree(workspaceId);
   if (isLeased()) throw new Error("此工作树仍由计划任务使用");
-  return getWorkbench().removeWorktree(workspaceId, isLeased);
+  return withNativeWorktreeLeases([workspaceId], () => getWorkbench().removeWorktree(workspaceId, isLeased));
+});
+ipcMain.handle("workbench:lifecycle-worktrees", (event) => scopedLifecycleWorktrees(recordForEvent(event)));
+ipcMain.handle("workbench:lifecycle-worktree-status", async (event, workspaceId) => {
+  const record = recordForEvent(event);
+  const cwd = record.config.cwd;
+  const scope = await scopedLifecycleWorktrees(record);
+  if (!scope.some((item) => item.workspaceId === workspaceId)) throw new Error("工作树不属于当前项目");
+  const status = await getWorkbench().worktreeStatus(workspaceId);
+  if (!pathsEqual(cwd, record.config.cwd)) throw new Error("当前工作目录已变更");
+  return status;
+});
+ipcMain.handle("workbench:lifecycle-open-review", async (event, input) => {
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+    Object.keys(input).some((key) => key !== "mergeId" && key !== "path")) throw new Error("合并审阅参数无效");
+  const record = recordForEvent(event);
+  const cwd = record.config.cwd;
+  const workbench = getWorkbench();
+  const scope = await scopedLifecycleWorktrees(record);
+  const service = workbench.workspace.lifecycle;
+  const known = await service.lookupMerge({ mergeId: input.mergeId });
+  if (!scope.some((item) => item.workspaceId === known.workspaceId)) throw new Error("合并审阅不属于当前项目");
+  const receipt = await service.mergeStatus({ mergeId: known.mergeId });
+  if (!["preparing", "conflicts", "ready"].includes(receipt.phase)) throw new Error("合并审阅已经结束");
+  let filePath;
+  if (input.path !== undefined) {
+    const target = await inspectWorkspacePath(receipt.cwd, input.path, "file");
+    if (target.info?.isFile()) filePath = target.relative;
+  }
+  workbench.assertOpen(record);
+  if (!pathsEqual(cwd, record.config.cwd) || workbench.hasWorkspaceMutation(receipt.cwd)) throw new Error("合并审阅目录正在改变");
+  createWindow({ ...record.config, cwd: receipt.cwd, sessionPath: undefined,
+    initialWorkbenchReview: filePath ? { tab: "files", path: filePath } : { tab: receipt.phase === "ready" ? "files" : "changes" } });
+  return true;
+});
+ipcMain.handle("workbench:lifecycle-open-recovery", async (event, workspaceId) => {
+  const record = recordForEvent(event);
+  const cwd = record.config.cwd;
+  const workbench = getWorkbench();
+  const scope = await scopedLifecycleWorktrees(record);
+  if (!scope.some((item) => item.workspaceId === workspaceId)) throw new Error("恢复工作树不属于当前项目");
+  const checkout = await workbench.worktreeStatus(workspaceId);
+  workbench.assertOpen(record);
+  if (!pathsEqual(cwd, record.config.cwd) || !checkout.exists || !checkout.registered || !checkout.branchMatches ||
+    workbench.hasWorkspaceMutation(checkout.cwd) || missionIpc.usesWorktree(workspaceId)) throw new Error("恢复工作树正在改变或使用中");
+  createWindow({ ...record.config, cwd: checkout.cwd, sessionPath: undefined, initialWorkbenchReview: { tab: "changes" } });
+  return true;
 });
 ipcMain.handle("workbench:checkpoints", (event) => getWorkbench().listCheckpoints(recordForEvent(event)));
 ipcMain.handle("workbench:checkpoint-preview", (event, id) => getWorkbench().previewCheckpoint(recordForEvent(event), id));
@@ -2160,6 +2287,13 @@ const disposeReview = registerReviewIpc({
   getDatabasePath: () => path.join(app.getPath("userData"), "workbench", "review-comments.sqlite"),
   withMutation: (record, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, operation)),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
+});
+const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
+  ipcMain,
+  recordForEvent,
+  getService: () => getWorkbench().workspace.lifecycle,
+  withMutation: withLifecycleMutation,
+  createManagedSession: (record, input) => getWorkbench().createManagedSession(record, input),
 });
 const disposeBrowserPreview = registerBrowserPreviewIpc({
   ipcMain, recordForEvent, getStateDirectory: workspaceStateDirectory,
@@ -2189,6 +2323,7 @@ const missionIpc = registerMissionIpc({
     resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
     notify: invalidateWorkbenchTasks,
     isShuttingDown: () => appShutdownStarted,
+    isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
     worker: {
       resolveNodeRuntime,
       resolvePiCli,
@@ -2353,7 +2488,7 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose(), disposeArtifacts()];
+  const stops = [...pendingBackendStops, missionIpc.dispose(), disposeArtifacts(), disposeWorkspaceLifecycle()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

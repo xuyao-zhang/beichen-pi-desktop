@@ -79,7 +79,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     }).result;
   }
 
-  return { inspect, run };
+  return { inspect, run, withManagedWorktreeLease: runner.withManagedWorktreeLease };
 }
 
 module.exports = { createPowerShellHost };

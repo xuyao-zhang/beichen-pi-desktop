@@ -47,7 +47,7 @@ function isLocal(baseUrl) {
 }
 
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
-  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false }) {
+  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false }) {
   const preparingWorktrees = new Set();
   async function validateCheckout(workspaceId, cwd) {
     const status = await workspace.status({ workspaceId });
@@ -149,6 +149,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
         scheduler.store.claimPlan(plan.id);
         return assemble(storedPlan(plan.id));
       }
+      if (isWorkspaceBusy(plan.cwd)) throw new Error("The Mission project is changing its Worktree");
       const selections = await selectModels(record, plan.tasks);
       if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
       if (!scheduler.store.claimPlan(plan.id)) return assemble(storedPlan(plan.id));
@@ -158,6 +159,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       let published = false;
       const assertPreparing = () => {
         if (isShuttingDown()) throw new Error("The workbench is shutting down");
+        if (isWorkspaceBusy(plan.cwd)) throw new Error("The Mission project is changing its Worktree");
         scheduler.store.assertPreparing(plan.id);
       };
       try {

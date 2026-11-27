@@ -392,6 +392,13 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     });
   }
 
+  function withManagedWorktreeLease(workspaceId, operation) {
+    return withManagedLease(workspaceId, async () => {
+      await recoverOwnedWorkspaces(workspaceId);
+      return operation();
+    });
+  }
+
   async function probe() {
     let workspace;
     try {
@@ -422,7 +429,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return capabilities;
   }
 
-  return Object.freeze({ getCapabilities, createWorkspace, run, runManaged, cancel });
+  return Object.freeze({ getCapabilities, createWorkspace, run, runManaged, withManagedWorktreeLease, cancel });
 }
 
 module.exports = { createSandboxRunner, replaceReceipt };

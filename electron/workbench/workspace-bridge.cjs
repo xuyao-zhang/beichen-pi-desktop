@@ -37,8 +37,10 @@ function createWorkspaceBridge(stateDir) {
   const service = createWorktreeService({ stateDir });
   const patches = createPatchHost(stateDir);
   const unpublished = new Set();
+  const list = async (scope) => (await service.list(scope)).filter((row) => !unpublished.has(row.workspaceId));
 
   return {
+    lifecycle: { ...service, list },
     async capabilities(config) {
       if (!workspaceToolsEnabled(config)) return { worktreeFork: false, applyPatch: false };
       const [worktreeFork, applyPatch] = await Promise.all([canForkWorktree(config.cwd, stateDir), patches.available(config.cwd)]);
@@ -70,9 +72,7 @@ function createWorkspaceBridge(stateDir) {
 
     abandon: ({ workspaceId }) => service.remove({ workspaceId }),
 
-    async list() {
-      return (await service.list()).filter((row) => !unpublished.has(row.workspaceId));
-    },
+    list,
 
     status({ workspaceId }) {
       if (unpublished.has(workspaceId)) throw new Error("工作树仍在绑定会话");

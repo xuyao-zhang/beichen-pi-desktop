@@ -1,12 +1,14 @@
 "use strict";
 
 const { randomUUID } = require("node:crypto");
+const fs = require("node:fs");
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { RAW_SHELL_BLOCK } = require("./permissions.cjs");
 const { isActiveTask, normalizeSessionTitle } = require("./store.cjs");
 const { sessionNodes, validSessionId } = require("./sessions.cjs");
 const { summaryBoundary, verifySummaryEntry } = require("./summary.cjs");
 const { workspaceToolsEnabled } = require("./workspace-bridge.cjs");
+const { snapshotSelection } = require("../workspace/worktree-snapshot.cjs");
 
 const WAITING_UI = new Set(["select", "confirm", "input", "editor"]);
 const RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
@@ -18,6 +20,12 @@ class RewindCancelled extends Error {}
 
 function overlapping(left, right) {
   return pathsEqual(left, right) || isPathInside(left, right) || isPathInside(right, left);
+}
+
+function canonicalCwd(cwd) {
+  if (typeof cwd !== "string" || !cwd) return cwd;
+  try { return fs.realpathSync.native(cwd); }
+  catch { return cwd; }
 }
 
 function isBusy(state) {
@@ -65,7 +73,7 @@ class WorkbenchRuntime {
 
   assertStartAllowed(record, life) {
     this.assertOpen(record);
-    if ([...this.workspaceMutations].some((cwd) => overlapping(cwd, record.config.cwd))) {
+    if (this.hasWorkspaceMutation(record.config.cwd)) {
       throw new Error("工作区正在保存或恢复文件，请稍候");
     }
     if (life.transition || record.backendRestartPromise) throw new Error("会话正在切换，请稍候");
@@ -182,7 +190,8 @@ class WorkbenchRuntime {
     let worktree;
     if (input.useWorktree) {
       if (!this.workspace) throw new Error("此版本未配置工作树分支服务");
-      worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId });
+      worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId,
+        ...(input.snapshot ? { snapshot: input.snapshot } : {}) });
     }
     return this.publishSession(worktree, () => {
       assertAvailable();
@@ -221,6 +230,8 @@ class WorkbenchRuntime {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("分支参数无效");
     if (typeof input.entryId !== "string") throw new Error("会话节点 ID 无效");
     if (input.useWorktree !== undefined && typeof input.useWorktree !== "boolean") throw new Error("工作树选项无效");
+    const includeSnapshot = Boolean(snapshotSelection(input.snapshot));
+    if (includeSnapshot && !input.useWorktree) throw new Error("工作区快照需要工作树分支");
     return this.replace(record, async () => {
       const backend = this.ensureBackend(record);
       const state = await this.readState(record, backend);
@@ -230,6 +241,10 @@ class WorkbenchRuntime {
       const source = !catalogSession.cwd && catalogSession.id === state?.sessionId
         ? { ...catalogSession, cwd: record.config.cwd }
         : catalogSession;
+      if (includeSnapshot) {
+        await this.idleState(record, backend);
+        if (!pathsEqual(canonicalCwd(source.cwd), canonicalCwd(record.config.cwd))) throw new Error("快照来源与当前会话目录不一致");
+      }
       const session = await this.persistFork(source, input, () => this.assertOpen(record));
       if (record.closed) return { cancelled: true, session };
       const life = this.life(record);
@@ -243,20 +258,23 @@ class WorkbenchRuntime {
   }
 
   createManagedSession(record, input = {}) {
-    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => key !== "title")) {
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => key !== "title" && key !== "snapshot")) {
       throw new Error("工作树会话参数无效");
     }
     const title = normalizeSessionTitle(input.title === undefined ? "Worktree" : input.title);
+    const includeSnapshot = Boolean(snapshotSelection(input.snapshot));
     if (!workspaceToolsEnabled(record.config) || !this.workspace) throw new Error("工作树会话仅用于完整 Agent 工作台");
     return this.replace(record, async () => {
       this.assertOpen(record);
       const backend = this.ensureBackend(record);
+      if (includeSnapshot) await this.idleState(record, backend);
       const id = randomUUID();
       let worktree;
       try {
-        worktree = await this.workspace.create({ cwd: record.config.cwd, title, sessionId: id });
+        worktree = await this.workspace.create({ cwd: record.config.cwd, title, sessionId: id,
+          ...(includeSnapshot ? { snapshot: input.snapshot } : {}) });
       } catch (error) {
-        throw new Error(`无法从当前 Git 项目的已提交版本创建工作树：${error.message}`, { cause: error });
+        throw new Error(`无法从当前 Git 项目创建工作树：${error.message}`, { cause: error });
       }
       const session = await this.publishSession(worktree, () => {
         this.assertOpen(record);
@@ -277,21 +295,32 @@ class WorkbenchRuntime {
     return this.store.tasks().map((task) => ({ ...task, title: this.store.session(task.sessionId).title || task.title }));
   }
 
-  async withWorkspaceMutation(record, operation) {
-    const cwd = record.config.cwd;
-    if ([...this.workspaceMutations].some((other) => overlapping(cwd, other))) throw new Error("工作区正在修改");
-    for (const open of this.getWindows()) {
-      if (open === record || open.closed || !overlapping(cwd, open.config.cwd)) continue;
+  hasWorkspaceMutation(cwd) {
+    if (!this.workspaceMutations.size) return false;
+    const canonical = canonicalCwd(cwd);
+    return [...this.workspaceMutations].some((other) => overlapping(canonical, other));
+  }
+
+  hasWindowInWorkspace(cwd) {
+    const canonical = canonicalCwd(cwd);
+    return [...this.getWindows(), ...this.closingOwners].some((open) => overlapping(canonical, canonicalCwd(open.config?.cwd)));
+  }
+
+  async withWorkspaceMutation(record, operation, extraDirectories = []) {
+    const directories = [...new Set([record.config.cwd, ...extraDirectories].map(canonicalCwd))];
+    if (directories.some((cwd) => this.hasWorkspaceMutation(cwd))) throw new Error("工作区正在修改");
+    for (const open of [...this.getWindows(), ...this.closingOwners]) {
+      if (open === record || !directories.some((cwd) => overlapping(cwd, canonicalCwd(open.config?.cwd)))) continue;
       const life = this.life(open);
-      if (life.submitting || life.transition || life.stop || isActiveTask(life.run?.task.state)) {
+      if (open.closed || open.backendRestartPromise || life.submitting || life.transition || life.stop || isActiveTask(life.run?.task.state)) {
         throw new Error("另一个窗口仍在使用该工作区，请等待其运行结束");
       }
     }
-    this.workspaceMutations.add(cwd);
+    for (const cwd of directories) this.workspaceMutations.add(cwd);
     try {
       return await operation();
     } finally {
-      this.workspaceMutations.delete(cwd);
+      for (const cwd of directories) this.workspaceMutations.delete(cwd);
     }
   }
 
@@ -436,8 +465,8 @@ class WorkbenchRuntime {
     return new Map([...this.store.sessions()].filter(([, meta]) => meta.workspaceId).map(([sessionId, meta]) => [meta.workspaceId, sessionId]));
   }
 
-  async listWorktrees() {
-    const records = await this.workspace.list();
+  async listWorktrees(scope) {
+    const records = await this.workspace.list(scope);
     const owners = this.worktreeOwners();
     return records.map((record) => ({ ...record, ownerSessionId: owners.get(record.workspaceId) }));
   }
