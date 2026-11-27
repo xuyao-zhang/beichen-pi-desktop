@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import sandboxModule from "../electron/sandbox/windows-sandbox.cjs";
 import worktreeModule from "../electron/workspace/worktree-service.cjs";
 
-const { createSandboxRunner } = sandboxModule;
+const { createSandboxRunner, replaceReceipt } = sandboxModule;
 const { createWorktreeService } = worktreeModule;
 const exec = promisify(execFile);
 const isWindows = process.platform === "win32" && process.arch === "x64";
@@ -236,9 +236,10 @@ test("abrupt application exit kills the sandbox and a new runner recovers the na
       throw error;
     });
     pid = Number(text);
+    if (!Number.isSafeInteger(pid) || pid < 1 || !pidIsAlive(pid)) return false;
     const name = (await fs.readdir(parent)).find((file) => /^run-[a-f0-9]{32}\.json$/.test(file));
     if (name) receipt = JSON.parse(await fs.readFile(path.join(parent, name), "utf8"));
-    return Number.isSafeInteger(pid) && pid > 0 && pidIsAlive(pid) && receipt?.helperPid;
+    return receipt?.helperPid;
   }, "running restricted command");
   assert.equal(caller.kill("SIGKILL"), true);
   await exited;
@@ -254,6 +255,38 @@ test("abrupt application exit kills the sandbox and a new runner recovers the na
   }).result;
   assert.equal(next.exitCode, 0);
   assert.deepEqual((await fs.readdir(parent)).sort(), ["temporary", "workspace"]);
+});
+
+test("Windows atomically replaces a native receipt after a real concurrent Node reader releases it", {
+  skip: !isWindows, timeout: 5000,
+}, async (t) => {
+  const parent = await fs.realpath(os.tmpdir());
+  const scratch = await fs.mkdtemp(path.join(parent, "beichen-native-receipt-sharing-"));
+  const receipt = path.join(scratch, "run-receipt.json");
+  const staged = receipt + ".next";
+  t.after(async () => {
+    assert.equal(path.dirname(await fs.realpath(scratch)), parent);
+    for (const file of [receipt, staged]) await fs.unlink(file).catch((error) => { if (error.code !== "ENOENT") throw error; });
+    await fs.rmdir(scratch);
+  });
+  const original = { id: "fixture", ownerPid: process.pid };
+  const replacement = { ...original, helperPid: process.pid };
+  await fs.writeFile(receipt, JSON.stringify(original));
+  await fs.writeFile(staged, JSON.stringify(replacement));
+  const reader = await fs.open(receipt, "r");
+  let publication;
+  try {
+    await assert.rejects(fs.rename(staged, receipt), (error) => ["EPERM", "EACCES", "EBUSY"].includes(error.code));
+    publication = replaceReceipt(staged, receipt);
+    await delay(45);
+    assert.deepEqual(JSON.parse(await reader.readFile("utf8")), original);
+    assert.deepEqual(JSON.parse(await fs.readFile(staged, "utf8")), replacement);
+  } finally {
+    await reader.close();
+    await publication;
+  }
+  assert.deepEqual(JSON.parse(await fs.readFile(receipt, "utf8")), replacement);
+  await assert.rejects(fs.lstat(staged), { code: "ENOENT" });
 });
 
 async function managedFixture(t) {

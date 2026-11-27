@@ -5,6 +5,7 @@ const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
@@ -12,6 +13,8 @@ const NATIVE_ID = /^[a-f0-9]{32}$/;
 const WORKTREE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const RECEIPT = /^run-([a-f0-9]{32})\.json$/;
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
+const SHARING_RETRY_MS = [10, 25, 50, 100, 200, 400];
+const SHARING_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
 const exec = promisify(execFile);
 
 function newId() {
@@ -54,6 +57,21 @@ async function writeReceipt(file, data) {
     await handle.sync();
   } finally {
     await handle.close();
+  }
+}
+
+async function replaceReceipt(staged, receipt) {
+  // MoveFileExW can deny replacement while another process reads the old
+  // receipt, even when that reader's handle allows FILE_SHARE_DELETE.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.rename(staged, receipt);
+      return;
+    } catch (error) {
+      const wait = SHARING_RETRY_MS[attempt];
+      if (process.platform !== "win32" || !SHARING_ERRORS.has(error.code) || wait === undefined) throw error;
+      await delay(wait);
+    }
   }
 }
 
@@ -273,7 +291,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     if (child.pid) {
       try {
         await writeReceipt(nextReceipt, { ...receiptData, helperPid: child.pid });
-        await fs.rename(nextReceipt, receipt);
+        await replaceReceipt(nextReceipt, receipt);
       } catch (error) {
         receiptError = error;
         child.stdin.end("cancel\n");
@@ -407,4 +425,4 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   return Object.freeze({ getCapabilities, createWorkspace, run, runManaged, cancel });
 }
 
-module.exports = { createSandboxRunner };
+module.exports = { createSandboxRunner, replaceReceipt };
