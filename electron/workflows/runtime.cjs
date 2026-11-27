@@ -1,7 +1,7 @@
 "use strict";
 
 const { realDirectory, pathKey } = require("../workspace/workspace-paths.cjs");
-const { compileWorkflow, artifactPointer, identifier, issue } = require("./compiler.cjs");
+const { compileWorkflow, compilePlanner, artifactPointer, identifier, issue, hashValue } = require("./compiler.cjs");
 const { WorkflowStore, workflowRow } = require("./store.cjs");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -70,6 +70,69 @@ class WorkflowService {
     return draft;
   }
 
+  async createPlanner(record, input) {
+    const root = await authorizedRoot(record);
+    const scope = await this.scopeForRecord(record);
+    if (pathKey(scope?.root) !== pathKey(root)) throw issue("scope_unavailable");
+    const compiled = await compilePlanner(root, input);
+    if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
+    const draft = this.store.create(scope, compiled);
+    this.changed(root);
+    return draft;
+  }
+
+  async taskArtifactScope(record, body, key, requireSuccess) {
+    if (!body.activeAttemptId) throw issue("native_attempt_unavailable");
+    const plan = await this.missions.find(record, body.activeAttemptId);
+    const step = plan?.tasks.find((item) => item.key === key);
+    const task = step?.task;
+    if (!task?.sessionId || !task.resource?.worktreeId || task.resourcesHeld ||
+      (requireSuccess ? task.state !== "completed" : IN_PROGRESS.has(task.state))) {
+      throw issue("task_artifacts_unavailable");
+    }
+    return { step, task, scope: { root: await realDirectory(task.cwd), sessionId: task.sessionId, taskId: task.id } };
+  }
+
+  async plannerArtifacts(record, id) {
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    if (body.origin.kind !== "planner") throw issue("not_a_planner");
+    const { scope } = await this.taskArtifactScope(record, body, "plan", true);
+    const actual = await this.artifacts.list(scope);
+    return actual.filter((artifact) => artifact.kind === "plan");
+  }
+
+  async adoptPlan(record, id, input) {
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    if (body.origin.kind !== "planner") throw issue("not_a_planner");
+    const { task, scope } = await this.taskArtifactScope(record, body, "plan", true);
+    const artifact = await this.readPlan(scope, artifactPointer(input?.artifact));
+    const compiled = await compileWorkflow({ root, artifact, input: {
+      source: "plan", artifact: input.artifact, title: input.title, models: body.origin.models, overrides: input.overrides,
+    } });
+    if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
+    const { contentHash, ...value } = compiled;
+    value.origin = { ...value.origin, planner: { id, attemptId: body.activeAttemptId, taskId: task.id } };
+    const draft = this.store.create(scope, { ...value, contentHash: hashValue(value) });
+    this.changed(root);
+    return draft;
+  }
+
+  async linkVerification(record, id, input) {
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    const { task, scope } = await this.taskArtifactScope(record, body, identifier(input?.taskKey), false);
+    const pointer = artifactPointer(input?.artifact);
+    let artifact;
+    try { artifact = await this.artifacts.read(scope, pointer.id, pointer.revision); }
+    catch { throw issue("verification_artifact_unavailable"); }
+    if (artifact.kind !== "verification" || artifact.contentHash !== pointer.contentHash) throw issue("verification_artifact_stale");
+    const linked = this.store.linkVerification(body, task.id, artifact);
+    this.changed(root);
+    return linked;
+  }
+
   async verifySource(row) {
     const body = workflowRow(row);
     if (body.origin.kind === "plan") await this.readPlan(this.store.sourceScope(row), body.origin.artifact);
@@ -111,14 +174,15 @@ class WorkflowService {
     const body = workflowRow(this.store.scoped(id, root));
     const mission = body.activeAttemptId ? await this.missions.find(record, body.activeAttemptId) : undefined;
     const observed = await this.observe(record, body, mission);
-    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), mission };
+    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id), mission };
   }
 
   async start(record, id, input, action = "start") {
     const root = await authorizedRoot(record);
     if (this.starting.has(id)) throw issue("start_in_progress");
     const row = this.store.scoped(id, root);
-    this.store.verifyRevision(row, input?.revision, input?.contentHash);
+    const current = this.store.verifyRevision(row, input?.revision, input?.contentHash);
+    if (current.origin.kind === "planner" && !this.missions.plannerArtifacts) throw issue("planner_artifacts_unavailable");
     await this.verifySource(row);
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     if (this.starting.has(id)) throw issue("start_in_progress");

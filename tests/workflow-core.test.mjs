@@ -6,10 +6,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
 import { createMissionService } from "../electron/orchestration/mission-ipc.cjs";
+import { MissionScheduler } from "../electron/orchestration/mission-scheduler.cjs";
 import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
 import { compileWorkflow, commandIntent } from "../electron/workflows/compiler.cjs";
 import { WorkflowService } from "../electron/workflows/runtime.cjs";
@@ -62,6 +64,8 @@ async function fixture(t) {
     resolveScopeExtension: () => path.join(source, "resources", "pi-extensions", "mission-scope.ts"),
     resolveWorkspaceExtension: () => path.join(source, "resources", "pi-extensions", "workbench-tools.ts"),
     workspaceStateDirectory: () => workspaceDir,
+    resolveArtifactExtension: () => path.join(source, "resources", "pi-extensions", "artifacts.ts"),
+    resolveArtifactDatabase: () => path.join(app, "artifacts.sqlite"),
     childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" }),
     offline: true,
   };
@@ -81,17 +85,26 @@ async function fixture(t) {
   const openService = () => {
     current = new WorkflowService({
       databasePath: path.join(app, "workflows.sqlite"), artifactStore: artifacts,
-      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions }),
+      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts: true }),
       scopeForRecord: () => scope,
     });
     return current;
   };
   openService();
   closes.push(() => current.close());
-  return { root, cwd, other, scope, record, missions, artifacts, worker, worktree,
+  return { root, cwd, other, scope, record, missions, artifacts, worker, worktree, databasePath, closes,
     get service() { return current; },
     async reopen() { await current.close(); return openService(); },
   };
+}
+
+async function eventually(predicate) {
+  const until = Date.now() + 6_000;
+  do {
+    if (predicate()) return;
+    await delay(25);
+  } while (Date.now() < until);
+  assert.fail("Native workflow receipt did not arrive");
 }
 
 function planInput() {
@@ -206,4 +219,82 @@ test("slash intents and unauthorized senders never launch a plan", async (t) => 
   assert.equal(intent.mode, "swarm");
   assert.deepEqual(await f.missions.list(f.record), []);
   await dispose();
+});
+
+
+test("an explicitly started read-only Planner binds published Plan and verification evidence to its native task", { timeout: 25_000 }, async (t) => {
+  const f = await fixture(t);
+  const planner = await f.service.createPlanner(f.record, { title: "Planner flow", goal: "Inspect and plan the requested project changes.", models: selected });
+  assert.equal(planner.tasks.length, 1);
+  assert.equal(planner.tasks[0].role, "planner");
+  assert.deepEqual(planner.tasks[0].fileScope, []);
+  assert.match(planner.tasks[0].text, /Publish a Plan artifact through publish_artifact/);
+  assert.deepEqual(await f.missions.list(f.record), []);
+  const accepted = await f.service.approve(f.record, planner.id, decision(planner));
+  const active = await f.service.start(f.record, planner.id, decision(accepted));
+  await assert.rejects(f.service.plannerArtifacts(f.record, planner.id), /workflow_task_artifacts_unavailable/);
+  const published = Promise.withResolvers();
+  const native = createMissionTransportFactory({ ...f.worker, validateCheckout: async (id, cwd) => {
+    const binding = await f.worktree.status({ workspaceId: id });
+    assert.equal(binding.cwd, cwd);
+    assert.equal(binding.registered, true);
+  } });
+  const scheduler = new MissionScheduler({ databasePath: f.databasePath, pollMs: 20, reserveBytes: 0,
+    memoryBudgetBytes: 8192 * 1024 * 1024, freeMemory: () => 8192 * 1024 * 1024,
+    adapters: { pi: {
+      async prepare(task, { signal }) {
+        const worker = await native(task, { signal });
+        const state = await worker.command({ type: "get_state" });
+        assert.equal(task.payload.role, "planner");
+        assert.equal(state.model.id, selected.planner.modelId);
+        assert.equal(state.thinkingLevel, selected.planner.thinkingLevel);
+        assert.equal(state.messageCount, 0);
+        return {
+          pid: worker.pid,
+          // The disposable fixture publishes evidence from the real registered
+          // checkout/session binding. No provider prompt is submitted.
+          async run({ report }) {
+            try {
+              report({ kind: "started", sessionId: state.sessionId, workerPid: worker.pid });
+              const scope = { root: task.cwd, sessionId: state.sessionId, taskId: task.id };
+              const plan = await f.artifacts.publish(scope, planInput());
+              const checks = await f.artifacts.publish(scope, { kind: "verification", title: "Fixture verification",
+                content: { overview: "Native registry and scoped artifact were observed.",
+                  checks: [{ id: "started", label: "Native Pi child started", state: "passed" }], recordingIds: [] } });
+              published.resolve({ plan, checks, scope, taskId: task.id });
+              return { state: "completed" };
+            } catch (error) {
+              published.reject(error);
+              throw error;
+            }
+          },
+          stop: () => worker.stop(),
+        };
+      },
+    } },
+  });
+  f.closes.push(() => scheduler.close());
+  scheduler.start();
+  const { plan, checks, taskId } = await published.promise;
+  await eventually(() => scheduler.list(active.activeAttemptId)[0].state === "completed");
+  const actual = await f.service.plannerArtifacts(f.record, planner.id);
+  assert.deepEqual(actual.map((entry) => entry.id), [plan.id]);
+  const transferred = await f.service.adoptPlan(f.record, planner.id, { artifact: pointer(plan), overrides: { check: { role: "reviewer" } } });
+  assert.equal(transferred.state, "draft");
+  assert.equal(transferred.cwd, f.cwd);
+  assert.deepEqual(transferred.origin.planner, { id: planner.id, attemptId: active.activeAttemptId, taskId });
+  assert.equal(transferred.origin.artifact.contentHash, plan.contentHash);
+  assert.equal(transferred.tasks[0].model.modelId, selected.executor.modelId);
+  assert.equal(transferred.tasks[1].model.thinkingLevel, selected.reviewer.thinkingLevel);
+  assert.equal((await f.missions.list(f.record)).length, 1);
+
+  const foreign = await f.artifacts.publish(f.scope, { kind: "verification", title: "Different source",
+    content: { overview: "This was not produced by the task.", checks: [{ id: "self", label: "Manual check", state: "skipped" }], recordingIds: [] } });
+  await assert.rejects(f.service.linkVerification(f.record, planner.id, { taskKey: "plan", artifact: pointer(foreign) }),
+    /workflow_verification_artifact_unavailable/);
+  const linked = await f.service.linkVerification(f.record, planner.id, { taskKey: "plan", artifact: pointer(checks) });
+  assert.deepEqual(linked.summary, { title: "Fixture verification", passed: 1, failed: 0, skipped: 0, recordings: 0 });
+  await f.reopen();
+  assert.deepEqual((await f.service.details(f.record, planner.id)).verification, [linked]);
+  assert.equal((await f.service.approve(f.record, transferred.id, decision(transferred))).state, "approved");
 });

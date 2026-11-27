@@ -30,7 +30,7 @@ class WorkflowStore {
     this.db = new DatabaseSync(file);
     try {
       this.db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
-      if (this.db.prepare("PRAGMA user_version").get().user_version > 1) throw issue("storage_version");
+      if (this.db.prepare("PRAGMA user_version").get().user_version > 2) throw issue("storage_version");
       this.db.exec(
         "CREATE TABLE IF NOT EXISTS workflow_intents(id TEXT PRIMARY KEY, cwd TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT NOT NULL," +
         " definition TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL," +
@@ -40,8 +40,15 @@ class WorkflowStore {
         "CREATE TABLE IF NOT EXISTS workflow_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
         " attempt_id TEXT,kind TEXT NOT NULL,at INTEGER NOT NULL,detail TEXT);" +
         "CREATE INDEX IF NOT EXISTS workflow_history ON workflow_events(workflow_id,seq);" +
-        "PRAGMA user_version=1;",
+        "CREATE TABLE IF NOT EXISTS workflow_verification(id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
+        " attempt_id TEXT NOT NULL REFERENCES workflow_attempts(id),task_id TEXT NOT NULL,artifact_id TEXT NOT NULL," +
+        " artifact_revision INTEGER NOT NULL,content_hash TEXT NOT NULL,summary TEXT NOT NULL,at INTEGER NOT NULL," +
+        " UNIQUE(attempt_id,task_id,artifact_id,artifact_revision));",
       );
+      this.transaction(() => {
+        if (this.db.prepare("PRAGMA user_version").get().user_version === 2) return;
+        this.db.exec("ALTER TABLE workflow_intents ADD COLUMN source_root TEXT; PRAGMA user_version=2;");
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -78,7 +85,7 @@ class WorkflowStore {
   }
 
   sourceScope(row) {
-    return { root: row.cwd, sessionId: row.session_id, ...(row.task_id ? { taskId: row.task_id } : {}) };
+    return { root: row.source_root ?? row.cwd, sessionId: row.session_id, ...(row.task_id ? { taskId: row.task_id } : {}) };
   }
 
   list(cwd) {
@@ -90,9 +97,9 @@ class WorkflowStore {
   create(scope, definition, now = Date.now()) {
     return this.transaction(() => {
       const id = crypto.randomUUID();
-      this.db.prepare("INSERT INTO workflow_intents(id,cwd,session_id,task_id,definition,state,revision,created_at,updated_at)" +
-        " VALUES(?,?,?,?,?,'draft',1,?,?)").run(id, definition.cwd, identifier(scope.sessionId),
-        scope.taskId ? identifier(scope.taskId) : "", JSON.stringify(definition), now, now);
+      this.db.prepare("INSERT INTO workflow_intents(id,cwd,session_id,task_id,definition,state,revision,created_at,updated_at,source_root)" +
+        " VALUES(?,?,?,?,?,'draft',1,?,?,?)").run(id, definition.cwd, identifier(scope.sessionId),
+        scope.taskId ? identifier(scope.taskId) : "", JSON.stringify(definition), now, now, scope.root);
       this.event(id, undefined, "drafted", now, { contentHash: definition.contentHash, origin: definition.origin });
       return workflowRow(this.row(id));
     });
@@ -165,6 +172,36 @@ class WorkflowStore {
       this.event(id, row.attempt_id, "cancel_requested", now);
       return workflowRow(this.row(id));
     });
+  }
+
+  linkVerification(body, taskId, artifact, now = Date.now()) {
+    return this.transaction(() => {
+      const current = this.row(body.id);
+      if (!current || current.attempt_id !== body.activeAttemptId) throw issue("attempt_changed");
+      const previous = this.db.prepare("SELECT id FROM workflow_verification WHERE attempt_id=? AND task_id=? AND artifact_id=? AND artifact_revision=?")
+        .get(body.activeAttemptId, taskId, artifact.id, artifact.revision);
+      if (previous) return this.verifications(body.id).find((entry) => entry.id === previous.id);
+      const id = crypto.randomUUID();
+      const summary = {
+        title: artifact.title,
+        passed: artifact.content.checks.filter(({ state }) => state === "passed").length,
+        failed: artifact.content.checks.filter(({ state }) => state === "failed").length,
+        skipped: artifact.content.checks.filter(({ state }) => state === "skipped").length,
+        recordings: artifact.content.recordingIds.length,
+      };
+      this.db.prepare("INSERT INTO workflow_verification VALUES(?,?,?,?,?,?,?,?,?)")
+        .run(id, body.id, body.activeAttemptId, taskId, artifact.id, artifact.revision, artifact.contentHash, JSON.stringify(summary), now);
+      this.event(body.id, body.activeAttemptId, "verification_linked", now, { id, artifactId: artifact.id, revision: artifact.revision });
+      return this.verifications(body.id).find((entry) => entry.id === id);
+    });
+  }
+
+  verifications(id) {
+    return this.db.prepare("SELECT * FROM workflow_verification WHERE workflow_id=? ORDER BY at,id").all(id).map((row) => ({
+      id: row.id, attemptId: row.attempt_id, taskId: row.task_id,
+      artifact: { id: row.artifact_id, revision: row.artifact_revision, contentHash: row.content_hash },
+      summary: JSON.parse(row.summary), at: row.at,
+    }));
   }
 
   attempts(id) {

@@ -4,8 +4,9 @@ export type WorkflowRole = "planner" | "executor" | "reviewer";
 export type WorkflowModel = { provider: string; modelId: string; thinkingLevel: string };
 export type WorkflowArtifactPointer = { id: string; revision: number; contentHash: string };
 export type WorkflowSource =
-  | { kind: "plan"; artifact: WorkflowArtifactPointer }
-  | { kind: "authored" | "swarm" };
+  | { kind: "plan"; artifact: WorkflowArtifactPointer; planner?: { id: string; attemptId: string; taskId: string } }
+    | { kind: "authored" | "swarm" }
+  | { kind: "planner"; goal: string; models: Partial<Record<WorkflowRole, WorkflowModel>> };
 export type WorkflowStep = {
   key: string; title: string; role: WorkflowRole; text: string; dependsOn: string[];
   model: WorkflowModel; workspaceKey: string; fileScope: string[];
@@ -41,3 +42,25 @@ export interface WorkflowAttempt {
 }
 export interface WorkflowEvent { seq: number; kind: string; at: number; attemptId?: string; detail?: unknown }
 export interface WorkflowCommand { mode: "authored" | "swarm"; initialText: string }
+
+
+export interface WorkflowPlannerInput {
+  title: string;
+  goal: string;
+  models: { planner: WorkflowModel; executor: WorkflowModel; reviewer?: WorkflowModel };
+}
+export interface WorkflowAdoptPlanInput {
+  id: string;
+  artifact: WorkflowArtifactPointer;
+  title?: string;
+  overrides?: Record<string, Partial<Pick<WorkflowStep, "role" | "model" | "workspaceKey">>>;
+}
+export interface WorkflowVerificationInput { id: string; taskKey: string; artifact: WorkflowArtifactPointer }
+export interface WorkflowVerification {
+  id: string;
+  attemptId: string;
+  taskId: string;
+  artifact: WorkflowArtifactPointer;
+  summary: { title: string; passed: number; failed: number; skipped: number; recordings: number };
+  at: number;
+}

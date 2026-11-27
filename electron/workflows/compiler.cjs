@@ -201,6 +201,27 @@ async function compileWorkflow({ root, input, artifact }) {
   return { ...value, contentHash: hashValue(value) };
 }
 
+async function compilePlanner(root, input) {
+  const cwd = await realDirectory(root);
+  const title = text(input?.title, 120, "title_invalid");
+  const goal = text(input.goal, 16_384, "planner_goal_invalid");
+  if (goal.startsWith("/")) throw issue("planner_goal_invalid");
+  const models = selectedModels(input.models);
+  if (!models.planner || !models.executor) throw issue("model_configuration_invalid");
+  const instructions = [
+    "Inspect this project in your read-only Planner role. Plan implementation for the owner's goal below.",
+    "Publish a Plan artifact through publish_artifact. Include an overview and sections with unique ids, titles,",
+    "body, dependsOn, files (project-relative paths), and verification. Identify file boundaries and prerequisites.",
+    "Separate independent changes when safe. State concrete checks and unresolved decisions. Preserve the source checkout.",
+    "",
+    goal,
+  ].join("\n");
+  const origin = { kind: "planner", goal, models };
+  const tasks = checkoutValidation([normalizedStep({ key: "plan", title: "Plan the workflow", role: "planner", text: instructions }, models)]);
+  const value = { cwd, title, origin, tasks };
+  return { ...value, contentHash: hashValue(value) };
+}
+
 function commandIntent(line) {
   if (typeof line !== "string") return undefined;
   const match = /^\/(run-workflow|swarm)(?:\s+|$)([\s\S]*)$/i.exec(line.trim());
@@ -212,4 +233,4 @@ function textOrEmpty(value) {
   return typeof value === "string" ? value.trim().slice(0, 16_384) : "";
 }
 
-module.exports = { compileWorkflow, artifactPointer, identifier, issue, hashValue, commandIntent };
+module.exports = { compileWorkflow, compilePlanner, artifactPointer, identifier, issue, hashValue, commandIntent };

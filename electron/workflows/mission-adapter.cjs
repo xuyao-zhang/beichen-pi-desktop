@@ -13,9 +13,10 @@ function nativeDraft(body) {
   };
 }
 
-function createWorkflowMissionAdapter({ databasePath, missions }) {
+function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts = false }) {
   const store = new MissionStore(databasePath);
   return {
+    plannerArtifacts: plannerArtifacts === true,
     ensureDraft(body) {
       const plan = nativeDraft(body);
       return store.transaction(() => {
