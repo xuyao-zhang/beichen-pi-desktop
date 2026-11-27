@@ -1,0 +1,64 @@
+.wb-mention-anchor { position: relative; }
+
+.wb-mention-popup {
+  position: absolute;
+  z-index: 35;
+  inset-inline-start: 0;
+  bottom: calc(100% + 7px);
+  width: min(430px, 100%);
+  max-height: min(270px, 42vh);
+  overflow: auto;
+  padding: 5px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 9px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .18);
+}
+
+.wb-mention-options { display: grid; gap: 2px; }
+.wb-mention-options > [role="option"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wb-mention-options > [role="option"]:hover,
+.wb-mention-options > [role="option"][aria-selected="true"] { background: var(--wb-hover); }
+.wb-mention-options > [role="option"] > svg { flex: none; color: var(--wb-accent); }
+.wb-mention-options > [role="option"] > span { display: grid; min-width: 0; }
+.wb-mention-options strong, .wb-mention-options small, .wb-reference-chips span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-mention-options strong { font-size: var(--wb-size); font-weight: 560; }
+.wb-mention-options small { color: var(--wb-meta); font: 11px var(--wb-mono); }
+.wb-mention-popup > p { margin: 5px 6px; color: var(--wb-meta); font-size: var(--wb-size); }
+
+.wb-reference-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.wb-reference-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(100%, 238px);
+  min-width: 0;
+  padding: 3px 6px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.wb-reference-chips button:hover { background: var(--wb-hover); }
+.wb-reference-chips button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-reference-chips button > svg { flex: none; color: var(--wb-accent); }
