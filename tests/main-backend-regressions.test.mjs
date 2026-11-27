@@ -146,6 +146,9 @@ function loadMain({ children = [], timers } = {}) {
       handle(channel, handler) {
         handlers.set(channel, handler);
       },
+      removeHandler(channel) {
+        handlers.delete(channel);
+      },
     },
     safeStorage: {
       decryptString() {
@@ -460,6 +463,31 @@ test("independent fork launch leaves native model and thinking selection to Pi",
   const args = backend.buildArgs();
   assert.deepEqual([...args.slice(args.indexOf("--session"), args.indexOf("--session") + 2)], ["--session", config.sessionPath]);
   assert.ok(["--model", "--provider", "--thinking"].every((name) => !args.includes(name)));
+});
+
+test("desktop binds real file review IPC to the sender workspace and honors file revisions", async (t) => {
+  const harness = loadMain();
+  t.after(() => {
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  });
+  const sender = { sender: { id: 81 } };
+  const config = backendConfig(harness.documents);
+  const file = path.join(harness.documents, "fixture.txt");
+  fs.writeFileSync(file, "review before\n");
+  const record = { config, backend: null };
+  harness.windows.set(sender.sender.id, record);
+  const list = harness.handlers.get("workbench:review-files");
+  const read = harness.handlers.get("workbench:review-read-file");
+  const save = harness.handlers.get("workbench:review-save-file");
+  const listing = await list(sender, { cwd: harness.root });
+  assert.ok(listing.entries.some((entry) => entry.path === "fixture.txt"));
+  const version = await read(sender, { path: "fixture.txt" });
+  await save(sender, { path: "fixture.txt", revision: version.revision, text: "review after\n" });
+  assert.equal(fs.readFileSync(file, "utf8"), "review after\n");
+  await assert.rejects(save(sender, { path: "fixture.txt", revision: version.revision, text: "stale\n" }), /changed/i);
+  record.config.surface = "chatgpt";
+  await assert.rejects(read(sender, { path: "fixture.txt" }), /full Code/);
 });
 
 test("context preference changes preserve the effective model, session and other windows", async (t) => {

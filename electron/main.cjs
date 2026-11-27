@@ -20,6 +20,7 @@ const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { WorkbenchStore } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
+const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -1907,6 +1908,13 @@ ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
   return getWorkbench().removeWorktree(workspaceId);
 });
 
+const disposeReview = registerReviewIpc({
+  ipcMain,
+  recordForEvent,
+  getDatabasePath: () => path.join(app.getPath("userData"), "workbench", "review-comments.sqlite"),
+  withMutation: (record, operation) => getWorkbench().replace(record, operation),
+});
+
 ipcMain.handle("auth:list-providers", () => listProviders());
 ipcMain.handle("auth:list-models", (_event, providerId) => modelsForProvider(providerId));
 ipcMain.handle("auth:login", (event, providerId, type) => beginAuthFlow(recordForEvent(event), providerId, type));
@@ -2054,6 +2062,7 @@ app.on("before-quit", (event) => {
   }
 
   backendShutdownPromise = Promise.allSettled(stops).then(() => {
+    disposeReview();
     workbenchRuntime?.store.close();
     allowQuitAfterBackendStop = true;
     app.quit();
