@@ -255,11 +255,30 @@ class SessionCatalog {
     const pi = await this.loadPi();
     const currentRoot = path.dirname(saved.sourcePath);
     const manager = pi.SessionManager.create(cwd, currentRoot, { parentSession: saved.sourcePath });
+    return this.publishNativeSession(manager, currentRoot, saved.branch, (id) =>
+      this.store.addFork(id, { parentSessionId: source.id, forkEntryId: entryId, workspaceId: worktree?.workspaceId, archived }));
+  }
+
+  async writeManagedSession(worktree, { id, title }) {
+    if (!safeAbsolutePath(worktree.cwd) || !(await fsp.stat(worktree.cwd)).isDirectory()) throw new Error("工作树会话目录不存在");
+    const configured = this.getRoots().find(safeAbsolutePath);
+    if (!configured) throw new Error("Pi 会话目录不可用");
+    await fsp.mkdir(configured, { recursive: true });
+    const base = await fsp.realpath(configured);
+    const currentRoot = path.join(base, "beichen-worktrees");
+    await fsp.mkdir(currentRoot, { recursive: true });
+    if (!pathsEqual(await fsp.realpath(currentRoot), currentRoot)) throw new Error("受控会话目录不能使用目录联接");
+    const pi = await this.loadPi();
+    const manager = pi.SessionManager.create(worktree.cwd, currentRoot, { id });
+    return this.publishNativeSession(manager, currentRoot, [], (sessionId) =>
+      this.store.addManagedSession(sessionId, { workspaceId: worktree.workspaceId, title }));
+  }
+
+  async publishNativeSession(manager, currentRoot, entries, register) {
     const sessionFile = manager.getSessionFile();
     const header = manager.getHeader();
-    if (!sessionFile || !headerIsValid(header) || !isPathInside(currentRoot, sessionFile)) throw new Error("Pi 无法创建分支会话");
-    // The parent is append-only and remains untouched. Pin a complete new
-    // JSONL file before making it available to Pi or the session catalog.
+    if (!sessionFile || !headerIsValid(header) || !isPathInside(currentRoot, sessionFile)) throw new Error("Pi 无法创建会话");
+    // Publish a complete native JSONL file through an exclusive sibling link.
     const temporary = path.join(currentRoot, `.beichen-session-${randomUUID()}.tmp`);
     let temporaryCreated = false;
     let destinationCreated = false;
@@ -267,7 +286,7 @@ class SessionCatalog {
       const handle = await fsp.open(temporary, "wx", 0o600);
       temporaryCreated = true;
       try {
-        for (const entry of [header, ...saved.branch]) await handle.writeFile(`${JSON.stringify(entry)}\n`, "utf8");
+        for (const entry of [header, ...entries]) await handle.writeFile(`${JSON.stringify(entry)}\n`, "utf8");
         await handle.sync();
       } finally {
         await handle.close();
@@ -276,7 +295,7 @@ class SessionCatalog {
       // platform. Both paths are siblings on the same local volume.
       await fsp.link(temporary, sessionFile);
       destinationCreated = true;
-      this.store.addFork(header.id, { parentSessionId: source.id, forkEntryId: entryId, workspaceId: worktree?.workspaceId, archived });
+      register(header.id);
       return { id: header.id, path: sessionFile };
     } catch (error) {
       if (destinationCreated) await fsp.unlink(sessionFile).catch((cleanup) => { error.cleanupError = cleanup; });

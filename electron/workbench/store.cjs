@@ -33,17 +33,20 @@ function metadata(row) {
   } : { pinned: false, archived: false };
 }
 
+function normalizeSessionTitle(value) {
+  const title = typeof value === "string" && value.length <= 512 ? value.replace(/\s+/g, " ").trim() : "";
+  if (!title || title.length > 120) throw new Error("会话标题应为 1–120 个字符");
+  return title;
+}
+
 function normalizeMetadataPatch(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("会话设置无效");
   const patch = {};
   for (const [key, value] of Object.entries(input)) {
     switch (key) {
-      case "title": {
-        const title = typeof value === "string" && value.length <= 512 ? value.replace(/\s+/g, " ").trim() : "";
-        if (!title || title.length > 120) throw new Error("会话标题应为 1–120 个字符");
-        patch.title = title;
+      case "title":
+        patch.title = normalizeSessionTitle(value);
         break;
-      }
       case "color":
         if (value !== null && !SESSION_COLORS.has(value)) {
           throw new Error("会话颜色无效");
@@ -100,6 +103,7 @@ class WorkbenchStore {
     this.selectSession = this.db.prepare("SELECT * FROM session_metadata WHERE id = ?");
     this.selectSessions = this.db.prepare("SELECT * FROM session_metadata");
     this.saveFork = this.db.prepare("INSERT INTO session_metadata (id, parent_id, fork_entry_id, workspace_id, archived) VALUES (?, ?, ?, ?, ?)");
+    this.saveManagedSession = this.db.prepare("INSERT INTO session_metadata (id, workspace_id, title) VALUES (?, ?, ?)");
     this.saveTask = this.db.prepare(`
       INSERT INTO tasks (id, title, cwd, updated_at, state, session_id, active_tool, owner_id, owner_pid)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -145,6 +149,10 @@ class WorkbenchStore {
     return this.session(id);
   }
 
+  addManagedSession(id, { workspaceId, title }) {
+    this.saveManagedSession.run(id, workspaceId, normalizeSessionTitle(title));
+  }
+
   putTask(task) {
     this.saveTask.run(task.id, task.title, task.cwd, task.updatedAt, task.state, task.sessionId, task.activeTool ?? null, this.ownerId, process.pid);
   }
@@ -176,4 +184,4 @@ class WorkbenchStore {
   }
 }
 
-module.exports = { WorkbenchStore, isActiveTask };
+module.exports = { WorkbenchStore, isActiveTask, normalizeSessionTitle };

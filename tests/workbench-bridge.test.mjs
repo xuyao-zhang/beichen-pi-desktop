@@ -12,6 +12,7 @@ import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
 import { SessionCatalog } from "../electron/workbench/sessions.cjs";
 import { WorkbenchStore } from "../electron/workbench/store.cjs";
 import { createWorkspaceBridge, parseForkArgs } from "../electron/workbench/workspace-bridge.cjs";
+import { createPowerShellHost } from "../electron/workbench/powershell-host.cjs";
 
 const exec = promisify(execFile);
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -27,7 +28,8 @@ async function fixture(t) {
   const project = path.join(repository, "packages", "widget");
   const sessions = path.join(root, "pi", "sessions");
   const storage = path.join(root, "userData", "workbench", "workspace");
-  const store = new WorkbenchStore(path.join(root, "userData", "workbench", "state.sqlite"));
+  const database = path.join(root, "userData", "workbench", "state.sqlite");
+  const store = new WorkbenchStore(database);
   const clients = [];
   t.after(async () => {
     await Promise.allSettled(clients.map((client) => client.stop()));
@@ -48,7 +50,10 @@ async function fixture(t) {
   const catalog = new SessionCatalog({ getRoots: () => [sessions], store });
   const workspace = createWorkspaceBridge(storage);
   const windows = [];
-  const runtime = new WorkbenchRuntime({ store, catalog, workspace, getWindows: () => windows, invalidateTasks: () => {} });
+  const runtime = new WorkbenchRuntime({
+    store, catalog, workspace, getWindows: () => windows, ensureBackend: (record) => record.backend,
+    invalidateTasks: () => {}, rawShellBlocked: true,
+  });
   async function resume(session) {
     const client = new RpcClient({
       cliPath: path.join(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js"),
@@ -60,7 +65,7 @@ async function fixture(t) {
     await client.start();
     return client;
   }
-  return { root, repository, project, source, request: { sessionId: source.getSessionId(), entryId, useWorktree: true }, catalog, workspace, runtime, windows, store, resume };
+  return { root, repository, project, source, request: { sessionId: source.getSessionId(), entryId, useWorktree: true }, catalog, workspace, runtime, windows, store, resume, storage, database };
 }
 
 test("worktree-fork binds a real session to the equivalent Git subdirectory and leaves the source checkout intact", { timeout: 20_000 }, async (t) => {
@@ -119,11 +124,75 @@ test("failed session persistence compensates the new clean worktree and its bran
   const sourceTranscript = await fs.readFile(f.source.getSessionFile());
   f.store.db.exec(`CREATE TRIGGER reject_fork BEFORE INSERT ON session_metadata BEGIN SELECT RAISE(ABORT, 'fixture fork persistence failure'); END`);
   await assert.rejects(f.runtime.forkById(f.request), /fixture fork persistence failure/);
+  await assert.rejects(f.runtime.createManagedSession({
+    config: { cwd: f.project, surface: "codex", routeTier: "full" }, backend: {},
+  }), /fixture fork persistence failure/);
   assert.deepEqual(await f.runtime.listWorktrees(), []);
   assert.equal((await f.catalog.list()).length, 1);
   assert.equal(await git(f.repository, "worktree", "list", "--porcelain"), original);
   assert.equal(await git(f.repository, "branch", "--format=%(refname)"), originalBranches);
   assert.deepEqual(await fs.readFile(f.source.getSessionFile()), sourceTranscript);
+});
+
+test("a fresh zero-message Pi session owns its managed Worktree before any prompt", { timeout: 30_000 }, async (t) => {
+  const f = await fixture(t);
+  const original = f.source.getSessionFile();
+  const transcript = await fs.readFile(original);
+  const source = path.join(f.project, "source.txt");
+  await fs.writeFile(source, "preserve the original dirty form\n");
+  const sourceStatus = await git(f.repository, "status", "--porcelain=v2");
+  const client = await f.resume({ path: original });
+  const record = {
+    config: { cwd: f.project, surface: "codex", routeTier: "full", sessionPath: original },
+    backend: { command: (payload) => payload.type === "get_state" ? client.getState() : client.switchSession(payload.sessionPath) },
+  };
+  f.windows.push(record);
+  assert.throws(() => f.runtime.createManagedSession(record, { cwd: f.root }), /参数无效/);
+  const outcome = await f.runtime.createManagedSession(record, { title: "  Prepare   a workspace  " });
+  assert.equal(outcome.cancelled, false);
+  const { session } = outcome;
+  assert.equal(session.title, "Prepare a workspace");
+  assert.equal(record.config.cwd, session.cwd);
+  assert.equal(record.config.sessionPath, session.path);
+  assert.equal(session.parentSessionId, undefined);
+  assert.equal(session.forkEntryId, undefined);
+  const registered = await f.runtime.worktreeStatus(session.workspaceId);
+  assert.equal(registered.sessionId, session.id);
+  assert.equal(registered.ownerSessionId, session.id);
+  assert.equal(session.cwd, path.join(registered.cwd, "packages", "widget"));
+  assert.equal((await client.getState()).sessionId, session.id);
+  assert.equal((await client.getMessages()).length, 0);
+  const startupEntries = new Set(["thinking_level_change", "model_change"]);
+  assert.ok((await client.getEntries()).entries.every(({ type }) => startupEntries.has(type)));
+  const rows = (await fs.readFile(session.path, "utf8")).trimEnd().split("\n").map(JSON.parse);
+  assert.equal(rows[0].type, "session");
+  assert.equal(rows[0].id, session.id);
+  assert.equal(rows[0].parentSession, undefined);
+  assert.ok(rows.slice(1).every(({ type }) => startupEntries.has(type)));
+  assert.equal((await f.catalog.find(session.id)).workspaceId, session.workspaceId);
+  await assert.rejects(f.runtime.command(record, { type: "bash", command: "echo blocked" }), /直接 Pi Shell/);
+  const reloaded = await f.resume(session);
+  assert.equal((await reloaded.getState()).sessionId, session.id);
+  assert.equal((await reloaded.getState()).messageCount, 0);
+  await reloaded.stop();
+
+  if (process.platform === "win32" && process.arch === "x64") {
+    const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const helperPath = path.join(f.root, "beichen-windows-sandbox.exe");
+    await exec(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+      fileURLToPath(new URL("../tools/build-windows-sandbox.ps1", import.meta.url)), "-OutputPath", helperPath], { windowsHide: true });
+    const host = createPowerShellHost({ stateDir: f.storage, sessionDatabase: f.database, helperPath });
+    assert.deepEqual(await host.inspect({ sessionId: session.id, cwd: session.cwd }), {
+      managedWorktree: true, shell: { available: true },
+    });
+    const report = await host.run({ sessionId: session.id, cwd: session.cwd, command: "Get-Content -LiteralPath 'source.txt'" });
+    assert.equal(report.exitCode, 0, report.stderr);
+    assert.equal(report.appContainer && report.jobAssigned, true);
+    assert.equal(report.stdout.trim(), "original snapshot");
+  }
+  assert.deepEqual(await fs.readFile(original), transcript);
+  assert.equal(await fs.readFile(source, "utf8"), "preserve the original dirty form\n");
+  assert.equal(await git(f.repository, "status", "--porcelain=v2"), sourceStatus);
 });
 
 test("CLI arguments require both real Pi IDs and refuse absolute paths or conflicting duplicate options", () => {

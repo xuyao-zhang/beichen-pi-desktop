@@ -9,6 +9,7 @@ const { isInside, pathKey, realDirectory, statIfPresent } = require("../workspac
 
 const SESSION_ID = /^[a-z\d](?:[a-z\d._-]{0,126}[a-z\d])?$/i;
 const MAX_SCRIPT_BYTES = 12_000; // The UTF-16 base64 command must fit CreateProcessW.
+const WORKTREE_REQUIRED = "当前会话尚未绑定受控 Git 工作树。请创建新的工作树会话或从现有会话创建工作树分叉。";
 
 function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
   const registry = createWorktreeService({ stateDir });
@@ -22,7 +23,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
   async function sessionWorkspace(sessionId, cwd) {
     if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) throw new Error("当前会话身份无法核验");
     const info = await statIfPresent(sessionDatabase);
-    if (!info?.isFile() || info.isSymbolicLink()) throw new Error("当前会话尚未绑定受控 Git 工作树。请从会话创建工作树分叉。");
+    if (!info?.isFile() || info.isSymbolicLink()) throw new Error(WORKTREE_REQUIRED);
     const database = new DatabaseSync(sessionDatabase, { readOnly: true });
     let workspaceId;
     try {
@@ -30,7 +31,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     } finally {
       database.close();
     }
-    if (!workspaceId) throw new Error("当前会话尚未绑定受控 Git 工作树。请从会话创建工作树分叉。");
+    if (!workspaceId) throw new Error(WORKTREE_REQUIRED);
     const worktree = await registry.status({ workspaceId });
     if (!worktree.exists || !worktree.registered || !worktree.branchMatches) throw new Error("当前会话的工作树登记已失效");
     const [root, directory] = await Promise.all([realDirectory(worktree.cwd), realDirectory(cwd)]);

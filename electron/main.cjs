@@ -318,7 +318,8 @@ function getWorkbench() {
           if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
         }
       },
-      openForkWindow: (record, session) => createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection: true }),
+      openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
+        createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
   }
   return workbenchRuntime;
@@ -558,14 +559,18 @@ class PiBackend {
 
   async command(payload, timeoutMs) {
     if (workspaceToolsEnabled(this.config) && GOVERNED_RUN_COMMANDS.has(payload.type)) {
-      const policy = await this.sendCommand({ type: "get_commands" }, 15_000);
-      if (!hasNativePermissionPolicy(policy?.commands, resolvePermissionExtension())) throw new Error(POLICY_REQUIRED);
+      if (!await this.nativePermissionPolicyAvailable()) throw new Error(POLICY_REQUIRED);
     }
     const result = await this.sendCommand(payload, timeoutMs);
     if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
       return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND) };
     }
     return result;
+  }
+
+  async nativePermissionPolicyAvailable() {
+    const policy = await this.sendCommand({ type: "get_commands" }, 15_000);
+    return hasNativePermissionPolicy(policy?.commands, resolvePermissionExtension());
   }
 
   sendCommand(payload, timeoutMs) {
@@ -1934,6 +1939,7 @@ ipcMain.handle("workbench:fork-session", (event, input) => {
   if (input?.useWorktree && !workspaceToolsEnabled(record.config)) throw new Error("工作树分叉仅用于完整 Agent 路由");
   return getWorkbench().fork(record, input);
 });
+ipcMain.handle("workbench:create-managed-session", (event, input) => getWorkbench().createManagedSession(recordForEvent(event), input));
 ipcMain.handle("workbench:update-session", (event, id, patch) => {
   recordForEvent(event);
   return getWorkbench().updateSession(id, patch);
@@ -1950,8 +1956,13 @@ ipcMain.handle("workbench:permissions", async (event) => {
   if (!workspaceToolsEnabled(record.config)) {
     return { mode, managedWorktree: false, shell: { available: false, reason: "原生 PowerShell 仅在受控 Agent 工作台中提供。" } };
   }
-  const state = await getWorkbench().readState(record);
+  const backend = ensureBackend(record);
+  const [state, verified] = await Promise.all([
+    getWorkbench().readState(record, backend),
+    backend.nativePermissionPolicyAvailable(),
+  ]);
   const native = await getPowerShellHost().inspect({ sessionId: state?.sessionId, cwd: record.config.cwd });
+  if (!verified) return { ...native, mode, shell: { available: false, reason: POLICY_REQUIRED } };
   if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。" } };
   return { ...native, mode };
 });

@@ -1,10 +1,12 @@
 "use strict";
 
+const { randomUUID } = require("node:crypto");
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { RAW_SHELL_BLOCK } = require("./permissions.cjs");
-const { isActiveTask } = require("./store.cjs");
+const { isActiveTask, normalizeSessionTitle } = require("./store.cjs");
 const { sessionNodes, validSessionId } = require("./sessions.cjs");
 const { summaryBoundary, verifySummaryEntry } = require("./summary.cjs");
+const { workspaceToolsEnabled } = require("./workspace-bridge.cjs");
 
 const WAITING_UI = new Set(["select", "confirm", "input", "editor"]);
 const RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
@@ -182,16 +184,22 @@ class WorkbenchRuntime {
       if (!this.workspace) throw new Error("此版本未配置工作树分支服务");
       worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId });
     }
+    return this.publishSession(worktree, () => {
+      assertAvailable();
+      return this.catalog.writeFork(source, input.entryId, saved, worktree, { archived });
+    });
+  }
+
+  async publishSession(worktree, persist) {
     let created;
     try {
-      assertAvailable();
-      created = await this.catalog.writeFork(source, input.entryId, saved, worktree, { archived });
+      created = await persist();
     } catch (error) {
       if (worktree?.workspaceId) {
         try {
           await this.workspace.abandon({ workspaceId: worktree.workspaceId });
         } catch (cleanup) {
-          throw new AggregateError([error, cleanup], `无法保存分支会话。保留工作树 ${worktree.workspaceId} 供检查。`);
+          throw new AggregateError([error, cleanup], `无法保存会话。保留工作树 ${worktree.workspaceId} 供检查。`);
         }
       }
       throw error;
@@ -228,6 +236,37 @@ class WorkbenchRuntime {
       if (life.submitting || isActiveTask(life.run?.task.state) || isBusy(await this.readState(record, backend))) {
         this.openForkWindow(record, session);
         return { cancelled: false, session };
+      }
+      const selected = await this.select(record, session, backend);
+      return { cancelled: selected.cancelled, session };
+    });
+  }
+
+  createManagedSession(record, input = {}) {
+    if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => key !== "title")) {
+      throw new Error("工作树会话参数无效");
+    }
+    const title = normalizeSessionTitle(input.title === undefined ? "Worktree" : input.title);
+    if (!workspaceToolsEnabled(record.config) || !this.workspace) throw new Error("工作树会话仅用于完整 Agent 工作台");
+    return this.replace(record, async () => {
+      this.assertOpen(record);
+      const backend = this.ensureBackend(record);
+      const id = randomUUID();
+      let worktree;
+      try {
+        worktree = await this.workspace.create({ cwd: record.config.cwd, title, sessionId: id });
+      } catch (error) {
+        throw new Error(`无法从当前 Git 项目的已提交版本创建工作树：${error.message}`, { cause: error });
+      }
+      const session = await this.publishSession(worktree, () => {
+        this.assertOpen(record);
+        return this.catalog.writeManagedSession(worktree, { id, title });
+      });
+      if (record.closed) return { cancelled: true, session };
+      const life = this.life(record);
+      if (life.submitting || isActiveTask(life.run?.task.state) || isBusy(await this.readState(record, backend))) {
+        this.openForkWindow(record, session, { inheritSessionSelection: false });
+        return { cancelled: false, openedInNewWindow: true, session };
       }
       const selected = await this.select(record, session, backend);
       return { cancelled: selected.cancelled, session };
