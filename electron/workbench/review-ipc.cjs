@@ -1,0 +1,63 @@
+"use strict";
+
+const {
+  listWorkspaceFiles, readWorkspaceFile, saveWorkspaceFile, listWorkspaceChanges,
+  readWorkspaceDiff, updateWorkspaceIndex, WorkspaceReviewComments,
+} = require("../workspace/review-service.cjs");
+
+function inputObject(input) {
+  if (input === undefined) return {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Invalid review request.");
+  return input;
+}
+
+function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation }) {
+  let comments;
+  const commentStore = () => comments ??= new WorkspaceReviewComments(getDatabasePath());
+  const routes = [];
+  function checkRecord(record, cwd) {
+    if (record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" ||
+      record.config.routeTier !== "full" || typeof record.config.cwd !== "string" || record.config.cwd !== cwd) {
+      throw new Error("Workspace review requires an active full Code session.");
+    }
+  }
+
+  function register(channel, read, mutatesFiles = false) {
+    routes.push(channel);
+    ipcMain.handle(channel, async (event, payload) => {
+      const record = recordForEvent(event);
+      const cwd = record.config?.cwd;
+      checkRecord(record, cwd);
+      const input = inputObject(payload);
+      if (!mutatesFiles) return read(cwd, input);
+      const run = async () => {
+        checkRecord(record, cwd);
+        if (record.backendRestartPromise) throw new Error("Wait for the workspace to finish switching.");
+        const state = record.backend ? await record.backend.command({ type: "get_state" }, 15000) : null;
+        checkRecord(record, cwd);
+        if (record.backendRestartPromise || state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) {
+          throw new Error("Wait for the current run to finish before changing files or the Git index.");
+        }
+        return read(cwd, input);
+      };
+      return withMutation ? withMutation(record, run) : run();
+    });
+  }
+
+  register("workbench:review-files", listWorkspaceFiles);
+  register("workbench:review-read-file", readWorkspaceFile);
+  register("workbench:review-save-file", saveWorkspaceFile, true);
+  register("workbench:review-changes", listWorkspaceChanges);
+  register("workbench:review-diff", readWorkspaceDiff);
+  register("workbench:review-index", updateWorkspaceIndex, true);
+  register("workbench:review-comments", (cwd, input) => commentStore().list(cwd, input));
+  register("workbench:review-comment-save", (cwd, input) => commentStore().save(cwd, input));
+  register("workbench:review-comment-remove", (cwd, input) => commentStore().remove(cwd, input));
+  return () => {
+    for (const channel of routes) ipcMain.removeHandler(channel);
+    comments?.close();
+    comments = undefined;
+  };
+}
+
+module.exports = { registerReviewIpc };
