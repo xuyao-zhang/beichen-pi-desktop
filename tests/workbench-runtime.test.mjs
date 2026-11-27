@@ -1,0 +1,368 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { RpcClient, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
+import { SessionCatalog } from "../electron/workbench/sessions.cjs";
+import { WorkbenchStore } from "../electron/workbench/store.cjs";
+
+const now = Date.now();
+const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+const reasoning = { type: "thinking", thinking: "stored reasoning", thinkingSignature: "original-thinking-signature" };
+const piRequire = createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"));
+
+function user(text, timestamp = now) {
+  return { role: "user", content: [{ type: "text", text }], timestamp };
+}
+
+async function localFixture(t) {
+  const temporary = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(temporary, "beichen-workbench-test-"));
+  const project = path.join(root, "project");
+  const agentDir = path.join(root, "agent");
+  const sessions = path.join(agentDir, "sessions");
+  const database = path.join(root, "userData", "workbench.sqlite");
+  const clients = [];
+  const stores = [];
+  t.after(async () => {
+    await Promise.allSettled(clients.map((client) => client.stop()));
+    for (const store of stores) store.close();
+    assert.equal(path.dirname(await fs.realpath(root)), temporary);
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await Promise.all([fs.mkdir(project), fs.mkdir(sessions, { recursive: true })]);
+  await fs.writeFile(path.join(agentDir, "models.json"), JSON.stringify({
+    providers: {
+      "workbench-fixture": {
+        api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1", apiKey: "offline-fixture",
+        models: [{ id: "fixture-model", name: "Offline fixture", input: ["text"], reasoning: true, contextWindow: 32768, maxTokens: 8192, cost: zero }],
+      },
+    },
+  }));
+
+  function openStore() {
+    const store = new WorkbenchStore(database);
+    stores.push(store);
+    return store;
+  }
+  const store = openStore();
+  const catalog = new SessionCatalog({ getRoots: () => [sessions], store });
+
+  async function rpc(file) {
+    const cliPath = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js");
+    const client = new RpcClient({
+      cliPath,
+      cwd: project,
+      provider: "workbench-fixture",
+      model: "fixture-model",
+      args: ["--offline", "--no-context-files", "--no-skills", "--no-extensions", "--no-prompt-templates", "--no-tools", "--session-dir", sessions,
+        ...(file ? ["--session", file] : [])],
+      env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CODING_AGENT_SESSION_DIR: sessions, PI_OFFLINE: "1" },
+    });
+    clients.push(client);
+    await client.start();
+    return client;
+  }
+
+  return { root, project, sessions, store, openStore, catalog, rpc };
+}
+
+function prepareHistory(fixture) {
+  const manager = SessionManager.create(fixture.project, fixture.sessions);
+  const modelId = manager.appendModelChange("workbench-fixture", "fixture-model");
+  const thinkingId = manager.appendThinkingLevelChange("high");
+  const question = user("Start inspection\u2028during the first turn");
+  const userId = manager.appendMessage(question);
+  const toolMessage = {
+    role: "assistant", api: "openai-completions", provider: "workbench-fixture", model: "fixture-model", stopReason: "toolUse", timestamp: now + 1,
+    usage: { input: 5, output: 4, cacheRead: 0, cacheWrite: 0, totalTokens: 9, cost: zero },
+    content: [reasoning,
+      { type: "toolCall", name: "powershell", id: "tool-one", arguments: { command: "Write-Output historical-call-1" }, thoughtSignature: "signature-one" },
+      { type: "toolCall", name: "powershell", id: "tool-two", arguments: { command: "Write-Output historical-call-2" }, thoughtSignature: "signature-two" }],
+  };
+  const callId = manager.appendMessage(toolMessage);
+  const result = {
+    role: "toolResult", toolCallId: "tool-one", toolName: "powershell", isError: false, timestamp: now + 2,
+    content: [{ type: "text", text: "tool one verbatim evidence\r\n精确" }], details: { recordedBy: "Pi" },
+  };
+  const resultId = manager.appendMessage(result);
+  const lateId = manager.appendMessage({ ...result, toolCallId: "tool-two", content: [{ type: "text", text: "tool two later result" }] });
+  const tailId = manager.appendMessage({ ...toolMessage, stopReason: "stop", timestamp: now + 3, content: [{ type: "text", text: "A distant searchable identifier: cobalt-raven-72" }] });
+  manager.appendSessionInfo("Native Pi title");
+  return { file: manager.getSessionFile(), id: manager.getSessionId(), modelId, thinkingId, userId, callId, resultId, result, lateId, tailId, toolMessage };
+}
+
+function createRuntime(fixture, backends) {
+  const records = [];
+  const opened = [];
+  let invalidations = 0;
+  const runtime = new WorkbenchRuntime({
+    store: fixture.store,
+    catalog: fixture.catalog,
+    getWindows: () => records,
+    ensureBackend: (record) => record.backend,
+    invalidateTasks: () => { invalidations++; },
+    openForkWindow: (_record, session) => opened.push(session),
+  });
+  for (const backend of backends) {
+    records.push({ backend, config: { cwd: fixture.project }, window: { isDestroyed: () => false, isMinimized: () => false, focus: () => opened.push("focus") } });
+  }
+  return { runtime, records, opened, invalidations: () => invalidations };
+}
+
+function rpcBackend(client) {
+  const commands = {
+    get_state: () => client.getState(), get_entries: () => client.getEntries(), get_messages: () => client.getMessages(),
+    switch_session: (payload) => client.switchSession(payload.sessionPath), new_session: (payload) => client.newSession(payload.parentSession),
+    clear_queue: () => client.clearQueue(), abort: () => client.abort(), abort_bash: () => client.abortBash(), bash: (payload) => client.bash(payload.command),
+  };
+  return {
+    command(payload) {
+      assert.ok(commands[payload.type], `Unsupported offline RPC command ${payload.type}`);
+      return commands[payload.type](payload);
+    },
+    stop: () => client.stop(),
+  };
+}
+
+async function providerView(messages, model) {
+  const adapter = piRequire.resolve.paths("@earendil-works/pi-ai")
+    .map((modules) => path.join(modules, "@earendil-works", "pi-ai", "dist", "api", "transform-messages.js"))
+    .find(existsSync);
+  assert.ok(adapter);
+  const { transformMessages } = await import(pathToFileURL(adapter));
+  return transformMessages(convertToLlm(messages), model);
+}
+
+test("arbitrary tool-call and mid-batch forks reopen with real Pi ancestry and retain the original bytes", { timeout: 25_000 }, async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const original = await fs.readFile(source.file);
+  const rpc = await fixture.rpc(source.file);
+  const events = [];
+  rpc.onEvent((event) => events.push(event.type));
+  const { runtime, records } = createRuntime(fixture, [rpcBackend(rpc)]);
+  const record = records[0];
+  const nodes = await runtime.nodes(record);
+  assert.equal(nodes.sessionId, source.id);
+  assert.ok(nodes.nodes.some((node) => node.id === source.callId && node.role === "assistant" && node.active));
+  assert.equal(nodes.nodes.find((node) => node.id === source.userId).messageTimestamp, now);
+
+  const first = await runtime.fork(record, { entryId: source.callId });
+  assert.equal(first.cancelled, false);
+  assert.notEqual(first.session.id, source.id);
+  assert.equal(first.session.parentSessionId, source.id);
+  assert.equal(first.session.forkEntryId, source.callId);
+  assert.equal((await rpc.getState()).thinkingLevel, "high");
+  const firstEntries = await rpc.getEntries();
+  assert.equal(firstEntries.leafId, source.callId);
+  assert.deepEqual(firstEntries.entries.map((entry) => entry.id), [source.modelId, source.thinkingId, source.userId, source.callId]);
+  assert.deepEqual((await rpc.getMessages()).at(-1), source.toolMessage);
+  const firstProviderView = await providerView(await rpc.getMessages(), (await rpc.getState()).model);
+  const unmatched = firstProviderView.filter((message) => message.role === "toolResult");
+  assert.deepEqual(unmatched.map((message) => message.toolCallId), ["tool-one", "tool-two"]);
+  assert.ok(unmatched.every((message) => message.isError && message.content[0].text === "No result provided"));
+  assert.equal((await rpc.getMessages()).filter((message) => message.role === "toolResult").length, 0);
+
+  const second = await runtime.fork(record, { entryId: source.resultId, sessionId: source.id });
+  assert.equal(second.cancelled, false);
+  assert.equal(second.session.parentSessionId, source.id);
+  const reopened = await fixture.rpc(second.session.path);
+  assert.equal((await reopened.getState()).sessionId, second.session.id);
+  const secondEntries = await reopened.getEntries();
+  assert.equal(secondEntries.leafId, source.resultId);
+  assert.deepEqual(secondEntries.entries.map((entry) => entry.id), [source.modelId, source.thinkingId, source.userId, source.callId, source.resultId]);
+  assert.deepEqual((await reopened.getMessages()).at(-1), source.result);
+  const secondProviderView = await providerView(await reopened.getMessages(), (await reopened.getState()).model);
+  assert.deepEqual(secondProviderView.filter((message) => message.role === "toolResult").map(({ toolCallId, isError }) => [toolCallId, isError]), [["tool-one", false], ["tool-two", true]]);
+  assert.deepEqual(await fs.readFile(source.file), original);
+  assert.ok(!events.includes("agent_start") && !events.includes("tool_execution_start"));
+});
+
+test("Pi session selection is single-owner and metadata/search survive an app database reopen", { timeout: 25_000 }, async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const one = await fixture.rpc();
+  const two = await fixture.rpc();
+  const { runtime, records } = createRuntime(fixture, [rpcBackend(one), rpcBackend(two)]);
+
+  const selected = await Promise.allSettled(records.map((record) => runtime.switchSession(record, source.id)));
+  assert.deepEqual(selected.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+  const denied = selected.find((result) => result.status === "rejected");
+  assert.match(denied.reason.message, /另一个窗口/);
+  const allowed = selected.find((result) => result.status === "fulfilled");
+  assert.equal(allowed.value.sessionId, source.id);
+
+  assert.equal((await fixture.catalog.list({ query: "COBALT-RAVEN-72" })).length, 1);
+  assert.equal((await fixture.catalog.list())[0].title, "Native Pi title");
+  const metadata = await runtime.updateSession(source.id, { title: "Durable branch name", color: "olive", pinned: true, archived: true });
+  assert.equal(metadata.title, "Durable branch name");
+  assert.deepEqual(await fixture.catalog.list(), []);
+  const reopened = fixture.openStore();
+  assert.deepEqual(reopened.session(source.id), { title: "Durable branch name", color: "olive", pinned: true, archived: true, parentSessionId: undefined, forkEntryId: undefined, workspaceId: undefined });
+  await runtime.updateSession(source.id, { color: null, archived: false });
+  assert.equal(reopened.session(source.id).color, undefined);
+  await assert.rejects(runtime.updateSession(source.id, { parentSessionId: "unauthorized" }), /无法更改/);
+});
+
+test("catalog rejects malformed, duplicate and escaping targets before switching", async (t) => {
+  const fixture = await localFixture(t);
+  const valid = prepareHistory(fixture);
+  const second = path.join(fixture.sessions, "second.jsonl");
+  await fs.copyFile(valid.file, second);
+  await assert.rejects(fixture.catalog.find(valid.id), /重复的会话 ID/);
+  const outside = path.join(fixture.root, "outside");
+  await fs.mkdir(outside);
+  await fs.copyFile(valid.file, path.join(outside, "foreign.jsonl"));
+  const alias = path.join(fixture.sessions, "alias");
+  await fs.symlink(outside, alias, process.platform === "win32" ? "junction" : "dir");
+  await assert.rejects(fixture.catalog.details(path.join(alias, "foreign.jsonl")), /超出 Pi 会话目录/);
+  const malformed = path.join(fixture.sessions, "bad.jsonl");
+  await fs.writeFile(malformed, "malformed\n");
+  await assert.rejects(fixture.catalog.details(malformed), /缺少有效的 Pi 会话头/);
+  const repeated = path.join(fixture.sessions, "repeated-header.jsonl");
+  const header = (await fs.readFile(valid.file, "utf8")).split("\n")[0];
+  await fs.writeFile(repeated, `${header}\n${header}\n`);
+  await assert.rejects(fixture.catalog.details(repeated), /重复的 Pi 会话头/);
+});
+
+test("a committed fork stays discoverable if switching to it fails", async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const original = await fs.readFile(source.file);
+  const backend = {
+    async command(payload) {
+      if (payload.type === "get_state") return { sessionId: source.id, sessionFile: source.file };
+      throw new Error("resume transport failed");
+    },
+  };
+  const { runtime, records } = createRuntime(fixture, [backend]);
+  await assert.rejects(runtime.fork(records[0], { entryId: source.userId }), /resume transport failed/);
+  const saved = (await fixture.catalog.list()).find((session) => session.parentSessionId === source.id);
+  assert.ok(saved);
+  assert.equal(fixture.openStore().session(saved.id).forkEntryId, source.userId);
+  assert.deepEqual(await fs.readFile(source.file), original);
+  assert.ok(!(await fs.readdir(fixture.sessions)).some((name) => name.endsWith(".tmp")));
+});
+
+test("Stop aborts a real Pi shell subtree without an Agent prompt", { timeout: 20_000 }, async (t) => {
+  const fixture = await localFixture(t);
+  const client = await fixture.rpc();
+  const { runtime, records } = createRuntime(fixture, [rpcBackend(client)]);
+  const record = records[0];
+  const marker = "beichen-stop-verification";
+  const command = `node -e "console.log('${marker}:' + process.pid); setTimeout(() => {}, 12000)"`;
+  const ready = Promise.withResolvers();
+  const unsubscribe = client.onEvent((event) => {
+    if (event.type === "bash_execution_update" && event.delta?.includes(marker)) ready.resolve();
+  });
+  t.after(unsubscribe);
+  const execution = runtime.command(record, { type: "bash", command });
+  await Promise.race([ready.promise, execution.then(() => { throw new Error("Shell ended before cancellation"); })]);
+  assert.deepEqual(await runtime.stop(record), { steering: [], followUp: [] });
+  const result = await execution;
+  assert.equal(result.cancelled, true);
+  const pid = Number(new RegExp(`${marker}:(\\d+)`).exec(result.output)?.[1]);
+  assert.ok(Number.isSafeInteger(pid) && pid > 0);
+  let exited = false;
+  for (let attempt = 0; attempt < 20 && !exited; attempt++) {
+    try {
+      process.kill(pid, 0);
+      await delay(50);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+      exited = true;
+    }
+  }
+  assert.ok(exited, "Pi stopped the Node descendant as well as its owning shell");
+  assert.equal((await client.getState()).isStreaming, false);
+});
+
+test("prompt preflight serializes steering input and Stop retains drafts and cancels real pending actions", async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const firstWrite = Promise.withResolvers();
+  const acceptFirst = Promise.withResolvers();
+  const calls = [];
+  const backend = {
+    async command(payload) {
+      calls.push(payload);
+      switch (payload.type) {
+        case "get_state": return { sessionId: source.id, sessionFile: source.file };
+        case "prompt":
+          if (payload.message === "Initial task") {
+            firstWrite.resolve();
+            return acceptFirst.promise;
+          }
+          break;
+        case "clear_queue": return { steering: ["Change direction"], followUp: ["Check again"] };
+      }
+    },
+    async raw(payload) { calls.push(payload); },
+  };
+  const { runtime, records, invalidations, opened } = createRuntime(fixture, [backend]);
+  const record = records[0];
+  const initial = runtime.command(record, { type: "prompt", message: "Initial task" });
+  const steering = runtime.command(record, { type: "prompt", message: "Change direction", images: [{ type: "image", data: "YQ==", mimeType: "image/png" }] });
+  await firstWrite.promise;
+  assert.deepEqual(calls.map(({ type }) => type), ["get_state", "prompt"]);
+  assert.equal(runtime.listTasks()[0].state, "queued");
+  runtime.observe(record, backend, "pi:event", { type: "agent_start" });
+  assert.equal(runtime.listTasks()[0].state, "running");
+  runtime.observe(record, backend, "pi:event", { type: "tool_execution_start", toolCallId: "tool-a", toolName: "powershell" });
+  assert.equal(runtime.listTasks()[0].activeTool, "powershell");
+  acceptFirst.resolve();
+  await Promise.all([initial, steering]);
+  assert.deepEqual(calls.filter(({ type }) => type === "prompt").map(({ streamingBehavior }) => streamingBehavior), ["steer", "steer"]);
+  assert.equal(calls.at(-1).images[0].data, "YQ==");
+
+  runtime.observe(record, backend, "pi:event", { type: "agent_end", willRetry: true });
+  assert.equal(runtime.listTasks()[0].state, "running");
+  runtime.observe(record, backend, "pi:event", { type: "extension_ui_request", method: "confirm", id: "pending-approval" });
+  assert.equal(runtime.listTasks()[0].state, "awaiting_input");
+  await runtime.openTask(record, source.id);
+  assert.deepEqual(opened, ["focus"]);
+  await assert.rejects(runtime.raw(record, { type: "switch_session", sessionPath: source.file }), /可靠响应通道/);
+
+  const stopped = await runtime.stop(record);
+  assert.deepEqual(stopped, { steering: ["Change direction"], followUp: ["Check again"] });
+  assert.deepEqual(calls.slice(-4).map(({ type }) => type), ["clear_queue", "extension_ui_response", "abort", "abort_bash"]);
+  assert.deepEqual(calls.at(-3), { type: "extension_ui_response", id: "pending-approval", cancelled: true });
+  assert.equal(runtime.listTasks()[0].state, "cancelled");
+  assert.equal(fixture.openStore().tasks()[0].state, "cancelled");
+  assert.ok(invalidations() >= 5);
+});
+
+test("Stop prevents a pending desktop preflight from launching a later turn", async (t) => {
+  const fixture = await localFixture(t);
+  const pending = Promise.withResolvers();
+  const stateRequested = Promise.withResolvers();
+  const seen = [];
+  const backend = {
+    async command(payload) {
+      seen.push(payload.type);
+      if (payload.type === "get_state") {
+        stateRequested.resolve();
+        return pending.promise;
+      }
+    },
+  };
+  const { runtime, records } = createRuntime(fixture, [backend]);
+  const record = records[0];
+  const attempted = runtime.command(record, { type: "prompt", message: "Cancelled before preflight" });
+  await stateRequested.promise;
+  const stopping = runtime.stop(record);
+  assert.equal(runtime.stop(record), stopping);
+  await stopping;
+  pending.resolve({ sessionId: "before-send" });
+  await assert.rejects(attempted, /消息发送已取消/);
+  assert.deepEqual(seen, ["get_state", "clear_queue", "abort", "abort_bash"]);
+  assert.deepEqual(runtime.listTasks(), []);
+});

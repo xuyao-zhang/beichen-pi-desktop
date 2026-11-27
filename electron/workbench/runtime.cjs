@@ -1,0 +1,439 @@
+"use strict";
+
+const { pathsEqual } = require("../runtime-utils.cjs");
+const { isActiveTask } = require("./store.cjs");
+const { sessionNodes, validSessionId } = require("./sessions.cjs");
+
+const WAITING_UI = new Set(["select", "confirm", "input", "editor"]);
+const RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
+const REPLACEMENT_COMMANDS = new Set(["new_session", "switch_session", "fork", "clone"]);
+const RPC_CONTROL_TIMEOUT = 15_000;
+
+function isBusy(state) {
+  return Boolean(state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0);
+}
+
+function taskTitle(input) {
+  const text = typeof input === "string" ? input.slice(0, 480).replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  return text || "当前会话";
+}
+
+class WorkbenchRuntime {
+  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, isShuttingDown = () => false }) {
+    this.store = store;
+    this.catalog = catalog;
+    this.ensureBackend = ensureBackend;
+    this.getWindows = getWindows;
+    this.invalidateTasks = invalidateTasks;
+    this.openForkWindow = openForkWindow;
+    this.workspace = workspace;
+    this.isShuttingDown = isShuttingDown;
+    this.lifecycle = new WeakMap();
+    this.claims = new Map();
+    this.closingOwners = new Set();
+  }
+
+  life(record) {
+    let current = this.lifecycle.get(record);
+    if (!current) {
+      current = { session: null, run: null, transition: null, stop: null, submitting: 0, generation: 0, submissionTail: null, writing: new Set() };
+      this.lifecycle.set(record, current);
+    }
+    return current;
+  }
+
+  assertOpen(record) {
+    if (this.isShuttingDown()) throw new Error("应用正在退出");
+    if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
+  }
+
+  assertStartAllowed(record, life) {
+    this.assertOpen(record);
+    if (life.transition || record.backendRestartPromise) throw new Error("会话正在切换，请稍候");
+    if (life.stop) throw new Error("正在停止当前运行，请稍候");
+  }
+
+  async readState(record, backend = this.ensureBackend(record)) {
+    this.assertOpen(record);
+    const state = await backend.command({ type: "get_state" }, RPC_CONTROL_TIMEOUT);
+    if (backend === record.backend && validSessionId(state?.sessionId)) {
+      this.life(record).session = { id: state.sessionId, path: state.sessionFile };
+    }
+    return state;
+  }
+
+  async idleState(record, backend) {
+    const life = this.life(record);
+    if (life.submitting || life.stop || isActiveTask(life.run?.task.state)) throw new Error("请等待当前运行结束后再切换会话");
+    const state = await this.readState(record, backend);
+    if (isBusy(state)) throw new Error("请等待当前运行结束后再切换会话");
+    return state;
+  }
+
+  replace(record, operation) {
+    this.assertOpen(record);
+    const life = this.life(record);
+    if (life.transition || record.backendRestartPromise) throw new Error("会话正在切换，请稍候");
+    if (life.stop) throw new Error("正在停止当前运行，请稍候");
+    const transition = Promise.resolve().then(operation);
+    life.transition = transition;
+    return transition.finally(() => {
+      if (life.transition === transition) life.transition = null;
+    });
+  }
+
+  ownerFor(session, except = undefined) {
+    const claimed = this.claims.get(session.id);
+    if (claimed && claimed !== except) return claimed;
+    for (const record of [...this.getWindows(), ...this.closingOwners]) {
+      if (record === except || (record.closed && !this.closingOwners.has(record))) continue;
+      const owned = this.life(record).session;
+      if (owned?.id === session.id || pathsEqual(owned?.path ?? record.config.sessionPath, session.path)) return record;
+    }
+    return undefined;
+  }
+
+  async select(record, session, backend = this.ensureBackend(record)) {
+    const life = this.life(record);
+    if (life.session?.id === session.id && pathsEqual(life.session.path, session.path)) {
+      return { cancelled: false, cwd: session.cwd, sessionId: session.id };
+    }
+    await this.idleState(record, backend);
+    this.assertOpen(record);
+    const owner = this.ownerFor(session, record);
+    if (owner) throw new Error("此会话已在另一个窗口打开");
+    this.claims.set(session.id, record);
+    try {
+      const data = await backend.command({ type: "switch_session", sessionPath: session.path }, RPC_CONTROL_TIMEOUT);
+      if (data?.cancelled) return { cancelled: true };
+      const state = await this.readState(record, backend);
+      if (state?.sessionId !== session.id || !pathsEqual(state.sessionFile, session.path)) {
+        throw new Error("Pi 返回了不同的会话");
+      }
+      record.config.sessionPath = session.path;
+      if (session.cwd) record.config.cwd = session.cwd;
+      if (state.model?.provider) record.config.provider = state.model.provider;
+      if (state.model?.id) record.config.modelId = state.model.id;
+      if (state.thinkingLevel) record.config.thinkingLevel = state.thinkingLevel;
+      this.invalidateTasks();
+      return { cancelled: false, cwd: record.config.cwd, sessionId: session.id };
+    } finally {
+      if (this.claims.get(session.id) === record) this.claims.delete(session.id);
+    }
+  }
+
+  switchPath(record, sessionPath) {
+    return this.replace(record, async () => {
+      const candidate = await this.catalog.details(sessionPath);
+      const session = await this.catalog.find(candidate.id);
+      if (!pathsEqual(candidate.path, session.path)) throw new Error("会话文件已变更");
+      return this.select(record, session);
+    });
+  }
+
+  switchSession(record, id) {
+    return this.replace(record, async () => this.select(record, await this.catalog.find(id)));
+  }
+
+  async nodes(record) {
+    const life = this.life(record);
+    if (life.transition) await life.transition;
+    this.assertOpen(record);
+    const backend = this.ensureBackend(record);
+    const state = await this.readState(record, backend);
+    const timeline = await backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
+    if (!validSessionId(state?.sessionId) || life.transition || backend !== record.backend || life.session?.id !== state.sessionId) {
+      throw new Error("会话已切换，请重新加载会话节点");
+    }
+    return sessionNodes(state, timeline);
+  }
+
+  async updateSession(id, patch) {
+    const session = await this.catalog.find(id);
+    this.store.updateSession(session.id, patch);
+    this.invalidateTasks();
+    return this.catalog.details(session.path);
+  }
+
+  fork(record, input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("分支参数无效");
+    if (input.useWorktree !== undefined && typeof input.useWorktree !== "boolean") throw new Error("工作树选项无效");
+    return this.replace(record, async () => {
+      const backend = this.ensureBackend(record);
+      const state = await this.readState(record, backend);
+      const catalogSession = input.sessionId === undefined || input.sessionId === state?.sessionId
+        ? await this.catalog.details(state?.sessionFile)
+        : await this.catalog.find(input.sessionId);
+      const source = !catalogSession.cwd && catalogSession.id === state?.sessionId
+        ? { ...catalogSession, cwd: record.config.cwd }
+        : catalogSession;
+      const saved = await this.catalog.readFork(source, input.entryId);
+      this.assertOpen(record);
+      let worktree;
+      if (input.useWorktree) {
+        if (!this.workspace) throw new Error("此版本未配置工作树分支服务");
+        worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId });
+      }
+      let created;
+      try {
+        this.assertOpen(record);
+        created = await this.catalog.writeFork(source, input.entryId, saved, worktree);
+      } catch (error) {
+        if (worktree?.workspaceId) await this.workspace.remove({ workspaceId: worktree.workspaceId }).catch((cleanup) => { error.cleanupError = cleanup; });
+        throw error;
+      }
+      const session = await this.catalog.details(created.path);
+      this.invalidateTasks();
+      if (record.closed) return { cancelled: true, session };
+      const life = this.life(record);
+      if (life.submitting || isActiveTask(life.run?.task.state) || isBusy(await this.readState(record, backend))) {
+        this.openForkWindow(record, session);
+        return { cancelled: false, session };
+      }
+      const selected = await this.select(record, session, backend);
+      return { cancelled: selected.cancelled, session };
+    });
+  }
+
+  listTasks() {
+    return this.store.tasks().map((task) => ({ ...task, title: this.store.session(task.sessionId).title || task.title }));
+  }
+
+  async openTask(record, id) {
+    if (!validSessionId(id)) throw new Error("任务 ID 无效");
+    const task = this.listTasks().find((item) => item.id === id);
+    if (!task) throw new Error("任务不存在");
+    const owner = this.ownerFor({ id: task.sessionId });
+    if (owner) {
+      if (owner.closed || owner.window.isDestroyed()) throw new Error("此会话正在关闭，请稍候");
+      if (owner.window.isMinimized()) owner.window.restore();
+      owner.window.focus();
+      return;
+    }
+    const life = this.life(record);
+    if (life.submitting || isActiveTask(life.run?.task.state)) {
+      this.openForkWindow(record, await this.catalog.find(task.sessionId));
+    } else {
+      await this.switchSession(record, task.sessionId);
+    }
+  }
+
+  async command(record, payload) {
+    if (!payload || typeof payload.type !== "string") throw new Error("Pi 命令无效");
+    if (payload.type === "switch_session") return this.switchPath(record, payload.sessionPath);
+    if (payload.type === "abort") return this.stop(record);
+    if (REPLACEMENT_COMMANDS.has(payload.type)) {
+      return this.replace(record, async () => {
+        const backend = this.ensureBackend(record);
+        await this.idleState(record, backend);
+        if (payload.type === "new_session" && payload.parentSession !== undefined) {
+          const parent = await this.catalog.details(payload.parentSession);
+          payload = { ...payload, parentSession: parent.path };
+        }
+        this.assertOpen(record);
+        const result = await backend.command(payload);
+        if (!result?.cancelled) {
+          const state = await this.readState(record, backend);
+          record.config.sessionPath = payload.type === "new_session" ? undefined : state?.sessionFile;
+          this.invalidateTasks();
+        }
+        return result;
+      });
+    }
+    if (payload.type === "prompt") return this.submitPrompt(record, payload);
+    const life = this.life(record);
+    if (RUN_COMMANDS.has(payload.type)) this.assertStartAllowed(record, life);
+    else if (life.transition) await life.transition;
+    if (record.backendRestartPromise) await record.backendRestartPromise;
+    const backend = this.ensureBackend(record);
+    if (payload.type === "get_state") return this.readState(record, backend);
+    if (!RUN_COMMANDS.has(payload.type)) return backend.command(payload);
+    life.submitting++;
+    try {
+      return await backend.command(payload);
+    } finally {
+      life.submitting--;
+    }
+  }
+
+  async raw(record, payload) {
+    if (!payload || typeof payload.type !== "string") throw new Error("Pi 命令无效");
+    if (RUN_COMMANDS.has(payload.type) || REPLACEMENT_COMMANDS.has(payload.type) || payload.type === "abort") {
+      throw new Error("此 Pi 命令需要可靠响应通道");
+    }
+    await this.ensureBackend(record).raw(payload);
+    if (payload.type === "extension_ui_response") {
+      const run = this.life(record).run;
+      if (run?.waiting.delete(payload.id) && !run.waiting.size) this.setRunState(run, "running");
+    }
+    return true;
+  }
+
+  submitPrompt(record, payload) {
+    const life = this.life(record);
+    this.assertStartAllowed(record, life);
+    const generation = life.generation;
+    life.submitting++;
+    const previous = life.submissionTail || Promise.resolve();
+    const submission = previous.catch(() => undefined)
+      .then(() => this.dispatchPrompt(record, payload, life, generation))
+      .finally(() => {
+        life.submitting--;
+        if (life.submissionTail === submission) life.submissionTail = null;
+      });
+    life.submissionTail = submission;
+    return submission;
+  }
+
+  async dispatchPrompt(record, payload, life, generation) {
+    this.assertOpen(record);
+    if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+    const backend = this.ensureBackend(record);
+    let seeded;
+    let written;
+    try {
+      if (!life.run) {
+        const state = await this.readState(record, backend);
+        this.assertOpen(record);
+        if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+        if (!life.run && validSessionId(state?.sessionId)) {
+          const previous = this.store.session(state.sessionId);
+          seeded = {
+            task: { id: state.sessionId, sessionId: state.sessionId, title: previous.title || taskTitle(payload.message), cwd: record.config.cwd },
+            tools: new Map(), waiting: new Set(), started: false, cancelled: false, stopReason: undefined,
+          };
+          life.run = seeded;
+          this.setRunState(seeded, "queued");
+        }
+      }
+      const streamingBehavior = payload.streamingBehavior ?? "steer";
+      written = backend.command({ ...payload, streamingBehavior });
+      life.writing.add(written);
+      const result = await written;
+      if (seeded && life.run === seeded && !seeded.started && generation === life.generation) {
+        const state = await this.readState(record, backend);
+        if (life.run === seeded && !seeded.started && !isBusy(state)) this.finishRun(life, "idle");
+      }
+      return result;
+    } catch (error) {
+      if (seeded && life.run === seeded && !seeded.started) this.finishRun(life, seeded.cancelled ? "cancelled" : "failed");
+      throw error;
+    } finally {
+      if (written) life.writing.delete(written);
+    }
+  }
+
+  stop(record) {
+    this.assertOpen(record);
+    const life = this.life(record);
+    if (life.stop) return life.stop;
+    if (life.transition || record.backendRestartPromise) throw new Error("会话正在切换，请稍候");
+    life.generation++;
+    if (life.run) life.run.cancelled = true;
+    const backend = this.ensureBackend(record);
+    const pending = [...life.writing];
+    const stop = (async () => {
+      let drafts;
+      let timer;
+      try {
+        drafts = await backend.command({ type: "clear_queue" }, RPC_CONTROL_TIMEOUT);
+        this.assertOpen(record);
+        for (const id of life.run?.waiting ?? []) {
+          await backend.raw({ type: "extension_ui_response", id, cancelled: true });
+        }
+        // A terminal command can be running independently of the Agent loop.
+        await Promise.all([
+          backend.command({ type: "abort" }, RPC_CONTROL_TIMEOUT),
+          backend.command({ type: "abort_bash" }, RPC_CONTROL_TIMEOUT),
+        ]);
+        if (pending.length) {
+          // A prompt may still be in Pi's asynchronous preflight when the
+          // first abort reaches it. Do not let it start after Stop resolves.
+          await Promise.race([
+            Promise.allSettled(pending),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Pi 未能及时取消消息检查")), 5_000); }),
+          ]);
+          this.assertOpen(record);
+          await backend.command({ type: "abort" }, RPC_CONTROL_TIMEOUT);
+        }
+      } catch (error) {
+        await backend.stop();
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        if (life.run) this.finishRun(life, "cancelled");
+      }
+      return { steering: Array.isArray(drafts?.steering) ? drafts.steering : [], followUp: Array.isArray(drafts?.followUp) ? drafts.followUp : [] };
+    })();
+    const result = stop.finally(() => {
+      if (life.stop === result) life.stop = null;
+    });
+    life.stop = result;
+    return result;
+  }
+
+  setRunState(run, state) {
+    const activeTool = isActiveTask(state) ? [...run.tools.values()].at(-1) : undefined;
+    if (run.task.state === state && run.task.activeTool === activeTool) return;
+    run.task = { ...run.task, state, activeTool, updatedAt: Date.now() };
+    this.store.putTask(run.task);
+    this.invalidateTasks();
+  }
+
+  finishRun(life, state) {
+    if (!life.run) return;
+    const run = life.run;
+    life.run = null;
+    this.setRunState(run, state);
+  }
+
+  observe(record, backend, channel, event) {
+    if (record.backend !== backend) return;
+    const life = this.life(record);
+    const run = life.run;
+    if (!run) return;
+    if (channel === "backend:status" && (event.state === "error" || event.state === "stopped")) {
+      this.finishRun(life, run.cancelled ? "cancelled" : "failed");
+    }
+    if (channel !== "pi:event") return;
+    switch (event.type) {
+      case "agent_start":
+        run.started = true;
+        run.stopReason = undefined;
+        this.setRunState(run, "running");
+        break;
+      case "message_end":
+        if (event.message?.role === "assistant") run.stopReason = event.message.stopReason;
+        break;
+      case "tool_execution_start":
+        if (typeof event.toolCallId === "string" && typeof event.toolName === "string") run.tools.set(event.toolCallId, event.toolName);
+        this.setRunState(run, run.task.state);
+        break;
+      case "tool_execution_end":
+        run.tools.delete(event.toolCallId);
+        this.setRunState(run, run.task.state);
+        break;
+      case "extension_ui_request":
+        if (WAITING_UI.has(event.method) && typeof event.id === "string") {
+          run.waiting.add(event.id);
+          this.setRunState(run, "awaiting_input");
+        }
+        break;
+      case "agent_settled":
+        this.finishRun(life, run.cancelled || run.stopReason === "aborted" ? "cancelled"
+          : run.stopReason === "error" || run.stopReason === "length" ? "failed" : run.started ? "completed" : "idle");
+        break;
+    }
+  }
+
+  closeWindow(record, settlement) {
+    if (settlement) {
+      this.closingOwners.add(record);
+      const release = () => this.closingOwners.delete(record);
+      settlement.then(release, release);
+    }
+    this.finishRun(this.life(record), "cancelled");
+  }
+}
+
+module.exports = { WorkbenchRuntime };

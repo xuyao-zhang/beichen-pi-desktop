@@ -16,6 +16,9 @@ const {
 } = require("./custom-api.cjs");
 const { isPathInside, pathsEqual } = require("./runtime-utils.cjs");
 const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
+const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
+const { SessionCatalog } = require("./workbench/sessions.cjs");
+const { WorkbenchStore } = require("./workbench/store.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -39,6 +42,7 @@ const windows = new Map();
 const pendingAuthPrompts = new Map();
 const pendingBackendStops = new Set();
 let modelRuntimePromise;
+let workbenchRuntime;
 let appShutdownStarted = false;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
@@ -69,6 +73,7 @@ function rejectAuthPromptsForSender(senderId, reason = "窗口已关闭") {
 function trackBackendStop(record) {
   const pending = Promise.resolve().then(async () => {
     const restart = record.backendRestartPromise;
+    const transition = workbenchRuntime?.life(record).transition;
     if (record.backend) await record.backend.stop();
     if (restart) {
       try {
@@ -78,6 +83,7 @@ function trackBackendStop(record) {
       }
     }
     if (record.backend) await record.backend.stop();
+    if (transition) await transition.catch(() => undefined);
   });
   pendingBackendStops.add(pending);
   pending.then(
@@ -85,6 +91,14 @@ function trackBackendStop(record) {
     () => pendingBackendStops.delete(pending),
   );
   return pending;
+}
+
+function settleWorkbenchWindow(record, settlement) {
+  try {
+    workbenchRuntime?.closeWindow(record, settlement);
+  } catch {
+    // The backend must still stop even when task metadata cannot be saved.
+  }
 }
 
 function unpackedPath(inputPath) {
@@ -240,10 +254,44 @@ function getModelRuntime() {
   return modelRuntimePromise;
 }
 
+function sessionRoots() {
+  const base = path.join(PI_AGENT_DIR, "sessions");
+  const settings = readJson(path.join(PI_AGENT_DIR, "settings.json"), {});
+  const configured = [process.env.PI_CODING_AGENT_SESSION_DIR, settings.sessionDir]
+    .filter((value) => typeof value === "string" && value.trim())
+    .map((value) => value.startsWith("~/") || value.startsWith("~\\") ? path.join(os.homedir(), value.slice(2)) : path.resolve(value));
+  return [base, ...configured];
+}
+
+function getWorkbench() {
+  if (!workbenchRuntime) {
+    const store = new WorkbenchStore(path.join(app.getPath("userData"), "workbench", "state.sqlite"));
+    workbenchRuntime = new WorkbenchRuntime({
+      store,
+      catalog: new SessionCatalog({ getRoots: sessionRoots, store }),
+      ensureBackend,
+      isShuttingDown: () => appShutdownStarted,
+      getWindows: () => windows.values(),
+      invalidateTasks: () => {
+        for (const record of windows.values()) {
+          if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
+        }
+      },
+      openForkWindow: (record, session) => createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path }),
+    });
+  }
+  return workbenchRuntime;
+}
+
+function makeBackend(record, config) {
+  return new PiBackend(record.window, config, (backend, channel, payload) => workbenchRuntime?.observe(record, backend, channel, payload));
+}
+
 class PiBackend {
-  constructor(ownerWindow, config) {
+  constructor(ownerWindow, config, observeEvent = undefined) {
     this.ownerWindow = ownerWindow;
     this.config = config;
+    this.observeEvent = observeEvent;
     this.child = null;
     this.stdoutBuffer = "";
     this.stderrTail = [];
@@ -255,6 +303,11 @@ class PiBackend {
   }
 
   emit(channel, payload) {
+    try {
+      this.observeEvent?.(this, channel, payload);
+    } catch {
+      if (!this.ownerWindow.isDestroyed()) this.ownerWindow.webContents.send("workbench:tasks", null);
+    }
     if (!this.ownerWindow.isDestroyed()) {
       this.ownerWindow.webContents.send(channel, payload);
     }
@@ -456,6 +509,7 @@ class PiBackend {
     this.start();
     const child = this.child;
     const id = payload.id || `desktop-${Date.now()}-${++this.sequence}`;
+    if (this.pending.has(id)) return Promise.reject(new Error("Pi 命令 ID 已在使用"));
     const command = { ...payload, id };
     const effectiveTimeout =
       timeoutMs || (payload.type === "compact" || payload.type === "export_html" ? 10 * 60_000 : 120_000);
@@ -659,9 +713,13 @@ function createWindow(overrides = {}) {
   win.on("closed", () => {
     rejectAuthPromptsForSender(webContentsId);
     const current = windows.get(webContentsId);
-    if (current) current.closed = true;
-    if (current?.backend || current?.backendRestartPromise) void trackBackendStop(current);
-    windows.delete(webContentsId);
+    if (current) {
+      current.closed = true;
+      const settling = current.backend || current.backendRestartPromise || workbenchRuntime?.life(current).transition
+        ? trackBackendStop(current) : undefined;
+      settleWorkbenchWindow(current, settling);
+      windows.delete(webContentsId);
+    }
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {
@@ -1416,7 +1474,7 @@ function ensureBackend(record) {
   if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
   if (appShutdownStarted) throw new Error("应用正在退出");
   if (!record.backend) {
-    const backend = new PiBackend(record.window, record.config);
+    const backend = makeBackend(record, record.config);
     backend.start();
     record.backend = backend;
   }
@@ -1466,7 +1524,7 @@ async function performBackendRestart(record, patch) {
       ? undefined
       : Object.prototype.hasOwnProperty.call(patch, "sessionPath") ? patch.sessionPath : sessionPath,
   };
-  const nextBackend = new PiBackend(record.window, nextConfig);
+  const nextBackend = makeBackend(record, nextConfig);
   nextBackend.start();
   try {
     writeAppSettings((current) => ({
@@ -1495,6 +1553,7 @@ async function performBackendRestart(record, patch) {
 }
 
 function restartBackend(record, patch) {
+  if (workbenchRuntime?.life(record).transition) return Promise.reject(new Error("会话正在切换，请稍候"));
   const requestedPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? { ...patch } : {};
   const previous = record.backendRestartPromise || Promise.resolve();
   const operation = previous
@@ -1651,79 +1710,6 @@ async function deleteCustomApi(record, providerId) {
   };
 }
 
-function extractUserText(message) {
-  if (!message || message.role !== "user") return "";
-  if (typeof message.content === "string") return message.content;
-  if (!Array.isArray(message.content)) return "";
-  return message.content
-    .filter((part) => part?.type === "text")
-    .map((part) => part.text || "")
-    .join(" ")
-    .trim();
-}
-
-function collectFilesRecursive(root, suffix, limit = 160) {
-  if (!fs.existsSync(root)) return [];
-  const found = [];
-  const stack = [root];
-  while (stack.length && found.length < limit) {
-    const dir = stack.pop();
-    let entries = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) stack.push(fullPath);
-      else if (entry.isFile() && entry.name.endsWith(suffix)) found.push(fullPath);
-      if (found.length >= limit) break;
-    }
-  }
-  return found;
-}
-
-function listSessions() {
-  return collectFilesRecursive(path.join(PI_AGENT_DIR, "sessions"), ".jsonl")
-    .map((filePath) => {
-      try {
-        const stat = fs.statSync(filePath);
-        const head = fs.readFileSync(filePath, "utf8").slice(0, 180_000);
-        const entries = head
-          .split("\n")
-          .filter(Boolean)
-          .slice(0, 160)
-          .map((line) => {
-            try {
-              return JSON.parse(line);
-            } catch {
-              return null;
-            }
-          })
-          .filter(Boolean);
-        const header = entries.find((entry) => entry.type === "session") || {};
-        const firstUser = entries.find((entry) => entry.type === "message" && entry.message?.role === "user");
-        const title =
-          header.name ||
-          extractUserText(firstUser?.message).replace(/\s+/g, " ").slice(0, 56) ||
-          path.basename(filePath, ".jsonl");
-        return {
-          path: filePath,
-          id: header.id || path.basename(filePath, ".jsonl"),
-          title,
-          cwd: header.cwd || "",
-          updatedAt: stat.mtimeMs,
-        };
-      } catch {
-        return null;
-      }
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 80);
-}
-
 async function listProviders() {
   const runtime = await getModelRuntime();
   const providers = runtime.getProviders();
@@ -1847,23 +1833,13 @@ ipcMain.handle("app:bootstrap", async (event) => {
   };
 });
 
-ipcMain.handle("pi:command", async (event, payload) => {
-  const record = recordForEvent(event);
-  const backend = ensureBackend(record);
-  const data = await backend.command(payload);
-  if (payload.type === "new_session" && !data?.cancelled && record.backend === backend) {
-    record.config.sessionPath = undefined;
-  }
-  return data;
-});
+ipcMain.handle("pi:command", (event, payload) => getWorkbench().command(recordForEvent(event), payload));
+ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
 
-ipcMain.handle("pi:raw", async (event, payload) => {
-  const record = recordForEvent(event);
-  await ensureBackend(record).raw(payload);
-  return true;
+ipcMain.handle("backend:restart", async (event, patch) => {
+  if (patch && Object.hasOwn(patch, "sessionPath")) throw new Error("请选择工作台中的 Pi 会话");
+  return restartBackend(recordForEvent(event), patch || {});
 });
-
-ipcMain.handle("backend:restart", async (event, patch) => restartBackend(recordForEvent(event), patch || {}));
 ipcMain.handle("backend:set-model", async (event, provider, modelId) =>
   setRuntimeModel(recordForEvent(event), provider, modelId));
 ipcMain.handle("backend:set-thinking", async (event, level) =>
@@ -1873,16 +1849,29 @@ ipcMain.handle("custom-api:list", () => customApiEntries().map(publicCustomApi))
 ipcMain.handle("custom-api:save", (event, input) => saveCustomApi(recordForEvent(event), input));
 ipcMain.handle("custom-api:delete", (event, providerId) => deleteCustomApi(recordForEvent(event), providerId));
 
-ipcMain.handle("sessions:list", () => listSessions());
-ipcMain.handle("sessions:switch", async (event, sessionPath) => {
-  if (typeof sessionPath !== "string" || !sessionPath.trim()) {
-    throw new Error("会话路径无效");
-  }
-  const record = recordForEvent(event);
-  const data = await ensureBackend(record).command({ type: "switch_session", sessionPath });
-  if (!data?.cancelled) record.config.sessionPath = sessionPath;
-  return data;
+ipcMain.handle("sessions:list", (event) => {
+  recordForEvent(event);
+  return getWorkbench().catalog.list();
 });
+ipcMain.handle("sessions:switch", (event, sessionPath) => getWorkbench().switchPath(recordForEvent(event), sessionPath));
+
+ipcMain.handle("workbench:sessions", (event, options) => {
+  recordForEvent(event);
+  return getWorkbench().catalog.list(options);
+});
+ipcMain.handle("workbench:session-nodes", (event) => getWorkbench().nodes(recordForEvent(event)));
+ipcMain.handle("workbench:switch-session", (event, id) => getWorkbench().switchSession(recordForEvent(event), id));
+ipcMain.handle("workbench:fork-session", (event, input) => getWorkbench().fork(recordForEvent(event), input));
+ipcMain.handle("workbench:update-session", (event, id, patch) => {
+  recordForEvent(event);
+  return getWorkbench().updateSession(id, patch);
+});
+ipcMain.handle("workbench:list-tasks", (event) => {
+  recordForEvent(event);
+  return getWorkbench().listTasks();
+});
+ipcMain.handle("workbench:open-task", (event, id) => getWorkbench().openTask(recordForEvent(event), id));
+ipcMain.handle("workbench:stop", (event) => getWorkbench().stop(recordForEvent(event)));
 
 ipcMain.handle("auth:list-providers", () => listProviders());
 ipcMain.handle("auth:list-models", (_event, providerId) => modelsForProvider(providerId));
@@ -2007,10 +1996,14 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops];
   for (const record of windows.values()) {
-    if (record.backend || record.backendRestartPromise) stops.push(trackBackendStop(record));
+    const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
+      ? trackBackendStop(record) : undefined;
+    settleWorkbenchWindow(record, settling);
+    if (settling) stops.push(settling);
   }
 
   backendShutdownPromise = Promise.allSettled(stops).then(() => {
+    workbenchRuntime?.store.close();
     allowQuitAfterBackendStop = true;
     app.quit();
   });

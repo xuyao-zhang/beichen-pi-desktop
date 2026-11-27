@@ -62,7 +62,7 @@ function rpcChild(state = {}) {
           id: command.id,
           command: command.type,
           success: true,
-          data: state,
+          data: typeof state === "function" ? state(command) : state,
         })}\n`);
       });
       return true;
@@ -197,7 +197,7 @@ function loadMain({ children = [], timers } = {}) {
     process: fakeProcess,
     setTimeout: timers?.setTimeout.bind(timers) ?? setTimeout,
   });
-  const instrumentedSource = `${mainSource}\nmodule.exports.__test = { PiBackend, createInitialConfig, restartBackend, windows };`;
+  const instrumentedSource = `${mainSource}\nmodule.exports.__test = { PiBackend, createInitialConfig, restartBackend, windows, closeWorkbench: () => workbenchRuntime?.store.close() };`;
   const wrapper = vm.runInContext(
     `(function (exports, require, module, __filename, __dirname) { ${instrumentedSource}\n})`,
     context,
@@ -209,6 +209,7 @@ function loadMain({ children = [], timers } = {}) {
   return {
     ...module.exports.__test,
     app,
+    agentDir,
     documents,
     handlers,
     root,
@@ -370,13 +371,16 @@ test("pi:raw reports asynchronous stdin write failures to the renderer", async (
     },
   });
   const harness = loadMain({ children: [child] });
-  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  t.after(() => {
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  });
   const backend = new harness.PiBackend(backendOwner([]), backendConfig(harness.documents));
   const senderId = 41;
   harness.windows.set(senderId, { backend, config: backendConfig(harness.documents) });
   const raw = harness.handlers.get("pi:raw");
 
-  await assert.rejects(raw({ sender: { id: senderId } }, { type: "abort" }), /EPIPE while writing/);
+  await assert.rejects(raw({ sender: { id: senderId } }, { type: "extension_ui_response", id: "approval" }), /EPIPE while writing/);
 });
 
 test("the first-run cwd defaults to Electron's Documents directory", (t) => {
@@ -529,11 +533,18 @@ test("context telemetry frames survive fragmented reads and keep payloads out of
 });
 
 test("reports stay within the current run, session, model and child window", async (t) => {
-  const first = rpcChild({ cancelled: false, model: { provider: "new-provider", id: "new-model" } });
+  let currentSessionFile;
+  const first = rpcChild((command) => {
+    if (command.type === "switch_session") currentSessionFile = command.sessionPath;
+    return { cancelled: false, sessionId: currentSessionFile ? "next-session" : "original-session", sessionFile: currentSessionFile, model: { provider: "new-provider", id: "new-model" } };
+  });
   const other = fakeChild();
   const replacement = fakeChild();
   const harness = loadMain({ children: [first, other, replacement] });
-  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  t.after(() => {
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  });
   const events = [];
   const otherEvents = [];
   const config = backendConfig(harness.documents);
@@ -549,7 +560,10 @@ test("reports stay within the current run, session, model and child window", asy
   assert.deepEqual(reportsFrom(otherEvents), [null]);
   assert.deepEqual(reportsFrom(events).at(-1), contextReport(1));
 
-  const switching = harness.handlers.get("sessions:switch")(sender, "new-session.jsonl");
+  const sessionPath = path.join(harness.agentDir, "sessions", "new-session.jsonl");
+  fs.mkdirSync(path.dirname(sessionPath));
+  fs.writeFileSync(sessionPath, `${JSON.stringify({ type: "session", version: 3, id: "next-session", cwd: harness.documents })}\n`);
+  const switching = harness.handlers.get("sessions:switch")(sender, sessionPath);
   first.stderr.emit("data", contextFrame(contextReport(1)));
   await switching;
   assert.equal(reportsFrom(events).at(-1), null);
@@ -563,8 +577,7 @@ test("reports stay within the current run, session, model and child window", asy
   first.stderr.emit("data", contextFrame(contextReport(2)));
   assert.equal(reportsFrom(events).at(-1), null);
 
-  const raw = harness.handlers.get("pi:raw");
-  const rawSwitch = raw(sender, { type: "new_session", id: "raw-session" });
+  const rawSwitch = backend.raw({ type: "new_session", id: "raw-session" });
   first.stdout.emit("data", '{"type":"agent_start"}\n');
   first.stderr.emit("data", contextFrame(contextReport(3)));
   await rawSwitch;
@@ -585,7 +598,10 @@ test("reports stay within the current run, session, model and child window", asy
 
 test("sessions:switch rejects non-string paths before invoking the backend", async (t) => {
   const harness = loadMain();
-  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  t.after(() => {
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  });
   const calls = [];
   const senderId = 73;
   harness.windows.set(senderId, {
