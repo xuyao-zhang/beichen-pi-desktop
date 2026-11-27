@@ -15,13 +15,30 @@ function decode(buffer) {
   try { return UTF8.decode(buffer); } catch { return null; }
 }
 
+async function lineEndingOptions(cwd, signal) {
+  const keys = [
+    ["core.autocrlf", /^(?:true|false|input|yes|no|on|off|1|0)$/],
+    ["core.eol", /^(?:lf|crlf|native)$/],
+  ];
+  const settings = await Promise.all(keys.map(async ([key, allowed]) => {
+    const { code, stdout } = await git(cwd, ["config", "--includes", "--get", key],
+      { signal, exitCodes: [1], useInstalledConfiguration: true, maxBuffer: 1024 });
+    if (code === 1) return [];
+    const value = stdout.toString("utf8").trim().toLowerCase();
+    if (!allowed.test(value)) throw new Error("unsafe_background_git_config");
+    return ["-c", `${key}=${value}`];
+  }));
+  return settings.flat();
+}
+
 async function captureWorkspaceDiff({ cwd, baseCommit }, signal) {
   if (!OID.test(baseCommit)) throw new Error("invalid_automation_base");
   const flags = ["--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--relative"];
+  const endings = await lineEndingOptions(cwd, signal);
   const [patch, names, status] = await Promise.all([
-    git(cwd, ["diff", ...flags, baseCommit, "--", "."], { signal, maxBuffer: MAX_PATCH_BYTES }),
+    git(cwd, [...endings, "diff", ...flags, baseCommit, "--", "."], { signal, maxBuffer: MAX_PATCH_BYTES }),
     git(cwd, ["ls-files", "-z", "--others", "--exclude-standard", "--", "."], { signal }),
-    git(cwd, ["diff", ...flags, "--name-status", "-z", "--no-renames", baseCommit, "--", "."], { signal }),
+    git(cwd, [...endings, "diff", ...flags, "--name-status", "-z", "--no-renames", baseCommit, "--", "."], { signal }),
   ]);
   const hasBinary = /^(?:GIT binary patch|Binary files )/m.test(patch.stdout.toString("utf8"));
   const hashes = crypto.createHash("sha256").update(baseCommit).update("\0").update(patch.stdout).update("\0").update(names.stdout);
