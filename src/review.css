@@ -216,3 +216,13 @@
 }
 .wb-checkpoint-changes code { font: 11px var(--wb-mono); }
 .wb-checkpoint-changes span { color: var(--wb-meta); font-size: 10px; }
+.wb-branch-summary {
+  margin: 0 0 var(--wb-space);
+  padding: 8px 10px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+  font-size: var(--wb-size);
+}
+.wb-branch-summary summary { color: var(--wb-accent); cursor: pointer; }

@@ -12,6 +12,12 @@ const messages = {
     confirmCopy: "Apply the listed file changes to this workspace? A recovery checkpoint captures the current files.",
     completed: "Checkpoint restored", undo: "A recovery checkpoint is available.",
     newBranch: "Conversation restore creates a new branch from this checkpoint.",
+    summarize: "Summarize from here", summaryLabel: "Branch summary",
+    summaryHelp: "Uses the selected model to summarize later messages in a separate branch.",
+    summarizing: "Generating the branch summary…", cancelSummary: "Cancel summary", cancelling: "Cancelling summary…",
+    cancellationUnavailable: "The summary can no longer be cancelled.",
+    summaryCancelled: "Summary cancelled.", summarySaved: "Summary saved in a new branch.",
+    summaryIncomplete: "Pi did not return a saved summary branch.",
   },
   zh: {
     title: "回退", noCheckpoints: "此会话没有检查点。", pick: "选择一个检查点以查看恢复范围。",
@@ -24,6 +30,12 @@ const messages = {
     confirmCopy: "将列出的文件改动应用到此工作区？恢复前会保存当前文件的恢复检查点。",
     completed: "已恢复检查点", undo: "可以使用恢复检查点。",
     newBranch: "恢复对话会从检查点创建新分支。",
+    summarize: "从此处生成摘要", summaryLabel: "分支摘要",
+    summaryHelp: "使用当前选定的模型，在独立分支中生成后续消息摘要。",
+    summarizing: "正在生成分支摘要…", cancelSummary: "取消摘要", cancelling: "正在取消摘要…",
+    cancellationUnavailable: "摘要已无法取消。",
+    summaryCancelled: "摘要已取消。", summarySaved: "摘要已保存到新分支。",
+    summaryIncomplete: "Pi 未返回已保存的摘要分支。",
   },
 } satisfies Record<Locale, Record<string, string>>;
 

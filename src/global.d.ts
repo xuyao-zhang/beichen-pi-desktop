@@ -19,7 +19,7 @@ import type {
   WorkspaceChanges, WorkspaceDiff, WorkspaceDiffInput, WorkspaceFileList, WorkspaceIndexUpdate,
   WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceTextFile,
 } from "./reviewTypes";
-import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore } from "./rewindTypes";
+import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
 
 declare global {
   interface Window {
@@ -44,7 +44,7 @@ declare global {
       onWorkbenchTasks?(callback: () => void): () => void;
       openWorkbenchTask?(id: string): Promise<void>;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
-      getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean }>;
+      getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean; checkpointSummary?: boolean }>;
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;
       removeWorkbenchWorktree?(id: string): Promise<{ workspaceId: string; removed: boolean; branchRemoved: boolean }>;
@@ -60,6 +60,8 @@ declare global {
       listWorkbenchCheckpoints?(): Promise<WorkbenchCheckpoint[]>;
       previewWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointPreview>;
       restoreWorkbenchCheckpoint?(input: { id: string; mode: RewindMode; revision?: string }): Promise<WorkbenchCheckpointRestore>;
+      summarizeWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointSummary>;
+      cancelWorkbenchCheckpointSummary?(): Promise<boolean>;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;

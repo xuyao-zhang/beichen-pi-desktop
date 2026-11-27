@@ -39,3 +39,10 @@ export interface WorkbenchCheckpointRestore {
   session?: WorkbenchSession;
   undoCheckpointId?: string;
 }
+
+export interface WorkbenchCheckpointSummary {
+  checkpointId: string;
+  cancelled: boolean;
+  summaryEntryId?: string;
+  session?: WorkbenchSession;
+}

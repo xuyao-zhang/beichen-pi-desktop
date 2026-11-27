@@ -2,20 +2,22 @@ import { useEffect, useMemo, useState } from "react";
 import { History, RefreshCw } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { rewindText } from "./rewindCopy";
-import { chronologicalCheckpoints } from "./rewindState";
-import type { Locale } from "./types";
+import { canSummarizeCheckpoint, chronologicalCheckpoints, savedSummarySession } from "./rewindState";
+import type { Locale, WorkbenchSession, WorkbenchSessionTree } from "./types";
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore } from "./rewindTypes";
 
 const explanation = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onRestoring, onRestored }: {
+export function WorkbenchRewind({ sessionId, tree, locale, active, busy, revision, onRestoring, onRestored, onSummarized }: {
   sessionId?: string;
+  tree: WorkbenchSessionTree | null;
   locale: Locale;
   active: boolean;
   busy: boolean;
   revision: number;
   onRestoring: (active: boolean) => void;
   onRestored: (result: WorkbenchCheckpointRestore) => Promise<void>;
+  onSummarized: (session: WorkbenchSession) => Promise<void>;
 }) {
   const text = rewindText(locale);
   const clock = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" });
@@ -25,6 +27,9 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
   const [shown, setShown] = useState<WorkbenchCheckpointPreview | null>(null);
   const [confirmation, setConfirmation] = useState<{ id: string; revision: string; mode: "code" | "both" } | null>(null);
   const [pending, setPending] = useState(false);
+  const [summaryCapability, setSummaryCapability] = useState<{ sessionId: string; available: boolean } | null>(null);
+  const [summaryRunning, setSummaryRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tick, setTick] = useState(0);
@@ -33,6 +38,19 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
     ? chronologicalCheckpoints(listed.items, listed.sessionId) : [], [listed, sessionId]);
   const preview = shown?.checkpoint.sessionId === sessionId && shown?.checkpoint.id === selectedId ? shown : null;
   const checkpoint = preview?.checkpoint ?? checkpoints.find((item) => item.id === selectedId);
+  const summaryEnabled = Boolean(summaryCapability?.sessionId === sessionId && summaryCapability?.available &&
+    window.beichen.summarizeWorkbenchCheckpoint && window.beichen.cancelWorkbenchCheckpointSummary &&
+    canSummarizeCheckpoint(tree, checkpoint));
+
+  useEffect(() => {
+    const read = window.beichen.getWorkbenchCapabilities;
+    if (!active || !sessionId || !read) return;
+    let current = true;
+    void read().then((capability) => {
+      if (current) setSummaryCapability({ sessionId, available: capability.checkpointSummary === true });
+    }, () => { if (current) setSummaryCapability({ sessionId, available: false }); });
+    return () => { current = false; };
+  }, [active, revision, sessionId]);
 
   useEffect(() => {
     const list = window.beichen.listWorkbenchCheckpoints;
@@ -81,8 +99,49 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
     }
   };
 
+  const summarize = async () => {
+    const action = window.beichen.summarizeWorkbenchCheckpoint;
+    if (!action || !checkpoint || !summaryEnabled || busy || pending || summaryRunning) return;
+    setSummaryRunning(true);
+    setCancelling(false);
+    onRestoring(true);
+    setNotice("");
+    setError("");
+    try {
+      const result = await action(checkpoint.id);
+      if (result.cancelled) {
+        setNotice(text.summaryCancelled);
+        return;
+      }
+      const session = savedSummarySession(result, checkpoint.id);
+      if (!session) throw new Error(text.summaryIncomplete);
+      await onSummarized(session);
+      setNotice(text.summarySaved);
+    } catch (error) {
+      setError(explanation(error));
+    } finally {
+      setSummaryRunning(false);
+      setCancelling(false);
+      onRestoring(false);
+      setTick((value) => value + 1);
+    }
+  };
+  const cancelSummary = async () => {
+    if (!summaryRunning || cancelling || !window.beichen.cancelWorkbenchCheckpointSummary) return;
+    setCancelling(true);
+    try {
+      if (!await window.beichen.cancelWorkbenchCheckpointSummary()) {
+        setNotice(text.cancellationUnavailable);
+        setCancelling(false);
+      }
+    } catch (error) {
+      setError(explanation(error));
+      setCancelling(false);
+    }
+  };
+
   return (
-    <section className="wb-review-panel wb-rewind" aria-label={text.title}>
+    <section className="wb-review-panel wb-rewind" aria-label={text.title} aria-busy={pending || summaryRunning}>
       <div className="wb-review-toolbar">
         <History size={15} /><strong>{text.title}</strong>
         <WorkbenchIconButton label={text.refresh} onClick={() => {
@@ -96,7 +155,7 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
         {checkpoints.map((checkpoint) => (
           <li key={checkpoint.id}>
             <button type="button" aria-current={checkpoint.id === selectedId ? "true" : undefined}
-              disabled={pending} onClick={() => {
+              disabled={pending || summaryRunning} onClick={() => {
                 setError("");
                 setNotice("");
                 setSelection({ id: checkpoint.id, sessionId: checkpoint.sessionId });
@@ -111,6 +170,10 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
       {!checkpoints.length && !error ? <p className="wb-empty">{sessionId && listed?.sessionId !== sessionId ? text.loading : text.noCheckpoints}</p> : null}
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
+      {summaryRunning ? <div className="wb-review-actions">
+        <span role="status">{cancelling ? text.cancelling : text.summarizing}</span>
+        <button type="button" disabled={cancelling} onClick={() => void cancelSummary()}>{text.cancelSummary}</button>
+      </div> : null}
       {preview ? (
         <>
           <div className="wb-checkpoint-summary">
@@ -140,7 +203,10 @@ export function WorkbenchRewind({ sessionId, locale, active, busy, revision, onR
             <button type="button" disabled={busy || pending} key={mode} onClick={() =>
               setConfirmation({ id: preview.checkpoint.id, revision: preview.revision, mode })}>{text[mode]}</button>
           )) : null}
+          {summaryEnabled ? <button type="button" disabled={busy || pending || summaryRunning}
+            onClick={() => void summarize()}>{text.summarize}</button> : null}
         </div>
+        {summaryEnabled && !summaryRunning ? <p className="wb-empty">{text.summaryHelp}</p> : null}
       </> : null}
       {confirmation ? <WorkbenchDialog label={text.confirm} close={() => { if (!pending) setConfirmation(null); }}>
         <div className="wb-session-editor">

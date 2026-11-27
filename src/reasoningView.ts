@@ -42,8 +42,9 @@ export function reasoningDispositionForMessage(
   return null;
 }
 
-export function buildConversationEntries(messages: AgentMessage[], silent: boolean, activeRun = false): ConversationEntry[] {
-  const conversation = messages.filter((message) => message.role === "user" || message.role === "assistant");
+export function buildConversationEntries(messages: AgentMessage[], silent: boolean, activeRun = false, includeBranchSummaries = false): ConversationEntry[] {
+  const conversation = messages.filter((message) => message.role === "user" || message.role === "assistant" ||
+    (includeBranchSummaries && message.role === "branchSummary" && typeof message.summary === "string" && message.summary.trim()));
   const latestUserIndex = activeRun
     ? conversation.reduce((last, message, index) => message.role === "user" ? index : last, -1)
     : conversation.length;
@@ -69,7 +70,7 @@ export function buildConversationEntries(messages: AgentMessage[], silent: boole
 
   for (let index = 0; index < conversation.length; index += 1) {
     const message = conversation[index];
-    if (message.role === "user") {
+    if (message.role !== "assistant") {
       flushAssistantTurn();
       entries.push({ message, thinkingOnly: false, contextSettled: contextSettledAt(index) });
     } else {

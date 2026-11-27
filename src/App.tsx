@@ -3165,8 +3165,8 @@ export default function App() {
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(
-    () => buildConversationEntries(messages, silentProfileActive, isStreaming),
-    [isStreaming, messages, silentProfileActive],
+    () => buildConversationEntries(messages, silentProfileActive, isStreaming, workbench),
+    [isStreaming, messages, silentProfileActive, workbench],
   );
   const treeInView = sessionStats?.sessionId === workbenchTree?.sessionId ? workbenchTree : null;
   const messageNodes = useMemo(() => matchWorkbenchSessionNodes(messages, treeInView), [messages, treeInView]);
@@ -3234,6 +3234,16 @@ export default function App() {
     focusComposer();
   };
   const refreshWorkbenchViews = () => setWorkbenchRevision((value) => value + 1);
+  const refreshAfterRewind = async (session?: WorkbenchSession) => {
+    if (session?.cwd && configRef.current) {
+      const next = { ...configRef.current, cwd: session.cwd };
+      configRef.current = next;
+      setConfig(next);
+      autoScrollRef.current = true;
+    }
+    await loadEngineState();
+    setSessions(await window.beichen.listSessions());
+  };
   const jumpToTurn = (id: string) => {
     setMaxPane(null);
     autoScrollRef.current = false;
@@ -3370,18 +3380,10 @@ export default function App() {
     }] : []),
     ...(rewindAvailable ? [{
       tab: "rewind" as const, label: rewind.title,
-      panel: <WorkbenchRewind sessionId={sessionStats?.sessionId} locale={locale}
+      panel: <WorkbenchRewind sessionId={sessionStats?.sessionId} tree={treeInView} locale={locale}
         active={inspectorVisible && inspectorTab === "rewind"} busy={busy} revision={workbenchRevision}
-        onRestoring={setRewinding} onRestored={async (result) => {
-          if (result.conversationRestored && result.session?.cwd && configRef.current) {
-            const next = { ...configRef.current, cwd: result.session.cwd };
-            configRef.current = next;
-            setConfig(next);
-            autoScrollRef.current = true;
-          }
-          await loadEngineState();
-          setSessions(await window.beichen.listSessions());
-        }} />,
+        onRestoring={setRewinding} onRestored={(result) => refreshAfterRewind(result.conversationRestored ? result.session : undefined)}
+        onSummarized={refreshAfterRewind} />,
     }] : []),
   ];
 
@@ -3609,6 +3611,12 @@ export default function App() {
               {conversationEntries.map((entry, index) => {
                 const id = messageNodes.get(entry.message);
                 const key = id ?? `${entry.message.timestamp || 0}-${index}-${entry.message.role}`;
+                if (entry.message.role === "branchSummary" && typeof entry.message.summary === "string") {
+                  return <details className="wb-branch-summary" key={key}>
+                    <summary>{rewind.summaryLabel}</summary>
+                    <MarkdownBody>{entry.message.summary}</MarkdownBody>
+                  </details>;
+                }
                 const card = (
                   <MessageCard key={key} message={entry.message} locale={locale} profile={contextProfile}
                     thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} groupTools={workbench} />
