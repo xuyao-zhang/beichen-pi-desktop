@@ -3,6 +3,7 @@ export type ProfileId = "codex" | "benchmark" | "efficiency" | "ultra" | "quantu
 export type VisualTheme = "codex" | "ink" | "cyber" | "wuxia" | "nekomimi" | "cream" | "midnight";
 export type Locale = "zh" | "en";
 export type RouteTier = "full" | "light";
+export type ContextPolicy = "auto" | "on" | "off";
 export type CustomApiProtocol = "openai-completions" | "openai-responses" | "anthropic-messages" | "google-generative-ai";
 export type CustomThinkingFormat = "auto" | "openai" | "openrouter" | "deepseek" | "qwen";
 
@@ -24,6 +25,20 @@ export interface WindowConfig {
   provider?: string;
   modelId?: string;
   thinkingLevel?: string;
+  contextPolicy: ContextPolicy;
+  contextTargetTokens: number;
+}
+
+export interface ContextReport {
+  v: 1;
+  run: number;
+  estimatedBefore: number;
+  estimatedAfter: number;
+  targetTokens: number;
+  contextWindow: number;
+  compactedResults: number;
+  omittedThinkingBlocks: number;
+  overBudget: boolean;
 }
 
 export interface BootstrapData {

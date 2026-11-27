@@ -1,6 +1,7 @@
 import type {
   AuthPromptRequest,
   BootstrapData,
+  ContextReport,
   CustomApiInfo,
   CustomApiInput,
   ModelInfo,
@@ -39,6 +40,7 @@ declare global {
       toggleMaximize(): Promise<boolean>;
       close(): Promise<void>;
       onPiEvent(callback: (payload: Record<string, unknown>) => void): () => void;
+      onContextReport(callback: (payload: ContextReport | null) => void): () => void;
       onBackendStatus(callback: (payload: { state: string; message?: string }) => void): () => void;
       onAuthPrompt(callback: (payload: AuthPromptRequest) => void): () => void;
       onAuthEvent(callback: (payload: Record<string, unknown>) => void): () => void;

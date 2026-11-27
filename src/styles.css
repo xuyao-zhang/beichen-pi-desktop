@@ -2635,6 +2635,37 @@ select:focus {
   border-radius: 8px;
 }
 
+.context-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 44%);
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+}
+
+.context-setting label {
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.context-setting select {
+  height: 32px;
+  font-size: 11px;
+}
+
+.context-setting small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 660px) {
+  .context-setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .apply-model-button {
   width: 100%;
   margin-top: 10px;
@@ -5158,6 +5189,72 @@ select:focus {
 
 .token-dock .context-capacity-bar {
   margin: 8px 4px 0;
+}
+
+.token-dock .context-report {
+  margin-top: 10px;
+}
+
+.context-report .token-section-heading {
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.context-report .token-section-heading > span,
+.context-report-metrics dt,
+.context-report-counts {
+  color: var(--muted);
+  font: inherit;
+  font-size: 9px;
+}
+
+.context-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+  margin: 0;
+}
+
+.context-report-metrics dd {
+  margin: 3px 0 0;
+  font: 12px "Bahnschrift", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-report-metrics .over-target dd {
+  color: #d8926b;
+}
+
+.context-report progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 10px 0 8px;
+  appearance: none;
+}
+
+.context-report progress::-webkit-progress-bar {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+.context-report progress::-webkit-progress-value {
+  background: var(--purple);
+  border-radius: 4px;
+}
+
+.context-report progress.over-target::-webkit-progress-value {
+  background: #d8926b;
+}
+
+.context-report-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+:is(.theme-ink, .theme-nekomimi, .theme-cream) .context-report-metrics .over-target dd {
+  color: #954c26;
 }
 
 .token-dock .latest-usage-grid {

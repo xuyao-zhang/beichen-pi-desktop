@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { PROFILES, buildSystemPrompt, getProfile } = require("./prompts.cjs");
+const { PiStderrReader, allowsContextReports, normalizeContextPolicy, normalizeContextTarget } = require("./context-report.cjs");
 const {
   CUSTOM_PROVIDER_PREFIX,
   envNameForProvider,
@@ -41,6 +42,8 @@ let modelRuntimePromise;
 let appShutdownStarted = false;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
+const CONTEXT_SCOPE_COMMANDS = new Set(["new_session", "switch_session", "set_model", "cycle_model", "fork", "clone"]);
+const DIAGNOSTIC_TAIL_LINES = 24;
 
 function openExternalSafely(rawUrl, sender) {
   const url = safeExternalUrl(rawUrl);
@@ -248,6 +251,7 @@ class PiBackend {
     this.sequence = 0;
     this.readySignalSent = false;
     this.stopPromise = null;
+    this.contextEnabled = allowsContextReports(config);
   }
 
   emit(channel, payload) {
@@ -273,7 +277,9 @@ class PiBackend {
     } else if (this.config.surface === "chatgpt") {
       args.push("--no-tools");
     } else {
-      args.push("--tools", "read,powershell,edit,write,grep,find,ls");
+      const tools = ["read", "powershell", "edit", "write", "grep", "find", "ls"];
+      if (this.contextEnabled) tools.push("beichen_recall_tool_result");
+      args.push("--tools", tools.join(","));
       args.push("--extension", resolveContextExtension());
     }
 
@@ -289,12 +295,19 @@ class PiBackend {
     this.readySignalSent = false;
     this.stdoutBuffer = "";
     this.stderrTail = [];
+    this.stderrReader = new PiStderrReader();
+    this.contextRun = 0;
+    this.contextTransitions = 0;
+    this.rawContextTransitions = [];
+    this.clearContextReport();
     applyCustomApiEnvironment();
     const cliPath = resolvePiCli();
     const profile = getProfile(this.config.profile);
     const env = {
       ...process.env,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
+      BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
+      BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
       FORCE_COLOR: "0",
     };
     if (!app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
@@ -324,13 +337,7 @@ class PiBackend {
       if (this.child === child) this.consumeStdout(chunk);
     });
     child.stderr.on("data", (chunk) => {
-      if (this.child !== child) return;
-      const lines = String(chunk)
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
-      this.stderrTail.push(...lines);
-      this.stderrTail = this.stderrTail.slice(-24);
+      if (this.child === child) this.consumeStderr(chunk);
     });
 
     let finalized = false;
@@ -338,6 +345,7 @@ class PiBackend {
       if (finalized || this.child !== child) return;
       finalized = true;
       this.child = null;
+      this.clearContextReport();
       this.emit("backend:status", { state: "error", message: error.message });
       this.rejectPending(error);
       if (child.exitCode === null && child.signalCode === null) {
@@ -357,13 +365,50 @@ class PiBackend {
     child.once("exit", (code, signal) => {
       if (finalized) return;
       finalized = true;
-      const active = this.child === child;
+      if (this.child !== child) return;
+      this.stderrReader.finish((line) => this.rememberDiagnostic(line));
       const details = this.stderrTail.at(-1) || `Pi 已退出（${code ?? signal ?? "unknown"}）`;
-      if (!active) return;
       this.child = null;
+      this.clearContextReport();
       this.emit("backend:status", { state: "stopped", message: details });
       this.rejectPending(new Error(details));
     });
+  }
+
+  rememberDiagnostic(line) {
+    this.stderrTail.push(line);
+    if (this.stderrTail.length > DIAGNOSTIC_TAIL_LINES) this.stderrTail.shift();
+  }
+
+  clearContextReport() {
+    this.eligibleContextRun = 0;
+    this.nextContextReport = null;
+    if (this.contextEnabled) this.emit("context:report", null);
+  }
+
+  consumeStderr(chunk) {
+    let currentReport;
+    this.stderrReader.consume(
+      chunk,
+      (report) => {
+        if (!this.contextEnabled || this.contextTransitions || this.rawContextTransitions.length) return;
+        if (report.run === this.eligibleContextRun) currentReport = report;
+        // Stderr and stdout are independent pipes. Retain one report that
+        // arrives before its corresponding agent_start on stdout.
+        else if (report.run === this.contextRun + 1) this.nextContextReport = report;
+      },
+      (line) => this.rememberDiagnostic(line),
+    );
+    if (currentReport) this.emit("context:report", currentReport);
+  }
+
+  startContextRun() {
+    this.contextRun += 1;
+    const report = this.nextContextReport;
+    this.nextContextReport = null;
+    if (this.contextTransitions || this.rawContextTransitions.length) return;
+    this.eligibleContextRun = this.contextRun;
+    this.emit("context:report", report?.run === this.contextRun ? report : null);
   }
 
   consumeStdout(chunk) {
@@ -378,7 +423,7 @@ class PiBackend {
       try {
         message = JSON.parse(raw);
       } catch {
-        this.stderrTail.push(`无法解析 Pi 输出：${raw.slice(0, 180)}`);
+        this.rememberDiagnostic(`无法解析 Pi 输出：${raw.slice(0, 180)}`);
         continue;
       }
 
@@ -395,7 +440,14 @@ class PiBackend {
         else pending.reject(new Error(message.error || `${message.command || "command"} failed`));
         continue;
       }
+      if (message.type === "response" && this.rawContextTransitions.length) {
+        const transitionIndex = this.rawContextTransitions.findIndex(
+          (transition) => transition.type === message.command && transition.id === message.id,
+        );
+        if (transitionIndex >= 0) this.rawContextTransitions.splice(transitionIndex, 1);
+      }
 
+      if (message.type === "agent_start" && this.contextEnabled) this.startContextRun();
       this.emit("pi:event", message);
     }
   }
@@ -408,7 +460,12 @@ class PiBackend {
     const effectiveTimeout =
       timeoutMs || (payload.type === "compact" || payload.type === "export_html" ? 10 * 60_000 : 120_000);
 
-    return new Promise((resolve, reject) => {
+    const changesContextScope = this.contextEnabled && CONTEXT_SCOPE_COMMANDS.has(payload.type);
+    if (changesContextScope) {
+      this.contextTransitions += 1;
+      this.clearContextReport();
+    }
+    const response = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`${payload.type} 超时`));
@@ -428,19 +485,36 @@ class PiBackend {
         reject(error);
       }
     });
+    if (!changesContextScope) return response;
+    return response.finally(() => {
+      if (this.child === child) this.contextTransitions -= 1;
+    });
   }
 
   raw(payload) {
     this.start();
     const child = this.child;
+    let transition;
+    if (this.contextEnabled && CONTEXT_SCOPE_COMMANDS.has(payload?.type)) {
+      transition = { type: payload.type, id: payload.id };
+      this.rawContextTransitions.push(transition);
+      this.clearContextReport();
+    }
     return new Promise((resolve, reject) => {
-      try {
-        child.stdin.write(`${JSON.stringify(payload)}\n`, (error) => {
-          if (error) reject(error);
-          else resolve();
-        });
-      } catch (error) {
+      const onWritten = (error) => {
+        if (!error) {
+          resolve();
+          return;
+        }
+        if (transition && this.child === child) {
+          this.rawContextTransitions = this.rawContextTransitions.filter((pending) => pending !== transition);
+        }
         reject(error);
+      };
+      try {
+        child.stdin.write(`${JSON.stringify(payload)}\n`, onWritten);
+      } catch (error) {
+        onWritten(error);
       }
     });
   }
@@ -458,6 +532,7 @@ class PiBackend {
     if (!this.child) return;
     const child = this.child;
     this.child = null;
+    this.clearContextReport();
     this.rejectPending(new Error("Pi 引擎正在重启"));
 
     const stopPromise = new Promise((resolve) => {
@@ -533,6 +608,8 @@ function createInitialConfig(overrides = {}) {
     provider: overrides.provider || stored.provider || piDefaults.provider,
     modelId: overrides.modelId || stored.modelId || piDefaults.modelId,
     thinkingLevel: overrides.thinkingLevel || stored.thinkingLevel || getProfile(profile).recommendedThinking,
+    contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
+    contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     sessionPath: overrides.sessionPath,
   };
 }
@@ -1347,21 +1424,34 @@ function ensureBackend(record) {
 }
 
 async function performBackendRestart(record, patch) {
+  const contextPatch = {
+    ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
+    ...(Object.hasOwn(patch, "contextTargetTokens") ? { contextTargetTokens: normalizeContextTarget(patch.contextTargetTokens) } : {}),
+  };
+  const contextKeys = Object.keys(contextPatch);
+  const contextOnly = contextKeys.length > 0 && contextKeys.length === Object.keys(patch).length;
   patch = {
     ...patch,
+    ...contextPatch,
     ...(patch.profile ? { profile: visibleProfileId(patch.profile) } : {}),
   };
   let sessionPath = record.config.sessionPath;
   let thinkingLevel = patch.thinkingLevel || record.config.thinkingLevel;
+  let model;
   const cwdChanged = Boolean(patch.cwd) && !pathsEqual(patch.cwd, record.config.cwd);
   if (record.backend) {
+    let state;
     try {
-      const state = await record.backend.command({ type: "get_state" }, 15_000);
-      if (!cwdChanged) sessionPath = state?.sessionFile || sessionPath;
-      thinkingLevel = patch.thinkingLevel || state?.thinkingLevel || thinkingLevel;
+      state = await record.backend.command({ type: "get_state" }, 15_000);
     } catch {
       // Resume the previously known session when state retrieval is unavailable.
     }
+    if (contextKeys.length && (state?.isStreaming || state?.isCompacting)) {
+      throw new Error("正在运行或压缩上下文，暂时无法更改上下文设置");
+    }
+    if (!cwdChanged) sessionPath = state?.sessionFile || sessionPath;
+    thinkingLevel = patch.thinkingLevel || state?.thinkingLevel || thinkingLevel;
+    if (contextOnly) model = state?.model;
   }
 
   if (record.backend) await record.backend.stop();
@@ -1369,6 +1459,7 @@ async function performBackendRestart(record, patch) {
   if (appShutdownStarted) throw new Error("应用正在退出");
   const nextConfig = {
     ...record.config,
+    ...(model?.provider && model?.id ? { provider: model.provider, modelId: model.id } : {}),
     ...patch,
     thinkingLevel,
     sessionPath: cwdChanged
@@ -1377,21 +1468,28 @@ async function performBackendRestart(record, patch) {
   };
   const nextBackend = new PiBackend(record.window, nextConfig);
   nextBackend.start();
+  try {
+    writeAppSettings((current) => ({
+      ...current,
+      defaults: {
+        ...(current.defaults || {}),
+        ...(contextOnly ? {} : {
+          cwd: nextConfig.cwd,
+          surface: nextConfig.surface,
+          profile: nextConfig.profile,
+          provider: nextConfig.provider,
+          modelId: nextConfig.modelId,
+          thinkingLevel: nextConfig.thinkingLevel,
+        }),
+        ...contextPatch,
+      },
+    }));
+  } catch (error) {
+    await nextBackend.stop();
+    throw error;
+  }
   record.config = nextConfig;
   record.backend = nextBackend;
-
-  writeAppSettings((current) => ({
-    ...current,
-    defaults: {
-      ...(current.defaults || {}),
-      cwd: record.config.cwd,
-      surface: record.config.surface,
-      profile: record.config.profile,
-      provider: record.config.provider,
-      modelId: record.config.modelId,
-      thinkingLevel: record.config.thinkingLevel,
-    },
-  }));
 
   return { ...record.config, sessionPath: undefined };
 }
@@ -1751,7 +1849,12 @@ ipcMain.handle("app:bootstrap", async (event) => {
 
 ipcMain.handle("pi:command", async (event, payload) => {
   const record = recordForEvent(event);
-  return ensureBackend(record).command(payload);
+  const backend = ensureBackend(record);
+  const data = await backend.command(payload);
+  if (payload.type === "new_session" && !data?.cancelled && record.backend === backend) {
+    record.config.sessionPath = undefined;
+  }
+  return data;
 });
 
 ipcMain.handle("pi:raw", async (event, payload) => {

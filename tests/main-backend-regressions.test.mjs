@@ -237,6 +237,29 @@ function backendOwner(events) {
   };
 }
 
+function contextReport(run, overrides = {}) {
+  return {
+    v: 1,
+    run,
+    estimatedBefore: 24000,
+    estimatedAfter: 12000,
+    targetTokens: 16384,
+    contextWindow: 32768,
+    compactedResults: 3,
+    omittedThinkingBlocks: 0,
+    overBudget: false,
+    ...overrides,
+  };
+}
+
+function contextFrame(report) {
+  return `BEICHEN_CONTEXT_REPORT ${JSON.stringify(report)}\n`;
+}
+
+function reportsFrom(events) {
+  return events.filter((event) => event.channel === "context:report").map((event) => event.payload);
+}
+
 test("one PiBackend instance emits ready again after an unexpected exit", (t) => {
   const first = fakeChild();
   const second = fakeChild();
@@ -362,6 +385,202 @@ test("the first-run cwd defaults to Electron's Documents directory", (t) => {
 
   const config = harness.createInitialConfig();
   assert.equal(config.cwd, harness.documents);
+});
+
+test("context controls default to Auto for legacy settings and normalize invalid values", (t) => {
+  const harness = loadMain();
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const file = path.join(harness.root, "UserData", "beichen-settings.json");
+  fs.writeFileSync(file, JSON.stringify({ defaults: { profile: "ghost", thinkingLevel: "high" } }));
+
+  const migrated = harness.createInitialConfig();
+  assert.equal(migrated.profile, "ghost");
+  assert.equal(migrated.thinkingLevel, "high");
+  assert.equal(migrated.contextPolicy, "auto");
+  assert.equal(migrated.contextTargetTokens, 0);
+
+  fs.writeFileSync(file, JSON.stringify({ defaults: { contextPolicy: "on", contextTargetTokens: 8192 } }));
+  const overridden = harness.createInitialConfig({ contextPolicy: "off", contextTargetTokens: 0 });
+  assert.equal(overridden.contextPolicy, "off");
+  assert.equal(overridden.contextTargetTokens, 0);
+  const invalid = harness.createInitialConfig({ contextPolicy: "invalid", contextTargetTokens: "8192" });
+  assert.equal(invalid.contextPolicy, "auto");
+  assert.equal(invalid.contextTargetTokens, 0);
+});
+
+test("only full Codex enables structural context and its recall tool", (t) => {
+  const cases = [
+    { config: {}, policy: "auto", target: "0", enabled: true },
+    { config: { contextPolicy: "on", contextTargetTokens: 4096 }, policy: "on", target: "4096", enabled: true },
+    { config: { contextPolicy: "off", contextTargetTokens: 4096 }, policy: "off", target: "4096", enabled: false },
+    { config: { surface: "chatgpt", contextPolicy: "on" }, policy: "off", target: "0", enabled: false },
+    { config: { routeTier: "light", contextPolicy: "on" }, policy: "off", target: "0", enabled: false },
+  ];
+  const harness = loadMain({ children: cases.map(() => fakeChild()) });
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  for (const [index, scenario] of cases.entries()) {
+    const events = [];
+    const config = { ...backendConfig(harness.documents), profile: "ghost", ...scenario.config };
+    const backend = new harness.PiBackend(backendOwner(events), config);
+    backend.start();
+    const { args: [, args, { env }], child } = harness.spawned[index];
+    const tools = args.includes("--tools") ? args[args.indexOf("--tools") + 1].split(",") : [];
+    assert.equal(env.BEICHEN_CONTEXT_POLICY, scenario.policy);
+    assert.equal(env.BEICHEN_CONTEXT_TARGET_TOKENS, scenario.target);
+    assert.equal(env.BEICHEN_CONTEXT_MODE, "ghost");
+    assert.equal(args[args.indexOf("--thinking") + 1], "medium");
+    assert.equal(tools.includes("beichen_recall_tool_result"), scenario.enabled);
+    assert.equal(args.includes("--extension"), config.surface === "codex" && config.routeTier === "full");
+    child.stdout.emit("data", '{"type":"agent_start"}\n');
+    child.stderr.emit("data", contextFrame(contextReport(1)));
+    assert.equal(reportsFrom(events).some(Boolean), scenario.enabled);
+    assert.deepEqual([...backend.stderrTail], []);
+  }
+});
+
+test("context preference changes preserve the effective model, session and other windows", async (t) => {
+  const sessionPath = path.join(os.tmpdir(), "active-context-session.jsonl");
+  const first = rpcChild({ sessionFile: sessionPath, model: { provider: "active-provider", id: "active-model" }, thinkingLevel: "max" });
+  const harness = loadMain({ children: [first, rpcChild(), rpcChild(), rpcChild()] });
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const file = path.join(harness.root, "UserData", "beichen-settings.json");
+  fs.writeFileSync(file, JSON.stringify({ defaults: { provider: "saved-provider", modelId: "saved-model", thinkingLevel: "medium" } }));
+
+  const firstWindow = { window: backendOwner([]), config: harness.createInitialConfig() };
+  const secondWindow = { window: backendOwner([]), config: harness.createInitialConfig() };
+  firstWindow.backend = new harness.PiBackend(firstWindow.window, firstWindow.config);
+  firstWindow.backend.start();
+
+  const enabled = await harness.restartBackend(firstWindow, { contextPolicy: "on" });
+  assert.equal(enabled.contextPolicy, "on");
+  assert.equal(enabled.provider, "active-provider");
+  assert.equal(enabled.modelId, "active-model");
+  assert.equal(enabled.thinkingLevel, "max");
+  const restartedArgs = harness.spawned[1].args[1];
+  assert.equal(restartedArgs[restartedArgs.indexOf("--session") + 1], sessionPath);
+
+  const tuned = await harness.restartBackend(secondWindow, { contextTargetTokens: 4096 });
+  assert.equal(tuned.contextPolicy, "auto");
+  assert.equal(tuned.contextTargetTokens, 4096);
+  assert.equal(firstWindow.config.contextTargetTokens, 0);
+
+  const saved = harness.createInitialConfig();
+  assert.equal(saved.contextPolicy, "on");
+  assert.equal(saved.contextTargetTokens, 4096);
+  assert.equal(saved.provider, "saved-provider");
+  assert.equal(saved.modelId, "saved-model");
+  assert.equal(saved.thinkingLevel, "medium");
+
+  await harness.restartBackend(secondWindow, { profile: "ghost" });
+  assert.equal(harness.createInitialConfig().contextPolicy, "on");
+  await Promise.all([firstWindow.backend.stop(), secondWindow.backend.stop()]);
+});
+
+test("context preference changes leave a running or compacting backend alone", async (t) => {
+  for (const activeProperty of ["isStreaming", "isCompacting"]) {
+    const first = rpcChild({ [activeProperty]: true });
+    const harness = loadMain({ children: [first] });
+    t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+    const record = { window: backendOwner([]), config: harness.createInitialConfig() };
+    record.backend = new harness.PiBackend(record.window, record.config);
+    record.backend.start();
+    await assert.rejects(harness.restartBackend(record, { contextPolicy: "off" }), /暂时无法更改上下文设置/);
+    assert.equal(first.stdin.ended, false);
+    assert.equal(record.config.contextPolicy, "auto");
+    assert.equal(harness.spawned.length, 1);
+    await record.backend.stop();
+  }
+});
+
+test("context telemetry frames survive fragmented reads and keep payloads out of the error tail", (t) => {
+  const child = fakeChild();
+  const harness = loadMain({ children: [child] });
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const events = [];
+  const backend = new harness.PiBackend(backendOwner(events), backendConfig(harness.documents));
+  backend.start();
+
+  const first = contextReport(1);
+  const frame = contextFrame(first);
+  child.stderr.emit("data", `warning\r\n${frame.slice(0, 12)}`);
+  child.stderr.emit("data", frame.slice(12, -1));
+  assert.deepEqual(reportsFrom(events), [null]);
+  child.stderr.emit("data", "\r\n");
+  child.stdout.emit("data", '{"type":"agent_start"}\n');
+  assert.deepEqual(reportsFrom(events), [null, first]);
+
+  const latest = contextReport(1, { estimatedAfter: 17000, overBudget: true });
+  child.stderr.emit("data", [
+    contextFrame(contextReport(1, { untrustedText: "secret inside a rejected frame" })),
+    contextFrame(contextReport(1, { estimatedAfter: -2 })),
+    contextFrame(contextReport(1, { estimatedAfter: 17000, overBudget: false })),
+    contextFrame(contextReport(1, { estimatedBefore: 5_000_000_000 })),
+    "BEICHEN_CONTEXT_REPORT invalid\n",
+    " BEICHEN_CONTEXT_REPORT ignored\n",
+    `BEICHEN_CONTEXT_REPORT ${"x".repeat(4096)}`,
+  ].join(""));
+  child.stderr.emit("data", `\n${contextFrame(latest)}actual error text`);
+  assert.deepEqual(reportsFrom(events), [null, first, latest]);
+  assert.deepEqual([...backend.stderrTail], ["warning"]);
+  child.exitCode = 1;
+  child.emit("exit", 1, null);
+  assert.equal(events.at(-1).payload.message, "actual error text");
+  assert.equal(reportsFrom(events).at(-1), null);
+});
+
+test("reports stay within the current run, session, model and child window", async (t) => {
+  const first = rpcChild({ cancelled: false, model: { provider: "new-provider", id: "new-model" } });
+  const other = fakeChild();
+  const replacement = fakeChild();
+  const harness = loadMain({ children: [first, other, replacement] });
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const events = [];
+  const otherEvents = [];
+  const config = backendConfig(harness.documents);
+  const backend = new harness.PiBackend(backendOwner(events), config);
+  const otherBackend = new harness.PiBackend(backendOwner(otherEvents), config);
+  const sender = { sender: { id: 92 } };
+  harness.windows.set(sender.sender.id, { backend, config });
+  backend.start();
+  otherBackend.start();
+
+  first.stdout.emit("data", '{"type":"agent_start"}\n');
+  first.stderr.emit("data", contextFrame(contextReport(1)));
+  assert.deepEqual(reportsFrom(otherEvents), [null]);
+  assert.deepEqual(reportsFrom(events).at(-1), contextReport(1));
+
+  const switching = harness.handlers.get("sessions:switch")(sender, "new-session.jsonl");
+  first.stderr.emit("data", contextFrame(contextReport(1)));
+  await switching;
+  assert.equal(reportsFrom(events).at(-1), null);
+
+  first.stderr.emit("data", contextFrame(contextReport(2)));
+  first.stdout.emit("data", '{"type":"agent_start"}\n');
+  first.stderr.emit("data", contextFrame(contextReport(1)));
+  assert.deepEqual(reportsFrom(events).at(-1), contextReport(2));
+
+  await harness.handlers.get("backend:set-model")(sender, "new-provider", "new-model");
+  first.stderr.emit("data", contextFrame(contextReport(2)));
+  assert.equal(reportsFrom(events).at(-1), null);
+
+  const raw = harness.handlers.get("pi:raw");
+  const rawSwitch = raw(sender, { type: "new_session", id: "raw-session" });
+  first.stdout.emit("data", '{"type":"agent_start"}\n');
+  first.stderr.emit("data", contextFrame(contextReport(3)));
+  await rawSwitch;
+  assert.equal(reportsFrom(events).at(-1), null);
+
+  first.stdout.emit("data", '{"type":"agent_start"}\n');
+  const oldFrame = contextFrame(contextReport(4));
+  first.stderr.emit("data", oldFrame.slice(0, -1));
+  first.exitCode = 1;
+  first.emit("exit", 1, null);
+  backend.start();
+  first.stderr.emit("data", `\n${oldFrame}`);
+  replacement.stdout.emit("data", '{"type":"agent_start"}\n');
+  replacement.stderr.emit("data", contextFrame(contextReport(1, { compactedResults: 1 })));
+  assert.deepEqual(reportsFrom(events).at(-1), contextReport(1, { compactedResults: 1 }));
+  assert.deepEqual(reportsFrom(otherEvents), [null]);
 });
 
 test("sessions:switch rejects non-string paths before invoking the backend", async (t) => {

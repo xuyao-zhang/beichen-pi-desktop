@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("beichen", {
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   close: () => ipcRenderer.invoke("window:close"),
   onPiEvent: (callback) => subscribe("pi:event", callback),
+  onContextReport: (callback) => subscribe("context:report", callback),
   onBackendStatus: (callback) => subscribe("backend:status", callback),
   onAuthPrompt: (callback) => subscribe("auth:prompt", callback),
   onAuthEvent: (callback) => subscribe("auth:event", callback),

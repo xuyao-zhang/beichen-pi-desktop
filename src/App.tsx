@@ -32,6 +32,7 @@ import {
   Ghost,
   Image as ImageIcon,
   KeyRound,
+  Layers,
   LogOut,
   Maximize2,
   MessageSquare,
@@ -70,6 +71,8 @@ import type {
   AuthPromptRequest,
   BootstrapData,
   ContentBlock,
+  ContextPolicy,
+  ContextReport,
   CustomApiInfo,
   CustomApiInput,
   ExtensionDialog,
@@ -90,6 +93,8 @@ import type {
 
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const MAX_ATTACHMENTS = 4;
+const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
+const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
 
 const PROFILE_ICONS: Record<ProfileId, typeof BrainCircuit> = {
   codex: BrainCircuit,
@@ -137,6 +142,26 @@ const UI = {
     contextReady: "上下文就绪",
     compacting: "正在压缩上下文",
     context: "上下文",
+    contextOptimization: "上下文优化",
+    contextSettingsDesc: "完整 Codex 路由会整理已完成回合中的大型工具结果。仍超出目标时，也会整理当前回合中较早的工具结果。设置会保存为下次启动的默认值。",
+    contextPolicy: "结构化整理",
+    contextPolicyAuto: "自动 · 本地端点",
+    contextPolicyOn: "开启 · 所选端点",
+    contextPolicyOff: "关闭",
+    contextPolicyAutoHelp: "仅对环回或私有网络端点启用。",
+    contextPolicyOnHelp: "当前窗口的所选模型会启用此功能，包括远程端点。切换模型时保留设置。",
+    contextPolicyOffHelp: "继续使用现有性能模式和 Pi 原生上下文处理。",
+    contextTarget: "提示词 Token 目标",
+    contextTargetAuto: "自动 · 按模型容量",
+    contextTargetHelp: "较低的目标会更早触发整理，较高的目标允许保留更多工具结果细节。实际目标受模型容量限制。",
+    contextEngineEstimate: "引擎上下文估算",
+    contextLastRequest: "最近一次模型请求",
+    contextBefore: "整理前",
+    contextAfter: "整理后",
+    contextTargetRemaining: "距目标还可用",
+    contextTargetExceeded: "超出目标",
+    contextCompactedResults: "已整理工具结果",
+    contextOmittedThinking: "已省略思考块",
     tokenRate: "token 速率",
     justNow: "刚刚",
     minutesAgo: "分钟前",
@@ -237,7 +262,7 @@ const UI = {
     contextLimit: "上下文上限",
     contextRemaining: "上下文剩余",
     sessionTokens: "会话累计 Token",
-    latestResponse: "最近一次模型回复",
+    latestResponse: "最近回复 · 服务商用量",
     currentRun: "当前运行",
     inputTokens: "输入",
     outputTokens: "输出",
@@ -308,6 +333,26 @@ const UI = {
     contextReady: "Context ready",
     compacting: "Compacting context",
     context: "Context",
+    contextOptimization: "Context optimization",
+    contextSettingsDesc: "The full Codex route compacts large tool results from completed turns. If the prompt is still over target, it can also compact earlier results from the current turn. Changes become the defaults for the next launch.",
+    contextPolicy: "Structural optimization",
+    contextPolicyAuto: "Auto · Local endpoints",
+    contextPolicyOn: "On · Selected endpoint",
+    contextPolicyOff: "Off",
+    contextPolicyAutoHelp: "Applies to loopback and private network endpoints.",
+    contextPolicyOnHelp: "Applies to the selected model in this window, including remote endpoints. The setting stays active when you switch models.",
+    contextPolicyOffHelp: "Uses the existing performance profile and Pi’s native context handling.",
+    contextTarget: "Prompt token target",
+    contextTargetAuto: "Auto · Fit model capacity",
+    contextTargetHelp: "A lower target triggers optimization sooner. A higher target retains more detail in tool results. The model’s context capacity bounds the target.",
+    contextEngineEstimate: "Engine context estimate",
+    contextLastRequest: "Latest model request",
+    contextBefore: "Before",
+    contextAfter: "After",
+    contextTargetRemaining: "Headroom to target",
+    contextTargetExceeded: "Over target",
+    contextCompactedResults: "Tool results compacted",
+    contextOmittedThinking: "Reasoning blocks omitted",
     tokenRate: "Token rate",
     justNow: "Just now",
     minutesAgo: "m ago",
@@ -408,7 +453,7 @@ const UI = {
     contextLimit: "Context limit",
     contextRemaining: "Context remaining",
     sessionTokens: "Session token totals",
-    latestResponse: "Latest model response",
+    latestResponse: "Latest response · provider usage",
     currentRun: "Current run",
     inputTokens: "Input",
     outputTokens: "Output",
@@ -1108,8 +1153,39 @@ function RateSparkline({ values }: { values: number[] }) {
   );
 }
 
+function ContextReportCard({ report, t }: { report: ContextReport; t: Translate }) {
+  const remaining = report.targetTokens - report.estimatedAfter;
+  return (
+    <div className="token-panel-section context-report">
+      <div className="token-section-heading">
+        <strong>{t("contextEngineEstimate")}</strong><span>{t("contextLastRequest")}</span>
+      </div>
+      <dl className="context-report-metrics">
+        <div><dt>{t("contextBefore")}</dt><dd>{formatTokenCount(report.estimatedBefore)}</dd></div>
+        <div><dt>{t("contextAfter")}</dt><dd>{formatTokenCount(report.estimatedAfter)}</dd></div>
+        <div><dt>{t("contextTarget")}</dt><dd>{formatTokenCount(report.targetTokens)}</dd></div>
+        <div className={report.overBudget ? "over-target" : undefined}>
+          <dt>{t(report.overBudget ? "contextTargetExceeded" : "contextTargetRemaining")}</dt>
+          <dd>{formatTokenCount(Math.abs(remaining))}</dd>
+        </div>
+      </dl>
+      <progress
+        className={report.overBudget ? "over-target" : undefined}
+        aria-label={t("contextTarget")}
+        max={report.targetTokens}
+        value={Math.min(report.estimatedAfter, report.targetTokens)}
+      />
+      <div className="context-report-counts">
+        <span>{t("contextCompactedResults")} <strong>{formatTokenCount(report.compactedResults)}</strong></span>
+        <span>{t("contextOmittedThinking")} <strong>{formatTokenCount(report.omittedThinkingBlocks)}</strong></span>
+      </div>
+    </div>
+  );
+}
+
 function TokenInspector({
   stats,
+  contextReport,
   latestUsage,
   model,
   locale,
@@ -1126,6 +1202,7 @@ function TokenInspector({
   onToggle,
 }: {
   stats: SessionStats | null;
+  contextReport: ContextReport | null;
   latestUsage?: MessageUsage;
   model?: ModelInfo;
   locale: Locale;
@@ -1142,7 +1219,7 @@ function TokenInspector({
   onToggle: () => void;
 }) {
   const t = (key: UIKey) => UI[locale][key];
-  const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? null;
+  const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? contextReport?.contextWindow ?? null;
   const contextUsed = stats?.contextUsage?.tokens ?? null;
   const contextPercent = stats?.contextUsage?.percent ?? (contextUsed != null && contextWindow ? (contextUsed / contextWindow) * 100 : null);
   const contextRemaining = contextUsed != null && contextWindow != null ? Math.max(0, contextWindow - contextUsed) : null;
@@ -1205,6 +1282,7 @@ function TokenInspector({
                 </div>
               </div>
               <div className="context-capacity-bar"><span style={{ width: `${percent}%` }} /><i style={{ left: `${percent}%` }} /></div>
+              {contextReport ? <ContextReportCard report={contextReport} t={t} /> : null}
             </div>
 
             <div className="token-panel-section session-section">
@@ -1750,6 +1828,55 @@ function CustomApiManager({
   );
 }
 
+const CONTEXT_POLICY_COPY: Record<ContextPolicy, { label: UIKey; help: UIKey }> = {
+  auto: { label: "contextPolicyAuto", help: "contextPolicyAutoHelp" },
+  on: { label: "contextPolicyOn", help: "contextPolicyOnHelp" },
+  off: { label: "contextPolicyOff", help: "contextPolicyOffHelp" },
+};
+
+function ContextSettings({ config, busy, onContextPolicy, onContextTarget, t }: Pick<
+  SettingsPanelProps,
+  "config" | "busy" | "onContextPolicy" | "onContextTarget" | "t"
+>) {
+  const { contextPolicy, contextTargetTokens } = config;
+  const targets = CONTEXT_TARGET_PRESETS.includes(contextTargetTokens)
+    ? CONTEXT_TARGET_PRESETS
+    : [...CONTEXT_TARGET_PRESETS, contextTargetTokens].sort((left, right) => left - right);
+
+  return (
+    <div className="settings-section context-settings">
+      <h3>{t("contextOptimization")}</h3>
+      <p>{t("contextSettingsDesc")}</p>
+      <div className="setting-card context-setting">
+        <label htmlFor="context-policy">{t("contextPolicy")}</label>
+        <select
+          id="context-policy"
+          aria-describedby="context-policy-help"
+          value={contextPolicy}
+          disabled={busy}
+          onChange={(event) => onContextPolicy(event.target.value as ContextPolicy)}
+        >
+          {CONTEXT_POLICIES.map((policy) => <option key={policy} value={policy}>{t(CONTEXT_POLICY_COPY[policy].label)}</option>)}
+        </select>
+        <small id="context-policy-help">{t(CONTEXT_POLICY_COPY[contextPolicy].help)}</small>
+      </div>
+      <div className="setting-card context-setting">
+        <label htmlFor="context-target">{t("contextTarget")}</label>
+        <select
+          id="context-target"
+          aria-describedby="context-target-help"
+          value={contextTargetTokens}
+          disabled={busy}
+          onChange={(event) => onContextTarget(Number(event.target.value))}
+        >
+          {targets.map((target) => <option key={target} value={target}>{target ? formatTokenCount(target) : t("contextTargetAuto")}</option>)}
+        </select>
+        <small id="context-target-help">{t("contextTargetHelp")}</small>
+      </div>
+    </div>
+  );
+}
+
 interface SettingsPanelProps {
   open: boolean;
   onClose: () => void;
@@ -1777,6 +1904,8 @@ interface SettingsPanelProps {
   onSaveCustomApi: (input: CustomApiInput) => Promise<boolean>;
   onDeleteCustomApi: (providerId: string) => Promise<boolean>;
   onProfile: (profile: ProfileId) => void;
+  onContextPolicy: (policy: ContextPolicy) => void;
+  onContextTarget: (tokens: number) => void;
   onInsertCommand: (command: PiCommandInfo) => void;
   onOpenPluginRoot: () => void;
   locale: Locale;
@@ -1797,6 +1926,7 @@ function SettingsPanel(props: SettingsPanelProps) {
     { id: "models", label: props.t("models"), icon: Cpu },
     { id: "plugins", label: props.t("plugins"), icon: Puzzle },
     { id: "performance", label: props.t("performance"), icon: Gauge },
+    { id: "context", label: props.t("context"), icon: Layers },
     { id: "guide", label: props.t("guide"), icon: BookOpen },
   ];
   const themeOptions: Array<{ id: VisualTheme; label: UIKey; description: UIKey }> = [
@@ -2009,6 +2139,8 @@ function SettingsPanel(props: SettingsPanelProps) {
               </div>
             ) : null}
 
+            {props.activeTab === "context" ? <ContextSettings {...props} /> : null}
+
             {props.activeTab === "guide" ? (
               <div className="settings-section guide-section">
                 <h3>{props.t("guideTitle")}</h3>
@@ -2094,6 +2226,7 @@ export default function App() {
   const [contextPercent, setContextPercent] = useState<number | null>(null);
   const [contextTokens, setContextTokens] = useState<number | null>(null);
   const [contextWindow, setContextWindow] = useState<number | null>(null);
+  const [contextReport, setContextReport] = useState<ContextReport | null>(null);
   const [sessionStats, setSessionStats] = useState<SessionStats | null>(null);
   const [tokenRate, setTokenRate] = useState(0);
   const [runTokens, setRunTokens] = useState(0);
@@ -2360,6 +2493,7 @@ export default function App() {
           break;
       }
     });
+    const offContextReport = window.beichen.onContextReport(setContextReport);
     const offStatus = window.beichen.onBackendStatus((status) => {
       setBackendStatus(status);
       if (!isTerminalBackendStatus(status.state)) return;
@@ -2410,6 +2544,7 @@ export default function App() {
 
     return () => {
       offPi();
+      offContextReport();
       offStatus();
       offAuthPrompt();
       offAuthEvent();
@@ -2541,6 +2676,11 @@ export default function App() {
     if (switching || isStreaming || routeRestoring || configRef.current?.surface === surface) return;
     void restartWith(surfaceSwitchRestartPatch(surface));
   }, [isStreaming, restartWith, routeRestoring, switching]);
+
+  const changeContextSettings = (patch: Partial<Pick<WindowConfig, "contextPolicy" | "contextTargetTokens">>) => {
+    if (switching || isStreaming || isCompacting || routeRestoring) return;
+    void restartWith(patch);
+  };
 
   const sendPrompt = useCallback(async () => {
     const message = input.trim();
@@ -3114,6 +3254,7 @@ export default function App() {
           </div>
           <TokenInspector
             stats={sessionStats}
+            contextReport={contextReport}
             latestUsage={latestUsage}
             model={activeModel}
             locale={locale}
@@ -3150,7 +3291,7 @@ export default function App() {
         customApis={customApis}
         customApiFormOpen={bootstrap.customApiFormOverride}
         commands={commands}
-        busy={switching || isStreaming || routeRestoring}
+        busy={switching || isStreaming || isCompacting || routeRestoring}
         onPickDirectory={() => void pickDirectory()}
         onNewWindow={() => window.beichen.newWindow()}
         onConnect={() => void connectProvider()}
@@ -3159,6 +3300,8 @@ export default function App() {
         onSaveCustomApi={saveCustomApi}
         onDeleteCustomApi={removeCustomApi}
         onProfile={applyProfile}
+        onContextPolicy={(contextPolicy) => changeContextSettings({ contextPolicy })}
+        onContextTarget={(contextTargetTokens) => changeContextSettings({ contextTargetTokens })}
         onInsertCommand={insertCommand}
         onOpenPluginRoot={() => void window.beichen.openPluginRoot()}
         locale={locale}
