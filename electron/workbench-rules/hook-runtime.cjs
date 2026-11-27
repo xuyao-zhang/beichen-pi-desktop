@@ -43,6 +43,7 @@ function createHookRuntime({ stateDir, workspaceStateDir, sessionDatabase, helpe
   }
   const store = createHookStore(stateDir);
   const sessions = createRuleSessionStore(stateDir);
+  const nativeQueues = new Map();
   const workspace = createWorktreeService({ stateDir: workspaceStateDir });
   const runner = createSandboxRunner({
     stateDir: path.join(workspaceStateDir, "native-isolation"), helperPath,
@@ -109,13 +110,25 @@ function createHookRuntime({ stateDir, workspaceStateDir, sessionDatabase, helpe
   }
 
   async function dispatch(input) {
-    const { event, signal, mode } = input;
+    const { event } = input;
     if (!HOOK_EVENTS.includes(event)) throw new Error("Unknown Workbench lifecycle event");
     if (!store.hasEnabled(event)) return { decision: "allow" };
     const generation = sessions.generation(input);
     const scope = await scopeFor(input);
     const hooks = store.list(scope.project).filter((hook) => hook.enabled && hook.event === event && (!hook.tool || hook.tool === input.tool));
     if (!hooks.length) return { decision: "allow" };
+    // Parallel Pi tool results share the one native process lease for this checkout.
+    const key = scope.workspaceId ?? scope.project;
+    const previous = nativeQueues.get(key);
+    const operation = (previous ? previous.catch(() => undefined) : Promise.resolve())
+      .then(() => dispatchQueued(input, scope, generation, hooks));
+    nativeQueues.set(key, operation);
+    try { return await operation; }
+    finally { if (nativeQueues.get(key) === operation) nativeQueues.delete(key); }
+  }
+
+  async function dispatchQueued(input, scope, generation, hooks) {
+    const { event, signal, mode } = input;
     const deadline = AbortSignal.timeout(MAX_RUN_MS);
     const stop = new AbortController();
     const explicitStop = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;

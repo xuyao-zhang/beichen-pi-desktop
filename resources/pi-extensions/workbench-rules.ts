@@ -74,7 +74,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
   const require = createRequire(import.meta.url);
   const { createRulesService, MAX_CONTEXT_BYTES } = require("../../electron/workbench-rules/rules-service.cjs") as {
     createRulesService(input: { stateDir: string }): {
-      discover(input: { cwd: string; targetPaths: string[]; maxContextBytes: number }): Promise<RuleSnapshot>;
+      discover(input: { cwd: string; targetPaths: string[]; maxContextBytes: number; tolerateUnsafeTargets: boolean }): Promise<RuleSnapshot>;
     };
     MAX_CONTEXT_BYTES: number;
   };
@@ -111,7 +111,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
       const budget = getContextBudget(process.env.BEICHEN_CONTEXT_POLICY, process.env.BEICHEN_CONTEXT_TARGET_TOKENS, ctx.model);
       // Allocate at most a quarter of the same UTF-8-based request estimate to project rules.
       const maxContextBytes = budget ? Math.max(1_024, Math.min(MAX_CONTEXT_BYTES, Math.floor(budget.targetTokens * 0.75))) : MAX_CONTEXT_BYTES;
-      const result = await rules.discover({ cwd: scope.cwd, targetPaths: sessions.current(scope).targets, maxContextBytes });
+      const result = await rules.discover({ cwd: scope.cwd, targetPaths: sessions.current(scope).targets, maxContextBytes, tolerateUnsafeTargets: true });
       const receipt = withResolvedRules(event.systemPrompt, event.systemPromptOptions.contextFiles ?? [], result);
       sessions.recordRules(scope, result, receipt);
       return { systemPrompt: receipt.systemPrompt };

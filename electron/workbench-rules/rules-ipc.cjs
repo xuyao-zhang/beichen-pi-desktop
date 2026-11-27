@@ -40,9 +40,9 @@ function registerRulesIpc({ ipcMain, recordForEvent, scopeForRecord, runMutation
     inspect: { fields: [], async run(scope) {
       const { rules, sessions } = runtime();
       const state = sessions.current(scope);
-      const preview = await rules.discover({ cwd: scope.cwd, targetPaths: state.targets,
+      const preview = await rules.discover({ cwd: scope.cwd, targetPaths: state.targets, tolerateUnsafeTargets: true,
         maxContextBytes: scope.maxContextBytes ?? state.lastRun?.maxContextBytes ?? MAX_CONTEXT_BYTES });
-      return { ...preview, lastRun: state.lastRun, matchesLastRun: preview.digest === state.lastRun?.digest };
+      return { ...preview, savedTargets: state.targets, lastRun: state.lastRun, matchesLastRun: preview.digest === state.lastRun?.digest };
     } },
     targets: { fields: ["targetPaths"], mutates: true, async run(scope, input, current) {
       if (!Array.isArray(input.targetPaths)) throw new Error("Choose project-relative paths first");

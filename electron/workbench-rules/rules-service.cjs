@@ -93,12 +93,12 @@ function resolveContext(sources, maxBytes, issues) {
 function createRulesService({ stateDir }) {
   const global = createGlobalRules(stateDir);
 
-  async function discover({ cwd, projectRoot, targetPaths, maxContextBytes = MAX_CONTEXT_BYTES } = {}) {
+  async function discover({ cwd, projectRoot, targetPaths, tolerateUnsafeTargets, maxContextBytes = MAX_CONTEXT_BYTES } = {}) {
     if (!Number.isSafeInteger(maxContextBytes) || maxContextBytes < 1_024 || maxContextBytes > MAX_CONTEXT_BYTES) {
       throw new Error("Invalid rule context byte limit");
     }
-    const scope = await workspaceScope({ cwd, projectRoot, targetPaths });
-    const issues = [];
+    const scope = await workspaceScope({ cwd, projectRoot, targetPaths, tolerateUnsafeTargets });
+    const issues = [...scope.issues];
     const candidates = await projectCandidates(scope, issues);
     candidates.sort((left, right) => depthOf(right.directory) - depthOf(left.directory) ||
       PRIORITY.indexOf(right.standard) - PRIORITY.indexOf(left.standard) || right.order - left.order || compareText(left.file, right.file));

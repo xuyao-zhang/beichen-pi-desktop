@@ -7,7 +7,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { promisify } = require("node:util");
-const { inspectWorkspacePath, isInside, pathKey, relativePath } = require("../workspace/workspace-paths.cjs");
+const { inspectWorkspacePath, isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
 const run = promisify(execFile);
 const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -60,20 +60,49 @@ async function physicalDirectory(input) {
 }
 
 async function gitRoot(cwd) {
+  let boundary = cwd;
+  for (;;) {
+    if (boundary === path.parse(boundary).root || within(boundary, os.homedir())) return cwd;
+    const metadata = await statIfPresent(path.join(boundary, ".git"));
+    if (metadata) {
+      if (metadata.isSymbolicLink() || (!metadata.isDirectory() && !metadata.isFile())) throw new Error("Unsafe project Git metadata");
+      break;
+    }
+    boundary = path.dirname(boundary);
+  }
+  const binary = await gitExecutable(boundary);
+  if (!binary) return cwd;
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^git_/i.test(name)));
   Object.assign(env, {
     GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
     GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C",
   });
   try {
-    const { stdout } = await run("git", ["rev-parse", "--show-toplevel"], {
-      cwd, env, timeout: 4_000, windowsHide: true, maxBuffer: 16 * 1024,
+    const { stdout } = await run(binary, ["-C", cwd, "rev-parse", "--show-toplevel"], {
+      env, timeout: 4_000, windowsHide: true, maxBuffer: 16 * 1024,
     });
-    return physicalDirectory(stdout.replace(/\r?\n$/, ""));
+    const verified = await physicalDirectory(stdout.replace(/\r?\n$/, ""));
+    if (pathKey(verified) !== pathKey(boundary)) throw new Error("Git returned a different checkout boundary");
+    return verified;
   } catch (error) {
     if (error.code === "ENOENT" || (error.code === 128 && /not a git repository/i.test(error.stderr || ""))) return cwd;
     throw new Error("The selected Git repository boundary cannot be verified", { cause: error });
   }
+}
+
+async function gitExecutable(root) {
+  const executable = process.platform === "win32" ? "git.exe" : "git";
+  for (const folder of (process.env.PATH || "").split(path.delimiter).slice(0, 256)) {
+    const location = folder.replace(/^"|"$/g, "");
+    if (!path.isAbsolute(location) || within(root, location) || hasProfileComponent(location)) continue;
+    try {
+      const file = await fs.realpath(path.join(location, executable));
+      if (!within(root, file) && !hasProfileComponent(file) && (await fs.stat(file)).isFile()) return file;
+    } catch {
+      // Check the next absolute installation path without searching the checkout.
+    }
+  }
+  return undefined;
 }
 
 function normalPath(input) {
@@ -99,24 +128,31 @@ function isSafeSegment(value) {
   try { return relativePath(value) === value && !hasProfileComponent(value); } catch { return false; }
 }
 
-async function workspaceScope({ cwd: requestedCwd, projectRoot, targetPaths = [] }) {
+async function workspaceScope({ cwd: requestedCwd, projectRoot, targetPaths = [], tolerateUnsafeTargets = false }) {
   if (!Array.isArray(targetPaths) || targetPaths.length > MAX_TARGETS) throw new Error("Too many project rule targets");
   const cwd = await physicalDirectory(requestedCwd);
   const root = projectRoot === undefined ? await gitRoot(cwd) : await physicalDirectory(projectRoot);
   if (!within(root, cwd)) throw new Error("The selected directory is outside its project");
   const targets = [];
+  const issues = [];
   const seen = new Set();
   for (const value of targetPaths) {
-    const portable = normalPath(value);
-    const { info } = await inspectWorkspacePath(root, portable, "any");
-    const key = pathKey(portable);
-    if (!seen.has(key)) targets.push({ path: portable, directory: info?.isDirectory() ? portable : dirname(portable) });
-    seen.add(key);
+    let portable;
+    try {
+      portable = normalPath(value);
+      const { info } = await inspectWorkspacePath(root, portable, "any");
+      const key = pathKey(portable);
+      if (!seen.has(key)) targets.push({ path: portable, directory: info?.isDirectory() ? portable : dirname(portable) });
+      seen.add(key);
+    } catch (error) {
+      if (!tolerateUnsafeTargets) throw error;
+      issues.push({ ...(portable ? { file: portable } : {}), reason: "unsafe-target" });
+    }
   }
   targets.sort((a, b) => compareText(a.path, b.path));
   const selected = path.relative(root, cwd).split(path.sep).join("/");
   if (selected) normalPath(selected);
-  return { root, cwd, selected, targets };
+  return { root, cwd, selected, targets, issues };
 }
 
 const at = (directory, name) => directory ? `${directory}/${name}` : name;

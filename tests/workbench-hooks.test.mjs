@@ -60,16 +60,14 @@ async function fixture(t, withHelper) {
   return { root, original, options, piSession, selected, worktree, hooks: createHookRuntime(options), ruleSessions: createRuleSessionStore(options.stateDir) };
 }
 
-test("real Pi extension receipts match the exact scoped system prompt and preserve native inherited instructions", async (t) => {
-  const fixtureData = await fixture(t, false);
-  const { root, selected, options, ruleSessions, piSession } = fixtureData;
+async function bootOfflinePi(t, { root, selected, options, piSession }) {
   const profile = path.join(root, "pi-fixture");
   await fs.mkdir(profile);
   await fs.writeFile(path.join(profile, "AGENTS.md"), "Unchanged Pi native profile rules canary.\n");
   const env = {
     BEICHEN_WORKBENCH_RULES_STATE: options.stateDir, BEICHEN_WORKBENCH_WORKSPACE_STATE: options.workspaceStateDir,
     BEICHEN_WORKBENCH_SESSION_DATABASE: options.sessionDatabase, BEICHEN_WORKBENCH_SANDBOX_HELPER: options.helperPath,
-    BEICHEN_WORKBENCH_PERMISSION_MODE: "auto", BEICHEN_CONTEXT_POLICY: "off", BEICHEN_CONTEXT_TARGET_TOKENS: "0",
+    BEICHEN_WORKBENCH_PERMISSION_MODE: "auto", BEICHEN_CONTEXT_POLICY: "on", BEICHEN_CONTEXT_TARGET_TOKENS: "4096",
   };
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
@@ -80,20 +78,34 @@ test("real Pi extension receipts match the exact scoped system prompt and preser
   const resources = new DefaultResourceLoader({ cwd: selected.cwd, agentDir: profile, settingsManager, noExtensions: true,
     additionalExtensionPaths: [extension], noSkills: true, noPromptTemplates: true });
   await resources.reload();
+  const model = {
+    id: "workbench-offline-fixture", name: "Offline fixture", api: "openai-responses", provider: "openai",
+    baseUrl: "http://127.0.0.1:9", reasoning: false, input: ["text"], contextWindow: 8_192, maxTokens: 1_024,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
   const { session } = await createAgentSession({ cwd: selected.cwd, agentDir: profile, resourceLoader: resources,
-    sessionManager: piSession, settingsManager, noTools: "all" });
+    sessionManager: piSession, settingsManager, model, noTools: "all" });
   const errors = [];
-  await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error) });
-  const runner = session.extensionRunner;
+  const notifications = [];
+  await session.bindExtensions({ mode: "rpc", onError: (error) => errors.push(error),
+    uiContext: { ...session.extensionRunner.getUIContext(), notify: (message) => notifications.push(message) } });
+  return { session, runner: session.extensionRunner, nativeContext: resources.getAgentsFiles().agentsFiles, errors, notifications };
+}
+
+test("real Pi extension receipts match the exact scoped system prompt and preserve native inherited instructions", async (t) => {
+  const f = await fixture(t, false);
+  const { selected, options, ruleSessions } = f;
+  const { session, runner, nativeContext, errors, notifications } = await bootOfflinePi(t, f);
   assert.ok(runner.getRegisteredCommands().some(({ name }) => name === "beichen-workbench-rules"));
   assert.match(session.systemPrompt, /Shared active scope instructions canary/);
   ruleSessions.setTargets(selected, ["module/file.ts"]);
-  const nativeContext = resources.getAgentsFiles();
   const resolved = await runner.emitBeforeAgentStart("Local extension test fixture only", undefined, session.systemPrompt,
     { cwd: selected.cwd, contextFiles: nativeContext });
+  assert.ok(resolved, notifications.join("\n"));
   const applied = resolved.systemPrompt;
-  const preview = await createRulesService(options).discover({ cwd: selected.cwd, targetPaths: ["module/file.ts"] });
+  const preview = await createRulesService(options).discover({ cwd: selected.cwd, targetPaths: ["module/file.ts"], maxContextBytes: 3_072 });
   const receipt = ruleSessions.current(selected).lastRun;
+  assert.equal(receipt.maxContextBytes, 3_072);
   assert.equal(receipt.digest, preview.digest);
   assert.equal(receipt.nativePreservedCount, 1);
   assert.equal(receipt.nativeDeduplicationVerified, true);
@@ -105,6 +117,7 @@ test("real Pi extension receipts match the exact scoped system prompt and preser
   assert.doesNotMatch(applied, /DESKTOP_VENDOR_SCRIPT_CANARY/);
   assert.equal((await runner.emitInput("Local input event canary", undefined, "rpc")).action, "continue");
   assert.deepEqual(errors, []);
+  assert.deepEqual(notifications, []);
 });
 
 test("approved lifecycle hooks really block, format, stop, revoke and audit in a managed Windows checkout", {
@@ -112,6 +125,7 @@ test("approved lifecycle hooks really block, format, stop, revoke and audit in a
 }, async (t) => {
   const f = await fixture(t, true);
   const { selected, hooks, original, options } = f;
+  const { runner, errors } = await bootOfflinePi(t, f);
   const pre = await hooks.saveDraft(selected, { label: "Protect changed files", event: "PreToolUse", tool: "write",
     script: "if ($BeichenHook.path -eq 'blocked.ts') { exit 2 }" });
   async function enable(draft, enabled = true) {
@@ -121,7 +135,7 @@ test("approved lifecycle hooks really block, format, stop, revoke and audit in a
   assert.deepEqual(await hooks.dispatch(block), { decision: "allow" });
   assert.equal((await hooks.inspect(selected)).audit.length, 0);
   await enable(pre);
-  assert.equal((await hooks.dispatch(block)).decision, "block");
+  assert.equal((await runner.emitToolCall({ type: "tool_call", toolName: "write", toolCallId: "fixture-pre", input: { path: "blocked.ts" } })).block, true);
   assert.deepEqual(await hooks.dispatch({ ...block, mode: "plan" }), { decision: "allow" });
   assert.deepEqual(await hooks.dispatch({ ...block, tool: "read" }), { decision: "allow" });
 
@@ -132,15 +146,28 @@ test("approved lifecycle hooks really block, format, stop, revoke and audit in a
   const stop = await hooks.saveDraft(selected, { label: "Complete hook", event: "Stop",
     script: "Set-Content -LiteralPath '.\\finished-hook.txt' -Value $BeichenHook.outcome -Encoding UTF8" });
   for (const draft of [prompt, post, stop]) await enable(draft);
-  assert.deepEqual(await hooks.dispatch({ ...selected, event: "UserPromptSubmit", prompt: "Isolated fixture text" }),
-    { decision: "allow", text: "Isolated fixture text 安全" });
-  assert.deepEqual(await hooks.dispatch({ ...selected, event: "PostToolUse", tool: "read", resultText: "Genuine format fixture", isError: false }),
-    { decision: "allow", text: "[formatted] Genuine format fixture" });
+  const media = { type: "image", mimeType: "image/png", data: "Zml4dHVyZQ==" };
+  const input = await runner.emitInput("Isolated fixture text", [media], "rpc");
+  assert.equal(input.action, "transform");
+  assert.equal(input.text, "Isolated fixture text 安全");
+  assert.deepEqual(input.images, [media]);
+  const detail = { path: "file.ts", fixture: true };
+  const postResult = await runner.emitToolResult({ type: "tool_result", toolName: "read", toolCallId: "fixture-post",
+    content: [media, { type: "text", text: "Genuine format fixture" }], details: detail, isError: false, input: { path: "file.ts" } });
+  assert.deepEqual(postResult.content, [media, { type: "text", text: "[formatted] Genuine format fixture" }]);
+  assert.deepEqual(postResult.details, detail);
+  assert.equal(postResult.isError, false);
+  const parallel = await Promise.all(["first", "second"].map((text) => runner.emitToolResult({ type: "tool_result", toolName: "read",
+    toolCallId: `fixture-${text}`, content: [{ type: "text", text }], details: detail, isError: false, input: { path: "file.ts" } })));
+  assert.deepEqual(parallel.map((item) => item.content[0].text), ["[formatted] first", "[formatted] second"]);
   const complete = path.join(selected.cwd, "finished-hook.txt");
-  await hooks.dispatch({ ...selected, event: "Stop", stopped: true });
+  await runner.emit({ type: "agent_end", messages: [{ role: "assistant", stopReason: "aborted" }] });
+  await runner.emit({ type: "agent_settled" });
   await assert.rejects(fs.stat(complete), { code: "ENOENT" });
-  await hooks.dispatch({ ...selected, event: "Stop", outcome: "completed" });
+  await runner.emit({ type: "agent_end", messages: [{ role: "assistant", stopReason: "stop" }] });
+  await runner.emit({ type: "agent_settled" });
   assert.match(await fs.readFile(complete, "utf8"), /completed/);
+  assert.deepEqual(errors, []);
   await assert.rejects(fs.stat(path.join(original, "module", "finished-hook.txt")), { code: "ENOENT" });
 
   const edit = await hooks.saveDraft(selected, { ...pre, expectedRevision: pre.revision, script: "exit 2" });
@@ -215,6 +242,17 @@ test("rules IPC binds targets and global import to the trusted session scope", a
   assert.match(state.context, /Typed rule canary/);
   assert.equal(state.lastRun, undefined);
   assert.equal(mutationCount, 1);
+  const file = path.join(selected.cwd, "file.ts");
+  // A persisted selection can become invalid before the user can clear it.
+  await fs.unlink(file);
+  await fs.symlink(path.dirname(options.stateDir), file, windows ? "junction" : "dir");
+  const stale = await call("inspect");
+  assert.deepEqual(stale.targets, []);
+  assert.deepEqual(stale.savedTargets, ["module/file.ts"]);
+  assert.ok(stale.issues.some(({ reason }) => reason === "unsafe-target"));
+  assert.doesNotMatch(stale.context, /Typed rule canary/);
+  await call("targets", { targetPaths: [] });
+  assert.deepEqual(ruleSessions.current(selected).targets, []);
   change = true;
   await assert.rejects(call("global-import", { standard: "agents", label: "stale", content: "Must not import" }), /project changed/i);
   assert.deepEqual(createRulesService(options).listGlobalRules(), []);
