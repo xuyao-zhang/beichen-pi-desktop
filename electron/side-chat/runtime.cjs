@@ -2,7 +2,7 @@
 
 const crypto = require("node:crypto");
 const { pathsEqual } = require("../runtime-utils.cjs");
-const { captureParent } = require("./snapshot.cjs");
+const { captureParent, matchesSelection, modelSelection } = require("./snapshot.cjs");
 
 const ID = /^[a-f0-9-]{36}$/;
 const TOOLS = new Set(["read", "grep", "find", "ls", "beichen_recall_tool_result"]);
@@ -19,6 +19,15 @@ function defaultParent(record) {
   const backend = record.backend;
   const cwd = record.config.cwd;
   return { backend, cwd, stillCurrent: () => allowedRecord(record) && record.backend === backend && pathsEqual(record.config.cwd, cwd) };
+}
+
+function matchesParent(slot, state) {
+  if (!slot.parent.stillCurrent() || state?.sessionId !== slot.snapshot.parentSessionId) return false;
+  try {
+    return matchesSelection(slot.snapshot.selection, modelSelection(state));
+  } catch {
+    return false;
+  }
 }
 
 function delayLimit(promise, timeout) {
@@ -78,7 +87,7 @@ class SideChatService {
     if (previous && previous.state !== "failed" && previous.state !== "closed") {
       if (previous.parent.stillCurrent()) {
         const state = await previous.parent.backend.command({ type: "get_state" }, 8_000).catch(() => undefined);
-        if (state?.sessionId === previous.snapshot.parentSessionId) return capturedStatus(previous);
+        if (matchesParent(previous, state)) return capturedStatus(previous);
       }
       await this.closeSlot(previous);
     } else if (previous) await this.closeSlot(previous);
@@ -218,7 +227,7 @@ class SideChatService {
       if (!slot.parent.stillCurrent()) throw new Error("side_chat_parent_changed");
       const parent = await slot.parent.backend.command({ type: "get_state" }, 8_000);
       if (slot.turn !== turn || turn.stopRequested) return capturedStatus(slot);
-      if (!slot.parent.stillCurrent() || parent?.sessionId !== slot.snapshot.parentSessionId) throw new Error("side_chat_parent_changed");
+      if (!matchesParent(slot, parent)) throw new Error("side_chat_parent_changed");
       turn.sent = true;
       await slot.transport.command({ type: "prompt", message: turn.question }, 30_000);
       if (slot.turn === turn && !turn.entered && !turn.stopRequested) {

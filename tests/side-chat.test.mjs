@@ -235,3 +235,47 @@ test("IPC teardown never accepts a foreign window's opaque side chat id", async 
   await assert.rejects(invoke("status", 9), /side_chat_scope_unavailable/);
   await invoke("close", 1, { id: state.id });
 });
+
+
+test("native thinking changes on the same parent session reject a stale question and reseed on explicit open", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  const source = sourceBranch(f);
+  const parent = await openParent(f, source);
+  parent.record.config.thinkingLevel = "medium";
+  const forwarded = [];
+  const runtime = new SideChatService({
+    async openTransport(...parameters) {
+      const worker = await f.openTransport(...parameters);
+      return { ...worker, command(request, timeout) {
+        if (request.type === "prompt") {
+          forwarded.push(request.type);
+          throw new Error("The offline fixture must never forward a prompt");
+        }
+        return worker.command(request, timeout);
+      } };
+    },
+  });
+  f.cleanups.push(() => runtime.dispose());
+  const original = await runtime.open(parent.record);
+  assert.equal(original.model.thinkingLevel, "medium");
+
+  await parent.client.setThinkingLevel("high");
+  const actual = await parent.client.getState();
+  assert.equal(actual.sessionId, original.parentSessionId);
+  assert.equal(actual.thinkingLevel, "high");
+  assert.equal(parent.record.config.thinkingLevel, "medium");
+  const sourcePath = source.manager.getSessionFile();
+  const afterParentSelection = await fs.readFile(sourcePath);
+  await assert.rejects(runtime.ask(parent.record, { id: original.id, text: "Read-only proof fixture" }), /side_chat_parent_changed/);
+  assert.deepEqual(forwarded, []);
+  assert.equal(runtime.status(parent.record).turns.at(-1).state, "failed");
+
+  const reopened = await runtime.open(parent.record);
+  assert.notEqual(reopened.id, original.id);
+  assert.notEqual(reopened.sessionId, original.sessionId);
+  assert.equal(reopened.parentSessionId, original.parentSessionId);
+  assert.equal(reopened.model.thinkingLevel, "high");
+  assert.deepEqual(reopened.turns, []);
+  assert.deepEqual(await fs.readFile(sourcePath), afterParentSelection);
+  assert.deepEqual(forwarded, []);
+});
