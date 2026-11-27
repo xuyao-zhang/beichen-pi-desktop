@@ -26,8 +26,10 @@ const { runNativeBranchSummary } = require("./workbench/summary.cjs");
 const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
+const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
+if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
 app.setAppUserModelId("com.beichen.pi");
 
 for (const stream of [process.stdout, process.stderr]) {
@@ -2004,6 +2006,9 @@ const disposeReview = registerReviewIpc({
   withMutation: (record, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, operation)),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
 });
+const disposeBrowserPreview = registerBrowserPreviewIpc({
+  ipcMain, recordForEvent, getStateDirectory: workspaceStateDirectory,
+});
 
 ipcMain.handle("auth:list-providers", () => listProviders());
 ipcMain.handle("auth:list-models", (_event, providerId) => modelsForProvider(providerId));
@@ -2142,6 +2147,7 @@ app.on("before-quit", (event) => {
   event.preventDefault();
   if (backendShutdownPromise) return;
   appShutdownStarted = true;
+  disposeBrowserPreview();
 
   const stops = [...pendingBackendStops];
   for (const record of windows.values()) {
