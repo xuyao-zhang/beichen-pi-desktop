@@ -8,6 +8,10 @@ import type {
   ProviderInfo,
   SessionInfo,
   WindowConfig,
+  WorkbenchSession,
+  WorkbenchSessionPatch,
+  WorkbenchSessionTree,
+  WorkbenchTask,
 } from "./types";
 
 declare global {
@@ -24,6 +28,15 @@ declare global {
       deleteCustomApi(providerId: string): Promise<{ config: WindowConfig; customApis: CustomApiInfo[] }>;
       listSessions(): Promise<SessionInfo[]>;
       switchSession(sessionPath: string): Promise<{ cancelled?: boolean }>;
+      listWorkbenchSessions?(options?: { query?: string; includeArchived?: boolean }): Promise<WorkbenchSession[]>;
+      getWorkbenchSessionNodes?(): Promise<WorkbenchSessionTree>;
+      switchWorkbenchSession?(id: string): Promise<{ cancelled: boolean; cwd?: string; sessionId?: string }>;
+      forkWorkbenchSession?(input: { entryId: string; sessionId?: string }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;
+      updateWorkbenchSession?(id: string, patch: WorkbenchSessionPatch): Promise<WorkbenchSession>;
+      listWorkbenchTasks?(): Promise<WorkbenchTask[]>;
+      onWorkbenchTasks?(callback: () => void): () => void;
+      openWorkbenchTask?(id: string): Promise<void>;
+      stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;

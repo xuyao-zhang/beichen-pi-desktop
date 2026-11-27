@@ -1,14 +1,16 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
+  memo,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   AppWindow,
   ArrowUp,
@@ -21,6 +23,7 @@ import {
   CircleStop,
   Command,
   Copy,
+  CornerDownLeft,
   Cpu,
   ExternalLink,
   EyeOff,
@@ -29,6 +32,7 @@ import {
   Folder,
   FolderOpen,
   Gauge,
+  GitFork,
   Ghost,
   Image as ImageIcon,
   KeyRound,
@@ -64,6 +68,13 @@ import { shouldUseLightRoute } from "./autoRouter";
 import { applyAssistantStreamEvent } from "./liveMessage";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
+import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
+import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
+import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
+import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
+import { workbenchText } from "./workbenchCopy";
+import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
+import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
 import type {
   AgentMessage,
@@ -89,9 +100,12 @@ import type {
   MessageUsage,
   SessionStats,
   WindowConfig,
+  WorkbenchSession,
+  WorkbenchSessionTree,
 } from "./types";
 
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+const MarkdownRenderer = lazy(() => import("./MarkdownRenderer"));
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
@@ -1350,31 +1364,20 @@ function TokenInspector({
 
 function MarkdownBody({ children }: { children: string }) {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{
-        a: ({ href, children: linkChildren }) => (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {linkChildren}
-          </a>
-        ),
-        code: ({ className, children: codeChildren }) => (
-          <code className={className || "inline-code"}>{codeChildren}</code>
-        ),
-      }}
-    >
-      {children}
-    </ReactMarkdown>
+    <Suspense fallback={<div className="markdown-text-preview">{children}</div>}>
+      <MarkdownRenderer>{children}</MarkdownRenderer>
+    </Suspense>
   );
 }
 
-function MessageCard({
+const MessageCard = memo(function MessageCard({
   message,
   locale,
   live = false,
   profile,
   thinkingOnly = false,
   contextSettled = true,
+  groupTools = false,
 }: {
   message: AgentMessage;
   locale: Locale;
@@ -1382,6 +1385,7 @@ function MessageCard({
   profile?: ProfileId;
   thinkingOnly?: boolean;
   contextSettled?: boolean;
+  groupTools?: boolean;
 }) {
   const isError = message.stopReason === "error" || Boolean(message.errorMessage);
   const text = textFromContent(message.content) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
@@ -1393,7 +1397,7 @@ function MessageCard({
     ? reasoningDispositionForMessage(message.content, profile, !live && contextSettled)
     : null;
 
-  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || toolCalls.length === 0)) return null;
+  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || groupTools || toolCalls.length === 0)) return null;
 
   return (
     <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}`}>
@@ -1444,7 +1448,7 @@ function MessageCard({
           </div>
         ) : null}
         {!thinkingOnly && text ? <MarkdownBody>{text}</MarkdownBody> : null}
-        {!thinkingOnly && toolCalls.length > 0 ? (
+        {!thinkingOnly && !groupTools && toolCalls.length > 0 ? (
           <div className="message-tool-list">
             {toolCalls.map((tool, index) => (
               <div className="message-tool-chip" key={tool.id || `${tool.name}-${index}`}>
@@ -1458,7 +1462,7 @@ function MessageCard({
       </div>
     </article>
   );
-}
+});
 
 function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
   if (!runs.length) return null;
@@ -2213,6 +2217,15 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>(() => (window.localStorage.getItem("beichen-locale-v1.1") as Locale) || "zh");
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [config, setConfig] = useState<WindowConfig | null>(null);
+  const [workbenchLayout, updateWorkbenchLayout] = useWorkbenchLayout(config?.cwd ?? "");
+  const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
+  const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
+  const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
+  const [workbenchRevision, setWorkbenchRevision] = useState(0);
+  const [workbenchArchived, setWorkbenchArchived] = useState(false);
+  const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
+  const [commandCenterOpen, setCommandCenterOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
   const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
@@ -2235,6 +2248,7 @@ export default function App() {
   const [usageSource, setUsageSource] = useState<"reported" | "estimated">("estimated");
   const [autoCompactionEnabled, setAutoCompactionEnabled] = useState(true);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [isCompacting, setIsCompacting] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [routeRestoring, setRouteRestoring] = useState(false);
@@ -2262,6 +2276,9 @@ export default function App() {
   const [securityNoticeAccepted, setSecurityNoticeAccepted] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const focusedPaneRef = useRef<WorkbenchPane>("conversation");
+  const workbenchKeyHandler = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
   const autoScrollRef = useRef(true);
   const configRef = useRef<WindowConfig | null>(null);
   const settleRef = useRef<() => void>(() => undefined);
@@ -2278,6 +2295,19 @@ export default function App() {
     setAttachments(next);
   }, []);
   const t = useCallback<Translate>((key) => UI[locale][key], [locale]);
+  const workbench = config?.surface === "codex";
+  const wb = workbenchText(locale);
+  const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
+  const missionVisible = workbench && missionAvailable && workbenchView === "mission";
+  const taskData = useWorkbenchTasks(missionVisible);
+  const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
+  const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
+  const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
+
+  const readWorkbenchTree = useCallback(() => {
+    if (configRef.current?.surface !== "codex") return Promise.resolve(null);
+    return window.beichen.getWorkbenchSessionNodes?.().catch(() => null) ?? Promise.resolve(null);
+  }, []);
 
   useEffect(() => {
     window.localStorage.setItem("beichen-theme-v1.1", theme);
@@ -2327,7 +2357,7 @@ export default function App() {
   }, [authMode]);
 
   const loadEngineState = useCallback(async () => {
-    const [stateData, messageData, modelData, commandData, levelData, statsData] = await retry(() =>
+    const [stateData, messageData, modelData, commandData, levelData, statsData, tree] = await retry(() =>
       Promise.all([
         command<any>({ type: "get_state" }),
         command<any>({ type: "get_messages" }),
@@ -2335,6 +2365,7 @@ export default function App() {
         command<any>({ type: "get_commands" }),
         command<any>({ type: "get_available_thinking_levels" }),
         command<any>({ type: "get_session_stats" }),
+        readWorkbenchTree(),
       ]),
     );
 
@@ -2356,6 +2387,8 @@ export default function App() {
     setContextTokens(statsData?.contextUsage?.tokens ?? null);
     setContextWindow(statsData?.contextUsage?.contextWindow ?? stateData?.model?.contextWindow ?? null);
     setSessionStats(statsData || null);
+    setWorkbenchTree(tree);
+    setWorkbenchRevision((value) => value + 1);
     setAutoCompactionEnabled(stateData?.autoCompactionEnabled !== false);
 
     const currentConfig = configRef.current;
@@ -2369,14 +2402,15 @@ export default function App() {
       configRef.current = merged;
       setConfig(merged);
     }
-  }, [command]);
+  }, [command, readWorkbenchTree]);
 
   const refreshAfterRun = useCallback(async () => {
     try {
-      const [messageData, statsData, nextSessions] = await Promise.all([
+      const [messageData, statsData, nextSessions, tree] = await Promise.all([
         command<any>({ type: "get_messages" }),
         command<any>({ type: "get_session_stats" }),
         window.beichen.listSessions(),
+        readWorkbenchTree(),
       ]);
       setMessages(messageData?.messages || []);
       setContextPercent(statsData?.contextUsage?.percent ?? null);
@@ -2384,12 +2418,14 @@ export default function App() {
       setContextWindow(statsData?.contextUsage?.contextWindow ?? null);
       setSessionStats(statsData || null);
       setSessions(nextSessions);
+      setWorkbenchTree(tree);
+      setWorkbenchRevision((value) => value + 1);
       setLiveMessage(null);
       setToolRuns([]);
     } catch (error) {
       setToast(error instanceof Error ? error.message : "刷新会话失败");
     }
-  }, [command]);
+  }, [command, readWorkbenchTree]);
 
   useEffect(() => {
     const offPi = window.beichen.onPiEvent((payload) => {
@@ -2414,6 +2450,13 @@ export default function App() {
               content: Array.isArray(event.message.content)
                 ? event.message.content.map((block: ContentBlock) => ({ ...block }))
                 : event.message.content || [],
+            });
+          } else if (event.message?.role === "user" && configRef.current?.surface === "codex") {
+            setMessages((current) => {
+              const localIndex = current.reduce((last, message, index) => message.local &&
+                textFromContent(message.content) === textFromContent(event.message.content) ? index : last, -1);
+              return localIndex === -1 ? [...current, event.message] :
+                current.map((message, index) => index === localIndex ? event.message : message);
             });
           }
           break;
@@ -2446,7 +2489,7 @@ export default function App() {
         case "tool_execution_start":
           setToolRuns((runs) => [
             ...runs.filter((run) => run.id !== event.toolCallId),
-            { id: event.toolCallId, name: event.toolName, args: event.args, status: "running" },
+            { id: event.toolCallId, name: event.toolName, args: event.args, status: "running", startedAt: Date.now() },
           ]);
           break;
         case "tool_execution_update":
@@ -2456,7 +2499,7 @@ export default function App() {
           setToolRuns((runs) =>
             runs.map((run) =>
               run.id === event.toolCallId
-                ? { ...run, result: event.result, status: event.isError ? "error" : "done" }
+                ? { ...run, result: event.result, status: event.isError ? "error" : "done", endedAt: Date.now() }
                 : run,
             ),
           );
@@ -2677,6 +2720,47 @@ export default function App() {
     void restartWith(surfaceSwitchRestartPatch(surface));
   }, [isStreaming, restartWith, routeRestoring, switching]);
 
+  const forkFromNode = useCallback(async (entryId: string) => {
+    const fork = window.beichen.forkWorkbenchSession;
+    if (!fork || switching || isStreaming || isCompacting || routeRestoring) return false;
+    if (!workbenchTree || workbenchTree.sessionId !== sessionStats?.sessionId || !workbenchTree.nodes.some((node) => node.id === entryId)) return false;
+    setSwitching(true);
+    try {
+      const result = await fork({ entryId, sessionId: workbenchTree.sessionId });
+      if (result.cancelled) return false;
+      autoScrollRef.current = true;
+      setWorkbenchView("code");
+      setMaxPane(null);
+      await loadEngineState();
+      setSessions(await window.beichen.listSessions());
+      return true;
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+      return false;
+    } finally {
+      setSwitching(false);
+    }
+  }, [isCompacting, isStreaming, loadEngineState, routeRestoring, sessionStats?.sessionId, switching, workbenchTree]);
+
+  const stopRun = useCallback(async () => {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      const stop = configRef.current?.surface === "codex" ? window.beichen.stopWorkbenchRun : undefined;
+      if (!stop) {
+        await command({ type: "abort" });
+        return;
+      }
+      const queue = await stop();
+      const drafts = [...queue.steering, ...queue.followUp];
+      if (drafts.length) setInput((current) => [...drafts, current].filter(Boolean).join("\n\n"));
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setStopping(false);
+    }
+  }, [command, stopping]);
+
   const changeContextSettings = (patch: Partial<Pick<WindowConfig, "contextPolicy" | "contextTargetTokens">>) => {
     if (switching || isStreaming || isCompacting || routeRestoring) return;
     void restartWith(patch);
@@ -2688,9 +2772,22 @@ export default function App() {
       (!message && attachments.length === 0) ||
       pendingAttachmentCount > 0 ||
       switching ||
+      stopping ||
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    const codeSurface = configRef.current?.surface === "codex";
+    const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
+      ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
+    if (forkCommand) {
+      const entryId = forkCommand[1] ?? workbenchTree?.leafId;
+      if (!entryId || !workbenchTree?.nodes.some((node) => node.id === entryId)) {
+        setToast(wb.noForkPoint);
+        return;
+      }
+      if (entryId && await forkFromNode(entryId)) setInput("");
+      return;
+    }
     if (shouldRestoreFullRouteBeforePrompt({
       routeTier: configRef.current?.routeTier,
       restorePending: restoreFullAfterLightRef.current,
@@ -2726,8 +2823,9 @@ export default function App() {
       timestamp: Date.now(),
       local: true,
     };
+    const steering = isStreaming && codeSurface;
     autoScrollRef.current = true;
-    setMessages((current) => [...current, localMessage]);
+    if (!steering) setMessages((current) => [...current, localMessage]);
     setInput("");
     replaceAttachments([]);
 
@@ -2744,13 +2842,18 @@ export default function App() {
               })),
             }
           : {}),
-        ...(isStreaming ? { streamingBehavior: "followUp" } : {}),
+        ...(isStreaming ? { streamingBehavior: steering ? "steer" : "followUp" } : {}),
       });
     } catch (error) {
       setToast(error instanceof Error ? error.message : "消息发送失败");
+      if (codeSurface) {
+        setMessages((current) => current.filter((entry) => entry !== localMessage));
+        setInput((draft) => draft || message);
+        if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
+      }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, restartWith, routeRestoring, switching]);
+  }, [attachments, command, forkFromNode, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, restartWith, routeRestoring, stopping, switching, wb.noForkPoint, workbenchTree]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSubmitComposer({
@@ -2844,8 +2947,20 @@ export default function App() {
   const selectSession = async (session: SessionInfo) => {
     try {
       setSwitching(true);
-      const result = await window.beichen.switchSession(session.path);
-      if (!result?.cancelled) await loadEngineState();
+      const switchWorkbenchSession = configRef.current?.surface === "codex" ? window.beichen.switchWorkbenchSession : undefined;
+      const result = switchWorkbenchSession
+        ? await switchWorkbenchSession(session.id)
+        : await window.beichen.switchSession(session.path);
+      if (result?.cancelled) return;
+      if (configRef.current && "cwd" in result && typeof result.cwd === "string") {
+        const next = { ...configRef.current, cwd: result.cwd };
+        configRef.current = next;
+        setConfig(next);
+      }
+      autoScrollRef.current = true;
+      setWorkbenchView("code");
+      setMaxPane(null);
+      await loadEngineState();
     } catch (error) {
       setToast(error instanceof Error ? error.message : "会话切换失败");
     } finally {
@@ -3000,11 +3115,151 @@ export default function App() {
   };
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
-  const conversationEntries = buildConversationEntries(messages, silentProfileActive, isStreaming);
+  const conversationEntries = useMemo(
+    () => buildConversationEntries(messages, silentProfileActive, isStreaming),
+    [isStreaming, messages, silentProfileActive],
+  );
+  const treeInView = sessionStats?.sessionId === workbenchTree?.sessionId ? workbenchTree : null;
+  const messageNodes = useMemo(() => matchWorkbenchSessionNodes(messages, treeInView), [messages, treeInView]);
+  const workbenchTools = useMemo(() => workbench && !silentProfileActive ? organizeWorkbenchToolRuns(messages, toolRuns) : null,
+    [messages, silentProfileActive, toolRuns, workbench]);
+  const workbenchTurns = useMemo(() => conversationEntries.flatMap(({ message }, index) =>
+    message.role === "user" ? [{ id: `wb-message-${index}`, label: workbenchTurnLabel(message, wb.attachmentTurn), timestamp: message.timestamp }] : [],
+  ), [conversationEntries, wb.attachmentTurn]);
   const liveHasThinking = Boolean(liveMessage && thinkingFromContent(liveMessage.content));
   const showLive = Boolean(liveMessage && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
+  const busy = switching || isStreaming || isCompacting || routeRestoring;
+  const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
+  const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
+  const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
+  const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
+    ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
+    ?? workbenchTurns[0]?.label ?? wb.newSession;
+  const workbenchTone = theme === "codex" ? "charcoal" : theme === "cream" ? "parchment" : "custom";
+
+  const toggleMaxPane = (pane: WorkbenchPane) => {
+    const visible = pane === "navigation" ? workbenchLayout.navigation : pane === "inspector" ? workbenchLayout.inspector : true;
+    const target = visible ? pane : "conversation";
+    setMaxPane((current) => current === target ? null : target);
+  };
+  const openSettingsTab = (tab: string) => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
+  const focusComposer = () => {
+    setWorkbenchView("code");
+    setMaxPane(null);
+    window.requestAnimationFrame(() => composerRef.current?.focus());
+  };
+  const restorePanel = () => {
+    setMaxPane(null);
+    updateWorkbenchLayout(restoreWorkbenchPanel);
+  };
+  const toggleNavigation = () => {
+    setMaxPane(null);
+    if (maxPane && maxPane !== "navigation" && workbenchLayout.navigation) return;
+    updateWorkbenchLayout(toggleWorkbenchNavigation);
+  };
+  const toggleInspector = () => {
+    setMaxPane(null);
+    if (maxPane && maxPane !== "inspector" && workbenchLayout.inspector) return;
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, layout.inspector ? null : "overview"));
+  };
+  const setView = (view: WorkbenchView) => {
+    setWorkbenchView(view);
+    setMaxPane(null);
+  };
+  const jumpToTurn = (id: string) => {
+    setMaxPane(null);
+    autoScrollRef.current = false;
+    window.requestAnimationFrame(() => {
+      const message = document.getElementById(id);
+      message?.focus({ preventScroll: true });
+      message?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+  };
+  const openCommandCenter = () => {
+    setCommandQuery("");
+    setCommandCenterOpen(true);
+  };
+  const openUsage = () => {
+    setMaxPane(null);
+    setTokenPanelOpen(true);
+    window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".token-dock-bar")?.focus());
+  };
+  const compactSession = async () => {
+    try {
+      await command({ type: "compact" });
+      await loadEngineState();
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const commandActions: WorkbenchCommand[] = [
+    { id: "composer", label: wb.focusComposer, action: focusComposer },
+    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: `${primaryKey} N`, action: () => void newSession() }]),
+    { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
+    { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
+    { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
+    { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
+    { id: "navigation", label: workbenchLayout.navigation ? wb.hideNavigation : wb.showNavigation, action: toggleNavigation },
+    { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
+    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
+    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
+    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
+      action: () => setView(missionVisible ? "code" : "mission") }] : []),
+    ...(!busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession ? [{
+      id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void forkFromNode(workbenchTree.leafId); },
+    }] : []),
+    ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
+    { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
+    ...(isStreaming ? [{ id: "stop", label: wb.stop, action: () => void stopRun() }] : []),
+  ];
+  const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
+    id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
+  }));
+  workbenchKeyHandler.current = (event) => {
+    if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
+    if (settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen) return;
+    const primary = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (primary && !event.shiftKey && !event.altKey && key === "k") {
+      event.preventDefault();
+      openCommandCenter();
+    } else if (primary && !event.shiftKey && !event.altKey && key === "n" && !busy) {
+      event.preventDefault();
+      void newSession();
+    } else if (primary && event.shiftKey && !event.altKey && key === "m" && !missionVisible) {
+      event.preventDefault();
+      toggleMaxPane(focusedPaneRef.current);
+    } else if (primary && event.shiftKey && !event.altKey && key === "t") {
+      event.preventDefault();
+      restorePanel();
+    } else if (primary && event.shiftKey && !event.altKey && key === "l" && missionAvailable) {
+      event.preventDefault();
+      setView(missionVisible ? "code" : "mission");
+    } else if (key === "escape" && maxPane) {
+      event.preventDefault();
+      setMaxPane(null);
+    } else if (key === "f6" && !primary && !event.altKey) {
+      const panes = [...document.querySelectorAll<HTMLElement>("[data-workbench-pane]")]
+        .filter((pane) => !pane.hidden && pane.getClientRects().length)
+        .sort((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left);
+      const current = panes.findIndex((pane) => pane.contains(document.activeElement));
+      const next = current < 0 ? 0 : (current + panes.length + (event.shiftKey ? -1 : 1)) % panes.length;
+      const pane = panes[next];
+      if (!pane) return;
+      event.preventDefault();
+      pane.querySelector<HTMLElement>("textarea, input, button:not(:disabled)")?.focus();
+    }
+  };
+  useEffect(() => {
+    const handleKey = (event: globalThis.KeyboardEvent) => workbenchKeyHandler.current(event);
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
 
   if (!config || !bootstrap) {
     return (
@@ -3017,7 +3272,18 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell theme-${theme} locale-${locale} ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}>
+    <div className={`app-shell theme-${theme} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
+      data-workbench-tone={workbench ? workbenchTone : undefined}
+      data-workbench-density={workbench ? workbenchLayout.density : undefined}
+      onFocusCapture={(event) => {
+        const panel = event.target.closest<HTMLElement>("[data-workbench-pane]")?.dataset.workbenchPane;
+        if (panel) focusedPaneRef.current = panel as WorkbenchPane;
+      }}
+      onPointerDownCapture={(event) => {
+        const panel = (event.target as Element).closest<HTMLElement>("[data-workbench-pane]")?.dataset.workbenchPane;
+        if (panel) focusedPaneRef.current = panel as WorkbenchPane;
+      }}
+    >
       <header className="titlebar">
         <div className="titlebar-brand">
           <img src={logoUrl} alt="" />
@@ -3040,8 +3306,50 @@ export default function App() {
         </div>
       </header>
 
-      <div className="app-body">
-        <aside className="sidebar">
+      {workbench ? (
+        <WorkbenchHeader text={wb} view={missionVisible ? "mission" : "code"} missionAvailable={missionAvailable}
+          navigation={navigationVisible} inspector={inspectorVisible} compact={workbenchLayout.density === "compact"}
+          primaryKey={primaryKey} canSwitchSurface={!busy} onView={setView} onChat={() => switchSurface("chatgpt")}
+          onNavigation={toggleNavigation} onInspector={toggleInspector} onCommands={openCommandCenter}
+          onDensity={() => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" }))}
+        />
+      ) : null}
+      <div className={`app-body ${workbench ? "wb-body" : ""}`}
+        data-max-pane={maxPane ?? undefined}
+        data-inspector-side={workbenchLayout.inspectorSide}
+        style={workbench ? {
+          "--wb-navigation-width": `${workbenchLayout.navigationWidth}px`,
+          "--wb-inspector-width": `${workbenchLayout.inspectorWidth}px`,
+        } as CSSProperties : undefined}
+        onDragOver={(event) => {
+          if (!workbench || !event.dataTransfer.types.includes(WORKBENCH_PANE_DRAG)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(event) => {
+          if (!workbench || event.dataTransfer.getData(WORKBENCH_PANE_DRAG) !== "inspector") return;
+          event.preventDefault();
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          const inspectorSide = event.clientX < left + width / 2 ? "start" : "end";
+          updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide }));
+        }}
+      >
+        {workbench ? <>
+          <WorkbenchNavigation text={wb} locale={locale} cwd={config.cwd} visible={navigationVisible}
+            sessions={navigationData.sessions} sessionId={sessionStats?.sessionId} query={sessionSearch} loading={navigationData.loading} error={navigationData.error}
+            archived={workbenchArchived} canArchive={Boolean(window.beichen.listWorkbenchSessions && window.beichen.updateWorkbenchSession)}
+            busy={busy} maximized={maxPane === "navigation"} onQuery={setSessionSearch}
+            onArchive={() => setWorkbenchArchived((value) => !value)}
+            onNew={() => void newSession()} onWorkspace={() => void pickDirectory()}
+            onOpen={(session) => void selectSession(session)}
+            onOptions={window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined}
+            onMaximize={() => toggleMaxPane("navigation")}
+          />
+          {navigationVisible && !maxPane ? (
+            <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
+              onChange={(navigationWidth) => updateWorkbenchLayout((layout) => ({ ...layout, navigationWidth }))} />
+          ) : null}
+        </> : <aside className="sidebar">
           <div className="sidebar-top">
             <button className="sidebar-logo-button" onClick={() => setSidebarCollapsed((value) => !value)}>
               <img src={logoUrl} alt="北辰" />
@@ -3090,16 +3398,34 @@ export default function App() {
             <button className="nav-item" onClick={() => { setSettingsTab("general"); setSettingsOpen(true); }}><Settings size={17} /><span>{t("settings")}</span></button>
             <div className="sidebar-version"><img src={logoUrl} alt="" /><span>北辰 Pi<small>v{bootstrap.appVersion}</small></span></div>
           </div>
-        </aside>
+        </aside>}
 
-        <main className={`workspace ${(tokenPanelOpen || forceTokenPanel) ? "token-dock-open" : ""}`}>
+        {missionVisible && (!maxPane || maxPane === "conversation") ? (
+          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+            <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
+              onRetry={taskData.refresh}
+              onOpen={async (taskId) => {
+                const open = window.beichen.openWorkbenchTask;
+                if (!open) return;
+                await open(taskId);
+                setView("code");
+                await loadEngineState();
+              }} />
+          </main>
+        ) : null}
+
+        <main className={`workspace ${(tokenPanelOpen || forceTokenPanel) ? "token-dock-open" : ""} ${workbench ? "wb-pane wb-conversation" : ""}`}
+          data-workbench-pane={workbench ? "conversation" : undefined} aria-label={workbench ? wb.conversation : undefined}
+          hidden={workbench && !conversationVisible}
+        >
           <div className="workspace-toolbar">
             <div className="toolbar-left">
+              {workbench ? <h1 className="wb-session-title" title={sessionTitle}>{sessionTitle}</h1> : <>
               {sidebarCollapsed ? <button className="icon-button" onClick={() => setSidebarCollapsed(false)}><PanelLeft size={18} /></button> : null}
               <div className="surface-switch">
                 <button disabled={switching || isStreaming || routeRestoring} className={config.surface === "chatgpt" ? "active" : ""} onClick={() => switchSurface("chatgpt")}>ChatGPT</button>
-                <button disabled={switching || isStreaming || routeRestoring} className={config.surface === "codex" ? "active" : ""} onClick={() => switchSurface("codex")}>Codex</button>
-              </div>
+                <button disabled={switching || isStreaming || routeRestoring} className={config.surface === "codex" ? "active" : ""} onClick={() => switchSurface("codex")}>{wb.code}</button>
+              </div></>}
               {config.surface === "codex" ? (
                 <div className="mode-host">
                   <button className={`mode-chip mode-${config.profile}`} disabled={switching}>
@@ -3125,6 +3451,7 @@ export default function App() {
               <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
               <button className="icon-button theme-toggle" title={`${t("style")}: ${theme}`} onClick={cycleTheme}><Palette size={16} /></button>
               <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
+              {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
             </div>
           </div>
 
@@ -3160,16 +3487,27 @@ export default function App() {
                 </div>
               ) : null}
 
-              {conversationEntries.map((entry, index) => (
-                <MessageCard
-                  key={`${entry.message.timestamp || 0}-${index}-${entry.message.role}`}
-                  message={entry.message}
-                  locale={locale}
-                  profile={contextProfile}
-                  thinkingOnly={entry.thinkingOnly}
-                  contextSettled={entry.contextSettled}
-                />
-              ))}
+              {conversationEntries.map((entry, index) => {
+                const id = messageNodes.get(entry.message);
+                const key = id ?? `${entry.message.timestamp || 0}-${index}-${entry.message.role}`;
+                const card = (
+                  <MessageCard key={key} message={entry.message} locale={locale} profile={contextProfile}
+                    thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} groupTools={workbench} />
+                );
+                if (!workbench) return card;
+                const runs = workbenchTools?.groups.get(entry.message);
+                return (
+                  <div className="wb-message" id={`wb-message-${index}`} key={key} tabIndex={-1}>
+                    {id && !busy && window.beichen.forkWorkbenchSession ? (
+                      <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork} onClick={() => void forkFromNode(id)}>
+                        <GitFork size={14} />
+                      </button>
+                    ) : null}
+                    {card}
+                    {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
+                  </div>
+                );
+              })}
               {showLive && liveMessage ? (
                 <MessageCard
                   message={liveMessage}
@@ -3177,9 +3515,11 @@ export default function App() {
                   live
                   profile={contextProfile}
                   thinkingOnly={silentProfileActive}
+                  groupTools={workbench}
                 />
               ) : null}
-              {!silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
+              {workbench ? (workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} /> : null)
+                : !silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
               {isStreaming && silentProfileActive ? (
                 <div className={`silent-run silent-${config.profile}`} aria-label={t("silentWorking")}>
                   <span className="silent-orbit"><i /><i /><i /></span>
@@ -3189,21 +3529,39 @@ export default function App() {
           </div>
 
           <div className="composer-zone">
-            <div className={`composer ${isStreaming ? "streaming" : ""}`}>
+            <div className={`composer ${isStreaming ? "streaming" : ""}`}
+              onDragOver={(event) => {
+                if (!workbench || !event.dataTransfer.types.includes("Files")) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "copy";
+              }}
+              onDrop={(event) => {
+                if (!workbench || !event.dataTransfer.files.length) return;
+                event.preventDefault();
+                void addAttachments(Array.from(event.dataTransfer.files));
+              }}
+            >
               {attachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (
                     <div className="attachment-preview" key={`${attachment.name}-${index}`}>
                       <img src={attachment.previewUrl} alt={attachment.name} />
-                      <button onClick={() => replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
+                      <button aria-label={`${t("cancel")} · ${attachment.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
                     </div>
                   ))}
                 </div>
               ) : null}
               <textarea
+                ref={composerRef}
+                aria-label={workbench ? wb.focusComposer : t("ask")}
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={onComposerKeyDown}
+                onPaste={(event) => {
+                  if (!workbench) return;
+                  const files = Array.from(event.clipboardData.files);
+                  if (files.some((file) => file.type.startsWith("image/"))) void addAttachments(files);
+                }}
                 placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
@@ -3222,7 +3580,7 @@ export default function App() {
                     }}
                   />
                   <button title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
-                  <button title={t("voice")}><Mic size={18} /></button>
+                  {!workbench ? <button title={t("voice")}><Mic size={18} /></button> : null}
                   {config.surface === "codex" ? (
                     <button className="cwd-mini" title={config.cwd} onClick={() => void pickDirectory()}><Folder size={14} /><span>{workspaceLabel(config.cwd)}</span></button>
                   ) : null}
@@ -3241,7 +3599,17 @@ export default function App() {
                   />
                 </div>
                 {isStreaming ? (
-                  <button className="send-button stop" title={t("stop")} onClick={() => void command({ type: "abort" })}><CircleStop size={19} /></button>
+                  <div className={workbench ? "wb-composer-run-controls" : undefined}>
+                    {workbench && (input.trim() || attachments.length) ? (
+                      <button type="button" className="send-button wb-steer" aria-label={wb.steer} title={wb.steer}
+                        disabled={stopping || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}>
+                        <CornerDownLeft size={17} />
+                      </button>
+                    ) : null}
+                    <button className="send-button stop" aria-label={t("stop")} title={t("stop")} disabled={stopping} onClick={() => void stopRun()}>
+                      <CircleStop size={19} />
+                    </button>
+                  </div>
                 ) : (
                   <button className="send-button" disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={19} /></button>
                 )}
@@ -3271,7 +3639,36 @@ export default function App() {
             onToggle={() => setTokenPanelOpen((value) => !value)}
           />
         </main>
+        {workbench ? <>
+          {inspectorVisible && !maxPane ? (
+            <WorkbenchSeparator pane="inspector" label={wb.narrowInspector} controls="wb-inspector" width={workbenchLayout.inspectorWidth}
+              direction={workbenchLayout.inspectorSide === "end" ? -1 : 1}
+              onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
+          ) : null}
+          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} cwd={config.cwd}
+            title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
+            status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
+              : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.queued}
+            visible={inspectorVisible} tab={workbenchLayout.inspector ?? "overview"} side={workbenchLayout.inspectorSide}
+            maximized={maxPane === "inspector"}
+            onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
+            onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
+            onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />
+        </> : null}
       </div>
+
+      {workbench && commandCenterOpen ? (
+        <WorkbenchCommandCenter text={wb} actions={commandActions} results={commandResults}
+          query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+      ) : null}
+      {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (
+        <WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
+          close={() => setWorkbenchSessionEditor(null)}
+          save={async (patch) => {
+            await window.beichen.updateWorkbenchSession?.(workbenchSessionEditor.id, patch);
+            setWorkbenchRevision((value) => value + 1);
+          }} />
+      ) : null}
 
       <SettingsPanel
         open={settingsOpen}

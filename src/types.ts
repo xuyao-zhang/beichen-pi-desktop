@@ -174,6 +174,48 @@ export interface SessionInfo {
   updatedAt: number;
 }
 
+export type WorkbenchSessionColor = "clay" | "olive" | "ochre" | "slate";
+
+export interface WorkbenchSession extends SessionInfo {
+  parentSessionId?: string;
+  forkEntryId?: string;
+  workspaceId?: string;
+  pinned: boolean;
+  archived: boolean;
+  color?: WorkbenchSessionColor;
+}
+
+export type WorkbenchSessionPatch = Partial<Pick<WorkbenchSession, "title" | "pinned" | "archived">> & {
+  color?: WorkbenchSessionColor | null;
+};
+
+export interface WorkbenchSessionNode {
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  role: string;
+  text: string;
+  messageTimestamp?: number;
+}
+
+export interface WorkbenchSessionTree {
+  sessionId: string;
+  leafId: string | null;
+  nodes: WorkbenchSessionNode[];
+}
+
+export interface WorkbenchTask {
+  id: string;
+  sessionId?: string;
+  title: string;
+  cwd: string;
+  updatedAt: number;
+  state: "idle" | "queued" | "running" | "awaiting_input" | "completed" | "failed" | "cancelled";
+  activeTool?: string;
+  artifactCount?: number;
+  progress?: { completed: number; total: number };
+}
+
 export interface PiCommandInfo {
   name: string;
   description?: string;
@@ -195,7 +237,9 @@ export interface ToolRun {
   args?: unknown;
   partial?: unknown;
   result?: unknown;
-  status: "running" | "done" | "error";
+  status: "running" | "done" | "error" | "unreported";
+  startedAt?: number;
+  endedAt?: number;
 }
 
 export interface AuthPromptRequest {

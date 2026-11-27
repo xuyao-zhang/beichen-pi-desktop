@@ -17,6 +17,11 @@
   --shadow: 0 28px 90px rgba(0, 0, 0, 0.62);
 }
 
+.markdown-text-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 * {
   box-sizing: border-box;
 }
