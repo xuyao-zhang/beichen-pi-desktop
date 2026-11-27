@@ -39,6 +39,8 @@ const { createNativeAutomationRunner } = require("./automations/managed-runner.c
 const { registerSideChatIpc } = require("./side-chat/ipc.cjs");
 const { SideChatService } = require("./side-chat/runtime.cjs");
 const { createSideChatTransport } = require("./side-chat/transport.cjs");
+const { registerTerminalIpc } = require("./terminal/terminal-ipc.cjs");
+const { createTerminalService } = require("./terminal/terminal-service.cjs");
 const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -410,8 +412,8 @@ function withLifecycleMutation(record, authority, operation) {
       if (workspaceId && !ids.includes(workspaceId)) throw new Error("当前工作树已离开项目范围");
       const ensureAvailable = () => {
         workbench.assertOpen(record);
-        if (ids.some((id) => missionIpc.usesWorktree(id) || workbench.removingWorktrees.has(id))) {
-          throw new Error("工作树正在供计划任务使用或清理");
+        if (ids.some((id) => missionIpc.usesWorktree(id) || terminalIpc.usesWorktree(id) || workbench.removingWorktrees.has(id))) {
+          throw new Error("工作树正在供计划任务或终端使用，或正在清理");
         }
         const closing = collecting ? [worktreeCwd, ...integrationToCollect] : action === "merge-close" ? [integrationCwd] : [];
         if (closing.some((directory) => workbench.hasWindowInWorkspace(directory))) {
@@ -2269,8 +2271,8 @@ ipcMain.handle("workbench:worktree-status", (event, workspaceId) => {
 });
 ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
   recordForEvent(event);
-  const isLeased = () => missionIpc.usesWorktree(workspaceId);
-  if (isLeased()) throw new Error("此工作树仍由计划任务使用");
+  const isLeased = () => missionIpc.usesWorktree(workspaceId) || terminalIpc.usesWorktree(workspaceId);
+  if (isLeased()) throw new Error("此工作树仍由计划任务或终端使用");
   return withNativeWorktreeLeases([workspaceId], () => getWorkbench().removeWorktree(workspaceId, isLeased));
 });
 ipcMain.handle("workbench:lifecycle-worktrees", (event) => scopedLifecycleWorktrees(recordForEvent(event)));
@@ -2399,6 +2401,48 @@ const sideChatIpc = registerSideChatIpc({
 function closeSideChatForRecord(record) {
   void sideChatIpc.closeForRecord(record)?.catch(() => undefined);
 }
+
+const terminalIpc = registerTerminalIpc({
+  ipcMain,
+  recordForEvent,
+  getService: () => createTerminalService({
+    stateDir: workspaceStateDirectory(),
+    sessionDatabase: sessionDatabasePath(),
+    helperPath: resolveSandboxHelper(),
+    notify(event) {
+      const scope = event.type === "output" ? event : event.tab;
+      for (const record of windows.values()) {
+        if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) &&
+          scope.sessionId === workbenchRuntime?.life(record).session?.id && pathsEqual(scope.sessionCwd, record.config.cwd)) {
+          record.window.webContents.send("workbench:terminal-event", event);
+        }
+      }
+    },
+  }),
+  async scopeForRecord(record) {
+    const workbench = getWorkbench();
+    const cwd = record.config.cwd;
+    const backend = ensureBackend(record);
+    const state = await workbench.readState(record, backend);
+    workbench.assertOpen(record);
+    if (!state?.sessionId || backend !== record.backend || record.backendRestartPromise || !pathsEqual(cwd, record.config.cwd)) {
+      throw new Error("所绑定的终端会话已变更");
+    }
+    return { sessionId: state.sessionId, cwd };
+  },
+  withOpen(record, scope, operation) {
+    const workbench = getWorkbench();
+    return workbench.replace(record, () => workbench.withWorkspaceMutation(record, async () => {
+      const state = await workbench.idleState(record);
+      const workspaceId = workbench.store.session(scope.sessionId).workspaceId;
+      if (state?.sessionId !== scope.sessionId) throw new Error("所绑定的终端会话已变更");
+      if (workspaceId && (missionIpc.usesWorktree(workspaceId) || workbench.removingWorktrees.has(workspaceId))) {
+        throw new Error("此工作树仍由计划任务使用或正在清理");
+      }
+      return operation();
+    }));
+  },
+});
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
@@ -2597,7 +2641,7 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(),
+  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
