@@ -160,6 +160,8 @@ const DeferredArchivePanel = lazy(() => import("./WorkbenchArchivePanel").then((
   ({ default: WorkbenchArchivePanel })));
 const DeferredBrowserVerification = lazy(() => import("./WorkbenchBrowserVerification").then(({ WorkbenchBrowserVerification }) =>
   ({ default: WorkbenchBrowserVerification })));
+const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
+  ({ default: WorkbenchWebToolsSettings })));
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -2453,6 +2455,8 @@ export default function App() {
     window.beichen.openWorkbenchPreview && window.beichen.navigateWorkbenchPreview &&
     window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
   const browserVerification = fullCode && sessionStats?.sessionId ? window.beichen.browserVerification : undefined;
+  const webSettings = fullCode && sessionStats?.sessionId ? window.beichen.webSettings : undefined;
+  const webSettingsLabel = locale === "zh" ? "Web 来源" : "Web evidence";
   const artifactsAvailable = fullCode && Boolean(window.beichen.listWorkbenchArtifacts && window.beichen.readWorkbenchArtifact);
   const sideChatApi = fullCode ? window.beichen.sideChat : undefined;
   const terminalApi = fullCode ? window.beichen.terminal : undefined;
@@ -3508,6 +3512,7 @@ export default function App() {
     (preferredInspectorTab === "documents" && !documentsApi) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "browser-verification" && !browserVerification) ||
+    (preferredInspectorTab === "web" && !webSettings) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
     (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
@@ -3516,9 +3521,14 @@ export default function App() {
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorVisible && inspectorTab === "browser-verification");
   const [openedBrowserVerification, setOpenedBrowserVerification] = useState("");
+  const webSettingsVisible = Boolean(webSettings && inspectorVisible && inspectorTab === "web");
+  const [openedWebSettings, setOpenedWebSettings] = useState("");
   useEffect(() => {
     if (browserVerificationVisible) setOpenedBrowserVerification(indexScope);
   }, [browserVerificationVisible, indexScope]);
+  useEffect(() => {
+    if (webSettingsVisible) setOpenedWebSettings(indexScope);
+  }, [webSettingsVisible, indexScope]);
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
@@ -3725,6 +3735,7 @@ export default function App() {
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle,
       action: () => openInspectorTab("browser-verification") }] : []),
+    ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openInspectorTab("web") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
     ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
@@ -3894,6 +3905,12 @@ export default function App() {
       tab: "browser-verification" as const, label: browser.verificationTitle,
       panel: browserVerificationVisible || openedBrowserVerification === indexScope ? <Suspense fallback={null}>
         <DeferredBrowserVerification api={browserVerification} locale={locale} scopeKey={indexScope} />
+      </Suspense> : null,
+    }] : []),
+    ...(webSettings ? [{
+      tab: "web" as const, label: webSettingsLabel,
+      panel: webSettingsVisible || openedWebSettings === indexScope ? <Suspense fallback={null}>
+        <DeferredWebSettings api={webSettings} locale={locale} scopeKey={indexScope} />
       </Suspense> : null,
     }] : []),
     ...(artifactsAvailable ? [{

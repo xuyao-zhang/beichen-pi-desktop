@@ -159,7 +159,7 @@ function createWebToolsConfiguration({ stateDirectory, assertScope, safeStorage 
     },
 
     // The app's credential enrollment can call this host method. Desktop IPC exposes reference metadata.
-    async storeCredential(scope, input) {
+    async storeCredential(scope, input, current) {
       object(input, ["id", "label", "origin", "authorization", "allowLoopback"]);
       const id = input.id ?? randomUUID();
       const label = typeof input.label === "string" ? input.label.trim() : "";
@@ -167,7 +167,7 @@ function createWebToolsConfiguration({ stateDirectory, assertScope, safeStorage 
       if (typeof id !== "string" || !REF.test(id) || !label || label.length > 72 || /[\x00-\x1f\x7f]/.test(label) ||
         textEvidence(label, authorization) !== label) throw new Error("web_settings_invalid");
       const [site] = normalizePolicy({ fetch: [{ origin: input.origin, allowLoopback: input.allowLoopback }] }).fetch;
-      const { project } = await checked(scope);
+      const { project } = await checked(scope, current);
       if (!secureStorage()) throw new Error("web_settings_secure_storage_unavailable");
       const sealed = safeStorage.encryptString(JSON.stringify({ project, id, origin: site.origin, authorization }));
       if (!Buffer.isBuffer(sealed) || sealed.length === 0 || sealed.length > 8192) throw new Error("web_settings_secure_storage_unavailable");

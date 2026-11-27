@@ -13,6 +13,7 @@ const POLICY_REQUIRED = "Pi 受控权限扩展未验证。请重新启动北辰�
 const EDITS = new Set(["write", "edit", "apply_patch", "multi_edit"]);
 const SCANS = new Set(["grep", "find", "ls"]);
 const INTERNAL_ARTIFACT_TOOLS = new Set(["read_artifact", "publish_artifact"]);
+const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 function normalizePermissionMode(mode) {
@@ -36,10 +37,11 @@ function permissionFor(mode, tool, input) {
   const writable = EDITS.has(tool);
   const mcp = tool === "mcp_call" || tool === "mcp_list";
   const connectsMcp = tool === "mcp_call" || (tool === "mcp_list" && input?.serverId !== undefined);
+  const web = WEB_TOOLS.has(tool);
   if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "read_document" && tool !== "beichen_recall_tool_result" &&
-    !mcp && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
-  if (selected === "plan" && (shell || writable || connectsMcp)) return "deny";
-  if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp))) return "confirm";
+    !mcp && !web && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
+  if (selected === "plan" && (shell || writable || connectsMcp || web)) return "deny";
+  if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp || web))) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
   // user should review an isolated action with a broader possible effect.
   const command = typeof input?.command === "string" ? input.command.trim() : "";
@@ -121,6 +123,12 @@ async function prepareTool(tool, input, cwd) {
   }
   if (tool === "beichen_recall_tool_result") return tool;
   if (INTERNAL_ARTIFACT_TOOLS.has(tool)) return tool;
+  if (WEB_TOOLS.has(tool)) {
+    const { fetchInput, searchInput } = require("../web-tools/policy.cjs");
+    if (tool === "web_search") return searchInput(input).query;
+    const { url } = fetchInput(input);
+    return url.origin + url.pathname;
+  }
   if (tool === "mcp_list" || tool === "mcp_call") {
     if (tool === "mcp_list" && input.serverId === undefined) return "读取已启用的 MCP 服务目录";
     if (typeof input.serverId !== "string" || !/^[a-f0-9]{64}$/.test(input.serverId)) throw new Error("MCP 服务标识无效");

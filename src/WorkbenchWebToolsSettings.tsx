@@ -17,6 +17,8 @@ const copy = {
     referencesUnavailable: "Secure credential storage is unavailable.", noReferences: "No saved credential for this endpoint.",
     noGrants: "Fetch is disabled until an origin and path are saved.", issue: "Reason", resultCount: "Search results", http: "HTTP status",
     time: "Elapsed", checking: "Waiting for connection test…",
+    alias: "Desktop credential alias", noAlias: "Choose an alias", link: "Link secure credential",
+    linked: "Credential linked. Choose it under Saved credential and save.", linkCancelled: "Credential linking cancelled.",
   },
   zh: {
     title: "Web 来源", disabled: "关闭", search: "搜索服务", endpoint: "SearXNG JSON 端点", credential: "已保存凭据",
@@ -30,12 +32,14 @@ const copy = {
     referencesUnavailable: "安全凭据存储不可用。", noReferences: "此端点暂无可用的已保存凭据。",
     noGrants: "保存来源和路径后即可读取网页。", issue: "原因", resultCount: "搜索结果数", http: "HTTP 状态",
     time: "耗时", checking: "正在等待连接测试…",
+    alias: "桌面凭据别名", noAlias: "选择别名", link: "关联安全凭据",
+    linked: "凭据已关联。请在已保存凭据中选择并保存。", linkCancelled: "凭据关联已取消。",
   },
 };
 
 type DraftGrant = WebFetchGrant & { key: number };
 type Draft = { search?: WebSearchConfiguration; grants: DraftGrant[] };
-type Notice = "saved" | "unavailable" | "stale" | "invalid";
+type Notice = "saved" | "unavailable" | "stale" | "invalid" | "linked" | "linkCancelled";
 const normalizeDraft = (draft: Draft): WebToolsPolicy => ({
   ...(draft.search ? { search: draft.search } : {}),
   fetch: draft.grants.map(({ origin, pathPrefix, allowLoopback }) => ({ origin, pathPrefix, allowLoopback })),
@@ -59,10 +63,11 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
   const [saved, setSaved] = useState<WebToolsSettings>();
   const [draft, setDraft] = useState<Draft>({ grants: [] });
   const [changed, setChanged] = useState(false);
-  const [pending, setPending] = useState<"load" | "save" | "diagnostic">();
+  const [pending, setPending] = useState<"load" | "save" | "diagnostic" | "credential">();
   const [notice, setNotice] = useState<Notice>();
   const [check, setCheck] = useState<WebToolsCheck>();
   const [url, setUrl] = useState("");
+  const [alias, setAlias] = useState("");
   const current = useRef(0);
   const id = useRef(0);
 
@@ -131,6 +136,22 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
       if (generation === current.current) setCheck(result);
     }, (error) => failed(error, generation)).finally(() => { if (generation === current.current) setPending(undefined); });
   };
+  const linkCredential = () => {
+    if (!saved?.policy.search || !alias || changed || pending) return;
+    const generation = ++current.current;
+    setPending("credential");
+    setNotice(undefined);
+    void api.importCredential({ alias, revision: saved.revision, locale }).then((result) => {
+      if (generation !== current.current) return;
+      if ("cancelled" in result) setNotice("linkCancelled");
+      else {
+        adopt(result);
+        setAlias("");
+        setNotice("linked");
+      }
+    }, (error) => failed(error, generation)).finally(() => { if (generation === current.current) setPending(undefined); });
+  };
+  const statusNotice = notice === "saved" || notice === "linked" || notice === "linkCancelled";
 
   return <section className="wb-web-settings" aria-label={text.title}>
     {!saved && pending ? <p role="status">{text.pending}</p> : null}
@@ -164,6 +185,13 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
             </select>
           </label>
           {!saved.secureStorage || !references.length ? <p>{saved.secureStorage ? text.noReferences : text.referencesUnavailable}</p> : null}
+          {saved.policy.search && saved.credentialAliases.length ? <>
+            <label>{text.alias}<select value={alias} disabled={changed} onChange={(event) => setAlias(event.currentTarget.value)}>
+              <option value="">{text.noAlias}</option>
+              {saved.credentialAliases.map((item) => <option key={item}>{item}</option>)}
+            </select></label>
+            <button type="button" disabled={changed || !alias} onClick={linkCredential}>{text.link}</button>
+          </> : null}
         </> : null}
       </fieldset>
       <fieldset disabled={Boolean(pending)}>
@@ -187,7 +215,7 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
       </fieldset>
       <button type="submit" disabled={!changed || Boolean(pending)}>{text.save}</button>
     </form> : null}
-    {notice ? <p className={notice === "saved" ? "" : "wb-error"} role={notice === "saved" ? "status" : "alert"}>{text[notice]}</p> : null}
+    {notice ? <p className={statusNotice ? "" : "wb-error"} role={statusNotice ? "status" : "alert"}>{text[notice]}</p> : null}
     {notice === "stale" || notice === "unavailable" ? <button type="button" disabled={Boolean(pending)}
       onClick={load}>{text.reload}</button> : null}
     {saved?.policy.search || saved?.policy.fetch?.length ? <fieldset disabled={Boolean(pending) || changed}>

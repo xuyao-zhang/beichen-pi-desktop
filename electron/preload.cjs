@@ -152,6 +152,12 @@ contextBridge.exposeInMainWorld("beichen", {
     screenshot: (id) => ipcRenderer.invoke("browser-verification:screenshot", { id }),
     onChanged: (callback) => subscribe("browser-verification:changed", callback),
   },
+  webSettings: {
+    inspect: () => ipcRenderer.invoke("web-settings:inspect"),
+    save: (input) => ipcRenderer.invoke("web-settings:save", input),
+    diagnostic: (input) => ipcRenderer.invoke("web-settings:diagnostic", input),
+    importCredential: (input) => ipcRenderer.invoke("web-settings:credential-link", input),
+  },
   listWorkbenchArtifacts: () => ipcRenderer.invoke("workbench:artifact-list"),
   readWorkbenchArtifact: (input) => ipcRenderer.invoke("workbench:artifact-read", input),
   evaluateWorkbenchArtifact: (input) => ipcRenderer.invoke("workbench:artifact-evaluate", input),

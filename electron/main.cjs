@@ -32,6 +32,11 @@ const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
 const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
 const { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval } = require("./browser-verifier/desktop-role-ipc.cjs");
+const { capture: captureControlScope, isCurrent: controlScopeCurrent } = require("./workbench-control-authority.cjs");
+const { createWebToolsConfiguration } = require("./web-tools/desktop-configuration.cjs");
+const { registerWebToolsSettingsIpc, createWebToolsDiagnosticApproval } = require("./web-tools/desktop-settings-ipc.cjs");
+const { createWebToolsService } = require("./web-tools/service.cjs");
+const { createWebToolsNativeHost } = require("./web-tools/native.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
@@ -409,13 +414,18 @@ function missionSessionDirectory(task) {
 
 function configuredChildEnvironment() {
   applyCustomApiEnvironment();
-  const env = { ...withoutMcpBrokerEnvironment(process.env), PI_CODING_AGENT_DIR: PI_AGENT_DIR,
+  const env = { ...withoutWorkbenchBrokerEnvironment(process.env), PI_CODING_AGENT_DIR: PI_AGENT_DIR,
     BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
     BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.BEICHEN_DOCUMENT_HOST;
   return env;
+}
+
+function withoutWorkbenchBrokerEnvironment(environment) {
+  return Object.fromEntries(Object.entries(withoutMcpBrokerEnvironment(environment)).filter(([name]) =>
+    !/^BEICHEN_WEB_(?:TOOLS_|SEARXNG_AUTH_)/i.test(name)));
 }
 
 function backgroundWorkerOptions() {
@@ -623,10 +633,14 @@ function getWorkbench() {
       onSessionChanging(record) {
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
+        webSettingsIpc.revoke(record);
+        record.backend?.webBinding?.cancelCurrent();
       },
       onSessionChanged(record, previous) {
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
+        webSettingsIpc.revoke(record);
+        record.backend?.webBinding?.cancelCurrent();
         record.backend?.mcpBinding?.invalidateScope();
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
@@ -634,6 +648,7 @@ function getWorkbench() {
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
         record.backend?.mcpBinding?.cancelCurrent();
+        record.backend?.webBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
       },
       prepareWorkspaceReferences,
@@ -713,19 +728,22 @@ function makeBackend(record, config) {
     if (backend === record.backend && channel === "backend:status" && (payload.state === "stopped" || payload.state === "error")) {
       closeSideChatForRecord(record);
       void browserVerificationIpc.revoke(record);
+      webSettingsIpc.revoke(record);
     }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
-  }, { filterEnvironment: withoutMcpBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend), documents: nativeDocuments(config) });
+  }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
+    bindWeb: (backend) => bindBackendWeb(record, backend), documents: nativeDocuments(config) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, documents } = {}) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, documents } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
     this.filterEnvironment = filterEnvironment;
     this.bindMcp = bindMcp;
+    this.bindWeb = bindWeb;
     this.documents = documents;
     this.child = null;
     this.stdoutBuffer = "";
@@ -758,9 +776,11 @@ class PiBackend {
     return () => this.nativeEvents.off("pi", listener);
   }
 
-  releaseMcp() {
+  releaseToolBindings() {
     this.mcpBinding?.revoke();
     this.mcpBinding = undefined;
+    this.webBinding?.close();
+    this.webBinding = undefined;
   }
 
   buildArgs() {
@@ -786,6 +806,7 @@ class PiBackend {
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "multi_edit", "read_artifact", "publish_artifact");
       if (this.mcpBinding) tools.push("mcp_list", "mcp_call");
+      if (this.webBinding) tools.push("web_search", "web_fetch");
       if (this.documents) tools.push("read_document");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
@@ -794,6 +815,7 @@ class PiBackend {
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
       if (this.mcpBinding) args.push("--extension", resolveMcpExtension());
+      if (this.webBinding) args.push("--extension", unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "web-tools.ts")));
       if (this.documents) args.push("--extension", this.documents.extension);
     }
 
@@ -814,15 +836,18 @@ class PiBackend {
     this.contextTransitions = 0;
     this.rawContextTransitions = [];
     this.clearContextReport();
-    this.releaseMcp();
+    this.releaseToolBindings();
     applyCustomApiEnvironment();
     const cliPath = resolvePiCli();
     const profile = getProfile(this.config.profile);
     try { this.mcpBinding = this.bindMcp?.(this); }
     catch { process.stderr.write("MCP broker binding unavailable.\n"); }
+    try { this.webBinding = this.bindWeb?.(this); }
+    catch { process.stderr.write("Web evidence broker binding unavailable.\n"); }
     const env = {
       ...(this.filterEnvironment?.(process.env) ?? process.env),
       ...this.mcpBinding?.environment,
+      ...this.webBinding?.environment,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -849,7 +874,7 @@ class PiBackend {
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
-      this.releaseMcp();
+      this.releaseToolBindings();
       this.emit("backend:status", {
         state: "error",
         message: error instanceof Error ? error.message : String(error),
@@ -873,7 +898,7 @@ class PiBackend {
       if (finalized || this.child !== child) return;
       finalized = true;
       this.child = null;
-      this.releaseMcp();
+      this.releaseToolBindings();
       this.clearContextReport();
       this.emit("backend:status", { state: "error", message: error.message });
       this.rejectPending(error);
@@ -898,7 +923,7 @@ class PiBackend {
       this.stderrReader.finish((line) => this.rememberDiagnostic(line));
       const details = this.stderrTail.at(-1) || `Pi 已退出（${code ?? signal ?? "unknown"}）`;
       this.child = null;
-      this.releaseMcp();
+      this.releaseToolBindings();
       this.clearContextReport();
       this.emit("backend:status", { state: "stopped", message: details });
       this.rejectPending(new Error(details));
@@ -1092,7 +1117,7 @@ class PiBackend {
     if (!this.child) return;
     const child = this.child;
     this.child = null;
-    this.releaseMcp();
+    this.releaseToolBindings();
     this.nativeEvents.emit("pi", { type: "worker_exit" });
     this.clearContextReport();
     this.rejectPending(new Error("Pi 引擎正在重启"));
@@ -2070,6 +2095,7 @@ async function performBackendRestart(record, patch) {
 
   closeSideChatForRecord(record);
   await browserVerificationIpc.revoke(record);
+  webSettingsIpc.revoke(record);
   if (record.backend) await record.backend.stop();
   if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
   if (appShutdownStarted) throw new Error("应用正在退出");
@@ -2604,12 +2630,53 @@ const disposeBrowserPreview = registerBrowserPreviewIpc({
   getArtifactScope: async (record) => (await artifactBinding(record)).scope,
   isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
 });
+function desktopControlGeneration(record) { return getWorkbench().life(record).scopeGeneration; }
+
+async function desktopEvidenceScope(record) {
+  assertStableCodeScope(record, "workbench_control_scope_unavailable");
+  return (await artifactBinding(record)).scope;
+}
+
+function activeWebScope({ root, sessionId }) {
+  if (appShutdownStarted || !workbenchRuntime) return false;
+  return [...windows.values()].some((record) => {
+    const life = workbenchRuntime.life(record);
+    return !record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) && record.backend &&
+      !record.backendRestartPromise && !life.transition && life.session?.id === sessionId && pathsEqual(record.config.cwd, root);
+  });
+}
+
+const webConfiguration = createWebToolsConfiguration({
+  stateDirectory: path.join(app.getPath("userData"), "workbench", "web-evidence"),
+  assertScope: activeWebScope, safeStorage,
+});
+const webService = createWebToolsService({
+  assertScope: activeWebScope, readPolicy: webConfiguration.readPolicy, readCredential: webConfiguration.readCredential,
+});
+const webNative = createWebToolsNativeHost(webService);
+const webSettingsIpc = registerWebToolsSettingsIpc({
+  ipcMain, recordForEvent, scopeForRecord: desktopEvidenceScope, scopeGenerationForRecord: desktopControlGeneration,
+  configuration: webConfiguration, service: webService, approve: createWebToolsDiagnosticApproval(dialog),
+  credentialAliases: () => Object.keys(process.env).flatMap((key) => key.startsWith("BEICHEN_WEB_SEARXNG_AUTH_")
+    ? [key.slice("BEICHEN_WEB_SEARXNG_AUTH_".length)] : []),
+  readDesktopCredential: (alias) => process.env["BEICHEN_WEB_SEARXNG_AUTH_" + alias],
+});
+
+function bindBackendWeb(record, backend) {
+  const allowed = () => workspaceToolsEnabled(backend.config) && normalizePermissionMode(backend.config.permissionMode) !== "plan";
+  if (!allowed()) return;
+  return webNative.bindForeground({ cwd: backend.config.cwd, async resolveScope() {
+    if (record.backend !== backend || !allowed()) return;
+    const binding = await captureControlScope(record, desktopEvidenceScope, desktopControlGeneration);
+    if (binding.backend !== backend) return;
+    return { scope: binding.scope, async isCurrent() {
+      return allowed() && await controlScopeCurrent(binding, desktopEvidenceScope, desktopControlGeneration);
+    } };
+  } });
+}
+
 const browserVerificationIpc = registerBrowserVerificationRoleIpc({
-  ipcMain, recordForEvent, async scopeForRecord(record) {
-    assertStableCodeScope(record, "browser_verification_scope_unavailable");
-    return (await artifactBinding(record)).scope;
-  },
-  scopeGenerationForRecord: (record) => getWorkbench().life(record).scopeGeneration,
+  ipcMain, recordForEvent, scopeForRecord: desktopEvidenceScope, scopeGenerationForRecord: desktopControlGeneration,
   canRun: (record) => normalizePermissionMode(record.config.permissionMode) !== "plan",
   async modelsForScope() {
     const module = unpackedPath(path.join(__dirname, "browser-verifier", "model-choices.mjs"));
@@ -3046,6 +3113,10 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
   rulesIpc.dispose();
+  webSettingsIpc.dispose();
+  webNative.dispose();
+  webService.dispose();
+  webConfiguration.dispose();
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
