@@ -134,7 +134,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **W06 · Codex/Antigravity · I/U** Triage Inbox 按任务展示 Diff 和验证报告，可审阅并通过正式 Git 服务合并。
 - [ ] **W07 · Claude · I/U** Chat 与 Overview 读取实际会话流与大纲，导航后定位到对应消息。
 - [ ] **W08 · Claude/Codex · I/U** Diff、Artifacts 与 Session Details 分栏显示同一会话的真实变更、产物和遥测。
-- [ ] **W09 · Claude · I/U** Terminal 可添加多标签，Ctrl+反引号可聚焦已保留的真实 PTY。
+- [x] **W09 · Claude · I/U** Terminal 可添加多标签，Ctrl+反引号可聚焦已保留的真实 PTY。隔离桌面实际输入、渲染和停止 Windows ConPTY PowerShell，验证两个终端标签、同一存活进程重新聚焦，以及从保存的嵌套目录重开。每个受管工作树保持一个活跃的原生终端。 [终端测试](tests/windows-terminal.test.mjs)。
 - [x] **W10 · Claude · I/U** File Editor 从实际工作区加载并按文件权限保存修改，内置 Browser 支持实时预览。隔离桌面完成文件打开、编辑、保存和重开，检查了作用域与并发版本。内置 Browser 加载临时环回测试页面，通过实际页面视图验证尺寸、显示状态和本地请求。 [文件测试](tests/workbench-review.test.mjs)、[浏览器测试](tests/browser-preview-electron.cjs)。
 - [ ] **W11 · Claude · U** 面板可拖拽组合、自由调整比例、折叠和重新展开，工作台恢复后布局一致。
 - [ ] **W12 · Claude · U** Cmd/Ctrl+Shift+M 最大化和还原面板，同时保留编辑、浏览或终端状态。
@@ -187,3 +187,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `217410e` 的完整检查通过 215 项测试、两个 TypeScript 项目和生产构建。RTX 5080 的隔离桌面验证了定时任务保存、暂停、启用与跨进程重启，跨项目读取和审查遭拒。待审收件箱显示实际子进程的退出码和 Git 差异，批准报告时目标分支 HEAD 保持原值。原生调度测试覆盖等待 Git 创建工作树、跨 SQLite 连接和进入实际 Pi 请求之前的暂停边界。模型验收继续单独记录。实验证据位于本机 TEMP 的 `beichen-automation-desktop-qa-9625d6e176d946449b2f1f923a019f79` 和 `beichen-automation-trigger-qa-5DOrBK/report.json`。 [自动化运行测试](tests/automation-runtime.test.mjs)、[行尾差异测试](tests/automation-triage.test.mjs)。
 
 变更 `02c4942` 的完整检查通过 222 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面打开、切换和关闭实际侧聊进程，主输入草稿及滚动位置不变，源 JSONL 原始字节保持一致。切换主会话后注销旧侧聊，历史索引中仍只有源会话。主会话 ID 不变时，改变实际 Pi 推理级别会使旧侧聊失效，重新打开得到最新级别。命令携带的文字进入侧聊草稿。模型请求数为零，主任务运行中的真实模型交互仍待核实。证据位于本机 TEMP 的 `beichen-side-chat-desktop-qa-999e14df4d894d8abcb8d24670cdfe03/report.json`。 [侧聊界面状态测试](tests/side-chat-renderer.test.mjs)。
+
+变更 `e5def80` 的完整检查通过 229 项测试、两个 TypeScript 项目和生产构建。隔离桌面用 RTX 5080 D3D11 核验 Windows ConPTY 的真实显示与输入、进程保留和退出、跨会话输出保护、宿主目录探针及工作树租约。实际终端持有租约时，编辑保存、Git 暂存、代码回退和原生 Pi 写入工具遭拒，读取与仅会话回退成功。无模型请求。WSL 入口保持未开放。证据位于本机 TEMP 的 `beichen-terminal-desktop-qa-1dcc24080a214e9d9c227aa091bb4ce2/report.json`。 [原生终端测试](tests/windows-terminal.test.mjs)。
