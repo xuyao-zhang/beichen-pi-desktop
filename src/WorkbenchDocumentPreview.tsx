@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { ChevronLeft, ChevronRight, File, Upload } from "lucide-react";
 import type {
   DocumentAttachmentRequest, DocumentPaging, DocumentPdfSource, DocumentPdfSourceRequest, DocumentRequest,
-  DocumentResult, ImageDocument, PdfDocumentPage,
+  DocumentResult, ImageDocument, PdfDocumentPage, PdfPageEvidence,
 } from "../electron/documents/contracts";
+import { pdfPageEvidence } from "./pdfPageEvidence";
 import type { Locale } from "./types";
 import "./workbenchDocumentPreview.css";
 
@@ -18,6 +19,8 @@ export interface WorkbenchDocumentPreviewProps {
   locale: Locale;
   actions: WorkbenchDocumentActions;
   source?: { path: string; startLine?: number; startPage?: number };
+  attachment?: { file: File };
+  onAttachPdfPage?: (evidence: PdfPageEvidence) => void;
 }
 
 type Selection = { kind: "workspace"; path: string } | { kind: "attachment"; name: string; bytes: ArrayBuffer };
@@ -35,7 +38,7 @@ const translations = {
     clipped: "已截取该行", truncated: "提取文本达到上限。", rendering: "正在渲染页面…", selectOne: "请选择一个文件。",
     limit: "文件超过预览容量。", stale: "文件已有变化。请重新打开。", canvasLimit: "页面超过渲染容量。可以降低预览缩放。",
     cannotOpen: "无法打开文档。", cannotRender: "无法渲染页面。", invalidText: "这个文件没有可读取的 UTF-8 文本。",
-    layers: "PDF 视图",
+    layers: "PDF 视图", attachPage: "添加本页文本",
   },
   en: {
     title: "Document preview", chosenFile: "Choose attachment", path: "Workspace file path", open: "Open", drop: "Or drop one file here",
@@ -44,7 +47,7 @@ const translations = {
     clipped: "Line clipped", truncated: "Text extraction reached its limit.", rendering: "Rendering page…", selectOne: "Choose one file.",
     limit: "This file exceeds the preview limit.", stale: "The file changed. Open it again.", canvasLimit: "This page exceeds the rendering limit. Try a lower preview zoom.",
     cannotOpen: "The document could not be opened.", cannotRender: "The page could not be rendered.", invalidText: "This file has no readable UTF-8 text.",
-    layers: "PDF view",
+    layers: "PDF view", attachPage: "Attach page text",
   },
 } as const;
 
@@ -110,7 +113,7 @@ function PdfPagePreview({ selection, result, page, zoom, source, copy }: {
   </div>;
 }
 
-function DocumentPanel({ locale, actions, source }: Omit<WorkbenchDocumentPreviewProps, "scopeKey">) {
+function DocumentPanel({ locale, actions, source, attachment, onAttachPdfPage }: Omit<WorkbenchDocumentPreviewProps, "scopeKey">) {
   const copy = translations[locale];
   const openRequest = useRef(0);
   const binding = useRef(actions);
@@ -162,7 +165,7 @@ function DocumentPanel({ locale, actions, source }: Omit<WorkbenchDocumentPrevie
     void load({ kind: "workspace", path: targetPath }, { startLine: targetLine, startPage: targetPage }, [], begin());
   }, [begin, load, targetLine, targetPage, targetPath]);
 
-  async function attach(file: File) {
+  const attach = useCallback(async (file: File) => {
     const request = begin();
     try {
       if (file.size > MAX_ATTACHMENT_BYTES) throw new Error("document_attachment_limit");
@@ -170,11 +173,13 @@ function DocumentPanel({ locale, actions, source }: Omit<WorkbenchDocumentPrevie
       if (openRequest.current === request) await load({ kind: "attachment", name: file.name, bytes }, {}, [], request);
     } catch (reason: unknown) {
       if (openRequest.current === request) {
-        setError(documentFailure(reason, copy));
+        setError(documentFailure(reason, language.current));
         setBusy(false);
       }
     }
-  }
+  }, [begin, load]);
+
+  useEffect(() => { if (attachment) void attach(attachment.file); }, [attachment, attach]);
 
   function drop(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
@@ -264,6 +269,11 @@ function DocumentPanel({ locale, actions, source }: Omit<WorkbenchDocumentPrevie
         <img src={image} alt={result.path} draggable={false} />
       </div> : null}
       {result.kind === "pdf" && pdfPage ? <>
+        {onAttachPdfPage && pdfPage.items.some(({ text }) => text.trim()) ? <div className="wb-document-pdf-controls">
+          <button type="button" disabled={busy} onClick={() => { const evidence = pdfPageEvidence(result, pdfPage); if (evidence) onAttachPdfPage(evidence); }}>
+            {copy.attachPage}
+          </button>
+        </div> : null}
         {canPreview ? <div className="wb-document-pdf-controls" role="group" aria-label={copy.layers}>
           <button type="button" aria-pressed={view === "evidence"} onClick={() => setView("evidence")}>{copy.evidence}</button>
           <button type="button" aria-pressed={view === "page"} onClick={() => setView("page")}>{copy.preview}</button>

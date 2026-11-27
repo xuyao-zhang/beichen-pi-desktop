@@ -80,6 +80,12 @@ contextBridge.exposeInMainWorld("beichen", {
     setToolEnabled: (input) => ipcRenderer.invoke("ecosystem:mcp-tool-enable", input),
     onChange: (callback) => subscribe("ecosystem:changed", callback),
   },
+  documents: {
+    available: () => ipcRenderer.invoke("documents:available"),
+    read: (input) => ipcRenderer.invoke("documents:read", input),
+    previewAttachment: (input) => ipcRenderer.invoke("documents:attachment", input),
+    readPdfSource: (input) => ipcRenderer.invoke("documents:pdf-source", input),
+  },
   stopWorkbenchRun: () => ipcRenderer.invoke("workbench:stop"),
   getWorkbenchPermissions: () => ipcRenderer.invoke("workbench:permissions"),
   setWorkbenchPermissionMode: (mode) => ipcRenderer.invoke("workbench:permissions-mode", mode),

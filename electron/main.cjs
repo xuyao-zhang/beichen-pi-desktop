@@ -38,6 +38,9 @@ const { hasWorkflowAttempt } = require("./workflows/store.cjs");
 const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.cjs");
 const { startDesktopEcosystem, bindDesktopMcp } = require("./ecosystem/desktop.cjs");
 const { withoutMcpBrokerEnvironment } = require("./ecosystem/agent-broker.cjs");
+const { DocumentService } = require("./documents/document-service.cjs");
+const { registerDocumentIpc } = require("./documents/ipc.cjs");
+const { appendPdfEvidence } = require("./documents/evidence.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
@@ -318,12 +321,22 @@ function resolveMcpExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mcp-tools.ts"));
 }
 
+function nativeDocuments(config) {
+  if (!workspaceToolsEnabled(config)) return undefined;
+  const host = unpackedPath(path.join(ROOT_DIR, "electron", "documents", "document-service.cjs"));
+  const extension = unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "document-tools.ts"));
+  if (!fs.statSync(host, { throwIfNoEntry: false })?.isFile() || !fs.statSync(extension, { throwIfNoEntry: false })?.isFile()) return undefined;
+  return { host, extension };
+}
+
 let ecosystemRuntime;
 
-function assertEcosystemRecord(record) {
+function assertStableCodeScope(record, issue) {
   if (appShutdownStarted || !record || record.closed || record.window.isDestroyed() || !workspaceToolsEnabled(record.config) ||
-      record.backendRestartPromise || workbenchRuntime?.life(record).transition) throw new Error("ecosystem_unavailable");
+      record.backendRestartPromise || workbenchRuntime?.life(record).transition) throw new Error(issue);
 }
+
+function assertEcosystemRecord(record) { assertStableCodeScope(record, "ecosystem_unavailable"); }
 
 function notifyEcosystemChanged() {
   for (const record of windows.values()) {
@@ -397,6 +410,7 @@ function configuredChildEnvironment() {
     BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
   };
   delete env.ELECTRON_RUN_AS_NODE;
+  delete env.BEICHEN_DOCUMENT_HOST;
   return env;
 }
 
@@ -617,6 +631,7 @@ function getWorkbench() {
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
       },
       prepareWorkspaceReferences,
+      preparePdfEvidence: appendPdfEvidence,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -694,16 +709,17 @@ function makeBackend(record, config) {
     }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
-  }, { filterEnvironment: withoutMcpBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend) });
+  }, { filterEnvironment: withoutMcpBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend), documents: nativeDocuments(config) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp } = {}) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, documents } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
     this.filterEnvironment = filterEnvironment;
     this.bindMcp = bindMcp;
+    this.documents = documents;
     this.child = null;
     this.stdoutBuffer = "";
     this.stderrTail = [];
@@ -763,6 +779,7 @@ class PiBackend {
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "read_artifact", "publish_artifact");
       if (this.mcpBinding) tools.push("mcp_list", "mcp_call");
+      if (this.documents) tools.push("read_document");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
@@ -770,6 +787,7 @@ class PiBackend {
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
       if (this.mcpBinding) args.push("--extension", resolveMcpExtension());
+      if (this.documents) args.push("--extension", this.documents.extension);
     }
 
     return args;
@@ -809,6 +827,7 @@ class PiBackend {
       BEICHEN_ARTIFACT_DATABASE: workspaceToolsEnabled(this.config) ? artifactDatabasePath() : "",
       BEICHEN_ARTIFACT_ACCESS: workspaceToolsEnabled(this.config) ? "publish" : "",
       BEICHEN_ARTIFACT_TASK_ID: "",
+      BEICHEN_DOCUMENT_HOST: this.documents?.host ?? "",
       FORCE_COLOR: "0",
     };
     if (!app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
@@ -2393,6 +2412,13 @@ ipcMain.handle("ecosystem:available", (event) => {
     return Boolean(ecosystemRuntime);
   } catch { return false; }
 });
+ipcMain.handle("documents:available", (event) => {
+  try {
+    const record = recordForEvent(event);
+    assertStableCodeScope(record, "document_scope_unavailable");
+    return Boolean(nativeDocuments(record.config));
+  } catch { return false; }
+});
 ipcMain.handle("custom-api:save", (event, input) => saveCustomApi(recordForEvent(event), input));
 ipcMain.handle("custom-api:delete", (event, providerId) => deleteCustomApi(recordForEvent(event), providerId));
 
@@ -2570,6 +2596,8 @@ const disposeBrowserPreview = registerBrowserPreviewIpc({
   getArtifactScope: async (record) => (await artifactBinding(record)).scope,
   isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
 });
+const disposeDocuments = registerDocumentIpc({ ipcMain, recordForEvent, createService: () => new DocumentService(),
+  authorizeRecord: (record) => assertStableCodeScope(record, "document_scope_unavailable") });
 const disposeArtifacts = registerArtifactIpc({
   ipcMain,
   recordForEvent,
@@ -2981,7 +3009,7 @@ app.on("before-quit", (event) => {
   rulesIpc.dispose();
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
-    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close()];
+    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(), disposeDocuments()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

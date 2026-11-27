@@ -145,6 +145,8 @@ const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then
   ({ default: WorkbenchWorkflowPanel })));
 const DeferredEcosystemPanel = lazy(() => import("./EcosystemPanel").then(({ EcosystemPanel }) =>
   ({ default: EcosystemPanel })));
+const DeferredDocumentPreview = lazy(() => import("./WorkbenchDocumentPreview").then(({ WorkbenchDocumentPreview }) =>
+  ({ default: WorkbenchDocumentPreview })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
   ({ default: WorkbenchIndexPanel })));
 const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
@@ -195,7 +197,7 @@ const UI = {
     ask: "询问北辰 Pi",
     workIn: "中工作",
     attach: "添加图片",
-    attachmentLimit: "最多可添加 4 张图片；超出的图片未添加。",
+    attachmentLimit: "最多添加 4 项附件。",
     attachmentReadError: "部分图片读取失败，未能添加。",
     voice: "语音输入（即将推出）",
     stop: "停止",
@@ -386,7 +388,7 @@ const UI = {
     ask: "Ask Beichen Pi",
     workIn: "Work in",
     attach: "Attach image",
-    attachmentLimit: "You can attach up to 4 images; extra images were not added.",
+    attachmentLimit: "You can attach up to four items.",
     attachmentReadError: "Some images could not be read and were not added.",
     voice: "Voice input (coming soon)",
     stop: "Stop",
@@ -2269,6 +2271,8 @@ export default function App() {
   const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
+  const [documentReadyScope, setDocumentReadyScope] = useState<string>();
+  const [documentTarget, setDocumentTarget] = useState<{ scope: string; source?: { path: string }; attachment?: { file: File } }>();
   const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
@@ -2375,6 +2379,10 @@ export default function App() {
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
   const ecosystem = ecosystemCopy(locale);
+  const candidateDocuments = fullCode ? window.beichen.documents : undefined;
+  const documentsApi = candidateDocuments && documentReadyScope === indexScope ? candidateDocuments : undefined;
+  const nextDocument = documentTarget?.scope === indexScope ? documentTarget : undefined;
+  const documentTitle = locale === "zh" ? "文档预览" : "Document preview";
   useEffect(() => {
     if (!candidateEcosystem) return;
     let active = true;
@@ -2384,10 +2392,21 @@ export default function App() {
     return () => { active = false; };
   }, [candidateEcosystem, indexScope, switching]);
   useEffect(() => {
+    if (!candidateDocuments) return;
+    let active = true;
+    void candidateDocuments.available().then((ready) => {
+      if (active) setDocumentReadyScope(ready ? indexScope : undefined);
+    }, () => { if (active) setDocumentReadyScope(undefined); });
+    return () => { active = false; };
+  }, [candidateDocuments, indexScope, switching]);
+  useEffect(() => {
     setComposerDraft((current) => current.references.every((reference) => reference.scopeKey === indexScope) ? current :
       { ...current, references: [] });
     setIndexBranch((current) => current?.scope === indexScope ? current : undefined);
-  }, [indexScope]);
+    setDocumentTarget((current) => current?.scope === indexScope ? current : undefined);
+    const actual = attachmentsRef.current.filter((item) => item.kind === "image" || item.scope === indexScope);
+    if (actual.length !== attachmentsRef.current.length) replaceAttachments(actual);
+  }, [indexScope, replaceAttachments]);
   const mentions = useWorkbenchMentions({ scopeKey: indexScope, draft: composerDraft, textareaRef: composerRef,
     search: workspaceIndex?.search ?? emptyIndexSearch, onDraftChange: setComposerDraft,
     disabled: !workspaceIndex || !sessionStats?.sessionId || switching || stopping || rewinding || routeRestoring });
@@ -3036,7 +3055,10 @@ export default function App() {
       isStreaming,
     }) && !await restoreRouteRef.current()) return;
 
-    const outgoingAttachments = attachments;
+    const outgoingAttachments = attachments.filter((item) => item.kind === "image" || item.scope === indexScope);
+    const images = outgoingAttachments.filter((item) => item.kind === "image");
+    const pdfPages = outgoingAttachments.filter((item) => item.kind === "pdf").map((item) => item.evidence);
+    if (pdfPages.length && indexScopeRef.current !== indexScope) return;
     const selectedRefs = workspaceIndex ? verifiedReferences(composerDraft, indexScope) : [];
     const useLightRoute = shouldUseLightRoute({
       surface: configRef.current?.surface || "codex",
@@ -3079,9 +3101,10 @@ export default function App() {
         ...(selectedRefs.length ? { workspaceReferences: {
           sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => workspaceReferenceTarget(target)),
         } } : {}),
-        ...(outgoingAttachments.length
+        ...(pdfPages.length ? { pdfEvidence: { sessionId: sessionStats?.sessionId, pages: pdfPages } } : {}),
+        ...(images.length
           ? {
-              images: outgoingAttachments.map((attachment) => ({
+              images: images.map((attachment) => ({
                 type: "image",
                 data: attachment.data,
                 mimeType: attachment.mimeType,
@@ -3094,7 +3117,7 @@ export default function App() {
       setToast(selectedRefs.length ? workspaceReferenceError(locale, error) : error instanceof Error ? error.message : "消息发送失败");
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
-        if (!selectedRefs.length || indexScopeRef.current === indexScope) {
+        if ((!selectedRefs.length && !pdfPages.length) || indexScopeRef.current === indexScope) {
           setComposerDraft((draft) => draft.text ? draft : composerDraft);
           if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
         }
@@ -3137,6 +3160,7 @@ export default function App() {
             reader.readAsDataURL(file);
           });
           next.push({
+            kind: "image",
             name: file.name,
             mimeType: file.type,
             data: dataUrl.split(",")[1] || "",
@@ -3152,6 +3176,19 @@ export default function App() {
     }
     if (readFailed) setToast(t("attachmentReadError"));
     if (next.length) replaceAttachments([...attachmentsRef.current, ...next].slice(0, MAX_ATTACHMENTS));
+  };
+
+  const receiveComposerFiles = (files: File[]) => {
+    if (documentsApi) {
+      const documents = files.filter((file) => !file.type.startsWith("image/"));
+      if (documents.length === 1) {
+        setDocumentTarget({ scope: indexScope, attachment: { file: documents[0] } });
+        openInspectorTab("documents");
+      } else if (documents.length > 1) {
+        setToast(locale === "zh" ? "一次预览一个文档。" : "Preview one document at a time.");
+      }
+    }
+    void addAttachments(files);
   };
 
   const newSession = async () => {
@@ -3387,6 +3424,7 @@ export default function App() {
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
+    (preferredInspectorTab === "documents" && !documentsApi) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
@@ -3585,6 +3623,7 @@ export default function App() {
     { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
     ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
+    ...(documentsApi ? [{ id: "documents", label: documentTitle, action: () => openInspectorTab("documents") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
@@ -3689,7 +3728,24 @@ export default function App() {
       tab: "files" as const, label: review.files,
       panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorVisible && inspectorTab === "files"} busy={busy}
         revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText}
-        sourceRequest={sourceRequest} />,
+        sourceRequest={sourceRequest} onDocument={documentsApi ? (path) => {
+          setDocumentTarget({ scope: indexScope, source: { path } });
+          openInspectorTab("documents");
+        } : undefined} />,
+    }] : []),
+    ...(documentsApi ? [{
+      tab: "documents" as const, label: documentTitle,
+      panel: inspectorVisible && inspectorTab === "documents" ? <Suspense fallback={null}>
+        <DeferredDocumentPreview scopeKey={indexScope} locale={locale} actions={documentsApi}
+          source={nextDocument?.source} attachment={nextDocument?.attachment}
+          onAttachPdfPage={sessionStats?.sessionId ? (evidence) => {
+            if (attachmentsRef.current.length + pendingAttachmentCountRef.current >= MAX_ATTACHMENTS) {
+              setToast(t("attachmentLimit"));
+              return;
+            }
+            replaceAttachments([...attachmentsRef.current, { kind: "pdf", name: evidence.name, scope: indexScope, evidence }]);
+          } : undefined} />
+      </Suspense> : null,
     }] : []),
     ...(reviewChangesAvailable ? [{
       tab: "changes" as const, label: review.changes,
@@ -4066,14 +4122,18 @@ export default function App() {
               onDrop={(event) => {
                 if (!workbench || !event.dataTransfer.files.length) return;
                 event.preventDefault();
-                void addAttachments(Array.from(event.dataTransfer.files));
+                receiveComposerFiles(Array.from(event.dataTransfer.files));
               }}
             >
               {attachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (
-                    <div className="attachment-preview" key={`${attachment.name}-${index}`}>
-                      <img src={attachment.previewUrl} alt={attachment.name} />
+                    <div className={`attachment-preview${attachment.kind === "pdf" ? " wb-pdf-attachment" : ""}`} key={`${attachment.name}-${index}`}>
+                      {attachment.kind === "image" ? <img src={attachment.previewUrl} alt={attachment.name} /> :
+                        <span title={attachment.name}><FileCode2 size={16} aria-hidden="true" />
+                          {attachment.name} · {locale === "zh" ? `第 ${attachment.evidence.page} 页` : `Page ${attachment.evidence.page}`}
+                          {attachment.evidence.truncated ? (locale === "zh" ? " · 片段" : " · Excerpt") : ""}
+                        </span>}
                       <button aria-label={`${t("cancel")} · ${attachment.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
                     </div>
                   ))}
@@ -4094,7 +4154,7 @@ export default function App() {
                 onPaste={(event) => {
                   if (!workbench) return;
                   const files = Array.from(event.clipboardData.files);
-                  if (files.some((file) => file.type.startsWith("image/"))) void addAttachments(files);
+                  if (files.length) receiveComposerFiles(files);
                 }}
                 placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
@@ -4118,6 +4178,9 @@ export default function App() {
                     }}
                   />
                   <button title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
+                  {documentsApi ? <button type="button" aria-label={documentTitle} title={documentTitle} onClick={() => openInspectorTab("documents")}>
+                    <FileCode2 size={18} />
+                  </button> : null}
                   {!workbench ? <button title={t("voice")}><Mic size={18} /></button> : null}
                   {config.surface === "codex" ? (
                     <button className="cwd-mini" title={config.cwd} onClick={() => void pickDirectory()}><Folder size={14} /><span>{workspaceLabel(config.cwd)}</span></button>

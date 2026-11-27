@@ -14,6 +14,10 @@ import { SessionCatalog } from "../electron/workbench/sessions.cjs";
 import { WorkbenchStore } from "../electron/workbench/store.cjs";
 import { summaryBoundary, verifySummaryEntry, runNativeBranchSummary } from "../electron/workbench/summary.cjs";
 import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
+import { DocumentService } from "../electron/documents/document-service.cjs";
+import { appendPdfEvidence } from "../electron/documents/evidence.cjs";
+import { makePdf } from "./fixtures/pdf-document.cjs";
+import { pdfPageEvidence } from "../src/pdfPageEvidence.ts";
 
 const now = Date.now();
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
@@ -435,6 +439,40 @@ test("selected workspace references are fenced by the native session and Stop be
   release.resolve();
   await assert.rejects(active, /消息发送已取消/);
   assert(!calls.includes("prompt"));
+});
+
+test("the prepared Pi packet contains only the explicitly attached PDF page and preserves image blocks", async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const documents = new DocumentService();
+  t.after(() => documents.close());
+  const bytes = makePdf();
+  await fs.writeFile(path.join(fixture.project, "actual.pdf"), bytes);
+  const pdf = await documents.read(fixture.project, { path: "actual.pdf", startPage: 2 });
+  const page = pdfPageEvidence(pdf, pdf.pages[0]);
+  const image = { type: "image", mimeType: "image/png", data: "AQID" };
+  const payload = { type: "prompt", message: "Use the attached page.", images: [image], pdfEvidence: { sessionId: source.id, pages: [page] } };
+  const calls = [];
+  const backend = { async command(packet, _timeout, beforeWrite) {
+    if (packet.type === "get_state") return { sessionId: source.id, sessionFile: source.file };
+    beforeWrite();
+    calls.push(packet);
+  } };
+  const { runtime, records: [record] } = createRuntime(fixture, [backend], { preparePdfEvidence: appendPdfEvidence });
+  await assert.rejects(runtime.command(record, { ...payload, pdfEvidence: { ...payload.pdfEvidence, sessionId: "previous-session" } }), /document_scope_unavailable/);
+  await assert.rejects(runtime.command(record, { ...payload, images: [image, image, image, image] }), /document_evidence_invalid/);
+  assert.deepEqual(calls, []);
+  await runtime.command(record, payload);
+  assert.equal(calls.length, 1);
+  const [packet] = calls;
+  assert.equal(packet.type, "prompt");
+  assert.equal(packet.pdfEvidence, undefined);
+  assert.deepEqual(packet.images, [image]);
+  assert(packet.message.startsWith(payload.message + "\n\n"));
+  assert(!packet.message.includes("Café"));
+  assert.deepEqual(JSON.parse(packet.message.split("\n").at(-1)), [{ name: "actual.pdf", revision: pdf.revision,
+    page: 2, pageCount: 2, text: "中文", truncated: false }]);
+  assert.deepEqual(await fs.readFile(path.join(fixture.project, "actual.pdf")), bytes);
 });
 
 test("Rewind can restore code only or fork the first null entry to a genuinely empty Pi session", { timeout: 20_000 }, async (t) => {

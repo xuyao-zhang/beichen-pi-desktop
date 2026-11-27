@@ -41,7 +41,7 @@ class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanging = () => {}, onSessionChanged = () => {},
     withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
-    onStopRequested = () => {} }) {
+    onStopRequested = () => {}, preparePdfEvidence }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -59,6 +59,7 @@ class WorkbenchRuntime {
     this.beforeMutatingRun = beforeMutatingRun;
     this.prepareWorkspaceReferences = prepareWorkspaceReferences;
     this.onStopRequested = onStopRequested;
+    this.preparePdfEvidence = preparePdfEvidence;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -616,7 +617,7 @@ class WorkbenchRuntime {
     let seeded;
     let written;
     try {
-      const { workspaceReferences, ...prompt } = payload;
+      const { workspaceReferences, pdfEvidence, ...prompt } = payload;
       let state;
       if (!life.run) {
         if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
@@ -634,6 +635,14 @@ class WorkbenchRuntime {
         assertReferenceScope();
         prompt.message = await this.prepareWorkspaceReferences(record, prompt.message, workspaceReferences.targets);
         assertReferenceScope();
+      }
+      if (pdfEvidence !== undefined) {
+        const cwd = record.config.cwd;
+        state ??= await this.readState(record, backend);
+        if (!this.preparePdfEvidence || !workspaceToolsEnabled(record.config) || !validSessionId(state?.sessionId) ||
+            pdfEvidence?.sessionId !== state.sessionId || life.session?.id !== state.sessionId || record.backend !== backend ||
+            !pathsEqual(cwd, record.config.cwd)) throw new Error("document_scope_unavailable");
+        prompt.message = this.preparePdfEvidence(prompt.message, pdfEvidence.pages, Array.isArray(prompt.images) ? prompt.images.length : 0);
       }
       this.assertOpen(record);
       if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");

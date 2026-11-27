@@ -1,4 +1,5 @@
 import type { WorkbenchPermissionMode } from "./permissionTypes";
+import type { PdfPageEvidence } from "../electron/documents/contracts";
 
 export type SurfaceMode = "chatgpt" | "codex";
 export type ProfileId = "codex" | "benchmark" | "efficiency" | "ultra" | "quantum" | "ghost";
@@ -259,12 +260,13 @@ export interface PiCommandInfo {
   path?: string;
 }
 
-export interface Attachment {
+export type Attachment = {
+  kind: "image";
   name: string;
   mimeType: string;
   data: string;
   previewUrl: string;
-}
+} | { kind: "pdf"; name: string; scope: string; evidence: PdfPageEvidence };
 
 export interface ToolRun {
   id: string;

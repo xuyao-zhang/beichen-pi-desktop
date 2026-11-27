@@ -25,6 +25,7 @@ import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, Workbench
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
 import type { EcosystemPanelActions } from "./EcosystemPanel";
+import type { WorkbenchDocumentActions } from "./WorkbenchDocumentPreview";
 import type { WorkflowPanelActions } from "./workbenchWorkflowTypes";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { SideChatApi } from "./SideChatPane";
@@ -65,6 +66,7 @@ declare global {
         available(): Promise<boolean>;
         resolveProject(input: { id: string; revision: number }): Promise<{ projectRoot: string }>;
       };
+      documents?: WorkbenchDocumentActions & { available(): Promise<boolean> };
       workflows?: WorkflowPanelActions & { command(text: string): Promise<WorkflowCommand | undefined> };
       sideChat?: SideChatApi;
       terminal?: TerminalApi;

@@ -33,6 +33,10 @@ export default function documentTools(pi: ExtensionAPI) {
   const hostname = process.env.BEICHEN_DOCUMENT_HOST;
   if (!hostname || !path.isAbsolute(hostname) || path.basename(hostname) !== "document-service.cjs") return;
   let service: Service | undefined;
+  pi.registerCommand("beichen-document-status", {
+    description: "Inspect scoped document reading capability",
+    handler: async (_args, ctx) => { ctx.ui.notify("Scoped document reading is available.", "info"); },
+  });
   pi.on("session_shutdown", async () => {
     const active = service;
     service = undefined;

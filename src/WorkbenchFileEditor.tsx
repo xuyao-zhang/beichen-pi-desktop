@@ -15,7 +15,7 @@ const normalize = (text: string) => text.replace(/\r\n|\r/g, "\n");
 const failureText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const isDirty = (document: OpenDocument) => document.draft !== normalize(document.base.text);
 
-export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved, onQuote, sourceRequest }: {
+export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved, onQuote, sourceRequest, onDocument }: {
   cwd: string;
   active: boolean;
   busy: boolean;
@@ -24,6 +24,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   onSaved: () => void;
   onQuote: (text: string) => void;
   sourceRequest?: WorkspaceSourceRequest;
+  onDocument?: (path: string) => void;
 }) {
   const root = workbenchLayoutKey(cwd);
   const [folders, setFolders] = useState<Record<string, string>>({});
@@ -166,6 +167,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
               setSelection(false);
               setErrors(null);
               if (entry.kind === "directory") setFolders((current) => ({ ...current, [root]: entry.path }));
+              else if (onDocument && /\.(?:pdf|png|jpe?g|webp)$/i.test(entry.name)) onDocument(entry.path);
               else setPaths((current) => ({ ...current, [root]: entry.path }));
             }}>
             {entry.kind === "directory" ? <Folder size={15} /> : <FileText size={15} />}

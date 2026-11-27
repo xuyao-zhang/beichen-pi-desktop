@@ -3,7 +3,7 @@
 const { workspaceRoot, issue } = require("./scope.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
 
-function registerDocumentIpc({ ipcMain, recordForEvent, createService }) {
+function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorizeRecord = () => {} }) {
   const controller = new AbortController();
   const pending = new Set();
   let service;
@@ -19,11 +19,14 @@ function registerDocumentIpc({ ipcMain, recordForEvent, createService }) {
         const record = recordForEvent(event);
         if (!record || record.closed || record.window?.isDestroyed?.() ||
             record.config?.surface !== "codex" || record.config.routeTier !== "full") throw issue("scope_unavailable");
+        authorizeRecord(record);
         const active = record.config.cwd;
         const root = await workspaceRoot(active);
+        authorizeRecord(record);
         if (record.closed || !pathsEqual(record.config.cwd, active)) throw issue("scope_unavailable");
         controller.signal.throwIfAborted();
         const result = await operation(root, input);
+        authorizeRecord(record);
         if (record.closed || !pathsEqual(record.config.cwd, active)) throw issue("scope_unavailable");
         return result;
       })();

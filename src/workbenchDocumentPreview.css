@@ -8,6 +8,7 @@
   background: var(--wb-panel, var(--panel));
   color: var(--wb-text, currentColor);
   font-size: var(--wb-size, 13px);
+  container-type: inline-size;
 }
 
 .wb-document-toolbar,
@@ -78,7 +79,11 @@
 .wb-document-canvas canvas:not([hidden]) { display: block; margin-inline: auto; }
 .wb-document-canvas p[role="alert"] { color: var(--wb-fail, #db7d70); }
 
-@media (max-width: 540px) {
+.attachment-preview.wb-pdf-attachment { width: auto; max-width: 230px; height: 34px; padding: 6px 27px 6px 8px; }
+.wb-pdf-attachment span { display: block; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-pdf-attachment svg { vertical-align: text-bottom; margin-inline-end: 3px; }
+
+@container (max-width: 420px) {
   .wb-document-toolbar { flex-wrap: wrap; }
   .wb-document-toolbar form { min-width: min(198px, 100%); }
   .wb-document-pdf-controls { flex-wrap: wrap; }

@@ -35,7 +35,7 @@ function permissionFor(mode, tool, input) {
   const writable = EDITS.has(tool);
   const mcp = tool === "mcp_call" || tool === "mcp_list";
   const connectsMcp = tool === "mcp_call" || (tool === "mcp_list" && input?.serverId !== undefined);
-  if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result" &&
+  if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "read_document" && tool !== "beichen_recall_tool_result" &&
     !mcp && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
   if (selected === "plan" && (shell || writable || connectsMcp)) return "deny";
   if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp))) return "confirm";
