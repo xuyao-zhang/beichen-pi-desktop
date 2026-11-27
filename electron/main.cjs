@@ -2614,7 +2614,7 @@ const browserVerificationIpc = registerBrowserVerificationRoleIpc({
   async modelsForScope() {
     const module = unpackedPath(path.join(__dirname, "browser-verifier", "model-choices.mjs"));
     const { configuredBrowserModels } = await import(pathToFileURL(module).href);
-    return configuredBrowserModels(await getModelRuntime());
+    return configuredBrowserModels(await getModelRuntime(), path.join(path.dirname(resolvePiCli()), "index.js"));
   },
   createVerifier: (binding) => createBrowserVerifier({ ...binding, BaseWindow, WebContentsView, nativeImage,
     stateDirectory: workspaceStateDirectory() }),

@@ -77,7 +77,7 @@ try {
   assert.equal(native.messageCount, 0);
   assert.equal(calls, 0);
   const { configuredBrowserModels } = await import(pathToFileURL(modelChoices).href);
-  const offered = await configuredBrowserModels({ getAvailableSnapshot: () => [native.model] });
+  const offered = await configuredBrowserModels({ getAvailableSnapshot: () => [native.model] }, bundle);
   assert.deepEqual(offered.map(({ provider, modelId, thinkingLevels }) => ({ provider, modelId, thinkingLevels })),
     [{ provider: expected.provider, modelId: expected.modelId, thinkingLevels: ["off"] }]);
   process.stdout.write(JSON.stringify({ ok: true, node: process.version, unpackedRole: host, unpackedTool: extension,
