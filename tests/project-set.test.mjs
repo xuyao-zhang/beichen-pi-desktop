@@ -8,6 +8,7 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
 import { createProjectSetService } from "../electron/project-set/service.cjs";
+import { createProjectFolderPicker, registerProjectSetIpc } from "../electron/project-set/ipc.cjs";
 
 const exec = promisify(execFile);
 const windows = process.platform === "win32";
@@ -173,4 +174,35 @@ test("a stale native folder picker and replacement of a real Git identity do not
   assert.notEqual(prior.projectId, replacement.projectId);
   assert.equal(replacement.folders.length, 1);
   assert.equal((await fs.readFile(path.join(f.original, "main.txt"), "utf8")), "Root source\n");
+});
+
+test("the open-directory chooser is explicit and stale or shutdown dialogs cannot publish folder grants", async (t) => {
+  const f = await fixture(t);
+  const api = f.open();
+  const handlers = new Map();
+  const requested = Promise.withResolvers();
+  const dialogResult = Promise.withResolvers();
+  const actorWindow = { ...f.actor, window: {} };
+  const picker = createProjectFolderPicker({ showOpenDialog(window, options) {
+    assert.equal(window, actorWindow.window);
+    assert.deepEqual(options.properties, ["openDirectory", "noResolveAliases", "dontAddToRecent"]);
+    requested.resolve();
+    return dialogResult.promise;
+  } });
+  const dispose = registerProjectSetIpc({ ipcMain: { handle: (key, callback) => handlers.set(key, callback),
+    removeHandler: (key) => handlers.delete(key) }, recordForEvent: ({ id }) => id === 1 ? actorWindow : undefined,
+    canAccess: (record) => record === actorWindow, getService: () => api, chooseFolder: picker });
+  t.after(dispose);
+  const add = handlers.get("project-set:add");
+  await assert.rejects(add({ id: 0 }, { locale: "en" }), /project_set_scope_unavailable/);
+  await assert.rejects(add({ id: 1 }, { locale: "en", path: f.secondary }), /project_set_request_invalid/);
+  const selecting = add({ id: 1 }, { locale: "en" });
+  const stopped = assert.rejects(selecting, /project_set_scope_unavailable/);
+  await requested.promise;
+  await assert.rejects(add({ id: 1 }, { locale: "en" }), /project_set_folder_picker_busy/);
+  await dispose();
+  await stopped;
+  dialogResult.resolve({ canceled: false, filePaths: [f.secondary] });
+  assert.equal((await api.view(actorWindow)).folders.length, 1);
+  assert.equal(handlers.size, 0);
 });

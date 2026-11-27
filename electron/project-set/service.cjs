@@ -84,8 +84,10 @@ function createProjectSetService({ stateDir, resolveScope, readWorktree, readEnv
     const latest = members.filter((member) => store.get(scope.projectKey, member.id));
     const selected = store.selected(scope.projectKey);
     const primary = publicFolder(scope.primary, scope.primary.id, true);
+    const title = path.basename(scope.primary.repository?.root ?? scope.primary.folder);
+    if (scope.worktree && same(scope.worktree.root, scope.primary.folder)) primary.label = title;
     const env = environmentProjection(environment, scope);
-    return { projectId: scope.projectKey, title: path.basename(scope.primary.repository?.root ?? scope.primary.folder),
+    return { projectId: scope.projectKey, title,
       active: { cwd: scope.cwd, sessionId: scope.sessionId,
         ...(scope.worktree ? { worktree: { id: scope.worktree.id, root: scope.worktree.root, branch: scope.worktree.branch } } : {}),
         ...(env ? { environment: env } : {}) },
