@@ -90,9 +90,11 @@ test("real project skills require opt-in, disclose bounded metadata and load onl
   await fs.writeFile(path.join(nearest, "references", "notes.txt"), "Changed since opening");
   await assert.rejects(role.readResource("references/notes.txt"), /skill_source_changed/);
   await fs.appendFile(path.join(nearest, "SKILL.md"), "New version");
+  await assert.rejects(role.assertAuthorized(), /skill_source_changed/);
   await assert.rejects(library.open(scope, choice(view.skills[0])), /skill_selection_stale/);
   await library.setProjectEnabled(scope, { enabled: false, revision: 1 });
   assert.equal((await library.view(scope)).skills.length, 0);
+  await assert.rejects(role.assertAuthorized(), /skill_policy_changed/);
   await assert.rejects(role.readResource("assets/example.json"), /skill_policy_changed/);
 });
 

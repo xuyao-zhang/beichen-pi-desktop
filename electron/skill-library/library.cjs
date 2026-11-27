@@ -122,15 +122,18 @@ function createSkillLibrary({ stateDir, getEcosystemStore = () => undefined }) {
       const { exact: [{ item, candidate }], assertEnabled } = await review(scope, [choice]);
       if (!item.userInvocable) throw issue("invocation_unavailable");
       const role = candidate ? await projectRole(candidate) : await packedRole(await store.materialize(scope, item));
-      await requireCurrentProject(scope);
-      assertEnabled();
-      return Object.freeze({ skill: { ...item }, body: role.body, resources: Object.freeze(role.resources),
+      const assertAuthorized = async () => {
+        await requireCurrentProject(scope);
+        assertEnabled();
+        await role.assertSource?.();
+        assertEnabled();
+      };
+      await assertAuthorized();
+      return Object.freeze({ skill: { ...item }, body: role.body, resources: Object.freeze(role.resources), assertAuthorized,
         async readResource(relative) {
-          await requireCurrentProject(scope);
-          assertEnabled();
+          await assertAuthorized();
           const text = await role.readResource(relative);
-          await requireCurrentProject(scope);
-          assertEnabled();
+          await assertAuthorized();
           return text;
         },
       });

@@ -121,6 +121,7 @@ function createSkillRoleTransport({ resolveNodeRuntime, resolvePiBundle, resolve
     async function current() {
       if (stopped || signal?.aborted) throw issue("role_cancelled");
       await assertCurrent();
+      await role.assertAuthorized?.();
       if (stopped || signal?.aborted) throw issue("role_cancelled");
     }
 

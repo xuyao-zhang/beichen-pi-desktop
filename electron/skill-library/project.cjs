@@ -152,12 +152,15 @@ async function captureProject(candidate) {
 
 async function projectRole(candidate) {
   const { directory, stamp, public: descriptor } = candidate;
-  const { bytes } = await readPinned(path.join(directory, "SKILL.md"), stamp, MAX_FILE);
+  const file = path.join(directory, "SKILL.md");
+  const { bytes } = await readPinned(file, stamp, MAX_FILE);
   const selected = await manifest(bytes, descriptor.name);
   const assets = await walkFiles(directory, ["references", "assets"]);
   const allowed = [...assets].filter(([file, value]) => isRoleResource(file) && value.size <= MAX_RESOURCE_TEXT);
   const byPath = new Map(allowed);
-  return { body: selected.body, resources: [...byPath.keys()], async readResource(relative) {
+  return { body: selected.body, resources: [...byPath.keys()], async assertSource() {
+    if (fileVersion(await directStat(file, "file")) !== stamp) throw issue("source_changed");
+  }, async readResource(relative) {
     const key = resourcePath(relative);
     const pinned = byPath.get(key);
     if (!pinned) throw issue("resource_unavailable");
