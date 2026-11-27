@@ -155,35 +155,41 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       notify();
       const fresh = [];
       const worktrees = new Map();
+      let published = false;
+      const assertPreparing = () => {
+        if (isShuttingDown()) throw new Error("The workbench is shutting down");
+        scheduler.store.assertPreparing(plan.id);
+      };
       try {
         const known = await workspace.list();
+        assertPreparing();
         for (const key of new Set(plan.tasks.map((task) => task.workspaceKey))) {
-          if (isShuttingDown()) throw new Error("The workbench is shutting down");
-          if (storedPlan(plan.id).state === "cancelled") throw new Error("Mission preparation was cancelled");
           const worktree = await prepareWorktree(plan, key, known, fresh);
           worktrees.set(key, worktree);
           preparingWorktrees.add(worktree.workspaceId);
+          assertPreparing();
         }
-        if (isShuttingDown()) throw new Error("The workbench is shutting down");
-        for (const item of fresh) workspace.release(item.workspaceId);
         await scheduler.enqueue({ id: plan.id, title: plan.title, tasks: plan.tasks.map((task) => {
           const worker = worktrees.get(task.workspaceKey);
           const { selection, localModel } = selections.get(task.key);
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
             payload: { role: task.role, text: task.text, selection } };
-        }) }, () => {
-          if (isShuttingDown()) throw new Error("The workbench is shutting down");
+        }) }, {
+          beforePublish: assertPreparing,
+          afterPublish: () => {
+            published = true;
+            for (const item of fresh) workspace.release(item.workspaceId);
+          },
         });
-        scheduler.store.setPlanState(plan.id, "active");
         return assemble(storedPlan(plan.id));
       } catch (error) {
         // Queue publication is a durable boundary. A later metadata write
         // failure must never remove a checkout that a queued job can use.
-        if (scheduler.list(plan.id).length) throw error;
+        if (published || scheduler.list(plan.id).length) throw error;
         const cleanup = await Promise.allSettled(fresh.map((item) => workspace.abandon({ workspaceId: item.workspaceId })));
         for (const item of fresh) workspace.release(item.workspaceId);
-        scheduler.store.setPlanState(plan.id, "draft");
+        scheduler.store.releasePreparation(plan.id);
         if (cleanup.some((result) => result.status === "rejected")) throw new Error("Mission start failed; an unused managed checkout has been retained for recovery", { cause: error });
         throw error;
       } finally {
@@ -193,8 +199,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     },
     async cancel(record, missionId) {
       const plan = await scopedPlan(record, missionId);
-      scheduler.store.setPlanState(plan.id, "cancelled");
-      for (const task of scheduler.list(plan.id)) if (ACTIVE.has(task.state)) scheduler.cancel(task.id);
+      scheduler.cancelPlan(plan.id);
       notify();
       return assemble(storedPlan(plan.id));
     },

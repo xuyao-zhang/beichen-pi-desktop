@@ -108,12 +108,15 @@ class MissionStore {
 
   enqueue(mission, tasks, now) {
     return this.transaction(() => {
+      const plan = this.db.prepare("SELECT state,owner_pid FROM mission_plans WHERE id=?").get(mission.id);
+      if (plan?.state === "cancelled") throw new Error("Mission preparation was cancelled");
       const existing = this.db.prepare("SELECT id FROM missions WHERE id=?").get(mission.id);
       if (existing) {
         return { missionId: mission.id, tasks: this.db.prepare("SELECT id,task_key AS key FROM tasks WHERE mission_id=? ORDER BY seq").all(mission.id) };
       }
-      const plan = this.db.prepare("SELECT state FROM mission_plans WHERE id=?").get(mission.id);
-      if (plan && plan.state !== "preparing") throw new Error("Mission preparation was cancelled");
+      if (plan && (plan.state !== "preparing" || plan.owner_pid !== process.pid)) {
+        throw new Error("Mission preparation is no longer owned by this process");
+      }
       this.db.prepare("INSERT INTO missions VALUES (?,?,?)").run(mission.id, mission.title, now);
       const add = this.db.prepare(`INSERT INTO tasks (id,mission_id,task_key,title,cwd,kind,payload_json,worktree_id,affinity,memory_bytes,local_model,timeout_ms,state,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'queued',?)`);
@@ -125,6 +128,7 @@ class MissionStore {
         this.event(task.id, now, "queued", "queued");
       }
       for (const task of tasks) for (const dependency of task.dependsOn) link.run(task.id, ids.get(dependency));
+      if (plan) this.db.prepare("UPDATE mission_plans SET state='active',owner_pid=NULL WHERE id=?").run(mission.id);
       return { missionId: mission.id, tasks: tasks.map(({ id, key }) => ({ id, key })) };
     });
   }
@@ -153,8 +157,28 @@ class MissionStore {
     });
   }
 
-  setPlanState(id, state) {
-    this.db.prepare("UPDATE mission_plans SET state=?,owner_pid=NULL WHERE id=? AND state<>'cancelled'").run(state, id);
+  assertPreparing(id) {
+    const plan = this.db.prepare("SELECT state,owner_pid FROM mission_plans WHERE id=?").get(id);
+    if (plan?.state === "cancelled") throw new Error("Mission preparation was cancelled");
+    if (plan?.state !== "preparing" || plan.owner_pid !== process.pid) {
+      throw new Error("Mission preparation is no longer owned by this process");
+    }
+  }
+
+  releasePreparation(id) {
+    this.db.prepare("UPDATE mission_plans SET state='draft',owner_pid=NULL WHERE id=? AND state='preparing' AND owner_pid=?")
+      .run(id, process.pid);
+  }
+
+  cancelPlan(id, now) {
+    return this.transaction(() => {
+      const updated = this.db.prepare("UPDATE mission_plans SET state='cancelled',owner_pid=NULL WHERE id=?").run(id);
+      if (!updated.changes) throw new Error("Mission plan is unavailable");
+      const tasks = this.db.prepare("SELECT * FROM tasks WHERE mission_id=? AND state IN ('queued','starting','running','awaiting_input','cancelling')")
+        .all(id);
+      for (const task of tasks) this.cancelTask(task, now, "requested");
+      return tasks.map((task) => task.id);
+    });
   }
 
   recover(now, leaseMs, isAlive = processExists) {
@@ -268,15 +292,19 @@ class MissionStore {
     return this.transaction(() => {
       const task = this.taskRow(id);
       if (!task) throw new Error("Mission task does not exist");
-      if (task.state === "queued") {
-        this.db.prepare("UPDATE tasks SET state='cancelled',reason=?,updated_at=?,finished_at=? WHERE id=?").run(reason, now, now, id);
-        this.event(id, now, "cancelled", "cancelled");
-      } else if (ACTIVE.has(task.state) && task.state !== "cancelling") {
-        this.db.prepare("UPDATE tasks SET state='cancelling',reason=?,updated_at=? WHERE id=?").run(reason, now, id);
-        this.event(id, now, "cancel_requested", "cancelling");
-      }
+      this.cancelTask(task, now, reason);
       return publicTask(this.taskRow(id));
     });
+  }
+
+  cancelTask(task, now, reason) {
+    if (task.state === "queued") {
+      this.db.prepare("UPDATE tasks SET state='cancelled',reason=?,updated_at=?,finished_at=? WHERE id=?").run(reason, now, now, task.id);
+      this.event(task.id, now, "cancelled", "cancelled");
+    } else if (ACTIVE.has(task.state) && task.state !== "cancelling") {
+      this.db.prepare("UPDATE tasks SET state='cancelling',reason=?,updated_at=? WHERE id=?").run(reason, now, task.id);
+      this.event(task.id, now, "cancel_requested", "cancelling");
+    }
   }
 
   finish(id, ownerId, outcome, now) {

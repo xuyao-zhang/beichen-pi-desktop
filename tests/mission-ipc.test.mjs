@@ -199,3 +199,109 @@ test("an observed approval remains pending until the validated response is submi
   await until(() => scheduler.list(mission.missionId)[0].state === "completed");
   assert.equal(scheduler.approvals(mission.missionId)[0].state, "submitted");
 });
+
+
+test("cancelling during the last real worktree creation prevents queue publication and persists across reopen", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  const ready = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const originalGit = await git(f.repo, "worktree", "list", "--porcelain");
+  let attemptedDispatch = 0;
+  const databasePath = path.join(f.root, "appdata", "missions.sqlite");
+  const record = f.config(f.repo);
+  const options = {
+    databasePath,
+    workspace: {
+      ...f.workspace,
+      async create(input) {
+        const worktree = await f.workspace.create(input);
+        if (input.entryId === "tail") {
+          ready.resolve(worktree);
+          await release.promise;
+        }
+        return worktree;
+      },
+    },
+    worker: {
+      ...f.worker,
+      resolveNodeRuntime() {
+        attemptedDispatch++;
+        throw new Error("This cancellation test never starts a model worker");
+      },
+    },
+    readSelectedState: async () => ({
+      model: f.registry.getModel(defaultSelection.provider, defaultSelection.modelId),
+      thinkingLevel: defaultSelection.thinkingLevel,
+    }),
+    schedulerOptions: { pollMs: 20, reserveBytes: 0, memoryBudgetBytes: 16_384 * MiB, freeMemory: () => 16_384 * MiB },
+  };
+  const service = createMissionService(options);
+  f.cleanups.push(() => service.close());
+  const plan = await service.create(record, { title: "Cancel two checkouts", tasks: [
+    { key: "head", title: "Head", role: "planner", workspaceKey: "head", text: "This fixture will not be dispatched" },
+    { key: "tail", title: "Tail", role: "executor", workspaceKey: "tail", text: "This fixture will not be dispatched" },
+  ] });
+  const start = service.start(record, plan.id);
+  const cancelledStart = assert.rejects(start, /preparation was cancelled/);
+  try {
+    const tail = await Promise.race([ready.promise, start]);
+    assert.equal((await fs.stat(path.join(tail.cwd, "tracked.txt"))).isFile(), true);
+    assert.equal((await f.workspace.list()).length, 0);
+    const cancelled = await service.cancel(record, plan.id);
+    assert.equal(cancelled.state, "cancelled");
+    assert.ok(cancelled.tasks.every(({ task }) => task === null));
+  } finally {
+    release.resolve();
+  }
+  await cancelledStart;
+  assert.deepEqual(service.listTasks(), []);
+  assert.deepEqual(await f.workspace.list(), []);
+  assert.equal(await git(f.repo, "worktree", "list", "--porcelain"), originalGit);
+  assert.equal(attemptedDispatch, 0);
+  await service.close();
+
+  const reopened = createMissionService(options);
+  f.cleanups.push(() => reopened.close());
+  const [restored] = await reopened.list(record);
+  assert.equal(restored.id, plan.id);
+  assert.equal(restored.state, "cancelled");
+  assert.ok(restored.tasks.every(({ task }) => task === null));
+  await assert.rejects(reopened.start(record, plan.id), /plan is cancelled/);
+  assert.equal(attemptedDispatch, 0);
+});
+
+test("the queue transaction rejects a preparation cancelled from a second SQLite connection", async (t) => {
+  const f = await fixture(t);
+  const ready = Promise.withResolvers();
+  const proceed = Promise.withResolvers();
+  const databasePath = path.join(f.root, "appdata", "missions.sqlite");
+  const local = new MissionScheduler({ databasePath, adapters: {
+    fixture: {
+      async validate(payload) {
+        ready.resolve();
+        await proceed.promise;
+        return payload;
+      },
+      async prepare() { assert.fail("A cancelled preparation must not publish a task"); },
+    },
+  } });
+  const concurrent = new MissionScheduler({ databasePath });
+  f.cleanups.push(() => local.close(), () => concurrent.close());
+  const plan = { id: "cancel-at-publish", cwd: f.repo, title: "Publication guard", tasks: [], createdAt: Date.now() };
+  local.store.addPlan(plan);
+  assert.equal(local.store.claimPlan(plan.id), true);
+  const attempt = local.enqueue({ id: plan.id, title: plan.title, tasks: [{
+    key: "only", kind: "fixture", cwd: f.repo, title: "Never publish",
+  }] });
+  const rejected = assert.rejects(attempt, /preparation was cancelled/);
+  try {
+    await Promise.race([ready.promise, attempt]);
+    concurrent.cancelPlan(plan.id);
+  } finally {
+    proceed.resolve();
+  }
+  await rejected;
+  assert.equal(local.store.plans()[0].state, "cancelled");
+  assert.deepEqual(local.list(plan.id), []);
+  assert.deepEqual(local.events(), []);
+});

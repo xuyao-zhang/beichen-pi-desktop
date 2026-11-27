@@ -78,7 +78,7 @@ class MissionScheduler {
     this.lastEvent = 0;
   }
 
-  async enqueue({ id = undefined, title: workflowTitle, tasks }, beforePublish) {
+  async enqueue({ id = undefined, title: workflowTitle, tasks }, { beforePublish, afterPublish } = {}) {
     if (this.closing) throw new Error("Mission scheduler is closing");
     const mission = { id: id === undefined ? randomUUID() : identifier(id, "mission ID"), title: title(workflowTitle, "workflow title") };
     if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > 256) throw new Error("A workflow needs 1–256 tasks");
@@ -114,6 +114,7 @@ class MissionScheduler {
     if (this.closing) throw new Error("Mission scheduler is closing");
     beforePublish?.();
     const result = this.store.enqueue(mission, normalized, Date.now());
+    afterPublish?.();
     this.tick();
     return result;
   }
@@ -233,6 +234,15 @@ class MissionScheduler {
     if (task.state === "cancelling" && this.active.has(taskId)) this.requestStop(this.active.get(taskId));
     this.tick();
     return task;
+  }
+
+  cancelPlan(missionId) {
+    if (this.closed) throw new Error("Mission scheduler is closed");
+    for (const id of this.store.cancelPlan(identifier(missionId, "mission ID"), Date.now())) {
+      const job = this.active.get(id);
+      if (job) this.requestStop(job);
+    }
+    this.tick();
   }
 
   list(missionId) { return this.store.list(missionId); }
