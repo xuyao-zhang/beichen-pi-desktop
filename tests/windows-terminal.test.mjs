@@ -170,9 +170,10 @@ test("real Windows ConPTY retains PowerShell state, enforces boundaries and kill
   const resized = await svc.resize({ ...scope, columns: 110, rows: 34 });
   assert.equal(resized.columns, 110);
   assert.equal(resized.rows, 34);
-  await write("Set-Content -LiteralPath 'terminal-state.txt' -Value ($kept + ':' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height)");
+  await write("Set-Content -LiteralPath 'terminal-state.txt' -Value ($kept + ':' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height); " +
+    "Write-Output ('TERMINAL_STATE_' + 'WRITTEN')");
   const stateFile = path.join(nested, "terminal-state.txt");
-  await waitUntil(() => fs.stat(stateFile).catch(() => false), "actual file in the new terminal directory");
+  await waitUntil(() => svc.readOutput(scope).output.includes("TERMINAL_STATE_WRITTEN"), "PowerShell completed the file write");
   assert.equal((await fs.readFile(stateFile, "utf8")).trim(), "persistent:110x34");
 
   const foreign = path.join(f.root, "outside-canary.txt");
