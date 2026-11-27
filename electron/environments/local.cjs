@@ -120,7 +120,14 @@ function createLocalEnvironment({ host, managed, workspaceStateDir, sessionDatab
         { state: "unsupported", verified: false, backend: "windows-appcontainer", reason: result?.shell.reason || "managed-worktree-required" };
     }
     const status = await inspectPortable();
-    return status.status ?? status;
+    const observed = status.status ?? status;
+    if (observed.verified && scope?.sessionId) {
+      try { await managed.resolve(scope); }
+      catch (error) {
+        return { state: "unsupported", verified: false, backend: observed.backend, reason: error.code || "managed-worktree-required" };
+      }
+    }
+    return observed;
   }
 
   async function run(scope, { script, signal, timeoutMs = 120_000 } = {}) {

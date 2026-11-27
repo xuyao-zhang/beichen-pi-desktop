@@ -232,4 +232,4 @@ function approvedContainer(actual, expected) {
     mount.Type === "bind" && mount.RW === true && pathsEqual(mount.Source, file)));
 }
 
-module.exports = { createContainerEnvironment, approvedContainer, dockerCreateArgs };
+module.exports = { createContainerEnvironment, approvedContainer, dockerCreateArgs, normalizeContainerProfile: normalizedProfile };

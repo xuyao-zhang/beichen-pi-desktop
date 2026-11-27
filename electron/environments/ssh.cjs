@@ -31,11 +31,12 @@ function keyText(key) {
 }
 
 function quotedPath(file) {
-  if (typeof file !== "string" || !path.isAbsolute(file) || /[\u0000-\u001f\u007f"%$]/u.test(file)) throw fault("environment_ssh_path_invalid");
+  if (typeof file !== "string" || file.length > 4096 || !path.isAbsolute(file) || /[\u0000-\u001f\u007f"%$]/u.test(file) ||
+      (process.platform === "win32" && (!/^[a-z]:[\\/]/i.test(file) || /[<>:|?*]/u.test(file.slice(2))))) throw fault("environment_ssh_path_invalid");
   return `"${process.platform === "win32" ? file.replaceAll("\\", "/") : file.replaceAll("\\", "\\\\")}"`;
 }
 
-async function profileValue(input) {
+function profileValue(input) {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
     Object.keys(input).some((key) => !["host", "user", "port", "hostKey", "identityFile"].includes(key))) throw fault("environment_ssh_profile_invalid");
   const { host, user, port = 22 } = input;
@@ -43,11 +44,13 @@ async function profileValue(input) {
       typeof user !== "string" || !NAME.test(user) || !positivePort(port, true)) throw fault("environment_ssh_profile_invalid");
   const pinned = keyText(input.hostKey);
   quotedPath(input.identityFile);
-  const identityFile = path.resolve(input.identityFile);
+  return { host, user, port, hostKey: pinned, identityFile: path.resolve(input.identityFile) };
+}
+
+async function confirmIdentityFile({ identityFile }) {
   const actual = await fs.realpath(identityFile).catch(() => undefined);
   const stat = await fs.lstat(identityFile).catch(() => undefined);
   if (!actual || !pathsEqual(actual, identityFile) || !stat?.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw fault("environment_ssh_identity_unavailable");
-  return { host, user, port, hostKey: pinned, identityFile };
 }
 
 function localForward({ localPort, remotePort } = {}) {
@@ -86,10 +89,10 @@ function createSshEnvironment({ host, stateDir, getApprovedProfile, resolveRemot
   }
 
   async function verifyLocalConfig(input) {
-    const profile = await profileValue(input);
+    const profile = profileValue(input);
     const executable = await cli();
     return temporaryScope(storage, async (root) => {
-      const file = await makeConfig(root, profile);
+      const file = await makeConfig(root, { ...profile, identityFile: path.join(root, "identity reference") });
       const result = await startProcess({ executable, args: ["-F", file, "-G", ALIAS], env: cleanEnvironment({ HOME: root }), limit: 64 * 1024 }).result;
       if (result.code !== 0 || result.reason) throw fault("environment_ssh_config_rejected");
       const shown = result.stdout.toString("utf8");
@@ -110,12 +113,12 @@ function createSshEnvironment({ host, stateDir, getApprovedProfile, resolveRemot
     const scope = await resolveRemoteScope(input);
     if (!scope || typeof scope.executionId !== "string" || !NAME.test(scope.executionId) ||
       await authorize({ profileId, action, scope }) !== true) throw fault("environment_ssh_authorization_required");
-    const profile = await profileValue(await getApprovedProfile(profileId, scope));
+    const profile = profileValue(await getApprovedProfile(profileId, scope));
     const key = fingerprint(profile);
     return { profileId, scope, profile, key, async assertCurrent() {
       const current = await resolveRemoteScope(input);
       if (!current || current.executionId !== scope.executionId ||
-        fingerprint(await profileValue(await getApprovedProfile(profileId, current))) !== key ||
+        fingerprint(profileValue(await getApprovedProfile(profileId, current))) !== key ||
         await authorize({ profileId, action, scope: current }) !== true) throw fault("environment_ssh_authorization_required");
     } };
   }
@@ -126,6 +129,7 @@ function createSshEnvironment({ host, stateDir, getApprovedProfile, resolveRemot
     return temporaryScope(storage, async (root) => {
       const config = await makeConfig(root, selected.profile);
       // A selected remote Workbench service is a fixed SSH subsystem. No caller text becomes a remote shell command.
+      await confirmIdentityFile(selected.profile);
       await selected.assertCurrent();
       const result = await startProcess({ executable, args: ["-F", config, "-T", "-s", ALIAS, SUBSYSTEM],
         input: JSON.stringify({ protocol: 1, nonce, action, scope: selected.scope.executionId, input }) + "\n",
@@ -167,6 +171,7 @@ function createSshEnvironment({ host, stateDir, getApprovedProfile, resolveRemot
     const executable = await cli();
     return temporaryScope(storage, async (root) => {
       const config = await makeConfig(root, selected.profile, binding);
+      await confirmIdentityFile(selected.profile);
       await selected.assertCurrent();
       const result = await startProcess({ executable, args: ["-F", config, "-N", "-T", ALIAS],
         env: cleanEnvironment({ HOME: root }), signal, timeoutMs, limit: 16 * 1024 }).result;
@@ -177,4 +182,4 @@ function createSshEnvironment({ host, stateDir, getApprovedProfile, resolveRemot
   return { verifyLocalConfig, verifyRemote, run, forward };
 }
 
-module.exports = { createSshEnvironment, localForward };
+module.exports = { createSshEnvironment, localForward, normalizeSshProfile: profileValue };
