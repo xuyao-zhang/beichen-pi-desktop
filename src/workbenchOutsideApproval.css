@@ -1,0 +1,52 @@
+.wb-outside-approval {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-height: 45vh;
+  padding: 7px;
+  overflow: auto;
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  background: var(--wb-panel);
+  color: var(--wb-text);
+  font-size: var(--wb-size, 13px);
+  overflow-wrap: anywhere;
+}
+
+.wb-outside-approval article {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-canvas);
+}
+
+.wb-outside-approval article header, .wb-outside-actions, .wb-outside-approval li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.wb-outside-approval li { justify-content: space-between; margin-top: 4px; }
+.wb-outside-approval :is(p, dd, dl, ul) { margin: 0; }
+.wb-outside-approval ul { padding: 3px 0 3px 10px; }
+.wb-outside-approval small, .wb-outside-approval dt { color: var(--wb-meta); font-size: 11px; }
+.wb-outside-approval code { font: 11px var(--wb-mono); }
+.wb-outside-approval summary { cursor: pointer; }
+.wb-outside-approval .wb-outside-error { color: var(--wb-fail); }
+.wb-outside-approval button {
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  font: inherit;
+}
+.wb-outside-approval button:disabled { opacity: .5; }
+.wb-outside-approval button:not(:disabled):hover { border-color: var(--wb-accent); }
+.wb-outside-approval :is(button, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }

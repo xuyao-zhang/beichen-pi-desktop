@@ -166,7 +166,8 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     return {
       pending: [...requests.values()].filter((item) => item.actor === actor && item.scope.stamp === scope.stamp).map((item) => item.public),
       grants: store.grants(scope.projectKey), audit: store.audit(scope.projectKey),
-      recovery: store.receipts(scope.projectKey).map(({ id, state, target }) => ({ id, state, file: target.file })),
+      recovery: store.receipts(scope.projectKey).filter(({ id, ownerPid }) => !requests.has(id) &&
+        (ownerPid === process.pid || !pidAlive(ownerPid))).map(({ id, state, target }) => ({ id, state, file: target.file })),
       updateAvailable,
     };
   }

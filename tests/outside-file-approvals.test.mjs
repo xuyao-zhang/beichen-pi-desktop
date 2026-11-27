@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createEscalationService } from "../electron/escalations/service.cjs";
+import { registerEscalationIpc } from "../electron/escalations/ipc.cjs";
 import { sha } from "../electron/escalations/scope.cjs";
 import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
 
@@ -170,6 +171,32 @@ test("scope changes, Stop, timeout and a replaced path deny delayed one-use requ
   assert.equal(result.reason, "escalation_file_changed");
   assert.equal(result.data, undefined);
   assert.deepEqual(await fs.readFile(f.file), original);
+});
+
+test("the UI IPC handles decisions only and keeps approved bytes private to the host requester", async (t) => {
+  const f = await fixture(t);
+  const core = f.service();
+  const handlers = new Map();
+  const binding = registerEscalationIpc({ ipcMain: { handle: (name, handler) => handlers.set(name, handler),
+    removeHandler: (name) => handlers.delete(name) }, recordForEvent: (event) => event.sender,
+    canAccess: (record) => record === f.actor || record === f.other, getService: () => core });
+  try {
+    assert.deepEqual([...handlers.keys()].sort(), ["cancel", "decide", "recover", "revoke", "view"].map((item) => "outside-approval:" + item));
+    const requested = await core.propose(f.actor, read(f.file));
+    const owner = { sender: f.actor };
+    const decide = handlers.get("outside-approval:decide");
+    const view = handlers.get("outside-approval:view");
+    await assert.rejects(decide({ sender: f.other }, { id: requested.request.id, decision: "once" }), /escalation_approval_unavailable/);
+    await assert.rejects(view(owner, { file: f.file }), /escalation_request_invalid/);
+    const receipt = await decide(owner, { id: requested.request.id, decision: "once" });
+    assert.equal(receipt.state, "running");
+    assert.equal(receipt.data, undefined);
+    assert.equal((await requested.result).state, "completed");
+    const publicData = JSON.stringify(await view(owner));
+    assert.ok(!publicData.includes("private fixture bytes"));
+    assert.ok(!publicData.includes('"data"'));
+  } finally { await binding.dispose(); }
+  assert.equal(handlers.size, 0);
 });
 
 function psArg(text) { return "'" + text.replaceAll("'", "''") + "'"; }
