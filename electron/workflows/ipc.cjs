@@ -8,6 +8,7 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
   const pending = new Set();
   const runtime = () => service ??= createService();
   const handlers = {
+    "workflow:capabilities": (record) => runtime().capabilities(record),
     "workflow:list": (record) => runtime().list(record),
     "workflow:details": (record, data) => runtime().details(record, data?.id),
     "workflow:create": (record, data) => runtime().create(record, data),
@@ -17,6 +18,7 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
     "workflow:link-verification": (record, data) => runtime().linkVerification(record, data?.id, data),
     "workflow:approve": (record, data) => runtime().approve(record, data?.id, data),
     "workflow:start": (record, data) => runtime().start(record, data?.id, data),
+    "workflow:resume": (record, data) => runtime().start(record, data?.id, data, "resume"),
     "workflow:retry": (record, data) => runtime().start(record, data?.id, data, "retry"),
     "workflow:resolve-guardrail": (record, data) => runtime().resolveGuardrail(record, data?.id, data),
     "workflow:cancel": (record, data) => runtime().cancel(record, data?.id),

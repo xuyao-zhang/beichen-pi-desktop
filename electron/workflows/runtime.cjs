@@ -4,6 +4,7 @@ const { realDirectory, pathKey } = require("../workspace/workspace-paths.cjs");
 const { compileWorkflow, compilePlanner, artifactPointer, identifier, issue, hashValue } = require("./compiler.cjs");
 const { WorkflowStore, workflowRow } = require("./store.cjs");
 const { failureReceipts } = require("./failures.cjs");
+const { resumeLayout } = require("./resume.cjs");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 
@@ -188,7 +189,16 @@ class WorkflowService {
     await this.verifySource(row);
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     if (this.starting.has(id)) throw issue("start_in_progress");
-    const body = this.store.begin(id, root, input, action);
+    let layout;
+    if (action === "resume") {
+      if (!this.missions.resume) throw issue("resume_unavailable");
+      if (current.state === "paused_for_decision") throw issue("guardrail_confirmation_required");
+      if (current.state !== "failed" || !current.activeAttemptId) throw issue("resume_unavailable");
+      const prior = await this.missions.find(record, current.activeAttemptId);
+      layout = resumeLayout(current, prior, this.store.layout(current.activeAttemptId));
+      if (this.starting.has(id)) throw issue("start_in_progress");
+    }
+    const body = this.store.begin(id, root, input, action, layout);
     const operation = this.dispatch(record, body);
     this.starting.set(id, operation);
     try {
@@ -202,10 +212,10 @@ class WorkflowService {
     const attempt = body.activeAttemptId;
     this.changed(body.cwd);
     try {
-      this.store.ensureStarting(body, () => this.missions.ensureDraft(body));
+      this.store.ensureStarting(body, () => this.missions.ensureDraft(body, this.store.layout(attempt)));
       const active = await this.missions.start(record, attempt);
       return this.observe(record, workflowRow(this.store.row(body.id)), active);
-    } catch {
+    } catch (error) {
       const current = workflowRow(this.store.row(body.id));
       const native = await this.missions.find(record, attempt).catch(() => undefined);
       if (current.state === "cancelling") {
@@ -213,11 +223,16 @@ class WorkflowService {
         return this.observe(record, current);
       }
       if (native?.state === "active") return this.observe(record, current, native);
-      const diagnostic = "workflow_dispatch_failed";
+      const diagnostic = /^workflow_[a-z_]+$/.test(error?.message ?? "") ? error.message : "workflow_dispatch_failed";
       const failed = this.store.settle(body.id, attempt, "failed", diagnostic);
       this.changed(body.cwd);
       return failed;
     }
+  }
+
+  async capabilities(record) {
+    await authorizedRoot(record);
+    return { plannerArtifacts: this.missions.plannerArtifacts, resume: this.missions.resume };
   }
 
   async resolveGuardrail(record, id, input) {

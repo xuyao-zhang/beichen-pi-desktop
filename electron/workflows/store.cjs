@@ -16,7 +16,8 @@ function workflowRow(row) {
 
 function attemptRow(row) {
   return { id: row.id, workflowId: row.workflow_id, number: row.ordinal, state: row.state,
-    issue: row.issue ?? undefined, createdAt: row.created_at, updatedAt: row.updated_at };
+    issue: row.issue ?? undefined, createdAt: row.created_at, updatedAt: row.updated_at,
+    ...(row.layout ? { resumedFrom: JSON.parse(row.layout).fromAttemptId, carriedSteps: JSON.parse(row.layout).completedKeys } : {}) };
 }
 
 class WorkflowStore {
@@ -30,7 +31,7 @@ class WorkflowStore {
     this.db = new DatabaseSync(file);
     try {
       this.db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
-      if (this.db.prepare("PRAGMA user_version").get().user_version > 2) throw issue("storage_version");
+      if (this.db.prepare("PRAGMA user_version").get().user_version > 3) throw issue("storage_version");
       this.db.exec(
         "CREATE TABLE IF NOT EXISTS workflow_intents(id TEXT PRIMARY KEY, cwd TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT NOT NULL," +
         " definition TEXT NOT NULL,state TEXT NOT NULL,revision INTEGER NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL," +
@@ -48,8 +49,9 @@ class WorkflowStore {
         " task_id TEXT NOT NULL,signature TEXT NOT NULL,evidence TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(attempt_id,task_key));",
       );
       this.transaction(() => {
-        if (this.db.prepare("PRAGMA user_version").get().user_version === 2) return;
-        this.db.exec("ALTER TABLE workflow_intents ADD COLUMN source_root TEXT; PRAGMA user_version=2;");
+        const version = this.db.prepare("PRAGMA user_version").get().user_version;
+        if (version < 2) this.db.exec("ALTER TABLE workflow_intents ADD COLUMN source_root TEXT;");
+        if (version < 3) this.db.exec("ALTER TABLE workflow_attempts ADD COLUMN layout TEXT; PRAGMA user_version=3;");
       });
     } catch (error) {
       this.db.close();
@@ -124,7 +126,7 @@ class WorkflowStore {
     });
   }
 
-  begin(id, cwd, input, action, now = Date.now()) {
+  begin(id, cwd, input, action, layout, now = Date.now()) {
     return this.transaction(() => {
       const row = this.scoped(id, cwd);
       const body = this.verifyRevision(row, input.revision, input.contentHash);
@@ -135,10 +137,12 @@ class WorkflowStore {
       const idAttempt = crypto.randomUUID();
       const ordinal = this.db.prepare("SELECT COALESCE(MAX(ordinal),0) AS number FROM workflow_attempts WHERE workflow_id=?").get(id).number + 1;
       if (ordinal > 20) throw issue("attempt_limit");
-      this.db.prepare("INSERT INTO workflow_attempts VALUES(?,?,?,'starting',?,?,NULL)").run(idAttempt, id, ordinal, now, now);
+      this.db.prepare("INSERT INTO workflow_attempts(id,workflow_id,ordinal,state,created_at,updated_at,layout) VALUES(?,?,?,'starting',?,?,?)")
+        .run(idAttempt, id, ordinal, now, now, layout ? JSON.stringify(layout) : null);
       this.db.prepare("UPDATE workflow_intents SET state='starting',attempt_id=?,issue=NULL,revision=revision+1,updated_at=? WHERE id=?")
         .run(idAttempt, now, id);
-      this.event(id, idAttempt, action === "start" ? "start_requested" : "retry_requested", now, { contentHash: body.contentHash });
+      this.event(id, idAttempt, action + "_requested", now, { contentHash: body.contentHash,
+        ...(layout ? { fromAttemptId: layout.fromAttemptId, completedKeys: layout.completedKeys } : {}) });
       return workflowRow(this.row(id));
     });
   }
@@ -247,6 +251,11 @@ class WorkflowStore {
       artifact: { id: row.artifact_id, revision: row.artifact_revision, contentHash: row.content_hash },
       summary: JSON.parse(row.summary), at: row.at,
     }));
+  }
+
+  layout(attemptId) {
+    const row = this.db.prepare("SELECT layout FROM workflow_attempts WHERE id=?").get(attemptId);
+    return row?.layout ? JSON.parse(row.layout) : undefined;
   }
 
   attempts(id) {

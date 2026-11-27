@@ -39,6 +39,8 @@ export interface Workflow {
 export interface WorkflowDecision { id: string; revision: number; contentHash: string }
 export interface WorkflowAttempt {
   id: string; workflowId: string; number: number; state: WorkflowState; issue?: string; createdAt: number; updatedAt: number;
+  resumedFrom?: string;
+  carriedSteps?: string[];
 }
 export interface WorkflowEvent { seq: number; kind: string; at: number; attemptId?: string; detail?: unknown }
 export interface WorkflowCommand { mode: "authored" | "swarm"; initialText: string }

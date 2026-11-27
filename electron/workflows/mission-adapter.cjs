@@ -4,21 +4,22 @@ const { MissionStore } = require("../orchestration/mission-store.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { issue } = require("./compiler.cjs");
 
-function nativeDraft(body) {
+function nativeDraft(body, layout) {
   return {
     id: body.activeAttemptId, cwd: body.cwd, title: body.title, createdAt: Date.now(),
-    tasks: body.tasks.map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope }) => ({
+    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope }) => ({
       key, title, role, text, workspaceKey, dependsOn, model, fileScope,
     })),
   };
 }
 
-function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts = false }) {
+function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts = false, resume = false }) {
   const store = new MissionStore(databasePath);
   return {
     plannerArtifacts: plannerArtifacts === true,
-    ensureDraft(body) {
-      const plan = nativeDraft(body);
+    resume: resume === true,
+    ensureDraft(body, layout) {
+      const plan = nativeDraft(body, layout);
       return store.transaction(() => {
         const existing = store.plans().find((entry) => entry.id === plan.id);
         if (existing) {

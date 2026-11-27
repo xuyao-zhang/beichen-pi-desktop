@@ -18,6 +18,7 @@ import { compileWorkflow, commandIntent } from "../electron/workflows/compiler.c
 import { WorkflowService } from "../electron/workflows/runtime.cjs";
 import { createWorkflowMissionAdapter } from "../electron/workflows/mission-adapter.cjs";
 import { registerWorkflowIpc } from "../electron/workflows/ipc.cjs";
+import { createWorkflowWorkspaceBridge } from "../electron/workflows/resume.cjs";
 
 const run = promisify(execFile);
 const source = fileURLToPath(new URL("..", import.meta.url));
@@ -57,6 +58,7 @@ async function fixture(t) {
     modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false });
   const worktree = createWorkspaceBridge(workspaceDir);
   const databasePath = path.join(app, "missions.sqlite");
+  const workflowPath = path.join(app, "workflows.sqlite");
   const artifacts = new ArtifactStore({ databasePath: path.join(app, "artifacts.sqlite") });
   const scope = { root: cwd, sessionId: SessionManager.inMemory(cwd).getSessionId() };
   const worker = {
@@ -76,7 +78,7 @@ async function fixture(t) {
     await fs.rm(root, { recursive: true, force: true });
   });
   const missions = createMissionService({
-    databasePath, workspace: worktree, worker, autoDispatch: false,
+    databasePath, workspace: createWorkflowWorkspaceBridge({ workspace: worktree, databasePath: workflowPath }), worker, autoDispatch: false,
     resolveConfiguredModel: (_record, model) => registry.getModel(model.provider, model.modelId),
     readSelectedState: () => { assert.fail("Workflow steps require explicit model selection"); },
   });
@@ -85,8 +87,8 @@ async function fixture(t) {
   let current;
   const openService = () => {
     current = new WorkflowService({
-      databasePath: path.join(app, "workflows.sqlite"), artifactStore: artifacts,
-      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts: true }),
+      databasePath: workflowPath, artifactStore: artifacts,
+      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts: true, resume: true }),
       scopeForRecord: () => scope,
     });
     return current;
@@ -349,4 +351,62 @@ test("matching real process failures stop retries until an explicit Guardrail de
   assert.equal(after.events.at(-1).kind, "guardrail_decision");
   assert.equal(after.events.at(-1).detail.decision, "retry");
   assert.equal(after.attempts.length, 2);
+});
+
+
+test("resume queues only unfinished native steps on the original managed checkout", { timeout: 25_000 }, async (t) => {
+  const f = await fixture(t);
+  const script = path.join(f.root, "resume-step.cjs");
+  const gate = path.join(f.root, "allow-verification");
+  await fs.writeFile(script, [
+    'const fs = require("node:fs");',
+    'if (process.argv[2] === "prepare") fs.appendFileSync("src/result.txt", "completed step\\n");',
+    'else if (!fs.existsSync(process.argv[3])) process.exitCode = 7;',
+    'else if (fs.readFileSync("src/result.txt", "utf8") !== "completed step\\n") process.exitCode = 8;',
+  ].join("\n"));
+  const workers = createProcessTaskAdapter({ executables: [process.execPath] });
+  const scheduler = new MissionScheduler({
+    databasePath: f.databasePath, pollMs: 20, reserveBytes: 0, freeMemory: () => 8192 * 1024 * 1024, memoryBudgetBytes: 8192 * 1024 * 1024,
+    adapters: { pi: {
+      prepare(task, context) {
+        return workers.prepare({ ...task, payload: { executable: process.execPath, args: [script, task.key, gate] } }, context);
+      },
+    } },
+  });
+  f.closes.push(() => scheduler.close());
+  scheduler.start();
+  const draft = await f.service.create(f.record, { source: "authored", title: "Resume incomplete checks", models: selected,
+    tasks: [
+      { key: "prepare", title: "Prepare a local result", role: "executor", text: "Prepare the reviewed result.", fileScope: ["src/result.txt"] },
+      { key: "verify", title: "Verify the result", role: "reviewer", text: "Verify the generated result.", dependsOn: ["prepare"] },
+    ],
+  });
+  assert.equal((await f.service.capabilities(f.record)).resume, true);
+  const approved = await f.service.approve(f.record, draft.id, decision(draft));
+  const first = await f.service.start(f.record, approved.id, decision(approved));
+  await eventually(() => scheduler.list(first.activeAttemptId).some((task) => task.state === "failed"));
+  const failed = await f.service.details(f.record, first.id);
+  assert.equal(failed.workflow.state, "failed");
+  const original = failed.mission.tasks[0].task;
+  assert.equal(original.state, "completed");
+  assert.equal(await fs.readFile(path.join(original.cwd, "src", "result.txt"), "utf8"), "completed step\n");
+  assert.equal((await f.worktree.list()).length, 1);
+  await fs.writeFile(gate, "authorized test input");
+
+  await f.reopen();
+  const resumed = await f.service.start(f.record, first.id, decision(failed.workflow), "resume");
+  assert.notEqual(resumed.activeAttemptId, first.activeAttemptId);
+  await eventually(() => scheduler.list(resumed.activeAttemptId).some((task) => task.state === "completed"));
+  const done = await f.service.details(f.record, first.id);
+  assert.equal(done.workflow.state, "succeeded");
+  assert.deepEqual(done.mission.tasks.map(({ key }) => key), ["verify"]);
+  const only = done.mission.tasks[0].task;
+  assert.equal(only.resource.worktreeId, original.resource.worktreeId);
+  assert.equal(only.cwd, original.cwd);
+  assert.deepEqual(only.dependsOn, []);
+  assert.equal(done.attempts[1].resumedFrom, first.activeAttemptId);
+  assert.deepEqual(done.attempts[1].carriedSteps, ["prepare"]);
+  assert.equal((await f.worktree.list()).length, 1);
+  assert.equal(await fs.readFile(path.join(original.cwd, "src", "result.txt"), "utf8"), "completed step\n");
+  await assert.rejects(fs.stat(path.join(f.cwd, "src", "result.txt")), { code: "ENOENT" });
 });
