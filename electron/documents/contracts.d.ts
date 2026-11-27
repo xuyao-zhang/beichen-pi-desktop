@@ -24,8 +24,8 @@ export type ImageDocument = DocumentBase & {
 export interface PdfTextItem {
   text: string; x: number; y: number; width: number; height: number; rotation: number; direction: string; endOfLine: boolean;
 }
-export interface PdfDocumentPage { number: number; width: number; height: number; items: PdfTextItem[]; truncated: boolean }
-export interface PdfPageEvidence { name: string; page: number; pageCount: number; revision: string; text: string; truncated: boolean }
+export interface PdfDocumentPage { number: number; width: number; height: number; items: PdfTextItem[]; truncated: boolean; evidence?: PdfPageEvidence }
+export interface PdfPageEvidence { name: string; page: number; pageCount: number; revision: string; text: string; truncated: boolean; receipt: string }
 export type PdfDocument = DocumentBase & {
   kind: "pdf"; pageCount: number; pages: PdfDocumentPage[]; nextPage?: number; coordinates: "top-left-baseline";
 };

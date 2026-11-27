@@ -70,7 +70,8 @@ class WorkbenchRuntime {
   life(record) {
     let current = this.lifecycle.get(record);
     if (!current) {
-      current = { session: null, run: null, transition: null, stop: null, submitting: 0, generation: 0, submissionTail: null, writing: new Set() };
+      current = { session: null, run: null, transition: null, stop: null, submitting: 0, generation: 0, scopeGeneration: 0,
+        submissionTail: null, writing: new Set() };
       this.lifecycle.set(record, current);
     }
     return current;
@@ -92,14 +93,23 @@ class WorkbenchRuntime {
 
   async readState(record, backend = this.ensureBackend(record)) {
     this.assertOpen(record);
+    const life = this.life(record);
+    const scopeGeneration = life.scopeGeneration;
     const state = await backend.command({ type: "get_state" }, RPC_CONTROL_TIMEOUT);
-    if (backend === record.backend && validSessionId(state?.sessionId)) {
-      const life = this.life(record);
+    if (backend === record.backend && life.scopeGeneration === scopeGeneration && validSessionId(state?.sessionId)) {
       const previous = life.session;
       life.session = { id: state.sessionId, path: state.sessionFile };
-      if (previous && previous.id !== state.sessionId) this.onSessionChanged(record, previous);
+      if (previous && previous.id !== state.sessionId) {
+        life.scopeGeneration++;
+        this.onSessionChanged(record, previous);
+      }
     }
     return state;
+  }
+
+  sessionChanging(record) {
+    this.life(record).scopeGeneration++;
+    this.onSessionChanging(record);
   }
 
   async idleState(record, backend) {
@@ -146,7 +156,7 @@ class WorkbenchRuntime {
     if (owner) throw new Error("此会话已在另一个窗口打开");
     this.claims.set(session.id, record);
     try {
-      this.onSessionChanging(record);
+      this.sessionChanging(record);
       const data = await backend.command({ type: "switch_session", sessionPath: session.path }, RPC_CONTROL_TIMEOUT);
       if (data?.cancelled) return { cancelled: true };
       const state = await this.readState(record, backend);
@@ -547,7 +557,7 @@ class WorkbenchRuntime {
           payload = { ...payload, parentSession: parent.path };
         }
         this.assertOpen(record);
-        this.onSessionChanging(record);
+        this.sessionChanging(record);
         const result = await backend.command(payload);
         if (!result?.cancelled) {
           const state = await this.readState(record, backend);
@@ -638,11 +648,13 @@ class WorkbenchRuntime {
       }
       if (pdfEvidence !== undefined) {
         const cwd = record.config.cwd;
-        state ??= await this.readState(record, backend);
+        const scopeGeneration = life.scopeGeneration;
+        state = await this.readState(record, backend);
         if (!this.preparePdfEvidence || !workspaceToolsEnabled(record.config) || !validSessionId(state?.sessionId) ||
             pdfEvidence?.sessionId !== state.sessionId || life.session?.id !== state.sessionId || record.backend !== backend ||
-            !pathsEqual(cwd, record.config.cwd)) throw new Error("document_scope_unavailable");
-        prompt.message = this.preparePdfEvidence(prompt.message, pdfEvidence.pages, Array.isArray(prompt.images) ? prompt.images.length : 0);
+            !pathsEqual(cwd, record.config.cwd) || life.scopeGeneration !== scopeGeneration) throw new Error("document_scope_unavailable");
+        const scope = { cwd, sessionId: state.sessionId, generation: scopeGeneration, owner: record.window.webContents.id };
+        prompt.message = this.preparePdfEvidence(scope, prompt.message, pdfEvidence.pages, Array.isArray(prompt.images) ? prompt.images.length : 0);
       }
       this.assertOpen(record);
       if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");

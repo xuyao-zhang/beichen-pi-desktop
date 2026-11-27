@@ -6,7 +6,7 @@ const { constants } = require("node:fs");
 const path = require("node:path");
 const { isInside, pathKey, realDirectory, relativePath } = require("../workspace/workspace-paths.cjs");
 
-const PROTECTED = /^(?:\.(?:git|svn|hg|codex|claude|gemini|pi|beichen|env(?:\..*)?)|node_modules|auth\.json|credentials\.json)$/i;
+const PROTECTED = /^(?:\.(?:git|svn|hg|ssh|codex|claude|gemini|pi|beichen|env(?:\..*)?)|node_modules|auth\.json|credentials\.json)$/i;
 
 function issue(code) { return new Error("document_" + code); }
 

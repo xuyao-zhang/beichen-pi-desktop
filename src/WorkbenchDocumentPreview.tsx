@@ -4,7 +4,6 @@ import type {
   DocumentAttachmentRequest, DocumentPaging, DocumentPdfSource, DocumentPdfSourceRequest, DocumentRequest,
   DocumentResult, ImageDocument, PdfDocumentPage, PdfPageEvidence,
 } from "../electron/documents/contracts";
-import { pdfPageEvidence } from "./pdfPageEvidence";
 import type { Locale } from "./types";
 import "./workbenchDocumentPreview.css";
 
@@ -269,8 +268,8 @@ function DocumentPanel({ locale, actions, source, attachment, onAttachPdfPage }:
         <img src={image} alt={result.path} draggable={false} />
       </div> : null}
       {result.kind === "pdf" && pdfPage ? <>
-        {onAttachPdfPage && pdfPage.items.some(({ text }) => text.trim()) ? <div className="wb-document-pdf-controls">
-          <button type="button" disabled={busy} onClick={() => { const evidence = pdfPageEvidence(result, pdfPage); if (evidence) onAttachPdfPage(evidence); }}>
+        {onAttachPdfPage && pdfPage.evidence ? <div className="wb-document-pdf-controls">
+          <button type="button" disabled={busy} onClick={() => { if (pdfPage.evidence) onAttachPdfPage(pdfPage.evidence); }}>
             {copy.attachPage}
           </button>
         </div> : null}

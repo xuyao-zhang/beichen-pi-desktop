@@ -39,8 +39,8 @@ const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.c
 const { startDesktopEcosystem, bindDesktopMcp } = require("./ecosystem/desktop.cjs");
 const { withoutMcpBrokerEnvironment } = require("./ecosystem/agent-broker.cjs");
 const { DocumentService } = require("./documents/document-service.cjs");
-const { registerDocumentIpc } = require("./documents/ipc.cjs");
-const { appendPdfEvidence } = require("./documents/evidence.cjs");
+const { bindDocumentRecord, registerDocumentIpc } = require("./documents/ipc.cjs");
+const { createPdfEvidenceAuthority } = require("./documents/evidence.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
@@ -330,6 +330,7 @@ function nativeDocuments(config) {
 }
 
 let ecosystemRuntime;
+const pdfEvidence = createPdfEvidenceAuthority();
 
 function assertStableCodeScope(record, issue) {
   if (appShutdownStarted || !record || record.closed || record.window.isDestroyed() || !workspaceToolsEnabled(record.config) ||
@@ -631,7 +632,7 @@ function getWorkbench() {
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
       },
       prepareWorkspaceReferences,
-      preparePdfEvidence: appendPdfEvidence,
+      preparePdfEvidence: pdfEvidence.prepare,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -2596,8 +2597,11 @@ const disposeBrowserPreview = registerBrowserPreviewIpc({
   getArtifactScope: async (record) => (await artifactBinding(record)).scope,
   isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
 });
+function authorizeDocumentRecord(record) { assertStableCodeScope(record, "document_scope_unavailable"); }
 const disposeDocuments = registerDocumentIpc({ ipcMain, recordForEvent, createService: () => new DocumentService(),
-  authorizeRecord: (record) => assertStableCodeScope(record, "document_scope_unavailable") });
+  authorizeRecord: authorizeDocumentRecord,
+  bindRecord: (record) => bindDocumentRecord({ record, workbench: getWorkbench(), backend: ensureBackend(record), authorizeRecord: authorizeDocumentRecord }),
+  prepareResult: pdfEvidence.issue });
 const disposeArtifacts = registerArtifactIpc({
   ipcMain,
   recordForEvent,

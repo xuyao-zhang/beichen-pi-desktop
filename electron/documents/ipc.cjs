@@ -2,8 +2,38 @@
 
 const { workspaceRoot, issue } = require("./scope.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
+const { validSessionId } = require("../workbench/sessions.cjs");
 
-function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorizeRecord = () => {} }) {
+async function bindDocumentRecord({ record, workbench, backend, authorizeRecord }) {
+  authorizeRecord(record);
+  const life = workbench.life(record);
+  const cwd = record.config.cwd;
+  const generation = life.scopeGeneration;
+  const expected = life.session?.id;
+  const owner = record.window.webContents.id;
+  function sameGeneration() {
+    authorizeRecord(record);
+    if (record.backend !== backend || life.scopeGeneration !== generation || !pathsEqual(cwd, record.config.cwd)) {
+      throw issue("scope_unavailable");
+    }
+  }
+  sameGeneration();
+  const sessionId = (await workbench.readState(record, backend))?.sessionId;
+  sameGeneration();
+  if (!validSessionId(sessionId) || (expected && expected !== sessionId) || life.session?.id !== sessionId) throw issue("scope_unavailable");
+  function assertBound() {
+    sameGeneration();
+    if (life.session?.id !== sessionId) throw issue("scope_unavailable");
+  }
+  return Object.freeze({ cwd, sessionId, generation, owner, assertBound, async assertCurrent() {
+    assertBound();
+    const current = await workbench.readState(record, backend);
+    assertBound();
+    if (current?.sessionId !== sessionId) throw issue("scope_unavailable");
+  } });
+}
+
+function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorizeRecord = () => {}, bindRecord, prepareResult }) {
   const controller = new AbortController();
   const pending = new Set();
   let service;
@@ -21,14 +51,21 @@ function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorize
             record.config?.surface !== "codex" || record.config.routeTier !== "full") throw issue("scope_unavailable");
         authorizeRecord(record);
         const active = record.config.cwd;
+        const scope = await bindRecord?.(record);
+        scope?.assertBound();
+        const assertCurrent = async () => {
+          authorizeRecord(record);
+          if (record.closed || !pathsEqual(record.config.cwd, active)) throw issue("scope_unavailable");
+          await scope?.assertCurrent();
+          controller.signal.throwIfAborted();
+        };
         const root = await workspaceRoot(active);
-        authorizeRecord(record);
-        if (record.closed || !pathsEqual(record.config.cwd, active)) throw issue("scope_unavailable");
-        controller.signal.throwIfAborted();
+        await assertCurrent();
+        scope?.assertBound();
         const result = await operation(root, input);
-        authorizeRecord(record);
-        if (record.closed || !pathsEqual(record.config.cwd, active)) throw issue("scope_unavailable");
-        return result;
+        await assertCurrent();
+        scope?.assertBound();
+        return prepareResult && scope ? prepareResult(scope, result) : result;
       })();
       pending.add(task);
       try { return await task; }
@@ -49,4 +86,4 @@ function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorize
   };
 }
 
-module.exports = { registerDocumentIpc };
+module.exports = { bindDocumentRecord, registerDocumentIpc };

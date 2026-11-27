@@ -7,9 +7,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, RpcClient, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { DocumentService } from "../electron/documents/document-service.cjs";
-import { registerDocumentIpc } from "../electron/documents/ipc.cjs";
+import { bindDocumentRecord, registerDocumentIpc } from "../electron/documents/ipc.cjs";
+import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
 import { makePdf } from "./fixtures/pdf-document.cjs";
 
 const base = fileURLToPath(new URL("..", import.meta.url));
@@ -138,9 +139,12 @@ test("scope denies links, protected histories and foreign senders, and attachmen
   await fs.link(path.join(f.outside, "private.txt"), path.join(f.cwd, "hard.txt"));
   await fs.mkdir(path.join(f.cwd, ".codex", "sessions"), { recursive: true });
   await fs.writeFile(path.join(f.cwd, ".codex", "sessions", "never.txt"), "test scope");
+  await fs.mkdir(path.join(f.cwd, ".ssh"));
+  await fs.writeFile(path.join(f.cwd, ".ssh", "test-key.txt"), "disposable fixture");
   await assert.rejects(f.documents.read(f.cwd, { path: "reparse/private.txt" }), /document_path_unavailable/);
   await assert.rejects(f.documents.read(f.cwd, { path: "hard.txt" }), /document_path_unavailable/);
   await assert.rejects(f.documents.read(f.cwd, { path: ".codex/sessions/never.txt" }), /document_path_invalid/);
+  await assert.rejects(f.documents.read(f.cwd, { path: ".ssh/test-key.txt" }), /document_path_invalid/);
   await assert.rejects(f.documents.read(f.cwd, { path: path.join(f.outside, "private.txt") }), /document_path_invalid/);
   const handles = new Map();
   const dispose = registerDocumentIpc({
@@ -154,6 +158,71 @@ test("scope denies links, protected histories and foreign senders, and attachmen
   assert.equal(valid.lines[0].text, "跨界附件由用户选中");
   await assert.rejects(handles.get("documents:attachment")({ sender: 1 }, { name: "../private.txt", bytes: Buffer.from("invalid") }), /document_attachment_name_invalid/);
   await dispose();
+});
+
+test("a real same-root Pi session switch fences delayed file and attachment results", { timeout: 15_000 }, async (t) => {
+  const f = await fixture(t);
+  await fs.writeFile(path.join(f.cwd, "notes.txt"), "document from session A\n");
+  const childSession = SessionManager.inMemory(f.cwd);
+  const target = { id: childSession.getSessionId(), cwd: f.cwd, path: path.join(f.root, "second-session.jsonl") };
+  await fs.writeFile(target.path, JSON.stringify(childSession.getHeader()) + "\n");
+  const native = new RpcClient({ cwd: f.cwd,
+    cliPath: path.join(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js"),
+    args: ["--offline", "--no-extensions", "--no-tools", "--no-skills", "--no-context-files"],
+    env: { ...process.env, PI_CODING_AGENT_DIR: f.agentDir, PI_CODING_AGENT_SESSION_DIR: path.join(f.agentDir, "sessions"), PI_OFFLINE: "1" },
+  });
+  await native.start();
+  t.after(() => native.stop());
+  const backend = { command: ({ type, sessionPath }) => type === "switch_session" ? native.switchSession(sessionPath) : native.getState() };
+  const record = { config: { cwd: f.cwd, surface: "codex", routeTier: "full" }, backend,
+    window: { webContents: { id: 1 }, isDestroyed: () => false } };
+  const runtime = new WorkbenchRuntime({ ensureBackend: () => backend, getWindows: () => [record], invalidateTasks: () => {} });
+  const authorizeRecord = (selected) => { if (runtime.life(selected).transition) throw new Error("document_scope_unavailable"); };
+  const read = Promise.withResolvers(), attach = Promise.withResolvers(), resolveA = Promise.withResolvers();
+  let delayA = true;
+  const handlers = new Map();
+  const dispose = registerDocumentIpc({
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: (channel) => handlers.delete(channel) },
+    recordForEvent: ({ sender }) => sender === 1 ? record : undefined,
+    authorizeRecord,
+    bindRecord: (selected) => bindDocumentRecord({ record: selected, workbench: runtime, backend, authorizeRecord }),
+    createService: () => ({
+      async read(...args) {
+        const result = await f.documents.read(...args);
+        if (delayA) { read.resolve(); await resolveA.promise; }
+        return result;
+      },
+      async previewAttachment(...args) {
+        const result = await f.documents.previewAttachment(...args);
+        if (delayA) { attach.resolve(); await resolveA.promise; }
+        return result;
+      },
+      close: () => f.documents.close(),
+    }),
+  });
+  const first = handlers.get("documents:read")({ sender: 1 }, { path: "notes.txt" });
+  const second = handlers.get("documents:attachment")({ sender: 1 }, { name: "drop.txt", bytes: Buffer.from("old attachment") });
+  first.catch(() => {});
+  second.catch(() => {});
+  try {
+    await Promise.race([Promise.all([read.promise, attach.promise]),
+      first.then(() => assert.fail("File result was not held")), second.then(() => assert.fail("Attachment result was not held"))]);
+    const before = (await native.getState()).sessionId;
+    assert.notEqual(before, target.id);
+    assert.deepEqual(await runtime.replace(record, () => runtime.select(record, target)),
+      { cancelled: false, sessionId: target.id, cwd: f.cwd });
+    delayA = false;
+    resolveA.resolve();
+    await assert.rejects(first, /document_scope_unavailable/);
+    await assert.rejects(second, /document_scope_unavailable/);
+    assert.equal((await native.getState()).sessionId, target.id);
+    assert.equal((await handlers.get("documents:read")({ sender: 1 }, { path: "notes.txt" })).lines[0].text, "document from session A");
+    assert.equal((await native.getState()).messageCount, 0);
+  } finally {
+    resolveA.resolve();
+    await dispose();
+    await native.stop();
+  }
 });
 
 test("Pi's installed extension reads native evidence with cancellation and zero prompts", async (t) => {

@@ -23,6 +23,13 @@ await Promise.all([fs.mkdir(cwd), fs.mkdir(agentDir)]);
 const original = makePdf();
 const filename = path.join(cwd, "fixture.pdf");
 await fs.writeFile(filename, original);
+const imageBytes = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQLFgMAAICAT20//3bAAAAAElFTkSuQmCC";
+await fs.writeFile(path.join(cwd, "pixel.png"), Buffer.from(imageBytes, "base64"));
+await fs.writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fixture: {
+  baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "offline-fixture", models: [
+    { id: "images-offline", name: "Offline image metadata", reasoning: false, input: ["text", "image"], contextWindow: 16_384, maxTokens: 1024 },
+  ],
+} } }));
 process.env.PI_OFFLINE = "1";
 process.env.PI_CODING_AGENT_DIR = agentDir;
 process.env.BEICHEN_DOCUMENT_HOST = host;
@@ -36,17 +43,24 @@ try {
   await resourceLoader.reload();
   assert.deepEqual(resourceLoader.getExtensions().errors, []);
   const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false });
-  ({ session } = await createAgentSession({ cwd, agentDir, settingsManager, resourceLoader, modelRuntime,
+  const model = await modelRuntime.getModel("fixture", "images-offline");
+  assert(model?.input.includes("image"));
+  ({ session } = await createAgentSession({ cwd, agentDir, settingsManager, resourceLoader, modelRuntime, model,
     sessionManager: SessionManager.inMemory(cwd), tools: ["read_document"] }));
   await session.bindExtensions({ mode: "rpc" });
   assert.deepEqual(session.getActiveToolNames(), ["read_document"]);
-  const result = await session.agent.state.tools[0].execute("packaged-evidence", { path: "fixture.pdf", startPage: 2 });
+  const tool = session.agent.state.tools[0];
+  const result = await tool.execute("packaged-evidence", { path: "fixture.pdf", startPage: 2 });
   const evidence = result.details.pages[0].items.find(({ text }) => text === "中文");
   assert.deepEqual({ x: evidence.x, y: evidence.y }, { x: 70, y: 12 });
+  const image = await tool.execute("packaged-image", { path: "pixel.png", includeImage: true });
+  assert.deepEqual(image.content.find(({ type }) => type === "image"), { type: "image", mimeType: "image/png", data: imageBytes });
+  assert.equal(image.details.width, 1);
+  assert.equal(image.details.height, 1);
   assert.deepEqual(session.messages, []);
   assert.deepEqual(await fs.readFile(filename), original);
   console.log(JSON.stringify({ node: process.version, extension: nativeExtension, host, page: 2, evidence: evidence.text,
-    x: evidence.x, y: evidence.y, nativeMessages: 0 }));
+    x: evidence.x, y: evidence.y, imageBytesPreserved: true, nativeMessages: 0 }));
 } finally {
   await session?.dispose();
   assert.equal(path.dirname(await fs.realpath(root)), parent);

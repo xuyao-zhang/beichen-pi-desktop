@@ -15,9 +15,8 @@ import { WorkbenchStore } from "../electron/workbench/store.cjs";
 import { summaryBoundary, verifySummaryEntry, runNativeBranchSummary } from "../electron/workbench/summary.cjs";
 import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
 import { DocumentService } from "../electron/documents/document-service.cjs";
-import { appendPdfEvidence } from "../electron/documents/evidence.cjs";
+import { createPdfEvidenceAuthority } from "../electron/documents/evidence.cjs";
 import { makePdf } from "./fixtures/pdf-document.cjs";
-import { pdfPageEvidence } from "../src/pdfPageEvidence.ts";
 
 const now = Date.now();
 const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
@@ -449,8 +448,11 @@ test("the prepared Pi packet contains only the explicitly attached PDF page and 
   const bytes = makePdf();
   await fs.writeFile(path.join(fixture.project, "actual.pdf"), bytes);
   const pdf = await documents.read(fixture.project, { path: "actual.pdf", startPage: 2 });
-  const page = pdfPageEvidence(pdf, pdf.pages[0]);
-  const image = { type: "image", mimeType: "image/png", data: "AQID" };
+  const authority = createPdfEvidenceAuthority();
+  const scope = { cwd: fixture.project, sessionId: source.id, generation: 0, owner: 41 };
+  const page = authority.issue(scope, pdf).pages[0].evidence;
+  const image = { type: "image", mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQLFgMAAICAT20//3bAAAAAElFTkSuQmCC" };
   const payload = { type: "prompt", message: "Use the attached page.", images: [image], pdfEvidence: { sessionId: source.id, pages: [page] } };
   const calls = [];
   const backend = { async command(packet, _timeout, beforeWrite) {
@@ -458,9 +460,13 @@ test("the prepared Pi packet contains only the explicitly attached PDF page and 
     beforeWrite();
     calls.push(packet);
   } };
-  const { runtime, records: [record] } = createRuntime(fixture, [backend], { preparePdfEvidence: appendPdfEvidence });
+  const { runtime, records: [record] } = createRuntime(fixture, [backend], { preparePdfEvidence: authority.prepare });
+  record.window.webContents = { id: scope.owner };
   await assert.rejects(runtime.command(record, { ...payload, pdfEvidence: { ...payload.pdfEvidence, sessionId: "previous-session" } }), /document_scope_unavailable/);
   await assert.rejects(runtime.command(record, { ...payload, images: [image, image, image, image] }), /document_evidence_invalid/);
+  await assert.rejects(runtime.command(record, { ...payload, pdfEvidence: { sessionId: source.id, pages: [{ ...page, text: "Forged content" }] } }), /document_evidence_invalid/);
+  await assert.rejects(runtime.command(record, { ...payload, pdfEvidence: { sessionId: source.id,
+    pages: [authority.issue({ ...scope, generation: 1 }, pdf).pages[0].evidence] } }), /document_evidence_invalid/);
   assert.deepEqual(calls, []);
   await runtime.command(record, payload);
   assert.equal(calls.length, 1);
@@ -470,6 +476,7 @@ test("the prepared Pi packet contains only the explicitly attached PDF page and 
   assert.deepEqual(packet.images, [image]);
   assert(packet.message.startsWith(payload.message + "\n\n"));
   assert(!packet.message.includes("Café"));
+  assert(!packet.message.includes(page.receipt));
   assert.deepEqual(JSON.parse(packet.message.split("\n").at(-1)), [{ name: "actual.pdf", revision: pdf.revision,
     page: 2, pageCount: 2, text: "中文", truncated: false }]);
   assert.deepEqual(await fs.readFile(path.join(fixture.project, "actual.pdf")), bytes);
