@@ -21,7 +21,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **S09 · Claude · I/U** 运行中回车提交纠偏消息，当前原子操作执行完毕后，下一步按新消息转向，原结果保持完整。
 - [ ] **S10 · Claude · I/U** 在任意历史消息的右键或悬停菜单选择 Fork from here，生成新的会话 ID 和准确父节点。
 - [ ] **S11 · Claude · I/U** `/fork` 和 `/branch` 进入相同的分叉服务，能从目标消息恢复上下文。
-- [ ] **S12 · Claude · I** CLI `--fork-session` 创建可在桌面重新打开的分叉会话。
+- [x] **S12 · Claude · I** CLI `--fork-session` 创建可在桌面重新打开的分叉会话。隔离 Electron 由 `--fork-session` 和 `--fork-entry` 启动，原生 Pi 加载新的会话 ID，目录、父会话和选中节点经目录索引回读。
 - [x] **S13 · Claude · I** 分叉保留节点前的文本、可见推理、工具参数与状态，修改分叉后父会话仍逐字节一致。真实 Pi 会话在工具批次内部和已保存消息处分叉并回读，Windows 独立桌面验证校对了分叉原文、思考签名、父会话 SHA-256 和重启后的父子关系。 [测试](tests/workbench-runtime.test.mjs)。
 - [ ] **S14 · Claude · I/U** 会话树显示父子层级与当前分支，重启后仍可定位。
 - [ ] **S15 · Claude · I/U** 会话重命名、颜色标签和置顶可实际保存，并反映在树上。
@@ -59,10 +59,10 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 ## G Git、Diff 与工作树生命周期
 
 - [ ] **G01 · Codex · I/U** 为任务创建命名 Git 分支和独立 Worktree，两份任务可并发修改同一文件而互不覆盖。
-- [ ] **G02 · Claude/Codex · I/U** 分叉时可勾选创建 Worktree，当前代码快照与会话父节点正确关联。
-- [ ] **G03 · Codex · I/U** 一键本地检出预览目标任务代码，在结束预览时恢复原分支和原未提交改动。
+- [x] **G02 · Claude/Codex · I/U** 分叉时可勾选创建 Worktree，当前代码快照与会话父节点正确关联。隔离桌面从指定原生 Pi 节点分叉，按实际 Git 索引捕获暂存内容、工作目录字节及所选未跟踪文件，源索引 SHA-256 不变。 [工作树测试](tests/workspace-worktrees.test.mjs)。
+- [x] **G03 · Codex · I/U** 一键本地检出预览目标任务代码，在结束预览时恢复原分支和原未提交改动。隔离桌面检出任务提交，恢复原分支、HEAD、索引 SHA-256 及本地改动字节。预览期间的新增内容写入独立恢复工作树。 [工作树测试](tests/workspace-worktrees.test.mjs)。
 - [ ] **G04 · Codex · I/U** 工作树存在冲突时提供可执行的解决流程，冲突解决结果可从真实 Git 索引和提交核对。
-- [ ] **G05 · Codex · I/U** Squash 合并产生包含任务完整变更的单个目标提交。
+- [x] **G05 · Codex · I/U** Squash 合并产生包含任务完整变更的单个目标提交。桌面创建实际审阅记录并打开其隔离目录，确认应用后通过 Git 核对目标仅新增一个提交，结果提交 ID 与审阅记录一致。 [工作树测试](tests/workspace-worktrees.test.mjs)。
 - [ ] **G06 · Codex · I/U** Rebase 合并在正确基线上重放任务提交，原始变更和验证结果可核对。
 - [ ] **G07 · Codex · I** 归档未提交工作树时保留可恢复修改的 stash 或快照，恢复后内容哈希一致。
 - [ ] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。
@@ -181,3 +181,5 @@ Windows 26200 的隔离 Electron 实验完成双语界面分叉、设置保存�
 变更 `ac49782` 的完整检查通过 182 项测试、两个 TypeScript 项目和生产构建。隔离 Electron 使用实际 Pi SDK 工具发布计划、架构、交互和验收产物，验证了版本浏览、跨会话读取拒绝、精确行批注与章节批注、批注解决、反馈排队和空闲会话拒绝派送。滑块使实际筛选结果从 2 行变为 1 行。同一会话中录制的浏览器操作可从验收产物回读，另一会话引用时遭拒。RTX 5080 D3D11 界面证据位于本机 TEMP 的 `beichen-artifact-desktop-qa-69d59cbd628c4b67b6d53808244c0e4e/report.json`。已登记的反馈在真实模型运行中的接收与修订还需模型验收。 [产物与回复测试](tests/artifact-store.test.mjs)、[界面选择测试](tests/artifact-renderer.test.mjs)。
 
 Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v24.19.0` 的 SHA-256 与固定运行时一致，直接从 `app.asar.unpacked` 加载实际 Pi SDK 与产物扩展并完成离线发布和回读。证据位于本机 TEMP 的 `beichen-artifact-packaged-native-egWuo4/report.json`。
+
+变更 `fd2c837` 的完整检查通过 197 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面验证了原生工作树租约阻断、含未提交改动的检出与恢复、恢复工作树开窗、压缩合并审阅与手动回收。手动回收保留含本地改动的独立工作树；任务关闭后的自动回收仍待核实。主界面及 CLI 证据位于本机 TEMP 的 `beichen-lifecycle-desktop-qa-f4a51f9accff4756bc479c525e07a101/report.json` 和 `beichen-lifecycle-cli-qa-ef54aedca071449db97dc523d0e1f3fc/report.json`。
