@@ -13,25 +13,31 @@ function key(scope) {
   return JSON.stringify([pathKey(scope.root), scope.sessionId, scope.taskId ?? ""]);
 }
 
-async function capture(record, scopeForRecord) {
-  if (!live(record)) throw new Error("workbench_control_scope_unavailable");
-  const cwd = record.config.cwd;
-  const backend = record.backend;
-  let scope;
-  try { scope = await authorizeScope(await scopeForRecord(record)); }
-  catch { throw new Error("workbench_control_scope_unavailable"); }
-  if (!live(record) || record.backend !== backend || !pathsEqual(record.config.cwd, cwd)) {
-    throw new Error("workbench_control_scope_unavailable");
-  }
-  return { record, cwd, backend, scope: Object.freeze({ root: scope.root, sessionId: scope.sessionId,
-    ...(scope.taskId ? { taskId: scope.taskId } : {}) }), key: key(scope) };
+function unchanged({ record, cwd, backend, generation }, scopeGenerationForRecord) {
+  return live(record) && record.backend === backend && pathsEqual(record.config.cwd, cwd) &&
+    scopeGenerationForRecord(record) === generation;
 }
 
-async function isCurrent(binding, scopeForRecord) {
-  if (!live(binding.record) || binding.record.backend !== binding.backend || !pathsEqual(binding.record.config.cwd, binding.cwd)) return false;
+async function capture(record, scopeForRecord, scopeGenerationForRecord) {
+  if (!live(record)) throw new Error("workbench_control_scope_unavailable");
   try {
-    const now = await capture(binding.record, scopeForRecord);
-    return now.key === binding.key && now.backend === binding.backend && pathsEqual(now.cwd, binding.cwd);
+    const generation = scopeGenerationForRecord(record);
+    if (!Number.isSafeInteger(generation) || generation < 0) throw new Error("generation unavailable");
+    const binding = { record, cwd: record.config.cwd, backend: record.backend, generation };
+    const scope = await authorizeScope(await scopeForRecord(record));
+    if (!unchanged(binding, scopeGenerationForRecord)) throw new Error("generation changed");
+    return { ...binding, scope: Object.freeze({ root: scope.root, sessionId: scope.sessionId,
+      ...(scope.taskId ? { taskId: scope.taskId } : {}) }), key: key(scope) };
+  } catch {
+    throw new Error("workbench_control_scope_unavailable");
+  }
+}
+
+async function isCurrent(binding, scopeForRecord, scopeGenerationForRecord) {
+  try {
+    if (!unchanged(binding, scopeGenerationForRecord)) return false;
+    const now = await capture(binding.record, scopeForRecord, scopeGenerationForRecord);
+    return now.key === binding.key && unchanged(binding, scopeGenerationForRecord);
   } catch { return false; }
 }
 

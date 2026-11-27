@@ -34,7 +34,7 @@ await fs.writeFile(path.join(agentDirectory, "models.json"), JSON.stringify({ pr
 } } }));
 
 let calls = 0;
-const endpoint = await openWorkerEndpoint({ sessionId, cwd: workspace, invoke() {
+const endpoint = await openWorkerEndpoint({ sessionId, cwd: workspace, onInterrupted() {}, invoke() {
   calls++;
   throw new Error("Packaging check does not run model or browser tasks");
 } });

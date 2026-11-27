@@ -36,9 +36,10 @@ function modelChoices(input) {
   return [...offered.values()];
 }
 
-function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForRecord, modelsForScope,
+function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForRecord, scopeGenerationForRecord, modelsForScope,
   createVerifier, createRole, showApproval, canRun }) {
-  if (![recordForEvent, scopeForRecord, modelsForScope, createVerifier, createRole, showApproval, canRun].every((method) => typeof method === "function")) {
+  if (![recordForEvent, scopeForRecord, scopeGenerationForRecord, modelsForScope, createVerifier, createRole,
+    showApproval, canRun].every((method) => typeof method === "function")) {
     throw new Error("Browser verification needs trusted desktop bindings.");
   }
   const owners = new Map();
@@ -48,8 +49,9 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
   let closing = false;
   let disposal;
 
+  const bindingCurrent = (binding) => isCurrent(binding, scopeForRecord, scopeGenerationForRecord);
   const installed = (owner) => !closing && owners.get(owner.binding.record) === owner && !owner.abort.signal.aborted;
-  const current = async (owner) => installed(owner) && await isCurrent(owner.binding, scopeForRecord) && installed(owner);
+  const current = async (owner) => installed(owner) && await bindingCurrent(owner.binding) && installed(owner);
 
   function retire(owner) {
     owner.abort.abort();
@@ -97,11 +99,11 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
   async function authorize(event) {
     if (closing) throw new Error("browser_verification_scope_unavailable");
     const record = recordForEvent(event);
-    const binding = await capture(record, scopeForRecord);
+    const binding = await capture(record, scopeForRecord, scopeGenerationForRecord);
     const previous = owners.get(record);
     if (previous && (previous.binding.key !== binding.key || previous.binding.backend !== binding.backend ||
-      !pathsEqual(previous.binding.cwd, binding.cwd))) await retire(previous);
-    if (closing || !await isCurrent(binding, scopeForRecord)) throw new Error("browser_verification_scope_unavailable");
+      previous.binding.generation !== binding.generation || !pathsEqual(previous.binding.cwd, binding.cwd))) await retire(previous);
+    if (closing || !await bindingCurrent(binding)) throw new Error("browser_verification_scope_unavailable");
     return binding;
   }
 
@@ -114,7 +116,7 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
     const other = scopes.get(binding.key);
     if (other && await current(other)) throw new Error("browser_verification_scope_in_use");
     if (other) await retire(other);
-    if (closing || !await isCurrent(binding, scopeForRecord)) throw new Error("browser_verification_scope_unavailable");
+    if (closing || !await bindingCurrent(binding)) throw new Error("browser_verification_scope_unavailable");
     // The native session can move between windows while authority is checked.
     if (scopes.has(binding.key) || owners.has(binding.record)) throw new Error("browser_verification_scope_in_use");
     const owner = { binding, abort: new AbortController(), notice: 0,
@@ -204,7 +206,7 @@ function registerBrowserVerificationRoleIpc({ ipcMain, recordForEvent, scopeForR
       running.add(pending);
       try {
         const result = await pending;
-        if (closing || !await isCurrent(binding, scopeForRecord)) throw new Error("browser_verification_scope_unavailable");
+        if (closing || !await bindingCurrent(binding)) throw new Error("browser_verification_scope_unavailable");
         return result;
       } finally { running.delete(pending); }
     });

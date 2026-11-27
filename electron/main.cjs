@@ -626,6 +626,7 @@ function getWorkbench() {
       },
       onSessionChanged(record, previous) {
         closeSideChatForRecord(record);
+        void browserVerificationIpc.revoke(record);
         record.backend?.mcpBinding?.invalidateScope();
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
@@ -2608,6 +2609,7 @@ const browserVerificationIpc = registerBrowserVerificationRoleIpc({
     assertStableCodeScope(record, "browser_verification_scope_unavailable");
     return (await artifactBinding(record)).scope;
   },
+  scopeGenerationForRecord: (record) => getWorkbench().life(record).scopeGeneration,
   canRun: (record) => normalizePermissionMode(record.config.permissionMode) !== "plan",
   async modelsForScope() {
     const module = unpackedPath(path.join(__dirname, "browser-verifier", "model-choices.mjs"));
