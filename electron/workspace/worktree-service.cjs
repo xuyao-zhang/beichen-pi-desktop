@@ -520,7 +520,7 @@ function createWorktreeService({ stateDir } = {}) {
   const integration = createMergeService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, gitWorktrees });
   const archiveGc = createArchiveGc({
     withRegistry, registryTransaction, git, getRecord, actualStatus, registrationProof, verifyOriginal,
-    verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration,
+    verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration, repositoryAt, directoryIdentity,
   });
   return Object.freeze({
     ...localPreview,

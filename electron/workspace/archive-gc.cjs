@@ -100,8 +100,19 @@ function readArchive(db, row) {
 }
 
 function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, actualStatus, registrationProof,
-  verifyOriginal, verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration }) {
+  verifyOriginal, verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration, repositoryAt, directoryIdentity }) {
   const running = new Map();
+
+  async function projectAt(cwd) {
+    const repository = await repositoryAt(cwd);
+    return { repository, commonIdentity: await directoryIdentity(repository.common) };
+  }
+
+  function matchesProject(row, project) {
+    if (!project) return true;
+    const proof = row.registration && JSON.parse(row.registration);
+    return proof && pathKey(proof.common) === pathKey(project.repository.common) && proof.identity?.common === project.commonIdentity;
+  }
 
   async function collectBlobs(cwd, snapshot) {
     const objects = new Map();
@@ -189,23 +200,26 @@ function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, ac
     });
   }
 
-  async function listWorktreeArchives({ workspaceId } = {}) {
+  async function listWorktreeArchives({ workspaceId, cwd } = {}) {
     if (workspaceId !== undefined) id(workspaceId);
+    const project = cwd === undefined ? undefined : await projectAt(cwd);
     return withRegistry((db) => {
       const rows = workspaceId === undefined ? db.prepare("SELECT * FROM worktree_archives ORDER BY created_at DESC").all() :
         db.prepare("SELECT * FROM worktree_archives WHERE workspace_id=? ORDER BY created_at DESC").all(workspaceId);
-      return rows.map((row) => archiveSummary(row));
+      return rows.filter((row) => matchesProject(row, project)).map((row) => archiveSummary(row));
     });
   }
 
-  async function restoreWorktreeArchive({ archiveId, title, sessionId } = {}) {
+  async function restoreWorktreeArchive({ archiveId, title, sessionId, projectCwd } = {}) {
     id(archiveId);
     if (title !== undefined && (typeof title !== "string" || !title.trim() || title.length > 120)) throw new Error("Invalid restored Worktree title");
     if (sessionId !== undefined && (typeof sessionId !== "string" || !SESSION_ID.test(sessionId))) {
       throw new Error("Invalid session ID for the restored Worktree");
     }
+    const project = projectCwd === undefined ? undefined : await projectAt(projectCwd);
     const { row, plan, proof, repository } = await withRegistry(async (db) => {
       const row = getArchive(db, archiveId);
+      if (!matchesProject(row, project)) throw new Error("The archive belongs to a different Git project");
       const plan = readArchive(db, row);
       const proof = JSON.parse(row.registration);
       const repository = await verifyOriginal(proof);
@@ -222,6 +236,7 @@ function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, ac
     }
     const verifySource = async () => {
       await verifyOriginal(proof);
+      if (project && !matchesProject(row, await projectAt(projectCwd))) throw new Error("The archive project changed before restore");
       if (await branchHead({ repository: repository.root }, "refs/beichen/archives/" + archiveId) !== row.head) {
         throw new Error("The protected archive Git revision changed");
       }
@@ -256,12 +271,13 @@ function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, ac
     }));
   }
 
-  async function listWorktreeCollections({ workspaceId } = {}) {
+  async function listWorktreeCollections({ workspaceId, cwd } = {}) {
     if (workspaceId !== undefined) id(workspaceId);
+    const project = cwd === undefined ? undefined : await projectAt(cwd);
     return withRegistry((db) => {
       const rows = workspaceId === undefined ? db.prepare("SELECT * FROM worktree_collection_receipts ORDER BY requested_at").all() :
         db.prepare("SELECT * FROM worktree_collection_receipts WHERE workspace_id=?").all(workspaceId);
-      return rows.map(collectionSummary);
+      return rows.filter((row) => matchesProject(row, project)).map(collectionSummary);
     });
   }
 
@@ -354,7 +370,8 @@ function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, ac
   };
 }
 
-function createWorkspaceLifecycleEvents({ workspace, resolveSessionWorkspace, withCollectionFence, notify = () => {} }) {
+function createWorkspaceLifecycleEvents({ workspace, resolveSessionWorkspace, withCollectionFence,
+  withArchiveFence = (_scope, archive) => archive(), publishArchive = () => {}, notify = () => {} }) {
   if (typeof resolveSessionWorkspace !== "function" || typeof withCollectionFence !== "function") {
     throw new Error("Worktree lifecycle events need a session and native lease controller");
   }
@@ -397,7 +414,13 @@ function createWorkspaceLifecycleEvents({ workspace, resolveSessionWorkspace, wi
         const selected = await binding(sessionId);
         if (!selected?.workspaceId) return undefined;
         const { workspaceId, cwd: sessionCwd } = selected;
-        const archive = report(await workspace.archiveWorktree({ workspaceId, sessionId, sessionCwd, snapshot }));
+        const authority = { workspaceId, sessionId, sessionCwd };
+        const archive = await withArchiveFence(authority, async () => {
+          const saved = await workspace.archiveWorktree({ ...authority, snapshot });
+          await publishArchive(authority, saved);
+          return saved;
+        });
+        report(archive);
         return { archive, collection: await request(workspaceId, "session-archived") };
       });
     },

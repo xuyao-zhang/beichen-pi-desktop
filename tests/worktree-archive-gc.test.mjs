@@ -59,9 +59,9 @@ async function fixture(t) {
     binding.set(sessionId, { workspaceId: value.workspaceId, cwd: path.join(value.cwd, "nested") });
     return value;
   };
-  function events(service, withCollectionFence) {
+  function events(service, withCollectionFence, options = {}) {
     const event = createWorkspaceLifecycleEvents({
-      workspace: service, withCollectionFence, resolveSessionWorkspace: (sessionId) => binding.get(sessionId),
+      workspace: service, withCollectionFence, resolveSessionWorkspace: (sessionId) => binding.get(sessionId), ...options,
     });
     services.push(event);
     return event;
@@ -94,11 +94,35 @@ test("session archive restores exact staged and working bytes from SQLite and an
   await fs.writeFile(path.join(f.repo, "nested", "base.txt"), "untouched dirty source\n");
   const originalIndex = await fs.readFile(path.join(f.repo, ".git", "index"));
 
-  const bridge = f.events(f.workspace, (_target, collect) => collect());
+  let archiving = false;
+  const withArchiveFence = async (_authority, archive) => {
+    assert.equal(archiving, false);
+    archiving = true;
+    try { return await archive(); } finally { archiving = false; }
+  };
+  const rejected = f.events(f.workspace, () => assert.fail("Failed session publication must not request removal"), {
+    withArchiveFence,
+    publishArchive() { throw new Error("Fixture metadata transaction was rejected"); },
+  });
+  const snapshot = { untrackedPaths: ["nested/chosen.txt"] };
+  await assert.rejects(rejected.sessionArchived({ sessionId: task.sessionId, snapshot }), /metadata transaction/);
+  assert.deepEqual(await f.workspace.listWorktreeCollections({ workspaceId: task.workspaceId }), []);
+  const bridge = f.events(f.workspace, (_target, collect) => {
+    assert.equal(archiving, false);
+    return collect();
+  }, { withArchiveFence, publishArchive() { assert.equal(archiving, true); } });
   const { archive, collection } = await bridge.sessionArchived({
-    sessionId: task.sessionId, snapshot: { untrackedPaths: ["nested/chosen.txt"] },
+    sessionId: task.sessionId, snapshot,
   });
   assert.equal(archive.head, archivedHead);
+  const alternateRepo = path.join(f.scratch, "separate-project");
+  await fs.mkdir(alternateRepo);
+  await git(alternateRepo, "init", "-b", "main");
+  assert.deepEqual(await f.workspace.listWorktreeArchives({ cwd: alternateRepo }), []);
+  assert.deepEqual(await f.workspace.listWorktreeCollections({ cwd: alternateRepo }), []);
+  await assert.rejects(f.workspace.restoreWorktreeArchive({ archiveId: archive.archiveId, projectCwd: alternateRepo }), /different Git project/);
+  assert.deepEqual(await f.workspace.listWorktreeArchives({ cwd: f.repo }), [archive]);
+  assert.deepEqual(await f.workspace.listWorktreeArchives({ cwd: task.cwd }), [archive]);
   assert.match(archive.checksum, /^[a-f\d]{64}$/);
   assert.deepEqual(archive.snapshot.stagedPaths, ["nested/base.txt"]);
   assert.deepEqual(archive.snapshot.unstagedPaths, ["nested/base.txt"]);
