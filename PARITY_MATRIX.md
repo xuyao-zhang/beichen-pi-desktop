@@ -43,7 +43,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **T01 · Claude · I** Read 返回稳定行号及区间，大文件可按页分段恢复完整文本。
 - [x] **T02 · Claude · I/U** 图像读取和 PDF 按页读取返回正确内容和页面坐标，能从工作台引用。
 - [ ] **T03 · Claude · I** Write 与 Edit 对真实文件生效，写入编码、换行与权限错误可验证。
-- [ ] **T04 · Claude · I** MultiEdit 确定应用多个编辑，任一上下文失配时保留写入前内容。
+- [x] **T04 · Claude · I** MultiEdit 确定应用多个编辑，任一上下文失配时保留写入前内容。已验证原生工具注册和写入后回滚。
 - [ ] **T05 · Codex · I** 单次 `apply_patch` 可添加、修改、删除和重命名多个真实文件，返回可核对的 Diff。
 - [ ] **T06 · Codex · I** 补丁上下文失配、目标冲突或中途写入失败后，全部涉及文件和路径恢复至调用前状态。
 - [ ] **T07 · Codex · I/H** 补丁路径越界、链接或越权目标被拒绝，工作区外的检测文件哈希一致。
@@ -201,3 +201,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `ffd21a5` 在 Windows 的完整检查通过 301 项测试、两套 TypeScript 检查及生产构建。生产工作台从原生 Pi 读取 4,400 条消息，首屏挂载 16 条，测试上滚时最多挂载 23 条。展开旧工具记录保持阅读位置，切回原会话和缩窄窗口时偏移分别为 0.688 和 0.563 像素。延迟跳转无法作用于同键值的另一会话，从虚拟视窗中选定旧节点可打开包含 2,001 条消息的实际分支。滚轮解除跟随，可信指针按住 1.35 秒期间滚动保留新位置。隔离 Pi 子进程的输出通道回放同时增长的 Markdown（最多 10,332 字符）和推理（最多 6,730 字符），跟随和上滚阅读阶段的 CLS 均为 0。RTX 5080 ANGLE/D3D11 的离屏共享纹理在 60 和 120 Hz 档的合成 P95 分别为 16.666 和 8.333 毫秒，同次页面回调为 16.8 和 8.4 毫秒。实际显示器为 120 Hz，物理 60 Hz 桌面采样仍待完成。模型请求为零，临时源会话字节保持一致。实测位于本机 TEMP 的 `beichen-transcript-production-qa-3c261f8a554149419b55d93bf050b755/report.json`。 [生产工作台测试](tests/transcript-app-electron.cjs)。
 
 同一变更下的独立 Diff 视图使用实际 Git 的 10,000 行补丁。统一和分栏逻辑行数分别为 10,001 和 5,001 行，初始挂载 26 行，滚轮和键盘持续滚动最多挂载 54 行。RTX 5080 的离屏合成 P95 为 16.666 和 8.333 毫秒。Git 索引的哈希保持一致。实测位于本机 TEMP 的 `beichen-transcript-diff-qa-cd15db9e29b14ef494b4c028d2312032/report.json`。 [大型 Git 差异视图测试](tests/diff-renderer-electron.cjs)。
+
+变更 `7c5f136` 的完整检查通过 307 项测试、两套 TypeScript 检查与生产构建。实际 Electron 与 Pi RPC 确认完整 Code 的原生活动工具包含 MultiEdit，轻量 Code 和 Chat 的活动工具为空。离线 Pi 工具测试验证精确匹配、Plan 权限拒绝、受保护路径、Windows 工作树租约及真实回退点。事务取消测试先观察两个文件都已被替换，再触发取消并核对两个原始文件的字节，保留 UTF-8 BOM 和 CRLF。测试模型请求数为零。实测位于本机 TEMP 的 `beichen-multiedit-app-qa-8223ea12cdd8427495b57f591e982ab3/report.json`。 [多文件事务测试](tests/workspace-multi-edit.test.mjs)、[实际桌面路由验证](tests/workbench-multiedit-electron.cjs)。
