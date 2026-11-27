@@ -1,55 +1,20 @@
 "use strict";
 
-const fs = require("node:fs");
-const path = require("node:path");
-const { DatabaseSync } = require("node:sqlite");
-const { pathKey } = require("../workspace/workspace-paths.cjs");
 const { hash, MAX_FILE_BYTES } = require("./rule-files.cjs");
+const { withRulesDatabase } = require("./rules-database.cjs");
 
 const MAX_GLOBAL_RULES = 64;
 const STD = new Set(["agents", "claude", "gemini", "guardrails"]);
 const ID = /^[a-f\d]{64}$/;
 
-function lstat(location) {
-  try { return fs.lstatSync(location); } catch (error) { if (error.code !== "ENOENT") throw error; }
-}
-
 function ruleDatabase(stateDir, write, operation) {
-  if (typeof stateDir !== "string" || !path.isAbsolute(stateDir) ||
-    /(?:^|[\\/])\.(?:codex|claude|gemini|pi|agents|git)(?:[\\/]|$)/i.test(stateDir)) {
-    throw new Error("An app-owned rule storage directory is required");
-  }
-  const target = path.resolve(stateDir);
-  const volume = path.parse(target).root;
-  let current = volume;
-  for (const component of path.relative(volume, target).split(path.sep)) {
-    current = path.join(current, component);
-    let info = lstat(current);
-    if (!info && !write) return undefined;
-    if (!info) {
-      try { fs.mkdirSync(current, { mode: 0o700 }); } catch (error) { if (error.code !== "EEXIST") throw error; }
-      info = lstat(current);
-    }
-    if (!info?.isDirectory() || info.isSymbolicLink() || pathKey(fs.realpathSync(current)) !== pathKey(current)) {
-      throw new Error("Rule storage is not a physical application directory");
-    }
-  }
-  const file = path.join(target, "global-rules.sqlite");
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const info = lstat(file + suffix);
-    if (!info && !suffix && !write) return undefined;
-    if (info && (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || pathKey(fs.realpathSync(file + suffix)) !== pathKey(file + suffix))) {
-      throw new Error("Rule storage contains an unsafe database path");
-    }
-  }
-  const db = new DatabaseSync(file, { readOnly: !write, timeout: 2_000 });
-  try {
+  return withRulesDatabase(stateDir, "global-rules.sqlite", write, (db) => {
     if (write) db.exec(`CREATE TABLE IF NOT EXISTS global_rules (
       id TEXT PRIMARY KEY, standard TEXT NOT NULL, label TEXT NOT NULL, content TEXT NOT NULL,
       sha TEXT NOT NULL, enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
     )`);
     return operation(db);
-  } finally { db.close(); }
+  });
 }
 
 function asRule(row) {
