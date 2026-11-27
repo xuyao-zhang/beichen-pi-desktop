@@ -282,6 +282,11 @@ function createWorktreeService({ stateDir } = {}) {
           data BLOB NOT NULL,
           PRIMARY KEY (preview_id, kind, name)
         );
+        CREATE TABLE IF NOT EXISTS worktree_preview_saves (
+          preview_id TEXT PRIMARY KEY,
+          backup_id TEXT NOT NULL UNIQUE,
+          workspace_id TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS worktree_merges (
           merge_id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -430,7 +435,7 @@ function createWorktreeService({ stateDir } = {}) {
     });
   }
 
-  const localPreview = createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt });
+  const localPreview = createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, createWorktree: create });
   const integration = createMergeService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, gitWorktrees });
   return Object.freeze({
     ...localPreview,

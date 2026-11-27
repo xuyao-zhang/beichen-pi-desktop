@@ -3,7 +3,7 @@
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { pathKey, statIfPresent } = require("./workspace-paths.cjs");
-const { snapshotSelection, validateSnapshotSource } = require("./worktree-snapshot.cjs");
+const { snapshotSelection, captureSnapshot, validateSnapshotSource } = require("./worktree-snapshot.cjs");
 const { prepareBackup, storeBackup, loadBackup, discardBackup, applyBackup, verifyCleanCheckout } = require("./worktree-preview-backup.cjs");
 
 const OPERATIONS = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer", "BISECT_LOG"];
@@ -37,12 +37,13 @@ function originalPosition(row, checkout) {
   return "changed";
 }
 
-function previewView(row, checkout, backup = undefined) {
+function previewView(row, checkout, backup = undefined, saved = undefined) {
   return {
     previewId: row.preview_id, workspaceId: row.workspace_id, cwd: row.cwd,
     originalHead: row.original_head, originalRef: row.original_ref, previewHead: row.preview_head,
     phase: row.phase, position: originalPosition(row, checkout), hasLocalChanges: !checkout.clean,
     ...(backup ? { hasDirtyBackup: true, unselectedUntrackedCount: backup.omitted.length } : {}),
+    ...(saved ? { recoveryWorkspaceId: saved.workspace_id } : {}),
   };
 }
 
@@ -53,7 +54,10 @@ function getPreview(db, previewId) {
   return row;
 }
 
-function createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt }) {
+function createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, createWorktree }) {
+  const saving = new Set();
+  const savedPreview = (db, id) => db.prepare("SELECT * FROM worktree_preview_saves WHERE preview_id = ?").get(id);
+  const savedScope = (row, id) => ({ ...row, preview_id: id, original_head: row.preview_head, original_ref: null });
   async function verifyRoot(cwd, common) {
     const repository = await repositoryAt(cwd);
     if (pathKey(repository.root) !== pathKey(cwd) || pathKey(repository.common) !== pathKey(common)) {
@@ -155,7 +159,7 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
     return withRegistry(async (db) => {
       const row = getPreview(db, previewId);
       const backup = db.prepare("SELECT manifest FROM worktree_preview_backups WHERE preview_id = ?").get(previewId);
-      return previewView(row, await observe(row), backup && JSON.parse(backup.manifest));
+      return previewView(row, await observe(row), backup && JSON.parse(backup.manifest), savedPreview(db, previewId));
     });
   }
 
@@ -167,7 +171,7 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
         if (workspaceId && row.workspace_id !== workspaceId) continue;
         try {
           const backup = db.prepare("SELECT manifest FROM worktree_preview_backups WHERE preview_id = ?").get(row.preview_id);
-          views.push(previewView(row, await observe(row), backup && JSON.parse(backup.manifest)));
+          views.push(previewView(row, await observe(row), backup && JSON.parse(backup.manifest), savedPreview(db, row.preview_id)));
         } catch {
           views.push({ ...previewView(row, { clean: false }), position: "changed" });
         }
@@ -176,17 +180,73 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
     });
   }
 
-  async function returnLocalPreview({ previewId }) {
+  async function saveNewPreviewEdits(previewId, input, selection) {
+    if (saving.has(previewId)) throw new Error("Saving the preview edits is already in progress");
+    saving.add(previewId);
+    try {
+      await withRegistry(async (db, state) => {
+        const row = getPreview(db, previewId);
+        if (row.phase === "returned" || savedPreview(db, previewId)) return;
+        const current = await observe(row);
+        if (current.operation || originalPosition(row, current) !== "preview") throw new Error("The active preview is no longer available for saving");
+        const id = randomUUID();
+        const scope = savedScope(row, id);
+        const plan = await prepareBackup(git, state, scope, selection);
+        if (!plan.files.length) return;
+        await validateSnapshotSource(git, row.cwd, plan.source);
+        const recovery = await createWorktree({
+          cwd: row.cwd, title: "Saved local preview edits", sessionId: id, snapshot: input,
+        });
+        if (recovery.baseCommit !== row.preview_head || JSON.stringify(recovery.snapshot) !== JSON.stringify(plan.source.coverage)) {
+          throw new Error("The recovered Worktree differs from the current preview snapshot. Both were preserved.");
+        }
+        const readBack = await captureSnapshot(git, recovery.cwd, selection, row.preview_head, BRANCH + recovery.branch);
+        const project = (snapshot) => snapshot.files.map(({ path: name, image }) => [name, image?.sha, image?.mode]);
+        if (JSON.stringify(project(readBack)) !== JSON.stringify(project(plan.source)) ||
+          JSON.stringify(readBack.tracked) !== JSON.stringify(plan.source.tracked)) {
+          throw new Error("Read-back verification of the saved preview edits failed. Both checkouts were preserved.");
+        }
+        await validateSnapshotSource(git, row.cwd, plan.source);
+        await registryTransaction(db, async () => {
+          const observed = await observe(row);
+          if (observed.operation || originalPosition(row, observed) !== "preview" || getPreview(db, previewId).phase === "returned") {
+            throw new Error("The local preview changed while saving its edits. Its recovery Worktree was preserved.");
+          }
+          storeBackup(db, id, plan);
+          db.prepare("INSERT INTO worktree_preview_saves VALUES (?, ?, ?)").run(previewId, id, recovery.workspaceId);
+        });
+      });
+    } finally {
+      saving.delete(previewId);
+    }
+  }
+
+  async function returnLocalPreview({ previewId, savePreviewEdits }) {
+    const selection = snapshotSelection(savePreviewEdits);
+    if (selection) await saveNewPreviewEdits(previewId, savePreviewEdits, selection);
     return withRegistry((db, state) => registryTransaction(db, async () => {
       const row = getPreview(db, previewId);
-      const current = await observe(row);
-      if (row.phase === "returned") return previewView(row, current);
+      let current = await observe(row);
+      const saved = savedPreview(db, previewId);
+      if (row.phase === "returned") return previewView(row, current, undefined, saved);
       const position = originalPosition(row, current);
       const backup = loadBackup(db, previewId);
+      const parked = saved && loadBackup(db, saved.backup_id);
+      const omitted = [...(backup?.omitted ?? []), ...(parked?.omitted ?? [])];
       const allowedChanges = async (checkout) => !checkout.operation &&
-        (checkout.clean || (backup && await verifyCleanCheckout(git, row.cwd, backup.omitted)));
+        (checkout.clean || (omitted.length > 0 && await verifyCleanCheckout(git, row.cwd, omitted)));
+      if (position === "preview" && !current.operation && parked && !await allowedChanges(current)) {
+        await applyBackup(git, state, savedScope(row, saved.backup_id), parked, "park", {
+          allowRecovery: true,
+          verifyAuthority: async () => {
+            const checkout = await observe(row);
+            if (checkout.operation || originalPosition(row, checkout) !== "preview") throw new Error("The preview revision changed while saving edits");
+          },
+        });
+        current = await observe(row);
+      }
       if (position === "changed" || current.operation || (position === "preview" && !await allowedChanges(current)) ||
-        (position === "original" && !backup && !current.clean)) {
+        (position === "original" && !backup && !await allowedChanges(current))) {
         throw new Error("Local preview checkout changed. Save your changes before returning to the original revision.");
       }
       if (position === "preview") {
@@ -205,8 +265,9 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
       if (backup) {
         restored = await restoreOriginalBackup(db, state, row, backup, position === "original");
       }
+      if (parked) discardBackup(db, saved.backup_id);
       db.prepare("UPDATE worktree_previews SET phase = 'returned' WHERE preview_id = ?").run(previewId);
-      return previewView({ ...row, phase: "returned" }, restored);
+      return previewView({ ...row, phase: "returned" }, restored, undefined, saved);
     }));
   }
 

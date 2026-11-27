@@ -366,6 +366,47 @@ test("a refused native checkout restores the parked original without touching th
   assert.deepEqual(await createWorktreeService({ stateDir }).listLocalPreviews(), []);
 });
 
+test("return can separately park new preview-time edits in a verified recovery Worktree", { timeout: 35000 }, async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Return with new edits" });
+  const base = await git(repository, "rev-parse", "HEAD");
+  const previewHead = await commitText(task.cwd, "source.txt", "task base\n", "task preview");
+  const source = path.join(repository, "source.txt");
+  await fs.writeFile(source, "original staged\n");
+  await git(repository, "add", "--", "source.txt");
+  await fs.writeFile(source, "original working\r\n");
+  const sourceIndex = await git(repository, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const savedIndex = await fs.readFile(sourceIndex);
+  const preview = await service.beginLocalPreview({ workspaceId: task.workspaceId, snapshot: {} });
+  await fs.writeFile(source, Buffer.from([1, 0, 255, 13, 10]));
+  await git(repository, "add", "--", "source.txt");
+  const previewStage = await git(repository, "rev-parse", ":source.txt");
+  const previewWorking = Buffer.from([2, 0, 129, 10, 13]);
+  await fs.writeFile(source, previewWorking);
+  const picked = path.join(repository, "preview-pick.txt");
+  await fs.writeFile(picked, "new untracked work\n");
+  const saved = await service.returnLocalPreview({ previewId: preview.previewId, savePreviewEdits: {
+    untrackedPaths: ["preview-pick.txt"],
+  } });
+  assert.equal(saved.phase, "returned");
+  assert.equal(saved.position, "original");
+  assert.ok(saved.recoveryWorkspaceId);
+  assert.notEqual(saved.recoveryWorkspaceId, task.workspaceId);
+  assert.equal(await git(repository, "symbolic-ref", "HEAD"), "refs/heads/primary");
+  assert.equal(await git(repository, "rev-parse", "HEAD"), base);
+  assert.equal(await fs.readFile(source, "utf8"), "original working\r\n");
+  assert.deepEqual(await fs.readFile(sourceIndex), savedIndex);
+  await assert.rejects(fs.lstat(picked), { code: "ENOENT" });
+  assert.equal(await fs.readFile(path.join(task.cwd, "source.txt"), "utf8"), "task base\n");
+  const reopened = createWorktreeService({ stateDir });
+  const recovered = await reopened.status({ workspaceId: saved.recoveryWorkspaceId });
+  assert.equal(recovered.baseCommit, previewHead);
+  assert.equal(await git(recovered.cwd, "rev-parse", ":source.txt"), previewStage);
+  assert.deepEqual(await fs.readFile(path.join(recovered.cwd, "source.txt")), previewWorking);
+  assert.equal(await fs.readFile(path.join(recovered.cwd, "preview-pick.txt"), "utf8"), "new untracked work\n");
+  assert.equal((await reopened.localPreviewStatus({ previewId: preview.previewId })).recoveryWorkspaceId, recovered.workspaceId);
+});
+
 async function commitText(cwd, file, text, message) {
   await fs.writeFile(path.join(cwd, file), text);
   await git(cwd, "add", "--", file);

@@ -171,8 +171,9 @@ async function applyBackup(git, state, row, backup, direction, { allowRecovery =
   const index = await verifiedIndexPath(git, row.cwd);
   if (pathKey(index) !== pathKey(backup.indexPath)) throw new Error(STALE);
   const initialIndex = await readGitIndex(index);
-  if (!initialIndex || (!restoring && initialIndex.sha !== backup.beforeIndex.sha) ||
-    (allowRecovery && ![backup.beforeIndex.sha, backup.cleanIndex.sha].includes(initialIndex.sha))) throw new Error(STALE);
+  if (!initialIndex || (allowRecovery
+    ? ![backup.beforeIndex.sha, backup.cleanIndex.sha].includes(initialIndex.sha)
+    : !restoring && initialIndex.sha !== backup.beforeIndex.sha)) throw new Error(STALE);
   const files = [];
   for (const file of backup.files) {
     const prior = restoring ? file.clean : file.before;
