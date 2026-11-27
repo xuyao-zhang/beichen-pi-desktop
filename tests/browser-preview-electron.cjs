@@ -179,6 +179,8 @@ async function main() {
   assert(review.steps.some((step) => step.type === "input" && step.selector === "#query" && !Object.hasOwn(step, "text")));
   const passed = await service.replay(record, { artifactId: recording.id });
   assert.equal(passed.result, "passed", JSON.stringify(passed));
+  const verified = await service.artifact(record, { artifactId: passed.id });
+  assert.deepEqual(verified.results, receipt.steps.map(({ type }, index) => ({ type, index: index + 1, passed: true })));
   assert.notEqual(passed.runId, first.id);
   run = service.current(record);
   assert.equal(await page("localStorage.getItem('only-original-context')"), null);
@@ -187,10 +189,14 @@ async function main() {
   const failed = await service.replay(record, { artifactId: recording.id });
   assert.equal(failed.result, "failed");
   assert.match(failed.failure, /Screenshot differs/);
+  const rejected = await service.artifact(record, { artifactId: failed.id });
+  assert.equal(rejected.results.at(-1)?.type, "screenshot");
+  assert.equal(rejected.results.at(-1)?.passed, false);
   assert.equal(canaryHits, 0);
   assert((await service.artifacts(record)).some((item) => item.id === failed.id));
   report.recording = { id: recording.id, steps: receipt.steps.length };
-  report.replay = { passed: passed.id, failed: failed.id, screenshot: capture.id, isolated: true };
+  report.replay = { passed: passed.id, failed: failed.id, screenshot: capture.id, isolated: true,
+    orderedStepsVerified: verified.results.length, changedScreenshotRejected: true };
   await service.navigate(record, { url: origin + "/retire" });
   const retiring = service.current(record).webContents;
   const detachedPartition = retiring.session;

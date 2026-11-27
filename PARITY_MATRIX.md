@@ -94,8 +94,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **O13 · Antigravity · I/U** 验证报告及录制在独立产物标签显示，打开后可关联原任务、版本和操作步骤。
 - [ ] **O14 · Antigravity · I/U/P** 文本划选和截图区域批注支持多条定位，能送回原任务并核对修订后的版本。
 - [ ] **O15 · Antigravity · I/U** Built-in Browser 在真实本地页面上发现 dev server，记录 Console 错误与 Network 失败。
-- [ ] **O16 · Antigravity · I/U/H** Browser Subagent 使用独立上下文与浏览器会话，实际执行点击、输入、路由、响应视口及截图断言。
-- [ ] **O17 · Antigravity · I/U/V** 浏览器操作产物能逐步回放，步骤、时间线、页面状态与录制相符。
+- [x] **O16 · Antigravity · I/U/H** Browser Subagent 使用独立上下文与浏览器会话，实际执行点击、输入、路由、响应视口及截图断言。已验证原生工具和桌面准备链。
+- [x] **O17 · Antigravity · I/U/V** 浏览器操作产物能逐步回放，步骤、时间线、页面状态与录制相符。已验证内置预览录制与逐步执行结果。
 
 ## E 权限、运行环境与生态兼容
 
@@ -203,3 +203,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 同一变更下的独立 Diff 视图使用实际 Git 的 10,000 行补丁。统一和分栏逻辑行数分别为 10,001 和 5,001 行，初始挂载 26 行，滚轮和键盘持续滚动最多挂载 54 行。RTX 5080 的离屏合成 P95 为 16.666 和 8.333 毫秒。Git 索引的哈希保持一致。实测位于本机 TEMP 的 `beichen-transcript-diff-qa-cd15db9e29b14ef494b4c028d2312032/report.json`。 [大型 Git 差异视图测试](tests/diff-renderer-electron.cjs)。
 
 变更 `7c5f136` 的完整检查通过 307 项测试、两套 TypeScript 检查与生产构建。实际 Electron 与 Pi RPC 确认完整 Code 的原生活动工具包含 MultiEdit，轻量 Code 和 Chat 的活动工具为空。离线 Pi 工具测试验证精确匹配、Plan 权限拒绝、受保护路径、Windows 工作树租约及真实回退点。事务取消测试先观察两个文件都已被替换，再触发取消并核对两个原始文件的字节，保留 UTF-8 BOM 和 CRLF。测试模型请求数为零。实测位于本机 TEMP 的 `beichen-multiedit-app-qa-8223ea12cdd8427495b57f591e982ab3/report.json`。 [多文件事务测试](tests/workspace-multi-edit.test.mjs)、[实际桌面路由验证](tests/workbench-multiedit-electron.cjs)。
+
+变更 `f405ea2` 的完整检查通过 311 项测试、两套 TypeScript 检查及生产构建。Windows 桌面使用 RTX 5080 ANGLE/D3D11，验证本机来源默认不授权、明确授权后创建独立 Pi 进程及零历史的 474 字节初始提示。独立原生工具夹具执行 19 步实测动作，覆盖输入、点击、路由、响应式视口及截图相同和不同的断言。生产界面在授权的 390 像素视口保存五个已执行步骤和 PNG，可重开记录并核对来源。另一个会话读取遭拒，切换会话回收旧进程，Plan 模式可读取资料。A→B→A 使旧请求失效。Win 解包目录内固定 Node 24.19.0 加载 `browser_verify` 并返回该模型的真实思考选项。内置手动预览的隔离回放匹配五个原始动作的顺序和成功结果，变化的截图触发失败，关闭后旧浏览器分区拒绝请求。所有试验的跨来源探针与模型请求数均为零。主 Agent 发起的模型验收、自动发现开发服务器继续待验证。实测位于本机 TEMP 的 `beichen-browser-role-app-qa-b46fd116f2ca449290915a8b3caded36/report.json`、`beichen-browser-role-handler-qa-943084d471674e44b27ea5c5416bca86/report.json` 和 `beichen-preview-desktop-0YGC2a/report.json`。 [原生工具](tests/browser-verifier-electron.cjs)、[桌面验证](tests/workbench-browser-verification-electron.cjs)、[作用域](tests/workbench-control-authority.test.mjs)、[回放](tests/browser-preview-electron.cjs)、[包内验证](tests/workbench-browser-role-packaged.mjs)。
