@@ -47,7 +47,8 @@ function isLocal(baseUrl) {
 }
 
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
-  autoDispatch = true, schedulerOptions = {} }) {
+  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false }) {
+  const preparingWorktrees = new Set();
   async function validateCheckout(workspaceId, cwd) {
     const status = await workspace.status({ workspaceId });
     const realCwd = await fs.realpath(cwd);
@@ -65,10 +66,13 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     },
     prepare: pi.prepare,
   };
-  const scheduler = new MissionScheduler({ ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify });
+  const scheduler = new MissionScheduler({
+    ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify, canDispatch: () => !isShuttingDown(),
+  });
   if (autoDispatch) scheduler.start();
 
   async function authorizedCwd(record) {
+    if (isShuttingDown()) throw new Error("The workbench is shutting down");
     if (record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" || record.config.routeTier !== "full") {
       throw new Error("Missions require the full Code workbench");
     }
@@ -150,13 +154,17 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (!scheduler.store.claimPlan(plan.id)) return assemble(storedPlan(plan.id));
       notify();
       const fresh = [];
+      const worktrees = new Map();
       try {
         const known = await workspace.list();
-        const worktrees = new Map();
         for (const key of new Set(plan.tasks.map((task) => task.workspaceKey))) {
+          if (isShuttingDown()) throw new Error("The workbench is shutting down");
           if (storedPlan(plan.id).state === "cancelled") throw new Error("Mission preparation was cancelled");
-          worktrees.set(key, await prepareWorktree(plan, key, known, fresh));
+          const worktree = await prepareWorktree(plan, key, known, fresh);
+          worktrees.set(key, worktree);
+          preparingWorktrees.add(worktree.workspaceId);
         }
+        if (isShuttingDown()) throw new Error("The workbench is shutting down");
         for (const item of fresh) workspace.release(item.workspaceId);
         await scheduler.enqueue({ id: plan.id, title: plan.title, tasks: plan.tasks.map((task) => {
           const worker = worktrees.get(task.workspaceKey);
@@ -164,7 +172,9 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
             payload: { role: task.role, text: task.text, selection } };
-        }) });
+        }) }, () => {
+          if (isShuttingDown()) throw new Error("The workbench is shutting down");
+        });
         scheduler.store.setPlanState(plan.id, "active");
         return assemble(storedPlan(plan.id));
       } catch (error) {
@@ -176,7 +186,10 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
         scheduler.store.setPlanState(plan.id, "draft");
         if (cleanup.some((result) => result.status === "rejected")) throw new Error("Mission start failed; an unused managed checkout has been retained for recovery", { cause: error });
         throw error;
-      } finally { notify(); }
+      } finally {
+        for (const { workspaceId } of worktrees.values()) preparingWorktrees.delete(workspaceId);
+        notify();
+      }
     },
     async cancel(record, missionId) {
       const plan = await scopedPlan(record, missionId);
@@ -206,8 +219,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (!task) return undefined;
       await scopedPlan(record, task.missionId);
       if (ACTIVE.has(task.state) || task.resourcesHeld) throw new Error("Wait for the Mission worker to finish before opening its session");
-      if (!task.sessionId) throw new Error("This Mission task did not save a Pi session");
-      return { sessionId: task.sessionId, cwd: task.cwd };
+      if (!task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task did not save a managed Pi session");
+      return { sessionId: task.sessionId, cwd: task.cwd, workspaceId: task.resource.worktreeId };
     },
     listTasks() {
       return scheduler.list().map((task) => ({ ...task, missionState: task.state,
@@ -215,7 +228,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           : task.state === "blocked" || task.state === "interrupted" ? "failed" : task.state }));
     },
     usesWorktree(workspaceId) {
-      return scheduler.list().some((task) => task.resource.worktreeId === workspaceId && (ACTIVE.has(task.state) || task.resourcesHeld));
+      return preparingWorktrees.has(workspaceId) || scheduler.list().some((task) =>
+        task.resource.worktreeId === workspaceId && (ACTIVE.has(task.state) || task.resourcesHeld));
     },
     close: () => scheduler.close(),
   };
@@ -223,6 +237,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
 
 function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
   let service;
+  const pending = new Set();
   const runtime = () => service ??= createService();
   const routes = {
     "workbench:mission-list": "list", "workbench:mission-create": "create", "workbench:mission-start": "start",
@@ -230,7 +245,13 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
     "workbench:mission-approval-reply": "reply",
   };
   for (const [channel, method] of Object.entries(routes)) {
-    ipcMain.handle(channel, (event, input) => runtime()[method](recordForEvent(event), input));
+    ipcMain.handle(channel, async (event, input) => {
+      const record = recordForEvent(event);
+      const operation = runtime()[method](record, input);
+      pending.add(operation);
+      try { return await operation; }
+      finally { pending.delete(operation); }
+    });
   }
   return {
     start: () => { runtime(); },
@@ -239,6 +260,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
     async dispose() {
       for (const channel of Object.keys(routes)) ipcMain.removeHandler(channel);
+      await Promise.allSettled(pending);
       await service?.close();
     },
   };

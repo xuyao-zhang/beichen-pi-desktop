@@ -59,7 +59,8 @@ function executionResult(result) {
 
 class MissionScheduler {
   constructor({ databasePath, adapters = {}, concurrency = 2, localModelConcurrency = 1, memoryBudgetBytes = Math.floor(os.totalmem() / 2),
-    reserveBytes = 512 * MiB, freeMemory = os.freemem, pollMs = 200, leaseMs = 15_000, onChange = () => {}, onError = () => {} }) {
+    reserveBytes = 512 * MiB, freeMemory = os.freemem, pollMs = 200, leaseMs = 15_000, onChange = () => {}, onError = () => {},
+    canDispatch = () => true }) {
     this.concurrency = integer(concurrency, 1, 10, "concurrency limit");
     this.localModelConcurrency = integer(localModelConcurrency, 1, this.concurrency, "local-model concurrency limit");
     this.reserveBytes = integer(reserveBytes, 0, Number.MAX_SAFE_INTEGER, "memory reserve");
@@ -69,6 +70,7 @@ class MissionScheduler {
     this.freeMemory = freeMemory;
     this.onChange = onChange;
     this.onError = onError;
+    this.canDispatch = canDispatch;
     this.adapters = new Map(Object.entries(adapters));
     this.owner = { id: randomUUID(), pid: process.pid };
     this.store = new MissionStore(databasePath);
@@ -76,7 +78,7 @@ class MissionScheduler {
     this.lastEvent = 0;
   }
 
-  async enqueue({ id = undefined, title: workflowTitle, tasks }) {
+  async enqueue({ id = undefined, title: workflowTitle, tasks }, beforePublish) {
     if (this.closing) throw new Error("Mission scheduler is closing");
     const mission = { id: id === undefined ? randomUUID() : identifier(id, "mission ID"), title: title(workflowTitle, "workflow title") };
     if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > 256) throw new Error("A workflow needs 1–256 tasks");
@@ -110,6 +112,7 @@ class MissionScheduler {
     }
     validateGraph(normalized);
     if (this.closing) throw new Error("Mission scheduler is closing");
+    beforePublish?.();
     const result = this.store.enqueue(mission, normalized, Date.now());
     this.tick();
     return result;
@@ -142,7 +145,7 @@ class MissionScheduler {
           if (control === "cancelling" || control === "lost") this.requestStop(job);
         }
         const freeBytes = integer(this.freeMemory(), 0, Number.MAX_SAFE_INTEGER, "available memory");
-        while (this.active.size < this.concurrency) {
+        while (this.active.size < this.concurrency && this.canDispatch()) {
           const task = this.store.claim({ owner: this.owner, now, leaseMs: this.leaseMs, concurrency: this.concurrency,
             localModelConcurrency: this.localModelConcurrency, freeBytes, reserveBytes: this.reserveBytes, budgetBytes: this.memoryBudgetBytes, adapters: this.adapters });
           if (!task) break;

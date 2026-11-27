@@ -447,7 +447,7 @@ class WorkbenchRuntime {
     return { ...record, ownerSessionId: this.worktreeOwners().get(workspaceId) };
   }
 
-  async removeWorktree(workspaceId) {
+  async removeWorktree(workspaceId, isLeased = () => false) {
     if (this.removingWorktrees.has(workspaceId)) throw new Error("此工作树正在清理");
     this.removingWorktrees.add(workspaceId);
     try {
@@ -457,6 +457,7 @@ class WorkbenchRuntime {
         pathsEqual(worktree.cwd, record.config.cwd) || isPathInside(worktree.cwd, record.config.cwd))) {
         throw new Error("请先关闭正在使用此工作树的会话窗口");
       }
+      if (isLeased()) throw new Error("此工作树仍由计划任务使用");
       const result = await this.workspace.remove({ workspaceId });
       this.invalidateTasks();
       return result;

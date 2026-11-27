@@ -131,7 +131,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     if (role === "executor") await fs.access(workspaceExtension);
     signal.throwIfAborted();
     const runtime = resolveNodeRuntime();
-    const directory = sessionDirectory?.();
+    const directory = sessionDirectory?.(task);
     if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
     if (directory) args.push("--session-dir", directory);
     const env = { ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0" };
