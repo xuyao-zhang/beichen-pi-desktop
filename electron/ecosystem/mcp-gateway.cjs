@@ -12,6 +12,9 @@ const MAX_RETAINED_STATUS = 128;
 const MAX_TOOL_PAGES = 8;
 const MAX_TOOL_COUNT = 256;
 const MAX_DEFINITIONS_BYTES = 1024 * 1024;
+const MAX_APPROVED_SCHEMA_BYTES = 24_000;
+const MAX_APPROVED_RESPONSE_BYTES = 96_000;
+const MAX_APPROVED_SCHEMA_COUNT = 40;
 const MAX_INPUT_BYTES = 256 * 1024;
 const MAX_RESULT_BYTES = 4 * 1024 * 1024;
 const IDLE_DISCONNECT_MS = 120_000;
@@ -33,8 +36,11 @@ function normalizeTool(tool) {
   if (typeof tool.name !== "string" || !TOOL_NAME.test(tool.name)) throw new ImportError("invalid_tool_definition");
   const { name, title, description, inputSchema, outputSchema, annotations } = tool;
   const serialized = JSON.stringify(canonicalJson({ name, title, description, inputSchema, outputSchema, annotations }));
+  const schema = JSON.stringify(canonicalJson(inputSchema));
+  const schemaBytes = Buffer.byteLength(schema);
   return {
-    name, bytes: Buffer.byteLength(serialized),
+    name, bytes: Buffer.byteLength(serialized), schemaBytes,
+    ...(schemaBytes <= MAX_APPROVED_SCHEMA_BYTES ? { schema: JSON.parse(schema) } : {}),
     fingerprint: crypto.createHash("sha256").update(serialized).digest("hex"),
   };
 }
@@ -323,7 +329,35 @@ class McpGateway {
     return entry.refreshing;
   }
 
-  async callTool({ serverId, name, args }, scope, { signal } = {}) {
+  async approvedDefinitions(id, scope, { signal } = {}) {
+    scope = normalizedScope(scope);
+    const item = this.inspect(id, scope);
+    if (!item.enabled) throw new ImportError("server_disabled");
+    const server = this.store.server(id);
+    if (![...server.toolGrants.values()].some(Boolean)) return { tools: [], truncated: false };
+    const entry = await this.open(server, scope, signal);
+    if (entry.activeTool) throw new ImportError("server_busy");
+    if (entry.dirty || entry.connection.revalidateTools?.()) await this.refresh(entry, server, signal);
+    if (entry.dirty) throw new ImportError("tool_discovery_required");
+    signal?.throwIfAborted();
+    const latest = this.store.server(id);
+    if (!latest.item.enabled || latest.item.revision !== entry.revision) throw new ImportError("stale_server");
+    let bytes = 0;
+    let truncated = false;
+    const tools = [];
+    for (const tool of entry.tools.values()) {
+      if (latest.toolGrants.get(tool.name) !== tool.fingerprint) continue;
+      if (!tool.schema || tools.length >= MAX_APPROVED_SCHEMA_COUNT || bytes + tool.schemaBytes > MAX_APPROVED_RESPONSE_BYTES) {
+        truncated = true;
+        continue;
+      }
+      tools.push({ name: tool.name, inputSchema: structuredClone(tool.schema) });
+      bytes += tool.schemaBytes;
+    }
+    return { tools, truncated };
+  }
+
+  async callTool({ serverId, name, args }, scope, { signal, beforeInvoke } = {}) {
     scope = normalizedScope(scope);
     const item = this.inspect(serverId, scope);
     if (!item.enabled) throw new ImportError("server_disabled");
@@ -346,6 +380,7 @@ class McpGateway {
     let dispatched = false;
     try {
       if (entry.dirty || entry.connection.revalidateTools?.()) await this.refresh(entry, server, bounded);
+      await withAbort(beforeInvoke?.(), bounded);
       const { item: latest, toolGrants } = this.store.server(serverId);
       if (!latest.enabled || latest.revision !== entry.revision) throw new ImportError("stale_server");
       const tool = entry.tools.get(name);
