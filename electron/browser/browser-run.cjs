@@ -36,6 +36,16 @@ function timeLimit(operation, milliseconds, label) {
   return Promise.race([operation, expired]).finally(() => clearTimeout(timer));
 }
 
+function screenshotMetadata(nativeImage, png) {
+  if (!Buffer.isBuffer(png) || png.length > MAX_SCREENSHOT_BYTES) throw new Error("Preview screenshot is too large.");
+  const image = nativeImage.createFromBuffer(png);
+  if (image.isEmpty()) throw new Error("The browser did not produce a screenshot.");
+  const { width, height } = image.getSize();
+  if (width < 1 || height < 1 || width > 2880 || height > 2000) throw new Error("Preview screenshot dimensions exceed the capture limit.");
+  const pixelSha256 = createHash("sha256").update(String(width) + "x" + String(height) + "\0").update(image.toBitmap()).digest("hex");
+  return { width, height, pixelSha256 };
+}
+
 class BrowserRun {
   constructor({ WebContentsView, nativeImage, owner, url, store, notify }) {
     this.id = randomUUID();
@@ -178,7 +188,7 @@ class BrowserRun {
     });
   }
 
-  async start(viewport = this.viewport) {
+  async start(viewport = this.viewport, { beforeNavigate } = {}) {
     await this.webContents.session.setProxy({ mode: "direct" });
     try {
       await timeLimit(this.webContents.loadURL("about:blank"), PAGE_LIMIT, "Preview initialization timed out.");
@@ -193,6 +203,8 @@ class BrowserRun {
       if (this.debugger.isAttached()) this.debugger.detach();
       this.diagnostic("console", "warning", this.origin, "Viewport and recording controls are unavailable. " + failure.message);
     }
+    // A verifier can install its fixed page policy before the first approved navigation.
+    if (beforeNavigate) await beforeNavigate(this);
     await this.navigate(this.initial);
     if (this.recordingAvailable) {
       try {
@@ -332,13 +344,7 @@ class BrowserRun {
     const capture = await this.send("Page.captureScreenshot", { format: "png", fromSurface: true, captureBeyondViewport: false });
     if (typeof capture.data !== "string" || capture.data.length > MAX_SCREENSHOT_BYTES * 1.38) throw new Error("Preview screenshot is too large.");
     const png = Buffer.from(capture.data, "base64");
-    if (png.length > MAX_SCREENSHOT_BYTES) throw new Error("Preview screenshot is too large.");
-    const image = this.nativeImage.createFromBuffer(png);
-    if (image.isEmpty()) throw new Error("The browser did not produce a screenshot.");
-    const { width, height } = image.getSize();
-    if (width < 1 || height < 1 || width > 2880 || height > 2000) throw new Error("Preview screenshot dimensions exceed the capture limit.");
-    const pixelSha256 = createHash("sha256").update(String(width) + "x" + String(height) + "\0").update(image.toBitmap()).digest("hex");
-    return { png, width, height, pixelSha256 };
+    return { png, ...screenshotMetadata(this.nativeImage, png) };
   }
 
   async capture(assertOnReplay) {
@@ -351,9 +357,9 @@ class BrowserRun {
     return record;
   }
 
-  async evaluateFixed(code) {
+  async evaluateFixed(code, worldId = REPLAY_WORLD) {
     if (this.closed || !isApprovedNavigation(this.webContents.getURL(), this.origin)) throw new Error("Preview context is unavailable.");
-    return timeLimit(this.webContents.executeJavaScriptInIsolatedWorld(REPLAY_WORLD, [{ code }]), 2500, "Browser action timed out.");
+    return timeLimit(this.webContents.executeJavaScriptInIsolatedWorld(worldId, [{ code }]), 2500, "Browser action timed out.");
   }
 
   async findTarget(step, signal) {
@@ -425,4 +431,4 @@ class BrowserRun {
   }
 }
 
-module.exports = { BrowserRun };
+module.exports = { BrowserRun, screenshotMetadata, MAX_SCREENSHOT_BYTES };
