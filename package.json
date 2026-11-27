@@ -79,6 +79,8 @@
       "electron/browser/browser-policy.cjs",
       "electron/browser-verifier/**",
       "electron/web-tools/**",
+      "electron/operator-tools/client.cjs",
+      "electron/operator-tools/contract.cjs",
       "electron/workspace/**",
       "resources/pi-extensions/**"
     ],

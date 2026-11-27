@@ -152,6 +152,14 @@ contextBridge.exposeInMainWorld("beichen", {
     screenshot: (id) => ipcRenderer.invoke("browser-verification:screenshot", { id }),
     onChanged: (callback) => subscribe("browser-verification:changed", callback),
   },
+  operator: {
+    available: () => ipcRenderer.invoke("operator:available"),
+    interview: (command) => ipcRenderer.invoke("operator:interview", command),
+    view: () => ipcRenderer.invoke("operator:view"),
+    answer: (input) => ipcRenderer.invoke("operator:answer", input),
+    cancel: (input) => ipcRenderer.invoke("operator:cancel", input),
+    onChange: (callback) => subscribe("operator:changed", callback),
+  },
   webSettings: {
     inspect: () => ipcRenderer.invoke("web-settings:inspect"),
     save: (input) => ipcRenderer.invoke("web-settings:save", input),

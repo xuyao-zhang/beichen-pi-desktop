@@ -4,6 +4,10 @@
 
 The `/grill-me` command persists a decision-interview topic in the same scope. Without an argument it opens an actual typed question for the topic. The existing next Agent turn receives the interview instructions and uses the same `AskUserQuestion` and `TodoWrite` tools. `/grill-me off` ends the interview. The command itself does not start a provider request. This follows the structured clarification interaction described in the [Claude Agent SDK permissions guide](https://code.claude.com/docs/en/agent-sdk/permissions).
 
+## Desktop
+
+Open **Questions and tasks** from the Code inspector or the command center. The composer also shows a pending question and its session checklist. The Code composer handles `/grill-me` through the verified native command in an idle full session. Its launch, answers, cancellation and checklist updates are local. Ordinary Agent turns use the already selected provider.
+
 ## Desktop binding
 
 - Create `createOperatorBroker({ stateDir, notify })` with an app-owned location and await `start()` before starting a Code backend. Use `bind({ resolveScope })` for each actual Pi child and pass only the returned `environment` to that child. `resolveScope()` returns the current authoritative `{sessionId,cwd,taskId?}`. Keep `taskId` consistently absent for foreground Code and fixed to the actual task ID for task workers. Keep the two environment values private. Call `binding.cancel("scope-changed")` on an authoritative scope switch and `binding.dispose()` when its Pi process exits.
@@ -15,4 +19,4 @@ The transport is a local named pipe on Windows or a private Unix socket. Every c
 
 `WorkbenchOperatorPanel` accepts `{ api, locale, scopeKey, placement?, focusQuestion? }`. Its default `dock` placement is sticky and shows live questions and the checklist. The `inspector` placement includes scoped answer history. When both are shown, let one panel focus pending questions. Use the genuine `WorkbenchOperatorApi` preload methods and set `scopeKey` from the selected native session and task identity.
 
-`node --test tests/operator-tools.test.mjs` exercises the actual offline Pi registration and local broker. `electron tests/operator-renderer-electron.cjs` runs the isolated renderer with a separate local actor and real IPC. Use `--require-RTX5080` when verifying that device on Windows. Real provider decisions are still pending.
+`node --test tests/operator-tools.test.mjs` exercises the actual offline Pi registration and local broker. `electron tests/operator-renderer-electron.cjs` runs the isolated renderer with a separate local actor and real IPC. Use `--require-RTX5080` when verifying that device on Windows. For the complete Code route, set `BEICHEN_OPERATOR_APP_QA` to an empty temporary directory named `beichen-operator-app-qa-*`. Run `electron tests/workbench-operator-app-electron.cjs`, then repeat with `--operator-reopen` and the same directory. Real provider decisions are still pending.

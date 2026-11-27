@@ -160,6 +160,8 @@ const DeferredBrowserVerification = lazy(() => import("./WorkbenchBrowserVerific
   ({ default: WorkbenchBrowserVerification })));
 const DeferredBrowserPreview = lazy(() => import("./WorkbenchBrowser").then(({ WorkbenchBrowser }) =>
   ({ default: WorkbenchBrowser })));
+const DeferredOperatorPanel = lazy(() => import("./WorkbenchOperatorPanel").then(({ WorkbenchOperatorPanel }) =>
+  ({ default: WorkbenchOperatorPanel })));
 const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
   ({ default: WorkbenchWebToolsSettings })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
@@ -2303,6 +2305,7 @@ export default function App() {
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
   const [documentReadyScope, setDocumentReadyScope] = useState<string>();
+  const [operatorReadyScope, setOperatorReadyScope] = useState<string>();
   const [documentTarget, setDocumentTarget] = useState<{ scope: string; source?: { path: string }; attachment?: { file: File } }>();
   const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
@@ -2414,6 +2417,9 @@ export default function App() {
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
   const ecosystem = ecosystemCopy(locale);
+  const candidateOperator = fullCode && sessionStats?.sessionId ? window.beichen.operator : undefined;
+  const operatorApi = candidateOperator && operatorReadyScope === indexScope ? candidateOperator : undefined;
+  const operatorLabel = locale === "zh" ? "问答与任务" : "Questions and tasks";
   const candidateDocuments = fullCode ? window.beichen.documents : undefined;
   const documentsApi = candidateDocuments && documentReadyScope === indexScope ? candidateDocuments : undefined;
   const nextDocument = documentTarget?.scope === indexScope ? documentTarget : undefined;
@@ -2426,6 +2432,14 @@ export default function App() {
     }, () => { if (active) setEcosystemReadyScope(undefined); });
     return () => { active = false; };
   }, [candidateEcosystem, indexScope, switching]);
+  useEffect(() => {
+    if (!candidateOperator) return;
+    let active = true;
+    void candidateOperator.available().then((ready) => {
+      if (active) setOperatorReadyScope(ready ? indexScope : undefined);
+    }, () => { if (active) setOperatorReadyScope(undefined); });
+    return () => { active = false; };
+  }, [candidateOperator, indexScope, switching]);
   useEffect(() => {
     if (!candidateDocuments) return;
     let active = true;
@@ -3064,6 +3078,22 @@ export default function App() {
       } catch { setToast(workflowCopy(locale).networkFailure); }
       return;
     }
+    if (codeSurface && /^\/grill-me(?:\s|$)/i.test(message)) {
+      if (!operatorApi || attachments.length || composerDraft.references.length || isStreaming) {
+        setToast(locale === "zh" ? "请在空闲的完整工作台会话中运行此命令，并移除附件和引用。" :
+          "Run this command in an idle full Workbench session without attachments or references.");
+        return;
+      }
+      setInput("");
+      try { await operatorApi.interview(message); }
+      catch {
+        if (indexScopeRef.current !== indexScope) return;
+        setInput((draft) => draft || message);
+        setToast(locale === "zh" ? "无法打开决策访谈。请检查当前会话并重试。" :
+          "Could not open the decision interview. Check the current session and try again.");
+      }
+      return;
+    }
     const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;
     if (sideQuestion) {
       setInput("");
@@ -3162,7 +3192,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (workspaceIndex && mentions.keyDown(event)) return;
@@ -3522,7 +3552,7 @@ export default function App() {
     (preferredInspectorTab === "documents" && !documentsApi) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "browser-verification" && !browserVerification) ||
-    (preferredInspectorTab === "web" && !webSettings) ||
+    (preferredInspectorTab === "web" && !webSettings) || (preferredInspectorTab === "operator" && !operatorApi) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
     (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
@@ -3536,6 +3566,7 @@ export default function App() {
   const mountBrowserVerification = useVisitedInspector(browserVerificationVisible, indexScope);
   const mountBrowserPreview = useVisitedInspector(browserVisible, "window");
   const mountWebSettings = useVisitedInspector(webSettingsVisible, indexScope);
+  const operatorInspectorVisible = inspectorVisible && inspectorTab === "operator";
   const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
   useEffect(() => {
@@ -3744,6 +3775,7 @@ export default function App() {
     ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle,
       action: () => openInspectorTab("browser-verification") }] : []),
     ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openInspectorTab("web") }] : []),
+    ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
     ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
@@ -3915,6 +3947,12 @@ export default function App() {
       tab: "browser-verification" as const, label: browser.verificationTitle,
       panel: mountBrowserVerification ? <Suspense fallback={null}>
         <DeferredBrowserVerification api={browserVerification} locale={locale} scopeKey={indexScope} />
+      </Suspense> : null,
+    }] : []),
+    ...(operatorApi ? [{
+      tab: "operator" as const, label: operatorLabel,
+      panel: operatorInspectorVisible ? <Suspense fallback={null}>
+        <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} placement="inspector" />
       </Suspense> : null,
     }] : []),
     ...(webSettings ? [{
@@ -4205,6 +4243,9 @@ export default function App() {
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} onRespond={respondToExtension} /> : null}
+            {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
+              <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
+            </Suspense> : null}
             <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;

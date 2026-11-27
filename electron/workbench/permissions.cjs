@@ -14,6 +14,7 @@ const EDITS = new Set(["write", "edit", "apply_patch", "multi_edit"]);
 const SCANS = new Set(["grep", "find", "ls"]);
 const INTERNAL_ARTIFACT_TOOLS = new Set(["read_artifact", "publish_artifact"]);
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
+const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 function normalizePermissionMode(mode) {
@@ -32,6 +33,8 @@ function hasNativePermissionPolicy(commands, extensionPath) {
 }
 
 function permissionFor(mode, tool, input) {
+  // These tools interact with the current operator and app-owned session state.
+  if (OPERATOR_TOOLS.has(tool)) return "allow";
   const selected = normalizePermissionMode(mode);
   const shell = tool === POWERSHELL_TOOL;
   const writable = EDITS.has(tool);
@@ -122,7 +125,7 @@ async function prepareTool(tool, input, cwd) {
     return input.command;
   }
   if (tool === "beichen_recall_tool_result") return tool;
-  if (INTERNAL_ARTIFACT_TOOLS.has(tool)) return tool;
+  if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool)) return tool;
   if (WEB_TOOLS.has(tool)) {
     const { fetchInput, searchInput } = require("../web-tools/policy.cjs");
     if (tool === "web_search") return searchInput(input).query;

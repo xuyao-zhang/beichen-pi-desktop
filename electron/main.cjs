@@ -39,6 +39,8 @@ const { createWebToolsConfiguration } = require("./web-tools/desktop-configurati
 const { registerWebToolsSettingsIpc, createWebToolsDiagnosticApproval } = require("./web-tools/desktop-settings-ipc.cjs");
 const { createWebToolsService } = require("./web-tools/service.cjs");
 const { createWebToolsNativeHost } = require("./web-tools/native.cjs");
+const { createOperatorBroker } = require("./operator-tools/broker.cjs");
+const { registerOperatorIpc } = require("./operator-tools/ipc.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
@@ -331,6 +333,10 @@ function resolveMcpExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mcp-tools.ts"));
 }
 
+function resolveOperatorExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "operator-tools.ts"));
+}
+
 function nativeDocuments(config) {
   if (!workspaceToolsEnabled(config)) return undefined;
   const host = unpackedPath(path.join(ROOT_DIR, "electron", "documents", "document-service.cjs"));
@@ -340,6 +346,10 @@ function nativeDocuments(config) {
 }
 
 let ecosystemRuntime;
+let operatorBroker;
+let disposeOperatorIpc;
+const OPERATOR_COMMAND = "beichen-workbench-operator";
+const INTERVIEW_COMMAND = /^\/grill-me(?:\s|$)/i;
 const pdfEvidence = createPdfEvidenceAuthority();
 
 function assertStableCodeScope(record, issue) {
@@ -427,7 +437,7 @@ function configuredChildEnvironment() {
 
 function withoutWorkbenchBrokerEnvironment(environment) {
   return Object.fromEntries(Object.entries(withoutMcpBrokerEnvironment(environment)).filter(([name]) =>
-    !privateWebEnvironment(name)));
+    !privateWebEnvironment(name) && !/^BEICHEN_OPERATOR_/i.test(name)));
 }
 
 function backgroundWorkerOptions() {
@@ -633,12 +643,14 @@ function getWorkbench() {
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
+        cancelBackendOperator(record, "scope-changed");
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
         record.backend?.webBinding?.cancelCurrent();
       },
       onSessionChanged(record, previous) {
+        cancelBackendOperator(record, "scope-changed");
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
@@ -649,6 +661,7 @@ function getWorkbench() {
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
+        cancelBackendOperator(record, "stop");
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
@@ -735,17 +748,19 @@ function makeBackend(record, config) {
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
-    bindWeb: (backend) => bindBackendWeb(record, backend), documents: nativeDocuments(config) });
+    bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
+    documents: nativeDocuments(config) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, documents } = {}) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, documents } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
     this.filterEnvironment = filterEnvironment;
     this.bindMcp = bindMcp;
     this.bindWeb = bindWeb;
+    this.bindOperator = bindOperator;
     this.documents = documents;
     this.child = null;
     this.stdoutBuffer = "";
@@ -783,6 +798,9 @@ class PiBackend {
     this.mcpBinding = undefined;
     this.webBinding?.close();
     this.webBinding = undefined;
+    const operator = this.operatorBinding;
+    this.operatorBinding = undefined;
+    try { operator?.dispose(); } catch { process.stderr.write("Operator question settlement unavailable.\n"); }
   }
 
   buildArgs() {
@@ -809,6 +827,7 @@ class PiBackend {
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "multi_edit", "read_artifact", "publish_artifact");
       if (this.mcpBinding) tools.push("mcp_list", "mcp_call");
       if (this.webBinding) tools.push("web_search", "web_fetch");
+      if (this.operatorBinding) tools.push("AskUserQuestion", "TodoWrite");
       if (this.documents) tools.push("read_document");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
@@ -818,6 +837,7 @@ class PiBackend {
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
       if (this.mcpBinding) args.push("--extension", resolveMcpExtension());
       if (this.webBinding) args.push("--extension", unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "web-tools.ts")));
+      if (this.operatorBinding) args.push("--extension", resolveOperatorExtension());
       if (this.documents) args.push("--extension", this.documents.extension);
     }
 
@@ -846,10 +866,13 @@ class PiBackend {
     catch { process.stderr.write("MCP broker binding unavailable.\n"); }
     try { this.webBinding = this.bindWeb?.(this); }
     catch { process.stderr.write("Web evidence broker binding unavailable.\n"); }
+    try { this.operatorBinding = this.bindOperator?.(this); }
+    catch { process.stderr.write("Operator broker binding unavailable.\n"); }
     const env = {
       ...(this.filterEnvironment?.(process.env) ?? process.env),
       ...this.mcpBinding?.environment,
       ...this.webBinding?.environment,
+      ...this.operatorBinding?.environment,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -1019,7 +1042,7 @@ class PiBackend {
     beforeWrite?.();
     const result = await this.sendCommand(payload, timeoutMs);
     if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
-      return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND && name !== RULES_COMMAND) };
+      return { ...result, commands: result.commands.filter(({ name }) => ![POLICY_COMMAND, RULES_COMMAND, OPERATOR_COMMAND].includes(name)) };
     }
     return result;
   }
@@ -1035,7 +1058,11 @@ class PiBackend {
     if (child !== this.child) throw new Error("Pi 引擎在扩展检查期间已变更");
     const rules = extensions?.commands?.some(({ name, source, sourceInfo }) =>
       name === RULES_COMMAND && source === "extension" && pathsEqual(sourceInfo?.path, resolveRulesExtension()));
-    return { permission: hasNativePermissionPolicy(extensions?.commands, resolvePermissionExtension()), rules: rules === true };
+    const operator = this.operatorBinding && [OPERATOR_COMMAND, "grill-me"].every((command) =>
+      extensions?.commands?.some(({ name, source, sourceInfo }) =>
+        name === command && source === "extension" && pathsEqual(sourceInfo?.path, resolveOperatorExtension())));
+    return { permission: hasNativePermissionPolicy(extensions?.commands, resolvePermissionExtension()), rules: rules === true,
+      operator: operator === true };
   }
 
   sendCommand(payload, timeoutMs) {
@@ -2428,6 +2455,12 @@ ipcMain.handle("pi:command", async (event, payload) => {
   if (record.config.surface === "codex" && payload?.type === "prompt" && workflowCommandIntent(payload.message)) {
     throw new Error("请在工作流面板中审核此工作流命令。");
   }
+  if (record.config.surface === "codex" && payload?.type === "prompt") {
+    if (typeof payload.message === "string" && INTERVIEW_COMMAND.test(payload.message.trimStart())) {
+      throw new Error("operator_use_interview");
+    }
+    if (record.operatorInterview) throw new Error("operator_interview_pending");
+  }
   return getWorkbench().command(record, payload);
 });
 ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
@@ -2638,6 +2671,87 @@ async function desktopEvidenceScope(record) {
   assertStableCodeScope(record, "workbench_control_scope_unavailable");
   return (await artifactBinding(record)).scope;
 }
+
+function canAccessOperator(record) {
+  const backend = record?.backend;
+  return Boolean(operatorBroker && backend?.child && backend.operatorBinding && !appShutdownStarted && !record.closed &&
+    !record.window.isDestroyed() && workspaceToolsEnabled(record.config) && !record.backendRestartPromise &&
+    !getWorkbench().life(record).transition);
+}
+
+async function captureOperatorScope(record, expectedBackend = record?.backend) {
+  if (!canAccessOperator(record) || record.backend !== expectedBackend) throw new Error("operator_scope_unavailable");
+  const child = expectedBackend.child;
+  const capture = await captureControlScope(record, desktopEvidenceScope, desktopControlGeneration);
+  if (!canAccessOperator(record) || capture.backend !== expectedBackend || expectedBackend.child !== child) {
+    throw new Error("operator_scope_unavailable");
+  }
+  return { capture, child, scope: { sessionId: capture.scope.sessionId, cwd: capture.cwd } };
+}
+
+function bindBackendOperator(record, backend) {
+  if (!operatorBroker || !workspaceToolsEnabled(backend.config)) return undefined;
+  return operatorBroker.bind({ async resolveScope() {
+    const life = getWorkbench().life(record);
+    if (life.stop) throw new Error("operator_scope_unavailable");
+    const { scope } = await captureOperatorScope(record, backend);
+    if (life.stop) throw new Error("operator_scope_unavailable");
+    return scope;
+  } });
+}
+
+function cancelBackendOperator(record, cause) {
+  try { record.backend?.operatorBinding?.cancel(cause); }
+  catch { process.stderr.write("Operator question settlement unavailable.\n"); }
+}
+
+function notifyOperatorChanged({ scope }) {
+  if (!workbenchRuntime || scope.taskId) return;
+  for (const record of windows.values()) {
+    if (canAccessOperator(record) && workbenchRuntime.life(record).session?.id === scope.sessionId &&
+      pathsEqual(record.config.cwd, scope.cwd)) record.window.webContents.send("operator:changed");
+  }
+}
+
+ipcMain.handle("operator:available", async (event) => {
+  try {
+    const record = recordForEvent(event);
+    const { capture, child } = await captureOperatorScope(record);
+    const { backend } = capture;
+    return (await backend.nativeWorkbenchExtensions()).operator && backend.child === child && canAccessOperator(record) &&
+      await controlScopeCurrent(capture, desktopEvidenceScope, desktopControlGeneration);
+  } catch { return false; }
+});
+
+ipcMain.handle("operator:interview", async (event, message) => {
+  const args = typeof message === "string" && /^\/grill-me(?:[ \t]+([^\r\n]*))?$/i.exec(message.trim());
+  const topic = args?.[1]?.trim() ?? "";
+  if (!args || topic.length > 480 || /[\u0000-\u001f\u007f]/.test(topic)) throw new Error("operator_interview_invalid");
+  const record = recordForEvent(event);
+  if (record.operatorInterview) throw new Error("operator_interview_pending");
+  const life = getWorkbench().life(record);
+  const runGeneration = life.generation;
+  const request = Symbol("operator interview");
+  record.operatorInterview = request;
+  try {
+    const { capture, child } = await captureOperatorScope(record);
+    const { backend } = capture;
+    const assertCurrent = () => {
+      if (!canAccessOperator(record) || record.backend !== backend || backend.child !== child || life.stop ||
+        life.generation !== runGeneration || life.scopeGeneration !== capture.generation || life.submitting ||
+        record.operatorInterview !== request) throw new Error("operator_scope_unavailable");
+    };
+    const capabilities = await backend.nativeWorkbenchExtensions();
+    const state = await getWorkbench().readState(record, backend);
+    if (!capabilities.operator || !state || state.isStreaming || state.isCompacting || state.pendingMessageCount > 0 ||
+        !await controlScopeCurrent(capture, desktopEvidenceScope, desktopControlGeneration)) throw new Error("operator_scope_unavailable");
+    assertCurrent();
+    // Pi dispatches this verified local extension command before provider preflight.
+    return await backend.command({ type: "prompt", message: topic ? `/grill-me ${topic}` : "/grill-me" }, 150_000, assertCurrent);
+  } finally {
+    if (record.operatorInterview === request) record.operatorInterview = undefined;
+  }
+});
 
 function activeWebScope({ root, sessionId }) {
   if (appShutdownStarted || !workbenchRuntime) return false;
@@ -3053,6 +3167,23 @@ app.whenReady().then(async () => {
       stateDir: path.join(app.getPath("userData"), "workbench"), home: app.getPath("home"), appData: app.getPath("appData"),
       safeStorage, notify: notifyEcosystemChanged });
   } catch { process.stderr.write("Ecosystem integration unavailable.\n"); }
+  let broker;
+  try {
+    broker = createOperatorBroker({ stateDir: path.join(app.getPath("userData"), "workbench", "operator"), notify: notifyOperatorChanged });
+    await broker.start();
+    if (appShutdownStarted) {
+      await broker.dispose();
+      return;
+    }
+    disposeOperatorIpc = registerOperatorIpc({
+      ipcMain, broker, recordForEvent, canAccess: canAccessOperator,
+      scopeForRecord: async (record) => (await captureOperatorScope(record)).scope,
+    });
+    operatorBroker = broker;
+  } catch {
+    await broker?.dispose().catch(() => undefined);
+    process.stderr.write("Operator integration unavailable.\n");
+  }
   try {
     missionIpc.start();
   } catch (error) {
@@ -3118,10 +3249,13 @@ app.on("before-quit", (event) => {
   webNative.dispose();
   webService.dispose();
   webConfiguration.dispose();
+  disposeOperatorIpc?.();
+  ipcMain.removeHandler("operator:available");
+  ipcMain.removeHandler("operator:interview");
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
