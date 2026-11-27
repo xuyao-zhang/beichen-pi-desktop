@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
 const { createHash, randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
+const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
 const { applyHunks, parsePatch } = require("./patch-format.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
@@ -11,6 +12,8 @@ const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, st
 const EMPTY = Buffer.alloc(0);
 const NOFOLLOW = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW || 0);
 const PENDING = "pending";
+const SHARING_ERRORS = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_RETRY_MILLISECONDS = [10, 25, 50];
 
 function digest(data) {
   return createHash("sha256").update(data).digest("hex");
@@ -242,9 +245,78 @@ function temporaryPath(relative, manifest, index) {
   return path.posix.join(parent, `.beichen-patch-${manifest.id}-${index}.tmp`);
 }
 
-async function mark(pending, name) {
-  await writeDurable(transactionName(pending, name), EMPTY);
+async function mark(pending, name, payload = EMPTY) {
+  const marker = transactionName(pending, name);
+  if (payload.length) {
+    const staged = transactionName(pending, `${name}.next`);
+    await writeDurable(staged, payload);
+    await fs.rename(staged, marker);
+  } else {
+    await writeDurable(marker, payload);
+  }
   await flushDirectory(pending);
+}
+
+function temporaryDirectory(relative, manifest, index) {
+  return path.posix.join(path.posix.dirname(relative), `.beichen-directory-${manifest.id}-${index}`);
+}
+
+async function directoryIdentity(absolute) {
+  const info = await fs.lstat(absolute, { bigint: true });
+  if (!info.isDirectory() || info.isSymbolicLink() || !info.ino) {
+    throw new Error(`Cannot establish directory ownership: ${path.basename(absolute)}`);
+  }
+  return `${info.dev}:${info.ino}`;
+}
+
+async function installDirectory(root, pending, manifest, relative, index) {
+  const destination = await inspectWorkspacePath(root, relative, "directory");
+  if (destination.info) return;
+
+  // Windows rename refuses to replace an existing directory. The staging
+  // directory stays on the same volume, and its identity survives the move.
+  const windows = process.platform === "win32";
+  const stage = windows
+    ? await inspectWorkspacePath(root, temporaryDirectory(relative, manifest, index), "directory")
+    : destination;
+  await fs.mkdir(stage.absolute);
+  await mark(pending, `directory-${index}.json`, Buffer.from(JSON.stringify(await directoryIdentity(stage.absolute))));
+  if (windows) {
+    try {
+      await fs.rename(stage.absolute, destination.absolute);
+    } catch (error) {
+      const existing = await inspectWorkspacePath(root, relative, "directory");
+      if (!existing.info) throw error;
+      // Another writer owns this destination. Use it without acquiring
+      // ownership, and remove only the unused staging directory.
+      await fs.rmdir(stage.absolute);
+    }
+  }
+  await flushDirectory(path.dirname(destination.absolute));
+}
+
+async function rollbackDirectory(root, pending, manifest, index) {
+  const relative = manifest.directories[index];
+  const markPath = transactionName(pending, `directory-${index}.json`);
+  const marker = await statIfPresent(markPath);
+  if (marker && (!marker.isFile() || marker.isSymbolicLink())) throw new Error("Invalid directory ownership journal");
+  const owner = marker ? JSON.parse(await fs.readFile(markPath, "utf8")) : null;
+  if (owner !== null && (typeof owner !== "string" || !/^\d+:\d+$/.test(owner))) {
+    throw new Error("Invalid directory ownership journal");
+  }
+  const paths = [];
+  if (owner !== null) paths.push({ relative, owner });
+  if (process.platform === "win32") paths.push({ relative: temporaryDirectory(relative, manifest, index), owner });
+  for (const item of paths) {
+    try {
+      const directory = await inspectWorkspacePath(root, item.relative, "directory");
+      if (!directory.info || (item.owner !== null && await directoryIdentity(directory.absolute) !== item.owner)) continue;
+      await fs.rmdir(directory.absolute);
+      await flushDirectory(path.dirname(directory.absolute));
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY") throw error;
+    }
+  }
 }
 
 async function removeTemporary(root, relative) {
@@ -259,6 +331,20 @@ async function removeTemporary(root, relative) {
   }
 }
 
+async function renameWithRetry(root, relative, expected, source, destination) {
+  for (let attempt = 0; ; attempt++) {
+    if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
+    try {
+      await fs.rename(source, destination);
+      return;
+    } catch (error) {
+      const wait = RENAME_RETRY_MILLISECONDS[attempt];
+      if (process.platform !== "win32" || !SHARING_ERRORS.has(error.code) || wait === undefined) throw error;
+      await delay(wait);
+    }
+  }
+}
+
 async function replaceImage(root, relative, image, expected, temporary) {
   const file = await inspectWorkspacePath(root, relative);
   if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
@@ -269,8 +355,7 @@ async function replaceImage(root, relative, image, expected, temporary) {
     if (stage.info || stage.missingDirectories.length) throw new Error(`Cannot stage patch file: ${relative}`);
     try {
       await writeDurable(stage.absolute, image.data, image.mode);
-      if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
-      await fs.rename(stage.absolute, file.absolute);
+      await renameWithRetry(root, relative, expected, stage.absolute, file.absolute);
     } catch (error) {
       if (error.code !== "EEXIST") await removeTemporary(root, temporary);
       throw error;
@@ -318,12 +403,10 @@ async function recover(root, state) {
       }
     }
     for (let index = manifest.directories.length - 1; index >= 0; index--) {
-      if (!await statIfPresent(transactionName(pending, `directory-${index}`))) continue;
       try {
-        const directory = await inspectWorkspacePath(root, manifest.directories[index], "directory");
-        if (directory.info) await fs.rmdir(directory.absolute);
+        await rollbackDirectory(root, pending, manifest, index);
       } catch (error) {
-        if (error.code !== "ENOTEMPTY") failures.push(error);
+        failures.push(error);
       }
     }
     if (failures.length) throw new AggregateError(failures, `Patch recovery incomplete: ${failures.map(({ message }) => message).join("; ")}`);
@@ -346,11 +429,7 @@ async function applyPatch({ cwd, patch, stateDir }) {
     const { pending, manifest } = await installJournal(root, state, plan);
     try {
       for (const [index, relative] of plan.directories.entries()) {
-        const directory = await inspectWorkspacePath(root, relative, "directory");
-        if (directory.info) continue;
-        await fs.mkdir(directory.absolute);
-        await mark(pending, `directory-${index}`);
-        await flushDirectory(path.dirname(directory.absolute));
+        await installDirectory(root, pending, manifest, relative, index);
       }
       for (const [index, file] of plan.files.entries()) {
         await mark(pending, `file-${index}`);

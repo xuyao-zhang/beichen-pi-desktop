@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { watch } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -152,12 +153,14 @@ test("a Windows file-sharing violation rolls back real earlier writes and create
   }
 });
 
-test("an interrupted process is recovered without overwriting independent user edits", async (t) => {
-  const p = await fixture(t);
-  const count = 120;
-  const names = Array.from({ length: count }, (_, index) => `item-${index}.txt`);
-  await Promise.all(names.map((name) => p.write(name, "original\n")));
-  const patch = document(...names.flatMap((name) => [`*** Update File: ${name}`, "@@", "-original", "+updated"]));
+async function interruptAfterRename(p, patch, observedName) {
+  const watcher = watch(p.cwd);
+  const renamed = new Promise((resolve, reject) => {
+    watcher.on("error", reject);
+    watcher.on("change", (kind, name) => {
+      if (kind === "rename" && name === observedName) resolve();
+    });
+  });
   const runner = [
     "let input = ''; process.stdin.setEncoding('utf8');",
     "process.stdin.on('data', (chunk) => { input += chunk });",
@@ -169,17 +172,26 @@ test("an interrupted process is recovered without overwriting independent user e
   worker.stderr.on("data", (chunk) => { stderr += chunk; });
   worker.stdin.end(JSON.stringify({ cwd: p.cwd, stateDir: p.stateDir, patch }));
   try {
-    const started = Date.now();
-    while (String(await p.read(names[0])) !== "updated\n") {
-      if (worker.exitCode !== null) throw new Error(stderr || "Patch process exited before any mutation");
-      assert.ok(Date.now() - started < 20_000, "patch should start the workspace transaction");
-      await delay(6);
-    }
+    await Promise.race([
+      renamed,
+      exited.then(() => { throw new Error(stderr || "Patch process exited before the expected rename"); }),
+      delay(20_000, null, { ref: false }).then(() => { throw new Error("Timed out waiting for the workspace rename"); }),
+    ]);
     assert.equal(worker.kill("SIGKILL"), true);
   } finally {
+    watcher.close();
     if (worker.exitCode === null && !worker.killed) worker.kill("SIGKILL");
     await exited;
   }
+}
+
+test("an interrupted process is recovered without overwriting independent user edits", async (t) => {
+  const p = await fixture(t);
+  const count = 120;
+  const names = Array.from({ length: count }, (_, index) => `item-${index}.txt`);
+  await Promise.all(names.map((name) => p.write(name, "original\n")));
+  const patch = document(...names.flatMap((name) => [`*** Update File: ${name}`, "@@", "-original", "+updated"]));
+  await interruptAfterRename(p, patch, names[0]);
   assert.equal(String(await p.read(names[0])), "updated\n");
   assert.equal(String(await p.read(names.at(-1))), "original\n");
 
@@ -190,4 +202,33 @@ test("an interrupted process is recovered without overwriting independent user e
   assert.deepEqual(await recoverPatchTransactions(p), { recovered: true });
   for (const name of names) assert.equal(String(await p.read(name)), "original\n");
   assert.deepEqual(await recoverPatchTransactions(p), { recovered: false });
+});
+
+test("an interrupted Windows directory install removes only owned empty destinations", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const p = await fixture(t);
+  const directories = ["rollback", "external-replacement", "new-user-data",
+    ...Array.from({ length: 100 }, (_, index) => `nested-${index}`)];
+  const patch = document(...directories.flatMap((name) => [`*** Add File: ${name}/new.txt`, "+created"]));
+  await interruptAfterRename(p, patch, "new-user-data");
+  assert.ok((await fs.lstat(p.filename("new-user-data"))).isDirectory());
+  await assert.rejects(p.read("new-user-data/new.txt"), { code: "ENOENT" });
+
+  // The owner is recorded before the visible directory appears.
+  const transactions = path.join(p.stateDir, "patch-transactions");
+  const [slot] = await fs.readdir(transactions);
+  const marker = path.join(transactions, slot, "pending", "directory-2.json");
+  const owned = await fs.lstat(p.filename("new-user-data"), { bigint: true });
+  assert.equal(JSON.parse(await fs.readFile(marker, "utf8")), `${owned.dev}:${owned.ino}`);
+  await fs.rename(p.filename("external-replacement"), path.join(p.scratch, "kept-original-directory"));
+  await fs.mkdir(p.filename("external-replacement"));
+  const replacement = await fs.lstat(p.filename("external-replacement"), { bigint: true });
+  await p.write("new-user-data/independent.txt", "user data");
+
+  assert.deepEqual(await recoverPatchTransactions(p), { recovered: true });
+  await assert.rejects(fs.lstat(p.filename("rollback")), { code: "ENOENT" });
+  assert.equal((await fs.lstat(p.filename("external-replacement"), { bigint: true })).ino, replacement.ino);
+  assert.equal(String(await p.read("new-user-data/independent.txt")), "user data");
+  assert.equal((await fs.readdir(p.cwd)).some((name) => name.startsWith(".beichen-directory-")), false);
 });
