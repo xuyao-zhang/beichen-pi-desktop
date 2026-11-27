@@ -8,6 +8,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("./workspace-paths.cjs");
+const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot } = require("./worktree-snapshot.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -17,14 +18,22 @@ const CONTEXT_ENV = [
   "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 ];
 
-async function git(directory, args, validExitCodes = []) {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never", LC_ALL: "C" };
+async function git(directory, args, validExitCodes = [], input = undefined) {
+  const env = {
+    ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never", LC_ALL: "C",
+    GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_LFS_SKIP_SMUDGE: "1",
+  };
   for (const key of CONTEXT_ENV) delete env[key];
   const hooksPath = process.platform === "win32" ? "NUL" : "/dev/null";
   try {
-    const { stdout } = await run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, ...args], {
+    const processResult = run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, ...args], {
       env, windowsHide: true, maxBuffer: 32 * 1024 * 1024, encoding: "utf8",
     });
+    if (input !== undefined) {
+      processResult.child.stdin.on("error", () => {});
+      processResult.child.stdin.end(input);
+    }
+    const { stdout } = await processResult;
     return { stdout, code: 0 };
   } catch (error) {
     if (validExitCodes.includes(error.code)) return { stdout: error.stdout, code: error.code };
@@ -88,14 +97,36 @@ function publicRecord(row) {
     entryId: row.entry_id,
     phase: row.phase,
     createdAt: row.created_at,
+    ...(row.coverage_json ? { snapshot: JSON.parse(row.coverage_json) } : {}),
+    ...(row.snapshot_workspace_id && !row.coverage_json ? { snapshotPending: true } : {}),
   };
 }
 
+const RECORDS = `SELECT w.*, s.workspace_id AS snapshot_workspace_id, s.coverage_json
+  FROM worktrees w LEFT JOIN worktree_snapshots s ON s.workspace_id = w.workspace_id`;
+
 function getRecord(db, workspaceId) {
   if (typeof workspaceId !== "string" || !WORKSPACE_ID.test(workspaceId)) throw new Error("Invalid workspace ID");
-  const row = db.prepare("SELECT * FROM worktrees WHERE workspace_id = ?").get(workspaceId);
+  const row = db.prepare(`${RECORDS} WHERE w.workspace_id = ?`).get(workspaceId);
   if (!row) throw new Error("Managed worktree was not found");
   return row;
+}
+
+function deleteRecord(db, workspaceId) {
+  db.prepare("DELETE FROM worktree_snapshots WHERE workspace_id = ?").run(workspaceId);
+  db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
+}
+
+async function registryTransaction(db, operation) {
+  await writeRegistry(() => db.exec("BEGIN IMMEDIATE"));
+  try {
+    const result = operation();
+    await writeRegistry(() => db.exec("COMMIT"));
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 function slugFor(title) {
@@ -210,6 +241,10 @@ function createWorktreeService({ stateDir } = {}) {
           phase TEXT NOT NULL CHECK (phase IN ('creating', 'active')),
           created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS worktree_snapshots (
+          workspace_id TEXT PRIMARY KEY,
+          coverage_json TEXT
+        );
       `));
       return await callback(db, state);
     } finally {
@@ -217,7 +252,8 @@ function createWorktreeService({ stateDir } = {}) {
     }
   }
 
-  async function create({ cwd, title, sessionId, entryId }) {
+  async function create({ cwd, title, sessionId, entryId, snapshot }) {
+    const selection = snapshotSelection(snapshot);
     const repository = await repositoryAt(cwd);
     if (isInside(repository.root, storage) || pathKey(repository.root) === pathKey(storage)) {
       throw new Error("Worktree storage must be outside the source checkout");
@@ -226,6 +262,7 @@ function createWorktreeService({ stateDir } = {}) {
     if (!OBJECT_ID.test(head)) throw new Error("Git returned an invalid checkout commit");
     const target = await git(repository.root, ["symbolic-ref", "--quiet", "HEAD"], [1]);
     const targetRef = target.code === 0 ? gitLine(target.stdout) : null;
+    const plan = selection && await captureSnapshot(git, repository.root, selection, head, targetRef);
     const label = typeof title === "string" ? title.trim() || "Worktree" : "Worktree";
     const workspaceId = randomUUID();
     const branch = `agent/task-${slugFor(label)}-${workspaceId.slice(0, 8)}`;
@@ -238,19 +275,41 @@ function createWorktreeService({ stateDir } = {}) {
       }
       const targetPath = path.join(state.worktrees, workspaceId);
       const created = new Date().toISOString();
-      await writeRegistry(() => db.prepare("INSERT INTO worktrees VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'creating', ?)")
-        .run(workspaceId, targetPath, repository.root, repository.common, branchRef, targetRef, head,
-          label, typeof sessionId === "string" ? sessionId : null, typeof entryId === "string" ? entryId : null, created));
+      await registryTransaction(db, () => {
+        db.prepare("INSERT INTO worktrees VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'creating', ?)")
+          .run(workspaceId, targetPath, repository.root, repository.common, branchRef, targetRef, head,
+            label, typeof sessionId === "string" ? sessionId : null, typeof entryId === "string" ? entryId : null, created);
+        if (plan) db.prepare("INSERT INTO worktree_snapshots (workspace_id) VALUES (?)").run(workspaceId);
+      });
+      let added = false;
       try {
         await git(repository.root, ["worktree", "add", "--no-track", "-b", branch, "--", targetPath, head]);
+        added = true;
+        if (plan) {
+          const record = getRecord(db, workspaceId);
+          const actual = await actualStatus(state, record);
+          if (!actual.clean || actual.locked || actual.head !== head) throw new Error("New managed Worktree changed before the snapshot could be installed");
+          await validateSnapshotSource(git, repository.root, plan);
+          await applySnapshot(git, targetPath, storage, plan);
+        }
+        await registryTransaction(db, () => {
+          if (plan) db.prepare("UPDATE worktree_snapshots SET coverage_json = ? WHERE workspace_id = ?")
+            .run(JSON.stringify(plan.coverage), workspaceId);
+          db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId);
+        });
       } catch (error) {
         const record = getRecord(db, workspaceId);
-        if (!await linkedWorktree(record) && !await statIfPresent(targetPath) && !await branchHead(record, branchRef)) {
-          await writeRegistry(() => db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId));
+        if (added && plan) {
+          try {
+            await remove({ workspaceId });
+          } catch (cleanup) {
+            throw new AggregateError([error, cleanup], `${error.message} Unfinished snapshot retained in managed Worktree ${workspaceId}.`);
+          }
+        } else if (!await linkedWorktree(record) && !await statIfPresent(targetPath) && !await branchHead(record, branchRef)) {
+          await registryTransaction(db, () => deleteRecord(db, workspaceId));
         }
         throw error;
       }
-      await writeRegistry(() => db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId));
       return publicRecord(getRecord(db, workspaceId));
     });
   }
@@ -258,7 +317,7 @@ function createWorktreeService({ stateDir } = {}) {
   async function list({ cwd } = {}) {
     const repository = cwd ? await repositoryAt(cwd) : null;
     return withRegistry(async (db) => {
-      const rows = db.prepare("SELECT * FROM worktrees ORDER BY created_at DESC, workspace_id DESC").all();
+      const rows = db.prepare(`${RECORDS} ORDER BY w.created_at DESC, w.workspace_id DESC`).all();
       return rows.filter((row) => !repository || pathKey(row.common_dir) === pathKey(repository.common)).map(publicRecord);
     });
   }
@@ -267,7 +326,7 @@ function createWorktreeService({ stateDir } = {}) {
     return withRegistry(async (db, state) => {
       const record = getRecord(db, workspaceId);
       const actual = await actualStatus(state, record);
-      if (record.phase === "creating" && actual.exists && actual.registered && actual.branchMatches) {
+      if (record.phase === "creating" && !record.snapshot_workspace_id && actual.exists && actual.registered && actual.branchMatches) {
         await writeRegistry(() => db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId));
         record.phase = "active";
       }
@@ -301,7 +360,7 @@ function createWorktreeService({ stateDir } = {}) {
           if (!await mergedIntoOriginal(record, currentHead)) throw new Error("Worktree branch still has unmerged commits");
           await git(record.repository, ["update-ref", "-d", record.branch_ref, currentHead]);
         }
-        db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
+      deleteRecord(db, workspaceId);
         await writeRegistry(() => db.exec("COMMIT"));
         return { workspaceId, removed: true, branchRemoved: Boolean(currentHead) };
       } catch (error) {
@@ -311,7 +370,12 @@ function createWorktreeService({ stateDir } = {}) {
     });
   }
 
-  return Object.freeze({ create, list, status, remove });
+  return Object.freeze({
+    create, list, status, remove,
+    async inspectSnapshot({ cwd }) {
+      return inspectSnapshot(git, (await repositoryAt(cwd)).root);
+    },
+  });
 }
 
 module.exports = { createWorktreeService };

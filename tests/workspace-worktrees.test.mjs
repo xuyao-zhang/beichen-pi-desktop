@@ -16,6 +16,7 @@ async function git(cwd, ...args) {
     env: {
       ...process.env,
       GIT_TERMINAL_PROMPT: "0",
+      GIT_OPTIONAL_LOCKS: "0",
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
     },
@@ -157,4 +158,89 @@ test("a worktree moved by Git keeps its attached branch and files", async (t) =>
   assert.equal(await git(relocated, "symbolic-ref", "--short", "HEAD"), task.branch);
   assert.equal(await fs.readFile(path.join(relocated, "source.txt"), "utf8"), "baseline\n");
   assert.equal((await service.list())[0].workspaceId, task.workspaceId);
+});
+
+test("opt-in snapshots preserve exact staged, unstaged and selected untracked bytes without refreshing the source index", async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const nested = path.join(repository, "sub dir");
+  await fs.mkdir(nested);
+  const stage = Buffer.from([0, 0xff, 0x20, 0x0d, 0x0a, 0x11]);
+  const working = Buffer.from([0, 0x80, 0x22, 0x00, 0x0d, 0x0a]);
+  await fs.writeFile(path.join(nested, "二进制.bin"), stage);
+  await git(repository, "add", "--", "sub dir/二进制.bin");
+  await git(repository, "rm", "--", "source.txt");
+  await fs.writeFile(path.join(repository, "source.txt"), "deliberately untracked after staged deletion\n");
+  await fs.writeFile(path.join(nested, "二进制.bin"), working);
+  await fs.writeFile(path.join(nested, "intent.txt"), "still unstaged\n");
+  await git(repository, "add", "--intent-to-add", "--", "sub dir/intent.txt");
+  await fs.writeFile(path.join(nested, "explicit.txt"), Buffer.from([0, 9, 10, 13, 255]));
+  await fs.writeFile(path.join(nested, "omitted.txt"), "not selected\n");
+  await fs.mkdir(path.join(repository, "private-cache"));
+  await fs.writeFile(path.join(repository, "private-cache", "outside-selection.txt"), "ignored\n");
+
+  const originalHead = await git(repository, "rev-parse", "HEAD");
+  const originalStatus = await git(repository, "status", "--porcelain=v2", "--untracked-files=all");
+  const sourceIndex = await git(repository, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const indexBytes = await fs.readFile(sourceIndex);
+  const sourceIndexEntries = await git(repository, "ls-files", "--stage");
+  const preview = await service.inspectSnapshot({ cwd: nested });
+  assert.deepEqual(preview, {
+    baseCommit: originalHead,
+    stagedPaths: ["source.txt", "sub dir/二进制.bin"],
+    unstagedPaths: ["sub dir/intent.txt", "sub dir/二进制.bin"],
+    untrackedPaths: ["source.txt", "sub dir/explicit.txt", "sub dir/omitted.txt"],
+  });
+  await assert.rejects(service.create({
+    cwd: nested, snapshot: { untrackedPaths: ["private-cache/outside-selection.txt"] },
+  }), /currently unignored untracked/);
+  const result = await service.create({
+    cwd: nested, title: "Snapshot", sessionId: "session-snapshot", entryId: "entry-snapshot",
+    snapshot: { untrackedPaths: ["source.txt", "sub dir/explicit.txt"] },
+  });
+  assert.equal(result.baseCommit, originalHead);
+  assert.deepEqual(result.snapshot, {
+    ...preview, untrackedPaths: ["source.txt", "sub dir/explicit.txt"], omittedUntrackedCount: 1,
+    workingBytes: working.length + Buffer.byteLength("still unstaged\n") +
+      Buffer.byteLength("deliberately untracked after staged deletion\n") + 5,
+  });
+  assert.equal(await git(result.cwd, "ls-files", "--stage"), sourceIndexEntries);
+  assert.deepEqual(await fs.readFile(path.join(result.cwd, "sub dir", "二进制.bin")), working);
+  assert.equal(await fs.readFile(path.join(result.cwd, "source.txt"), "utf8"), "deliberately untracked after staged deletion\n");
+  assert.deepEqual(await fs.readFile(path.join(result.cwd, "sub dir", "explicit.txt")), Buffer.from([0, 9, 10, 13, 255]));
+  await assert.rejects(fs.lstat(path.join(result.cwd, "sub dir", "omitted.txt")), { code: "ENOENT" });
+  await assert.rejects(fs.lstat(path.join(result.cwd, "private-cache")), { code: "ENOENT" });
+  assert.deepEqual((await createWorktreeService({ stateDir }).status({ workspaceId: result.workspaceId })).snapshot, result.snapshot);
+  assert.equal(await git(repository, "rev-parse", "HEAD"), originalHead);
+  assert.equal(await git(repository, "status", "--porcelain=v2", "--untracked-files=all"), originalStatus);
+  assert.deepEqual(await fs.readFile(sourceIndex), indexBytes);
+  assert.deepEqual(await fs.readFile(path.join(nested, "二进制.bin")), working);
+});
+
+test("a concurrent same-status source edit aborts a snapshot and removes only its untouched new Worktree", { timeout: 15000 }, async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const file = path.join(repository, "source.txt");
+  const index = await git(repository, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const originalIndex = await fs.readFile(index);
+  const originalWorktrees = await git(repository, "worktree", "list", "--porcelain");
+  const originalBranches = await git(repository, "branch", "--format=%(refname)");
+  await fs.writeFile(file, "previous uncommitted bytes\n");
+  const target = path.join(stateDir, "git-worktrees");
+  await fs.mkdir(target, { recursive: true });
+  const observation = new AbortController();
+  t.after(() => observation.abort());
+  const edit = (async () => {
+    for await (const change of fs.watch(target, { signal: observation.signal })) {
+      if (change.eventType === "rename" && /^[a-f\d-]{36}$/.test(change.filename || "")) {
+        await fs.writeFile(file, "concurrent uncommitted edit\n");
+        return;
+      }
+    }
+  })();
+  await assert.rejects(service.create({ cwd: repository, snapshot: {} }), /working tree changed while preparing the snapshot/);
+  await edit;
+  assert.deepEqual(await fs.readFile(index), originalIndex);
+  assert.equal(await fs.readFile(file, "utf8"), "concurrent uncommitted edit\n");
+  assert.deepEqual(await service.list(), []);
+  assert.equal(await git(repository, "worktree", "list", "--porcelain"), originalWorktrees);
+  assert.equal(await git(repository, "branch", "--format=%(refname)"), originalBranches);
 });
