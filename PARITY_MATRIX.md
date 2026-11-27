@@ -89,7 +89,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **O08 · Antigravity · I/U** `/run-workflow` 运行串并联依赖，任务失败时按真实状态阻断或恢复后续步骤。
 - [ ] **O09 · 北辰 · I/U** GUARDRAILS.md 生效，重复同一错误达阈值后暂停，能升级可用推理级别或请求结构化决定。
 - [ ] **O10 · Antigravity/Claude · I/U** `/plan` 生成实施蓝图产物，含模块、影响范围和验证动作，可从审阅进入执行。
-- [ ] **O11 · Antigravity · I/U** 架构图或时序图支持缩放、节点高亮和源码位置跳转。
+- [x] **O11 · Antigravity · I/U** 架构图或时序图支持缩放、节点高亮和源码位置跳转。实际 Pi SDK 工具处理器发布节点、边及代码位置。隔离 Electron 在 RTX 5080 上以 150% 缩放图表，高亮选中节点及其关联边，点击源码位置后由实际文件编辑器选中第 2 行。
 - [ ] **O12 · Antigravity · I/U** `/generative_ui` 挂载可交互调试控件，允许的输入与状态更新可复现，组件执行边界可测试。
 - [ ] **O13 · Antigravity · I/U** 验证报告及录制在独立产物标签显示，打开后可关联原任务、版本和操作步骤。
 - [ ] **O14 · Antigravity · I/U/P** 文本划选和截图区域批注支持多条定位，能送回原任务并核对修订后的版本。
@@ -177,3 +177,7 @@ Windows 26200 的隔离 Electron 实验完成双语界面分叉、设置保存�
 变更 `6e4161c` 的完整 `npm run check` 通过 174 项测试、两个 TypeScript 项目和生产构建。隔离 Electron 用 RTX 5080 的 ANGLE/D3D11 合成验证实际 360×640 浏览器视口、分栏缩放、遮挡与焦点恢复。浏览器在隔离的新上下文回放真实录制，截图断言分别核实相同与变化的页面。预览关闭前启动自带 Service Worker，关闭后的分区拒绝请求，两个本机服务均未收到关闭后的探测请求。浏览器界面和分区证据位于本机 TEMP 的 `beichen-browser-mission-permissions-qa-8ceea5d10585459085259c2a0b3a7608/report.json` 和 `beichen-preview-desktop-eiVTM3/report.json`。 [浏览器测试](tests/browser-preview-electron.cjs)。
 
 同一隔离实例保存角色、任务依赖与工作树键，取消草稿，并以当前开发版 Electron 的 Node 路径启动真实 Pi 工作进程。测试通过离线会话夹具核对终态会话初次打开后持久绑定工作树，重新从会话导航打开时原生权限依旧有效。既有会话正文原样保留，Pi 按会话选择行为可追加思考级别设置。全局任务列表仅含展示字段。测试未提交模型请求。 [原生进程及取消测试](tests/mission-ipc.test.mjs)、[会话绑定测试](tests/workbench-runtime.test.mjs)。
+
+变更 `ac49782` 的完整检查通过 182 项测试、两个 TypeScript 项目和生产构建。隔离 Electron 使用实际 Pi SDK 工具发布计划、架构、交互和验收产物，验证了版本浏览、跨会话读取拒绝、精确行批注与章节批注、批注解决、反馈排队和空闲会话拒绝派送。滑块使实际筛选结果从 2 行变为 1 行。同一会话中录制的浏览器操作可从验收产物回读，另一会话引用时遭拒。RTX 5080 D3D11 界面证据位于本机 TEMP 的 `beichen-artifact-desktop-qa-69d59cbd628c4b67b6d53808244c0e4e/report.json`。已登记的反馈在真实模型运行中的接收与修订还需模型验收。 [产物与回复测试](tests/artifact-store.test.mjs)、[界面选择测试](tests/artifact-renderer.test.mjs)。
+
+Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v24.19.0` 的 SHA-256 与固定运行时一致，直接从 `app.asar.unpacked` 加载实际 Pi SDK 与产物扩展并完成离线发布和回读。证据位于本机 TEMP 的 `beichen-artifact-packaged-native-egWuo4/report.json`。
