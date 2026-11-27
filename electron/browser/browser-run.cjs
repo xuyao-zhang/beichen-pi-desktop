@@ -12,6 +12,21 @@ const DEFAULT_VIEWPORT = { width: 800, height: 540 };
 const PAGE_LIMIT = 10000;
 const MAX_SCREENSHOT_BYTES = 12 * 1024 * 1024;
 const REPLAY_WORLD = 412;
+const retiredPartitions = new WeakSet();
+
+function cancelRequest(_details, callback) {
+  callback({ cancel: true });
+}
+
+function retirePreviewPartition(session) {
+  if (retiredPartitions.has(session)) return;
+  retiredPartitions.add(session);
+  // Service workers and outstanding requests may outlive the WebContents.
+  session.webRequest.onBeforeRequest(cancelRequest);
+  session.webRequest.onCompleted(null);
+  session.webRequest.onErrorOccurred(null);
+  void Promise.allSettled([session.closeAllConnections(), session.clearStorageData()]);
+}
 
 function timeLimit(operation, milliseconds, label) {
   let timer;
@@ -58,6 +73,7 @@ class BrowserRun {
       },
     });
     this.webContents = this.view.webContents;
+    this.partition = this.webContents.session;
     this.debugger = this.webContents.debugger;
     this.view.setVisible(false);
     this.view.setBounds({ x: 0, y: 0, width: 480, height: 320 });
@@ -74,6 +90,7 @@ class BrowserRun {
   }
 
   diagnostic(kind, severity, url, message, status) {
+    if (this.closed) return;
     this.diagnostics.push({
       id: ++this.nextDiagnosticId, kind, severity,
       url: diagnosticUrl(url), message: safeDiagnosticText(message),
@@ -112,12 +129,7 @@ class BrowserRun {
         this.diagnostic("blocked", "warning", details.url, "Navigation outside the approved origin");
       }
     };
-    content.once("destroyed", () => {
-      session.webRequest.onBeforeRequest(null);
-      session.webRequest.onCompleted(null);
-      session.webRequest.onErrorOccurred(null);
-      void session.clearStorageData().catch(() => undefined);
-    });
+    content.once("destroyed", () => retirePreviewPartition(session));
     content.on("will-frame-navigate", navigationGuard);
     content.on("will-redirect", navigationGuard);
     content.on("will-attach-webview", (event) => event.preventDefault());
@@ -402,8 +414,14 @@ class BrowserRun {
     this.closed = true;
     clearTimeout(this.timer);
     this.replay?.controller.abort();
+    retirePreviewPartition(this.partition);
     if (!this.owner.isDestroyed()) this.owner.contentView.removeChildView(this.view);
-    if (!this.webContents.isDestroyed()) this.webContents.close({ waitForBeforeUnload: false });
+    this.owner = null;
+    this.notify = null;
+    if (!this.webContents.isDestroyed()) {
+      this.webContents.removeAllListeners("console-message");
+      this.webContents.close({ waitForBeforeUnload: false });
+    }
   }
 }
 

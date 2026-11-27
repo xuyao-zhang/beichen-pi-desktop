@@ -209,17 +209,17 @@ class BrowserPreviewService {
     return true;
   }
 
-  close(record) {
+  close(record, notify = true) {
     const entry = this.previews.get(record);
     if (!entry) return false;
     this.previews.delete(record);
     entry.run.close();
-    if (!record.window.isDestroyed()) this.notify(record);
+    if (notify && !record.window.isDestroyed()) this.notify(record);
     return true;
   }
 
   dispose() {
-    for (const record of this.previews.keys()) this.close(record);
+    for (const record of this.previews.keys()) this.close(record, false);
   }
 }
 

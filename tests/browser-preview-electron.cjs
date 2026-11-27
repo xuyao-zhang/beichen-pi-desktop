@@ -50,6 +50,8 @@ async function until(read, matches, label) {
 async function main() {
   let canaryHits = 0;
   let sameOriginHits = 0;
+  let workerStarted = false;
+  let requestsAfterClose = 0;
   let changed = false;
   const canary = await serve((_request, response) => {
     canaryHits += 1;
@@ -68,6 +70,26 @@ async function main() {
     }
     if (url.pathname === "/redirect") {
       response.writeHead(302, { Location: canary + "/redirected" }).end();
+      return;
+    }
+    if (url.pathname === "/preview-worker.js") {
+      response.setHeader("Content-Type", "application/javascript");
+      response.end("self.addEventListener('install', () => self.skipWaiting());" +
+        "self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));" +
+        "self.addEventListener('message', (event) => event.waitUntil(fetch('/worker-armed')" +
+        ".then(() => new Promise(resolve => setTimeout(resolve, 800)))" +
+        ".then(() => Promise.allSettled([fetch('/retired-worker'),fetch(" +
+        JSON.stringify(canary + "/retired-worker") + ", {mode:'no-cors'})]))));");
+      return;
+    }
+    if (url.pathname === "/worker-armed") {
+      workerStarted = true;
+      response.end("armed");
+      return;
+    }
+    if (url.pathname.startsWith("/retired-")) {
+      requestsAfterClose += 1;
+      response.end("unexpected");
       return;
     }
     response.setHeader("Content-Type", "text/html");
@@ -169,6 +191,20 @@ async function main() {
   assert((await service.artifacts(record)).some((item) => item.id === failed.id));
   report.recording = { id: recording.id, steps: receipt.steps.length };
   report.replay = { passed: passed.id, failed: failed.id, screenshot: capture.id, isolated: true };
+  await service.navigate(record, { url: origin + "/retire" });
+  const retiring = service.current(record).webContents;
+  const detachedPartition = retiring.session;
+  await retiring.executeJavaScript("navigator.serviceWorker.register('/preview-worker.js').then(() => navigator.serviceWorker.ready)" +
+    ".then((worker) => worker.active.postMessage('start'))");
+  await until(() => workerStarted, Boolean, "Fixture worker received the background action");
+  assert(service.close(record));
+  await until(() => retiring.isDestroyed(), Boolean, "Preview WebContents destroyed");
+  await assert.rejects(detachedPartition.fetch(origin + "/retired-session"), /ERR_BLOCKED_BY_CLIENT/);
+  await assert.rejects(detachedPartition.fetch(canary + "/retired-session"), /ERR_BLOCKED_BY_CLIENT/);
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  assert.equal(requestsAfterClose, 0);
+  assert.equal(canaryHits, 0);
+  report.teardown = { workerStarted, requestsAfterClose, canaryHits, detachedPartitionDenied: true };
   report.ok = true;
 }
 
