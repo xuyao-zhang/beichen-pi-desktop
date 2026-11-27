@@ -150,7 +150,7 @@ class AutomationStore {
     });
   }
 
-  setEnabled(id, projectRoot, revision, enabled, now = Date.now()) {
+  setEnabled(id, projectRoot, revision, enabled, now = Date.now(), snapshots = []) {
     checkTimestamp(now);
     automationRevision(revision);
     if (typeof enabled !== "boolean") throw new Error("invalid_activation");
@@ -164,6 +164,9 @@ class AutomationStore {
         .run(Number(enabled), anchor, next, now, id);
       this.resetObservations(id);
       if (!enabled) this.cancelQueued(id, now, "job_paused");
+      for (const { kind, target, fingerprint } of snapshots) {
+        this.db.prepare("INSERT INTO automation_observations VALUES(?,?,?,?,0)").run(id, kind, target, fingerprint);
+      }
       return this.job(id);
     });
   }
@@ -293,6 +296,109 @@ class AutomationStore {
       return result;
     });
   }
+  requireReceipt(id, projectRoot) {
+    const receipt = this.receipt(id);
+    if (!receipt || !pathsEqual(receipt.projectRoot, projectRoot)) throw new Error("automation_receipt_not_found");
+    return receipt;
+  }
+
+  leaseNext(owner, now, ttl) {
+    return this.transaction(() => {
+      const row = this.db.prepare("SELECT r.* FROM automation_receipts r WHERE (r.lease_until IS NULL OR r.lease_until<=?) AND (" +
+        "r.state IN ('dispatching','running','cancelling') OR (r.state='queued' AND EXISTS (" +
+        "SELECT 1 FROM automation_jobs j WHERE j.id=r.job_id AND j.enabled=1) AND NOT EXISTS (" +
+        "SELECT 1 FROM automation_receipts active WHERE active.job_id=r.job_id AND active.state IN ('dispatching','running','cancelling'))))" +
+        " ORDER BY CASE WHEN r.state='cancelling' THEN 0 WHEN r.state='queued' THEN 2 ELSE 1 END,r.received_at,r.rowid LIMIT 1").get(now);
+      if (!row) return undefined;
+      const state = row.state === "queued" ? "dispatching" : row.state;
+      this.db.prepare("UPDATE automation_receipts SET state=?,lease=?,lease_until=?,updated_at=? WHERE id=?")
+        .run(state, owner, now + ttl, row.state === state ? row.updated_at : now, row.id);
+      return { receipt: receiptRow({ ...row, state }), definition: JSON.parse(row.definition) };
+    });
+  }
+
+  renew(id, owner, now, ttl) {
+    return Boolean(this.db.prepare("UPDATE automation_receipts SET lease_until=? WHERE id=? AND lease=? AND lease_until>?")
+      .run(now + ttl, id, owner, now).changes);
+  }
+
+  release(id, owner) {
+    this.db.prepare("UPDATE automation_receipts SET lease=NULL,lease_until=NULL WHERE id=? AND lease=?").run(id, owner);
+  }
+
+  canPublish(id, owner, now) {
+    return Boolean(this.db.prepare("SELECT 1 FROM automation_receipts WHERE id=? AND lease=? AND lease_until>? AND state='dispatching'")
+      .get(id, owner, now));
+  }
+
+  bind(id, owner, binding, now) {
+    return Boolean(this.db.prepare("UPDATE automation_receipts SET binding=?,updated_at=? WHERE id=? AND lease=? AND lease_until>?" +
+      " AND state IN ('dispatching','running','cancelling')").run(JSON.stringify(binding), now, id, owner, now).changes);
+  }
+
+  markRunning(id, owner, startedAt, now) {
+    this.db.prepare("UPDATE automation_receipts SET state='running',started_at=COALESCE(started_at,?),updated_at=?" +
+      " WHERE id=? AND lease=? AND lease_until>? AND state='dispatching'").run(startedAt, now, id, owner, now);
+  }
+
+  requestCancel(id, projectRoot, now = Date.now()) {
+    checkTimestamp(now);
+    return this.transaction(() => {
+      const receipt = this.requireReceipt(id, projectRoot);
+      if (receipt.state === "queued") {
+        this.db.prepare("UPDATE automation_receipts SET state='cancelled',updated_at=?,finished_at=?,issue='user_cancelled' WHERE id=?")
+          .run(now, now, id);
+      } else if (receipt.state === "dispatching" || receipt.state === "running") {
+        this.db.prepare("UPDATE automation_receipts SET state='cancelling',updated_at=? WHERE id=?").run(now, id);
+      }
+      return this.receipt(id);
+    });
+  }
+
+  finish(id, owner, { state, issue, report, diff, startedAt, finishedAt }, now) {
+    if (!TERMINAL.has(state)) throw new Error("invalid_automation_outcome");
+    return this.transaction(() => {
+      const changed = this.db.prepare("UPDATE automation_receipts SET state=?,issue=?,updated_at=?,started_at=COALESCE(started_at,?)," +
+        " finished_at=?,lease=NULL,lease_until=NULL WHERE id=? AND lease=? AND lease_until>? AND state IN ('dispatching','running','cancelling')")
+        .run(state, issue ?? null, now, startedAt ?? null, finishedAt ?? now, id, owner, now);
+      if (!changed.changes) return false;
+      if (report) this.db.prepare("INSERT INTO automation_triage VALUES (?,'pending',1,?,?,?)")
+        .run(id, now, JSON.stringify(report), diff ? JSON.stringify(diff) : null);
+      return true;
+    });
+  }
+
+  triage(receiptId) {
+    const row = this.db.prepare("SELECT * FROM automation_triage WHERE receipt_id=?").get(automationId(receiptId));
+    if (!row) return undefined;
+    return {
+      receipt: this.receipt(receiptId), state: row.state, revision: row.revision, updatedAt: row.updated_at,
+      report: JSON.parse(row.report), diff: row.diff ? JSON.parse(row.diff) : undefined,
+    };
+  }
+
+  inbox(projectRoot, limit = 50) {
+    rootPath(projectRoot);
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST) throw new Error("invalid_automation_limit");
+    const collation = process.platform === "win32" ? " COLLATE NOCASE" : "";
+    return this.db.prepare("SELECT a.receipt_id FROM automation_triage a JOIN automation_receipts r ON a.receipt_id=r.id" +
+      " WHERE r.project_root=?" + collation + " ORDER BY a.updated_at DESC, a.receipt_id LIMIT ?")
+      .all(projectRoot, limit).map(({ receipt_id }) => this.triage(receipt_id));
+  }
+
+  review(receiptId, projectRoot, revision, decision, now = Date.now()) {
+    checkTimestamp(now);
+    automationRevision(revision);
+    if (!["approved", "dismissed"].includes(decision)) throw new Error("invalid_automation_disposition");
+    return this.transaction(() => {
+      this.requireReceipt(receiptId, projectRoot);
+      const changed = this.db.prepare("UPDATE automation_triage SET state=?,revision=revision+1,updated_at=?" +
+        " WHERE receipt_id=? AND revision=? AND state='pending'").run(decision, now, receiptId, revision);
+      if (!changed.changes) throw new Error("stale_automation_review");
+      return this.triage(receiptId);
+    });
+  }
+
 }
 
 module.exports = { AutomationStore, receiptRow, TERMINAL };

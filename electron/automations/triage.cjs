@@ -1,0 +1,69 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const path = require("node:path");
+const { git, OID } = require("./git.cjs");
+const { relativeFile } = require("./schema.cjs");
+const { readProjectFile } = require("./observations.cjs");
+
+const MAX_PATCH_BYTES = 1024 * 1024;
+const MAX_PREVIEW_BYTES = 64 * 1024;
+const MAX_UNTRACKED = 80;
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+function decode(buffer) {
+  try { return UTF8.decode(buffer); } catch { return null; }
+}
+
+async function captureWorkspaceDiff({ cwd, baseCommit }, signal) {
+  if (!OID.test(baseCommit)) throw new Error("invalid_automation_base");
+  const flags = ["--no-ext-diff", "--no-textconv", "--no-color", "--binary", "--full-index", "--relative"];
+  const [patch, names, status] = await Promise.all([
+    git(cwd, ["diff", ...flags, baseCommit, "--", "."], { signal, maxBuffer: MAX_PATCH_BYTES }),
+    git(cwd, ["ls-files", "-z", "--others", "--exclude-standard", "--", "."], { signal }),
+    git(cwd, ["diff", ...flags, "--name-status", "-z", "--no-renames", baseCommit, "--", "."], { signal }),
+  ]);
+  const hasBinary = /^(?:GIT binary patch|Binary files )/m.test(patch.stdout.toString("utf8"));
+  const hashes = crypto.createHash("sha256").update(baseCommit).update("\0").update(patch.stdout).update("\0").update(names.stdout);
+  const preview = [patch.stdout];
+  const untracked = names.stdout.toString("utf8").split("\0").filter(Boolean);
+  let bytes = patch.stdout.length;
+  let bounded = untracked.length > MAX_UNTRACKED;
+  let binary = hasBinary;
+
+  for (const filename of untracked.slice(0, MAX_UNTRACKED)) {
+    signal?.throwIfAborted();
+    try {
+      const relative = relativeFile(filename);
+      if (path.posix.normalize(relative) !== relative || relative !== filename) throw new Error("unreviewable_path");
+      const file = await readProjectFile(cwd, relative, signal, MAX_PREVIEW_BYTES);
+      if (!file.bytes) throw new Error("unreviewable_path");
+      hashes.update("\0").update(relative).update("\0").update(file.digest);
+      bytes += file.bytes.length;
+      const contents = decode(file.bytes);
+      const heading = "\n--- /dev/null\n+++ " + JSON.stringify(relative) + "\n";
+      if (contents === null || file.bytes.includes(0)) {
+        binary = true;
+        if (preview.reduce((total, chunk) => total + chunk.length, 0) < MAX_PREVIEW_BYTES) {
+          preview.push(Buffer.from(heading + "Binary file · " + file.bytes.length + " bytes\n"));
+        }
+      } else if (preview.reduce((total, chunk) => total + chunk.length, 0) < MAX_PREVIEW_BYTES) {
+        const lines = contents.split("\n");
+        if (lines.at(-1) === "") lines.pop();
+        preview.push(Buffer.from(heading + lines.map((line) => "+" + line + "\n").join("")));
+      }
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      bounded = true;
+    }
+  }
+  const previewBytes = Buffer.concat(preview);
+  const text = previewBytes.subarray(0, MAX_PREVIEW_BYTES).toString("utf8");
+  const changes = Math.floor(status.stdout.toString("utf8").split("\0").filter(Boolean).length / 2) + untracked.length;
+  return {
+    revision: hashes.digest("hex"), baseCommit, changes, bytes, preview: text, binary,
+    truncated: bounded || previewBytes.length > MAX_PREVIEW_BYTES,
+  };
+}
+
+module.exports = { captureWorkspaceDiff };
