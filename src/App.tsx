@@ -81,7 +81,6 @@ import { WorkbenchBrowser } from "./WorkbenchBrowser";
 import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
 import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
-import { AutomationPanel } from "./AutomationPanel";
 import { automationCopy } from "./automationPanelCopy";
 import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
@@ -132,6 +131,8 @@ const markdownModule = import("./MarkdownRenderer").then((module) => {
 const DeferredMarkdownRenderer = lazy(() => markdownModule);
 const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
   ({ default: WorkbenchTerminalPanel })));
+const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ AutomationPanel }) =>
+  ({ default: AutomationPanel })));
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
@@ -3740,9 +3741,11 @@ export default function App() {
         ) : null}
         {automationVisible && automationApi && (!maxPane || maxPane === "conversation") ? (
           <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
-            <AutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
-              allowedThinkingLevels={thinkingOptions}
-              currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} />
+            <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取自动化…" : "Loading automations…"}</p>}>
+              <DeferredAutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
+                allowedThinkingLevels={thinkingOptions}
+                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} />
+            </Suspense>
           </main>
         ) : null}
 
