@@ -1,5 +1,5 @@
 export type CodeReviewMode = "all" | "staged" | "unstaged";
-export type CodeReviewState = "draft" | "starting" | "active" | "completed" | "failed" | "cancelled";
+export type CodeReviewState = "draft" | "starting" | "active" | "cancelling" | "completed" | "failed" | "cancelled";
 export type CodeReviewSeverity = "critical" | "high" | "medium" | "low";
 export interface CodeReviewSelection { mode?: CodeReviewMode; paths?: string[] }
 export interface CodeReviewCommand { mode: CodeReviewMode; instruction: string }
@@ -23,3 +23,6 @@ export interface CodeReviewFinding extends CodeReviewFindingInput {
 }
 export interface CodeReviewDetails { review: CodeReview; findings: CodeReviewFinding[] }
 export interface CodeReviewWorkerGrant { reviewId: string; taskId: string; cwd: string; sessionId: string; token: string }
+export interface CodeReviewStart {
+  id: string; fingerprint: string; instruction?: string; model?: { provider: string; modelId: string; thinkingLevel: string };
+}

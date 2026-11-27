@@ -4,7 +4,8 @@ const path = require("node:path");
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { realDirectory } = require("../workspace/workspace-paths.cjs");
 const { readWorkspaceDiff } = require("../workspace/review-service.cjs");
-const { captureReview, findLine, issue, reviewScope } = require("./capture.cjs");
+const { captureReview, reviewScope } = require("./capture.cjs");
+const { findLine, issue } = require("./protocol.cjs");
 
 function commandIntent(value) {
   if (typeof value !== "string") return undefined;
@@ -19,12 +20,24 @@ function sameComment(comment, finding, body) {
     comment.line === finding.line && comment.lineText === finding.quote && comment.body === body;
 }
 
+function observedReview(review, mission) {
+  if (!mission || mission.id !== review.missionId) return undefined;
+  const [entry] = mission.tasks ?? [];
+  if (mission.state === "cancelled" && (!entry?.task || !entry.task.resourcesHeld && entry.task.state === "cancelled")) return "cancelled";
+  if (!entry?.task) return undefined;
+  if (entry.task.resourcesHeld || entry.task.state === "cancelling") return mission.state === "cancelled" ? "cancelling" : "active";
+  if (entry.task.state === "completed" || entry.task.state === "cancelled") return entry.task.state;
+  if (["failed", "blocked", "interrupted"].includes(entry.task.state)) return "failed";
+  return "active";
+}
+
 class CodeReviewService {
-  constructor({ store, comments, stateDirectory }) {
+  constructor({ store, comments, stateDirectory, missions }) {
     if (!path.isAbsolute(stateDirectory)) throw issue("storage_unavailable");
     this.store = store;
     this.comments = comments;
     this.stateDirectory = stateDirectory;
+    this.missions = missions;
   }
 
   async scope(input) {
@@ -42,9 +55,27 @@ class CodeReviewService {
     return this.store.create(scope, snapshot);
   }
 
-  async list(input) { return this.store.list(await this.scope(input)); }
+  async observed(scope, record, review, mission) {
+    if (!this.missions || !record || !review.missionId || !["starting", "active", "cancelling"].includes(review.state)) return review;
+    const current = mission ?? await this.missions.find(record, review.missionId);
+    scope.assertCurrent?.();
+    const state = observedReview(review, current);
+    return state && state !== review.state ? this.store.settle(review.id, review.missionId, state,
+      state === "failed" ? "code_review_worker_failed" : undefined) : review;
+  }
 
-  async details(input, id) { return this.store.details(await this.scope(input), id); }
+  async list(input, record) {
+    const scope = await this.scope(input);
+    const reviews = this.store.list(scope);
+    return Promise.all(reviews.map((review) => this.observed(scope, record, review)));
+  }
+
+  async details(input, id, record) {
+    const scope = await this.scope(input);
+    const prior = this.store.details(scope, id);
+    const review = await this.observed(scope, record, prior.review);
+    return { ...prior, review };
+  }
 
   async prepareStart(input, { id, fingerprint }, options) {
     const scope = await this.scope(input);
@@ -56,6 +87,36 @@ class CodeReviewService {
     if (current.fingerprint !== prior.fingerprint) throw issue("source_changed");
     options?.signal?.throwIfAborted();
     return this.store.begin(scope, id, fingerprint);
+  }
+
+  async start(input, request, { record, signal } = {}) {
+    if (!this.missions || !record) throw issue("native_unavailable");
+    const options = this.missions.options(request);
+    const prepared = await this.prepareStart(input, request, { signal });
+    try {
+      input.assertCurrent?.();
+      signal?.throwIfAborted();
+      const mission = await this.missions.start(record, prepared, options);
+      const state = observedReview(prepared, mission);
+      if (!state) throw issue("receipt_unavailable");
+      return this.store.settle(prepared.id, prepared.missionId, state, state === "failed" ? "code_review_worker_failed" : undefined);
+    } catch (error) {
+      let actual;
+      try { actual = await this.missions.find(record, prepared.missionId); }
+      catch { throw issue("receipt_unavailable"); }
+      const state = observedReview(prepared, actual);
+      if (state) return this.store.settle(prepared.id, prepared.missionId, state, state === "failed" ? "code_review_worker_failed" : undefined);
+      return this.store.settle(prepared.id, prepared.missionId, "failed", /^code_review_[a-z_]+$/.test(error?.message ?? "") ? error.message : "code_review_dispatch_failed");
+    }
+  }
+
+  async cancel(input, id, record) {
+    const scope = await this.scope(input);
+    const review = this.store.details(scope, id).review;
+    if (!this.missions || !record || !review.missionId || !["starting", "active"].includes(review.state)) throw issue("cancel_unavailable");
+    scope.assertCurrent?.();
+    const mission = await this.missions.cancel(record, review.missionId);
+    return this.store.settle(review.id, review.missionId, observedReview(review, mission) ?? (mission ? "cancelling" : "cancelled"));
   }
 
   async attachComment(input, { id, findingId, fingerprint }) {

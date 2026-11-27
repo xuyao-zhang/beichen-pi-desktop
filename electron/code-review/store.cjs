@@ -4,9 +4,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { pathsEqual } = require("../runtime-utils.cjs");
 const { pathKey } = require("../workspace/workspace-paths.cjs");
-const { digest, finding, issue, HASH, KEY } = require("./capture.cjs");
+const { digest, finding, issue, HASH, KEY } = require("./protocol.cjs");
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -40,6 +39,7 @@ class CodeReviewStore {
       if (state && (!state.isFile() || state.isSymbolicLink() || state.nlink !== 1)) throw issue("storage_unavailable");
     }
     this.db = new DatabaseSync(databasePath);
+    this.databasePath = databasePath;
     try {
       this.db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
       if (this.db.prepare("PRAGMA user_version").get().user_version > 1) throw issue("storage_version");
@@ -74,7 +74,7 @@ class CodeReviewStore {
 
   scoped(scope, id) {
     const row = this.row(id);
-    if (!row || !pathsEqual(row.cwd, scope.cwd) || row.session_id !== scope.sessionId) throw issue("not_found");
+    if (!row || pathKey(row.cwd) !== pathKey(scope.cwd) || row.session_id !== scope.sessionId) throw issue("not_found");
     return row;
   }
 
@@ -99,6 +99,12 @@ class CodeReviewStore {
       " WHERE scope_key=? AND session_id=? ORDER BY created_at DESC,id LIMIT 100").all(pathKey(scope.cwd), scope.sessionId).map(publicReview);
   }
 
+  mission(id) {
+    if (typeof id !== "string" || !UUID.test(id)) return undefined;
+    const row = this.db.prepare("SELECT id,cwd,session_id,fingerprint,created_at,state,mission_id,issue,summary FROM code_reviews WHERE mission_id=?").get(id);
+    return row ? publicReview(row) : undefined;
+  }
+
   details(scope, id) {
     const row = this.scoped(scope, id);
     const findings = this.db.prepare("SELECT * FROM code_review_findings WHERE review_id=? ORDER BY created_at,id").all(id).map(publicFinding);
@@ -115,11 +121,11 @@ class CodeReviewStore {
   }
 
   settle(id, missionId, state, error) {
-    if (!["active", "completed", "failed", "cancelled"].includes(state)) throw issue("state_invalid");
+    if (!["active", "cancelling", "completed", "failed", "cancelled"].includes(state)) throw issue("state_invalid");
     return this.transaction(() => {
       const row = this.row(id);
       if (!row || row.mission_id !== missionId) throw issue("not_found");
-      if (["starting", "active"].includes(row.state)) {
+      if (["starting", "active", "cancelling"].includes(row.state) && !(row.state === "cancelling" && state === "active")) {
         this.db.prepare("UPDATE code_reviews SET state=?,issue=? WHERE id=?").run(state, error ?? null, id);
         if (state !== "active") this.db.prepare("UPDATE code_review_worker SET revoked=1 WHERE review_id=?").run(id);
       }
@@ -146,7 +152,7 @@ class CodeReviewStore {
     const row = this.row(reviewId);
     const worker = this.db.prepare("SELECT * FROM code_review_worker WHERE review_id=?").get(reviewId);
     if (!row || !["starting", "active"].includes(row.state) || !worker || worker.revoked || worker.task_id !== taskId ||
-        !pathsEqual(worker.cwd, cwd) || (worker.session_id !== sessionId && (!activate || worker.session_id !== null)) ||
+        pathKey(worker.cwd) !== pathKey(path.resolve(cwd)) || (worker.session_id !== sessionId && (!activate || worker.session_id !== null)) ||
         !crypto.timingSafeEqual(Buffer.from(worker.token_hash), sha(token))) throw issue("worker_scope_unavailable");
     if (activate && worker.session_id === null) this.db.prepare("UPDATE code_review_worker SET session_id=? WHERE review_id=?").run(sessionId, reviewId);
     return row;
