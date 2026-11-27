@@ -43,7 +43,9 @@ class WorkflowStore {
         "CREATE TABLE IF NOT EXISTS workflow_verification(id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
         " attempt_id TEXT NOT NULL REFERENCES workflow_attempts(id),task_id TEXT NOT NULL,artifact_id TEXT NOT NULL," +
         " artifact_revision INTEGER NOT NULL,content_hash TEXT NOT NULL,summary TEXT NOT NULL,at INTEGER NOT NULL," +
-        " UNIQUE(attempt_id,task_id,artifact_id,artifact_revision));",
+        " UNIQUE(attempt_id,task_id,artifact_id,artifact_revision));" +
+        "CREATE TABLE IF NOT EXISTS workflow_failures(attempt_id TEXT NOT NULL REFERENCES workflow_attempts(id),task_key TEXT NOT NULL," +
+        " task_id TEXT NOT NULL,signature TEXT NOT NULL,evidence TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(attempt_id,task_key));",
       );
       this.transaction(() => {
         if (this.db.prepare("PRAGMA user_version").get().user_version === 2) return;
@@ -128,6 +130,7 @@ class WorkflowStore {
       const body = this.verifyRevision(row, input.revision, input.contentHash);
       if (row.state === "starting" && row.attempt_id && action === "start") return body;
       const next = action === "start" ? "approved" : "failed";
+      if (row.state === "paused_for_decision") throw issue("guardrail_confirmation_required");
       if (row.state !== next) throw issue("start_requires_review");
       const idAttempt = crypto.randomUUID();
       const ordinal = this.db.prepare("SELECT COALESCE(MAX(ordinal),0) AS number FROM workflow_attempts WHERE workflow_id=?").get(id).number + 1;
@@ -149,15 +152,57 @@ class WorkflowStore {
     });
   }
 
-  settle(id, attemptId, state, diagnostic, now = Date.now()) {
+  settle(id, attemptId, state, diagnostic, now = Date.now(), failures = []) {
     return this.transaction(() => {
       const row = this.row(id);
       if (!row || row.attempt_id !== attemptId || !["starting", "active", "awaiting_input", "cancelling"].includes(row.state)) return workflowRow(row);
       if (row.state === "cancelling" && !["cancelling", "cancelled", "succeeded", "failed"].includes(state)) return workflowRow(row);
       if (row.state === state && (row.issue ?? undefined) === diagnostic) return workflowRow(row);
+      const repeated = state === "failed" ? this.recordFailures(id, attemptId, failures, now) : [];
+      const paused = repeated.length > 0 && row.state !== "cancelling";
       this.db.prepare("UPDATE workflow_attempts SET state=?,issue=?,updated_at=? WHERE id=?").run(state, diagnostic ?? null, now, attemptId);
+      if (paused) {
+        state = "paused_for_decision";
+        diagnostic = "workflow_repeated_failure";
+      }
       this.db.prepare("UPDATE workflow_intents SET state=?,issue=?,updated_at=?,revision=revision+1 WHERE id=?").run(state, diagnostic ?? null, now, id);
-      this.event(id, attemptId, state, now, diagnostic ? { issue: diagnostic } : undefined);
+      this.event(id, attemptId, state, now, diagnostic ? { issue: diagnostic, ...(paused ? { repeated } : {}) } : undefined);
+      return workflowRow(this.row(id));
+    });
+  }
+
+  recordFailures(id, attemptId, failures, now) {
+    const current = this.db.prepare("SELECT ordinal FROM workflow_attempts WHERE id=? AND workflow_id=?").get(attemptId, id);
+    const previous = current.ordinal > 1
+      ? this.db.prepare("SELECT id FROM workflow_attempts WHERE workflow_id=? AND ordinal=?").get(id, current.ordinal - 1)
+      : undefined;
+    const seen = new Map(previous
+      ? this.db.prepare("SELECT task_key,signature FROM workflow_failures WHERE attempt_id=?").all(previous.id)
+          .map((row) => [row.task_key, row.signature])
+      : []);
+    const add = this.db.prepare("INSERT INTO workflow_failures VALUES(?,?,?,?,?,?) ON CONFLICT(attempt_id,task_key) DO NOTHING");
+    for (const failure of failures) add.run(attemptId, failure.taskKey, failure.taskId, failure.signature, JSON.stringify(failure.evidence), now);
+    return failures.filter((failure) => seen.get(failure.taskKey) === failure.signature)
+      .map(({ taskKey, signature }) => ({ taskKey, signature, priorAttemptId: previous.id }));
+  }
+
+  failures(id) {
+    return this.db.prepare("SELECT f.* FROM workflow_failures f JOIN workflow_attempts a ON a.id=f.attempt_id WHERE a.workflow_id=? ORDER BY a.ordinal,f.task_key")
+      .all(id).map((row) => ({ attemptId: row.attempt_id, taskKey: row.task_key, taskId: row.task_id,
+        signature: row.signature, evidence: JSON.parse(row.evidence), at: row.at }));
+  }
+
+  resolveGuardrail(id, cwd, input, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      this.verifyRevision(row, input?.revision, input?.contentHash);
+      if (row.state !== "paused_for_decision" || !["retry", "stop"].includes(input.decision)) throw issue("guardrail_decision_invalid");
+      if (input.note !== undefined && (typeof input.note !== "string" || input.note.length > 1000 || input.note.includes("\0"))) {
+        throw issue("guardrail_decision_invalid");
+      }
+      const state = input.decision === "retry" ? "failed" : "cancelled";
+      this.db.prepare("UPDATE workflow_intents SET state=?,revision=revision+1,issue=NULL,updated_at=? WHERE id=?").run(state, now, id);
+      this.event(id, row.attempt_id, "guardrail_decision", now, { decision: input.decision, ...(input.note?.trim() ? { note: input.note.trim() } : {}) });
       return workflowRow(this.row(id));
     });
   }
@@ -165,7 +210,7 @@ class WorkflowStore {
   cancel(id, cwd, now = Date.now()) {
     return this.transaction(() => {
       const row = this.scoped(id, cwd);
-      if (["failed", "succeeded", "cancelled", "cancelling"].includes(row.state)) return workflowRow(row);
+      if (["failed", "succeeded", "cancelled", "cancelling", "paused_for_decision"].includes(row.state)) return workflowRow(row);
       const state = row.attempt_id ? "cancelling" : "cancelled";
       this.db.prepare("UPDATE workflow_intents SET state=?,updated_at=?,revision=revision+1 WHERE id=?").run(state, now, id);
       if (row.attempt_id) this.db.prepare("UPDATE workflow_attempts SET state=?,updated_at=? WHERE id=?").run(state, now, row.attempt_id);

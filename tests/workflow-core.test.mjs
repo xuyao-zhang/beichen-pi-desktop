@@ -12,6 +12,7 @@ import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
 import { createMissionService } from "../electron/orchestration/mission-ipc.cjs";
 import { MissionScheduler } from "../electron/orchestration/mission-scheduler.cjs";
+import { createProcessTaskAdapter } from "../electron/orchestration/process-adapter.cjs";
 import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
 import { compileWorkflow, commandIntent } from "../electron/workflows/compiler.cjs";
 import { WorkflowService } from "../electron/workflows/runtime.cjs";
@@ -297,4 +298,55 @@ test("an explicitly started read-only Planner binds published Plan and verificat
   await f.reopen();
   assert.deepEqual((await f.service.details(f.record, planner.id)).verification, [linked]);
   assert.equal((await f.service.approve(f.record, transferred.id, decision(transferred))).state, "approved");
+});
+
+
+test("matching real process failures stop retries until an explicit Guardrail decision", { timeout: 25_000 }, async (t) => {
+  const f = await fixture(t);
+  const script = path.join(f.root, "controlled-failure.cjs");
+  await fs.writeFile(script, 'process.stderr.write("bounded fixture output"); process.exitCode = 7;');
+  const adapter = createProcessTaskAdapter({ executables: [process.execPath] });
+  const scheduler = new MissionScheduler({
+    databasePath: f.databasePath, pollMs: 20, reserveBytes: 0, freeMemory: () => 8192 * 1024 * 1024, memoryBudgetBytes: 8192 * 1024 * 1024,
+    adapters: { pi: {
+      prepare(task, context) {
+        return adapter.prepare({ ...task, payload: { executable: process.execPath, args: [script] } }, context);
+      },
+    } },
+  });
+  f.closes.push(() => scheduler.close());
+  scheduler.start();
+  const draft = await f.service.create(f.record, { source: "authored", title: "Real failing task", models: selected, tasks: [
+    { key: "check", title: "Failing verification", role: "reviewer", text: "Verify the checkout." },
+    { key: "blocked", title: "Dependent verification", role: "reviewer", text: "Verify after the first check.", dependsOn: ["check"] },
+  ] });
+  const approved = await f.service.approve(f.record, draft.id, decision(draft));
+  const start = await f.service.start(f.record, draft.id, decision(approved));
+  await eventually(() => scheduler.list(start.activeAttemptId).every((task) => ["failed", "blocked"].includes(task.state)));
+  const first = await f.service.details(f.record, draft.id);
+  assert.equal(first.workflow.state, "failed");
+  assert.equal(first.failures.length, 1);
+  assert.equal(first.failures[0].evidence.exitCode, 7);
+  assert.equal(first.mission.tasks[1].task.state, "blocked");
+
+  const retried = await f.service.start(f.record, draft.id, decision(first.workflow), "retry");
+  await eventually(() => scheduler.list(retried.activeAttemptId).every((task) => ["failed", "blocked"].includes(task.state)));
+  const paused = await f.service.details(f.record, draft.id);
+  assert.equal(paused.workflow.state, "paused_for_decision");
+  assert.equal(paused.workflow.issue, "workflow_repeated_failure");
+  assert.equal(paused.attempts.length, 2);
+  assert.equal(paused.failures.length, 2);
+  assert.equal(paused.failures[0].signature, paused.failures[1].signature);
+  assert.equal(paused.events.at(-1).detail.repeated[0].priorAttemptId, start.activeAttemptId);
+  await assert.rejects(f.service.start(f.record, draft.id, decision(paused.workflow), "retry"), /workflow_guardrail_confirmation_required/);
+
+  await f.reopen();
+  assert.equal((await f.service.details(f.record, draft.id)).workflow.state, "paused_for_decision");
+  const decisionReceipt = await f.service.resolveGuardrail(f.record, draft.id, { ...decision(paused.workflow), decision: "retry", note: "Reviewed the exact failure." });
+  assert.equal(decisionReceipt.state, "failed");
+  assert.equal((await f.missions.list(f.record)).length, 2);
+  const after = await f.service.details(f.record, draft.id);
+  assert.equal(after.events.at(-1).kind, "guardrail_decision");
+  assert.equal(after.events.at(-1).detail.decision, "retry");
+  assert.equal(after.attempts.length, 2);
 });

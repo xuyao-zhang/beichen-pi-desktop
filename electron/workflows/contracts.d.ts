@@ -20,7 +20,7 @@ export type WorkflowDraftInput =
   | { source: "authored" | "swarm"; title: string; tasks: WorkflowStepInput[]; models?: Partial<Record<WorkflowRole, WorkflowModel>> };
 
 export type WorkflowState =
-  | "draft" | "approved" | "starting" | "active" | "awaiting_input" | "cancelling" | "cancelled" | "failed" | "succeeded";
+  | "draft" | "approved" | "starting" | "active" | "awaiting_input" | "cancelling" | "cancelled" | "failed" | "succeeded" | "paused_for_decision";
 export type WorkflowAuthority = ArtifactScope;
 export interface Workflow {
   id: string;
@@ -64,3 +64,13 @@ export interface WorkflowVerification {
   summary: { title: string; passed: number; failed: number; skipped: number; recordings: number };
   at: number;
 }
+
+export interface WorkflowFailure {
+  attemptId: string;
+  taskId: string;
+  taskKey: string;
+  signature: string;
+  evidence: { state: "failed" | "interrupted"; reason?: string; exitCode?: number; signal?: string };
+  at: number;
+}
+export type WorkflowGuardrailDecision = WorkflowDecision & { decision: "retry" | "stop"; note?: string };

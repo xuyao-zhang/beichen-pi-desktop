@@ -18,6 +18,7 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
     "workflow:approve": (record, data) => runtime().approve(record, data?.id, data),
     "workflow:start": (record, data) => runtime().start(record, data?.id, data),
     "workflow:retry": (record, data) => runtime().start(record, data?.id, data, "retry"),
+    "workflow:resolve-guardrail": (record, data) => runtime().resolveGuardrail(record, data?.id, data),
     "workflow:cancel": (record, data) => runtime().cancel(record, data?.id),
     "workflow:approvals": (record, data) => runtime().approvals(record, data?.id),
     "workflow:approval-reply": (record, data) => runtime().reply(record, data?.id, data),

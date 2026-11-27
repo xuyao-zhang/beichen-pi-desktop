@@ -3,6 +3,7 @@
 const { realDirectory, pathKey } = require("../workspace/workspace-paths.cjs");
 const { compileWorkflow, compilePlanner, artifactPointer, identifier, issue, hashValue } = require("./compiler.cjs");
 const { WorkflowStore, workflowRow } = require("./store.cjs");
+const { failureReceipts } = require("./failures.cjs");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 
@@ -153,7 +154,8 @@ class WorkflowService {
     if (!body.activeAttemptId || !["starting", "active", "awaiting_input", "cancelling"].includes(body.state)) return body;
     const resolved = plan ?? await this.missions.find(record, body.activeAttemptId);
     const { state, diagnostic } = nativeState(body, resolved);
-    const next = this.store.settle(body.id, body.activeAttemptId, state, diagnostic);
+    const failures = state === "failed" ? failureReceipts(body, resolved) : [];
+    const next = this.store.settle(body.id, body.activeAttemptId, state, diagnostic, Date.now(), failures);
     if (next.revision !== body.revision) this.changed(body.cwd);
     return next;
   }
@@ -174,7 +176,7 @@ class WorkflowService {
     const body = workflowRow(this.store.scoped(id, root));
     const mission = body.activeAttemptId ? await this.missions.find(record, body.activeAttemptId) : undefined;
     const observed = await this.observe(record, body, mission);
-    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id), mission };
+    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id), failures: this.store.failures(id), mission };
   }
 
   async start(record, id, input, action = "start") {
@@ -216,6 +218,13 @@ class WorkflowService {
       this.changed(body.cwd);
       return failed;
     }
+  }
+
+  async resolveGuardrail(record, id, input) {
+    const root = await authorizedRoot(record);
+    const body = this.store.resolveGuardrail(id, root, input);
+    this.changed(root);
+    return body;
   }
 
   async cancel(record, id) {
