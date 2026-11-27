@@ -1,0 +1,373 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const { constants } = require("node:fs");
+const { createHash, randomUUID } = require("node:crypto");
+const { DatabaseSync } = require("node:sqlite");
+const path = require("node:path");
+const { applyHunks, parsePatch } = require("./patch-format.cjs");
+const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
+
+const EMPTY = Buffer.alloc(0);
+const NOFOLLOW = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW || 0);
+const PENDING = "pending";
+
+function digest(data) {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function descriptor(image) {
+  return image ? { sha: image.sha, mode: image.mode } : null;
+}
+
+function matches(image, expected) {
+  return expected === null ? !image : image?.sha === expected.sha && image.mode === expected.mode;
+}
+
+function fileMode(mode) {
+  if (process.platform === "win32") return mode & 0o200 ? 0o666 : 0o444;
+  return mode & 0o777;
+}
+
+async function flushDirectory(directory) {
+  if (process.platform === "win32") return;
+  const handle = await fs.open(directory, "r");
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function writeDurable(file, data, mode = 0o600) {
+  const handle = await fs.open(file, "wx", mode | 0o200);
+  try {
+    await handle.writeFile(data);
+    await handle.chmod(mode);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+async function readImage(root, relative) {
+  const target = await inspectWorkspacePath(root, relative);
+  if (!target.info) return undefined;
+  const handle = await fs.open(target.absolute, constants.O_RDONLY | NOFOLLOW);
+  try {
+    const initial = await handle.stat();
+    if (!initial.isFile() || initial.dev !== target.info.dev || initial.ino !== target.info.ino) {
+      throw new Error(`Workspace file was replaced: ${relative}`);
+    }
+    const data = await handle.readFile();
+    const current = await handle.stat();
+    if (current.size !== data.length || current.mtimeMs !== initial.mtimeMs || current.ctimeMs !== initial.ctimeMs) {
+      throw new Error(`Workspace file changed while reading: ${relative}`);
+    }
+    return { data, sha: digest(data), mode: fileMode(initial.mode) };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function prevalidate(root, operations) {
+  const files = new Map();
+  const changes = [];
+
+  async function get(file) {
+    const relative = relativePath(file);
+    const key = pathKey(relative);
+    const prior = files.get(key);
+    if (prior) {
+      if (prior.relative !== relative) throw new Error(`Conflicting file aliases: ${prior.relative} and ${file}`);
+      return prior;
+    }
+    const target = await inspectWorkspacePath(root, relative);
+    const before = await readImage(root, relative);
+    const entry = { relative, before, after: before, missingDirectories: target.missingDirectories };
+    files.set(key, entry);
+    return entry;
+  }
+
+  for (const operation of operations) {
+    const file = await get(operation.file);
+    if (operation.action === "add") {
+      if (file.after) throw new Error(`Cannot add an existing file: ${file.relative}`);
+      const data = operation.data;
+      file.after = { data, sha: digest(data), mode: fileMode(0o666 & ~process.umask()) };
+    } else {
+      if (!file.after) throw new Error(`File does not exist: ${file.relative}`);
+      if (operation.action === "delete") {
+        file.after = undefined;
+      } else {
+        const data = applyHunks(file.after.data, operation.hunks, file.relative);
+        const next = { data, sha: digest(data), mode: file.after.mode };
+        if (operation.action === "move") {
+          const destination = await get(operation.destination);
+          if (destination.after) throw new Error(`Move destination already exists: ${destination.relative}`);
+          destination.after = next;
+          file.after = undefined;
+          changes.push({ action: "move", from: file.relative, path: destination.relative });
+          continue;
+        }
+        file.after = next;
+      }
+    }
+    changes.push({ action: operation.action, path: file.relative });
+  }
+
+  for (const { relative } of files.values()) {
+    const parts = relative.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      if (files.has(pathKey(parts.slice(0, i).join("/")))) {
+        throw new Error(`A patch file is also a parent of ${relative}`);
+      }
+    }
+  }
+  const effective = [...files.values()].filter(({ before, after }) => !matches(after, descriptor(before)));
+  const directories = new Map();
+  for (const file of effective) {
+    if (file.after) {
+      for (const directory of file.missingDirectories) directories.set(pathKey(directory), directory);
+    }
+  }
+  return { files: effective, directories: [...directories.values()].sort((a, b) => a.split("/").length - b.split("/").length), changes };
+}
+
+function transactionName(parent, name) {
+  const result = path.join(parent, name);
+  if (!isInside(parent, result) || path.dirname(result) !== parent) throw new Error("Invalid transaction file location");
+  return result;
+}
+
+async function stateDirectory(parent, name) {
+  const result = transactionName(parent, name);
+  try {
+    await fs.mkdir(result, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const info = await fs.lstat(result);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Invalid patch state directory");
+  return result;
+}
+
+async function withWorkspaceLock(cwd, stateDir, run) {
+  if (typeof cwd !== "string" || !cwd || typeof stateDir !== "string" || !stateDir) {
+    throw new Error("The workspace and app-owned state directory are required");
+  }
+  const root = await realDirectory(cwd);
+  const storage = path.resolve(stateDir);
+  if (pathKey(root) === pathKey(storage) || isInside(root, storage)) throw new Error("Patch state must be outside the workspace");
+  await fs.mkdir(storage, { recursive: true, mode: 0o700 });
+  const realStorage = await realDirectory(storage);
+  if (pathKey(root) === pathKey(realStorage) || isInside(root, realStorage)) throw new Error("Patch state must be outside the workspace");
+  const transactions = await stateDirectory(realStorage, "patch-transactions");
+  const workspaceState = await stateDirectory(transactions, digest(pathKey(root)));
+  const lockPath = transactionName(workspaceState, "workspace.sqlite");
+  const existing = await statIfPresent(lockPath);
+  if (existing && (existing.isSymbolicLink() || !existing.isFile())) throw new Error("Invalid patch lock file");
+
+  // An OS-backed SQLite write lease is released by the kernel if the process dies.
+  const lock = new DatabaseSync(lockPath);
+  let acquired = false;
+  try {
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+      acquired = true;
+    } catch (error) {
+      if (error.errcode !== 5) throw error;
+      throw new Error("Another process is applying or recovering this workspace patch", { cause: error });
+    }
+    return await run(root, workspaceState);
+  } finally {
+    try {
+      if (acquired) lock.exec("ROLLBACK");
+    } finally {
+      lock.close();
+    }
+  }
+}
+
+async function installJournal(root, state, plan) {
+  const stage = await fs.mkdtemp(path.join(state, "preparing-"));
+  const pending = transactionName(state, PENDING);
+  const manifest = {
+    version: 1,
+    root,
+    id: randomUUID(),
+    directories: plan.directories,
+    files: plan.files.map(({ relative, before, after }) => ({ relative, before: descriptor(before), after: descriptor(after) })),
+  };
+  try {
+    for (const [index, file] of plan.files.entries()) {
+      if (file.before) await writeDurable(transactionName(stage, `before-${index}`), file.before.data);
+    }
+    await writeDurable(transactionName(stage, "journal.json"), Buffer.from(JSON.stringify(manifest)));
+    await flushDirectory(stage);
+    await fs.rename(stage, pending);
+    await flushDirectory(state);
+  } catch (error) {
+    await fs.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+  return { pending, manifest };
+}
+
+function validDescriptor(value) {
+  return value === null || (value && /^[a-f0-9]{64}$/.test(value.sha) &&
+    Number.isInteger(value.mode) && value.mode >= 0 && value.mode <= 0o777);
+}
+
+async function readJournal(root, pending) {
+  const journal = transactionName(pending, "journal.json");
+  const info = await fs.lstat(journal);
+  if (info.isSymbolicLink() || !info.isFile()) throw new Error("Invalid patch journal");
+  const data = JSON.parse(await fs.readFile(journal, "utf8"));
+  if (data?.version !== 1 || data.root !== root || !/^[a-f0-9-]{36}$/.test(data.id) ||
+    !Array.isArray(data.files) || !Array.isArray(data.directories)) throw new Error("Invalid patch journal");
+  for (const file of data.files) {
+    if (!file || file.relative !== relativePath(file.relative) || !validDescriptor(file.before) || !validDescriptor(file.after)) {
+      throw new Error("Invalid patch journal entry");
+    }
+  }
+  for (const directory of data.directories) {
+    if (directory !== relativePath(directory)) throw new Error("Invalid patch journal directory");
+  }
+  return data;
+}
+
+function temporaryPath(relative, manifest, index) {
+  const parent = path.posix.dirname(relative);
+  return path.posix.join(parent, `.beichen-patch-${manifest.id}-${index}.tmp`);
+}
+
+async function mark(pending, name) {
+  await writeDurable(transactionName(pending, name), EMPTY);
+  await flushDirectory(pending);
+}
+
+async function removeTemporary(root, relative) {
+  const target = await inspectWorkspacePath(root, relative);
+  if (!target.info) return;
+  try {
+    await fs.unlink(target.absolute);
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    await fs.chmod(target.absolute, 0o600);
+    await fs.unlink(target.absolute);
+  }
+}
+
+async function replaceImage(root, relative, image, expected, temporary) {
+  const file = await inspectWorkspacePath(root, relative);
+  if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
+  if (!image) {
+    if (file.info) await fs.unlink(file.absolute);
+  } else {
+    const stage = await inspectWorkspacePath(root, temporary);
+    if (stage.info || stage.missingDirectories.length) throw new Error(`Cannot stage patch file: ${relative}`);
+    try {
+      await writeDurable(stage.absolute, image.data, image.mode);
+      if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
+      await fs.rename(stage.absolute, file.absolute);
+    } catch (error) {
+      if (error.code !== "EEXIST") await removeTemporary(root, temporary);
+      throw error;
+    }
+  }
+  await flushDirectory(path.dirname(file.absolute));
+}
+
+async function recover(root, state) {
+  // Under the lease, a preparation directory can only be left by an
+  // interrupted attempt that had not published any workspace mutations.
+  for (const info of await fs.readdir(state, { withFileTypes: true })) {
+    if (info.isDirectory() && !info.isSymbolicLink() && /^preparing-[a-zA-Z0-9]{6}$/.test(info.name)) {
+      await fs.rm(transactionName(state, info.name), { recursive: true, force: true });
+    }
+  }
+  const pending = transactionName(state, PENDING);
+  const existing = await statIfPresent(pending);
+  if (!existing) return false;
+  if (!existing.isDirectory() || existing.isSymbolicLink()) throw new Error("Invalid pending patch directory");
+  const manifest = await readJournal(root, pending);
+  if (!await statIfPresent(transactionName(pending, "committed"))) {
+    const failures = [];
+    for (let index = manifest.files.length - 1; index >= 0; index--) {
+      const file = manifest.files[index];
+      if (!await statIfPresent(transactionName(pending, `file-${index}`))) continue;
+      const temporary = temporaryPath(file.relative, manifest, index);
+      try {
+        await removeTemporary(root, temporary);
+        const current = await readImage(root, file.relative);
+        if (matches(current, file.before)) continue;
+        if (!matches(current, file.after)) throw new Error(`External changes preserved at ${file.relative}`);
+        let original;
+        if (file.before) {
+          const backup = transactionName(pending, `before-${index}`);
+          const info = await fs.lstat(backup);
+          if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Invalid backup for ${file.relative}`);
+          const data = await fs.readFile(backup);
+          if (digest(data) !== file.before.sha) throw new Error(`Invalid backup for ${file.relative}`);
+          original = { ...file.before, data };
+        }
+        await replaceImage(root, file.relative, original, file.after, temporary);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    for (let index = manifest.directories.length - 1; index >= 0; index--) {
+      if (!await statIfPresent(transactionName(pending, `directory-${index}`))) continue;
+      try {
+        const directory = await inspectWorkspacePath(root, manifest.directories[index], "directory");
+        if (directory.info) await fs.rmdir(directory.absolute);
+      } catch (error) {
+        if (error.code !== "ENOTEMPTY") failures.push(error);
+      }
+    }
+    if (failures.length) throw new AggregateError(failures, `Patch recovery incomplete: ${failures.map(({ message }) => message).join("; ")}`);
+  }
+  await fs.rm(pending, { recursive: true, force: true });
+  await flushDirectory(state);
+  return true;
+}
+
+async function recoverPatchTransactions({ cwd, stateDir }) {
+  return withWorkspaceLock(cwd, stateDir, async (root, state) => ({ recovered: await recover(root, state) }));
+}
+
+async function applyPatch({ cwd, patch, stateDir }) {
+  const operations = parsePatch(patch);
+  return withWorkspaceLock(cwd, stateDir, async (root, state) => {
+    await recover(root, state);
+    const plan = await prevalidate(root, operations);
+    if (!plan.files.length) return { changes: plan.changes };
+    const { pending, manifest } = await installJournal(root, state, plan);
+    try {
+      for (const [index, relative] of plan.directories.entries()) {
+        const directory = await inspectWorkspacePath(root, relative, "directory");
+        if (directory.info) continue;
+        await fs.mkdir(directory.absolute);
+        await mark(pending, `directory-${index}`);
+        await flushDirectory(path.dirname(directory.absolute));
+      }
+      for (const [index, file] of plan.files.entries()) {
+        await mark(pending, `file-${index}`);
+        await replaceImage(root, file.relative, file.after, descriptor(file.before), temporaryPath(file.relative, manifest, index));
+      }
+      await mark(pending, "committed");
+    } catch (error) {
+      try {
+        await recover(root, state);
+      } catch (recoveryError) {
+        throw new AggregateError([error, recoveryError], `${error.message}. ${recoveryError.message}`);
+      }
+      throw error;
+    }
+    await recover(root, state);
+    return { changes: plan.changes };
+  });
+}
+
+module.exports = { applyPatch, recoverPatchTransactions };
