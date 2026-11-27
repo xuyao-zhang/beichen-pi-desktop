@@ -99,7 +99,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 
 ## E 权限、运行环境与生态兼容
 
-- [ ] **E01 · Codex · I/H** Windows 原生受限执行在工作树和临时目录内可写，子进程在范围外真实写入被拒绝。
+- [x] **E01 · Codex · I/H** Windows 原生受限执行在工作树和临时目录内可写，子进程在范围外真实写入被拒绝。Windows 26200 的 AppContainer 用例检查真实 PowerShell 写入、临时路径、宿主探针和清理后 ACL。实际 Pi RPC 用例从绑定的 Git 工作树经单次授权运行原生 PowerShell。 [Windows 沙箱](tests/windows-sandbox.test.mjs)、[权限测试](tests/workbench-permissions.test.mjs)。
 - [ ] **E02 · Codex · I/H** Linux 原生 Landlock 或命名空间与写入根配合，真实子进程的宿主越界写入被拒绝。
 - [ ] **E03 · Codex · I/H** macOS 原生 Seatbelt 策略限制真实子进程写入，宿主外部检测文件保持原 SHA。
 - [ ] **E04 · Codex · I/H** 实际沙箱阻断符号链接、父目录跳转与孙进程越界，策略覆盖从 Agent 与终端启动的任务。
@@ -135,7 +135,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **W07 · Claude · I/U** Chat 与 Overview 读取实际会话流与大纲，导航后定位到对应消息。
 - [ ] **W08 · Claude/Codex · I/U** Diff、Artifacts 与 Session Details 分栏显示同一会话的真实变更、产物和遥测。
 - [ ] **W09 · Claude · I/U** Terminal 可添加多标签，Ctrl+反引号可聚焦已保留的真实 PTY。
-- [ ] **W10 · Claude · I/U** File Editor 从实际工作区加载并按文件权限保存修改，内置 Browser 支持实时预览。
+- [x] **W10 · Claude · I/U** File Editor 从实际工作区加载并按文件权限保存修改，内置 Browser 支持实时预览。隔离桌面完成文件打开、编辑、保存和重开，检查了作用域与并发版本。内置 Browser 加载临时环回测试页面，通过实际页面视图验证尺寸、显示状态和本地请求。 [文件测试](tests/workbench-review.test.mjs)、[浏览器测试](tests/browser-preview-electron.cjs)。
 - [ ] **W11 · Claude · U** 面板可拖拽组合、自由调整比例、折叠和重新展开，工作台恢复后布局一致。
 - [ ] **W12 · Claude · U** Cmd/Ctrl+Shift+M 最大化和还原面板，同时保留编辑、浏览或终端状态。
 - [ ] **W13 · Claude · U** Cmd/Ctrl+Shift+T 恢复最近关闭的标签页及原滚动位置。
@@ -173,3 +173,7 @@ Windows 26200 的隔离 Electron 实验完成双语界面分叉、设置保存�
 变更 `1be27ab` 下，两套类型检查、116 项测试及生产构建均通过。独立接口测试确认 Windows 目录安装前的所有权记录可在进程中断后回滚工作区文件和所拥有的空目录，外部替换目录和用户新增文件保留。真实 Git 复合测试确认分叉根据提交创建对应子目录，源工作区的未提交文件完整保留。 [补丁测试](tests/workspace-apply-patch.test.mjs)、[Git 分叉测试](tests/workbench-bridge.test.mjs)。
 
 变更 `e2988e2` 在 Windows 26200 运行完整 `npm run check`，134 项测试通过，两个 TypeScript 项目和生产构建均成功。RTX 5080 的 ANGLE/D3D11 合成用于隔离桌面验证。实际 Diff 夹具共 1,501 行，初始 DOM 挂载 26 行，滚动后从第 446 行开始挂载。隐藏窗口限频影响了帧时长采样，前台帧率仍待核实。
+
+变更 `6e4161c` 的完整 `npm run check` 通过 174 项测试、两个 TypeScript 项目和生产构建。隔离 Electron 用 RTX 5080 的 ANGLE/D3D11 合成验证实际 360×640 浏览器视口、分栏缩放、遮挡与焦点恢复。浏览器在隔离的新上下文回放真实录制，截图断言分别核实相同与变化的页面。预览关闭前启动自带 Service Worker，关闭后的分区拒绝请求，两个本机服务均未收到关闭后的探测请求。浏览器界面和分区证据位于本机 TEMP 的 `beichen-browser-mission-permissions-qa-8ceea5d10585459085259c2a0b3a7608/report.json` 和 `beichen-preview-desktop-eiVTM3/report.json`。 [浏览器测试](tests/browser-preview-electron.cjs)。
+
+同一隔离实例保存角色、任务依赖与工作树键，取消草稿，并以当前开发版 Electron 的 Node 路径启动真实 Pi 工作进程。测试通过离线会话夹具核对终态会话初次打开后持久绑定工作树，重新从会话导航打开时原生权限依旧有效。既有会话正文原样保留，Pi 按会话选择行为可追加思考级别设置。全局任务列表仅含展示字段。测试未提交模型请求。 [原生进程及取消测试](tests/mission-ipc.test.mjs)、[会话绑定测试](tests/workbench-runtime.test.mjs)。
