@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { ArtifactStore } from "../electron/artifacts/store.cjs";
+import { registerArtifactIpc } from "../electron/artifacts/ipc.cjs";
+import { createArtifactSteering } from "../electron/artifacts/steering.cjs";
+
+async function fixture(t) {
+  const temporary = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(temporary, "beichen-artifacts-test-"));
+  const project = path.join(root, "project");
+  const outside = path.join(root, "outside");
+  const dbPath = path.join(root, "data", "artifacts.sqlite");
+  const stores = [];
+  await Promise.all([project, outside].map((folder) => fs.mkdir(folder)));
+  t.after(async () => {
+    for (const store of stores) store.close();
+    assert.equal(path.dirname(await fs.realpath(root)), temporary);
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const scope = { root: project, sessionId: "artifact-session", taskId: "owned-task" };
+  function open(resolveRecording) {
+    const store = new ArtifactStore({ databasePath: dbPath, resolveRecording });
+    stores.push(store);
+    return store;
+  }
+  return { root, project, outside, dbPath, scope, open };
+}
+
+function plan(body = "Find the parser.\nUpdate its callers.\nVerify tests.") {
+  return { kind: "plan", title: "Parser milestones", content: { overview: "Make the parser durable.", sections: [
+    { id: "inspect", title: "Inspect", body }, { id: "verify", title: "Verify", body: "Run the focused tests.", dependsOn: ["inspect"] },
+  ] } };
+}
+
+function identity(artifact) { return { artifactId: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash }; }
+
+test("SQLite versions keep exact comment anchors, reject stale writes, and enforce session plus task scope", async (t) => {
+  const f = await fixture(t);
+  const store = f.open();
+  const first = await store.publish(f.scope, plan());
+  const anchor = { kind: "lines", sectionId: "inspect", startLine: 2, endLine: 2, quote: "Update its callers." };
+  await assert.rejects(store.addComment(f.scope, { ...identity(first), anchor: { ...anchor, quote: "different" }, body: "Review" }), /no longer match/);
+  const comment = await store.addComment(f.scope, { ...identity(first), anchor, body: "Add a cancellation check." });
+  const reopened = f.open();
+  const outcomes = await Promise.allSettled([store, reopened].map((candidate) => candidate.publish(f.scope, { ...plan("One revised line"), id: first.id, baseRevision: 1 })));
+  assert.equal(outcomes.filter(({ status }) => status === "fulfilled").length, 1);
+  const second = await reopened.read(f.scope, first.id);
+  assert.equal(second.revision, 2);
+  assert.equal((await reopened.read(f.scope, first.id, 1)).content.sections[0].body, first.content.sections[0].body);
+  assert.deepEqual(await reopened.comments(f.scope, first.id, 1), [comment]);
+  assert.deepEqual(await reopened.list({ ...f.scope, taskId: undefined }), []);
+  await assert.rejects(reopened.read({ ...f.scope, sessionId: "other-session" }, first.id), /unavailable/);
+  await assert.rejects(reopened.addComment(f.scope, { ...identity(first), anchor, body: "Old reply" }), /revision has changed/);
+  const resolved = await reopened.resolveComment(f.scope, { ...identity(second), id: comment.id, expectedVersion: 1, resolution: "Implemented in revision 2" });
+  assert.equal(resolved.resolution.revision, 2);
+  assert.equal(resolved.version, 2);
+});
+
+test("graph links and browser proof stay in the authoritative scope and cannot accept external paths", async (t) => {
+  const f = await fixture(t);
+  const recording = path.join(f.root, "saved-recording.json");
+  await fs.writeFile(recording, JSON.stringify({ id: "recording-one", events: [{ type: "navigation", timestamp: 1 }] }));
+  const proof = async (_scope, recordingId) => {
+    const actual = JSON.parse(await fs.readFile(recording, "utf8"));
+    return actual.id === recordingId ? { ...f.scope, id: actual.id, available: true } : undefined;
+  };
+  const store = f.open(proof);
+  await fs.writeFile(path.join(f.project, "source.ts"), "export {};\n");
+  const graph = { kind: "architecture", title: "Runtime", content: { overview: "Directed reports", nodes: [
+    { id: "client", label: "Client", source: { path: "source.ts", line: 1 } }, { id: "worker", label: "Worker" },
+  ], edges: [{ from: "client", to: "worker" }] } };
+  assert.equal((await store.publish(f.scope, graph)).content.nodes[0].source.path, "source.ts");
+  const open = path.join(f.project, "external");
+  await fs.symlink(f.outside, open, process.platform === "win32" ? "junction" : "dir");
+  await fs.writeFile(path.join(f.outside, "private.txt"), "fixture data");
+  const invalidGraph = structuredClone(graph);
+  invalidGraph.content.nodes[0].source.path = "external/private.txt";
+  await assert.rejects(store.publish(f.scope, invalidGraph), /Unsafe parent/);
+  invalidGraph.content.nodes[0].source.path = "../private.txt";
+  await assert.rejects(store.publish(f.scope, invalidGraph), /Unsafe workspace path/);
+  const verification = { kind: "verification", title: "Browser", content: { overview: "Navigation observed", checks: [
+    { id: "boot", label: "Open the page", state: "passed" },
+  ], recordingIds: ["recording-one"] } };
+  assert.deepEqual((await store.publish(f.scope, verification)).content.recordingIds, ["recording-one"]);
+  await assert.rejects(store.publish({ ...f.scope, sessionId: "other" }, verification), /unavailable browser recording/);
+  await assert.rejects(f.open().publish(f.scope, verification), /unavailable browser recording/);
+});
+
+test("interactive artifacts compute bounded typed filters and metrics and reject executable fields", async (t) => {
+  const f = await fixture(t);
+  const store = f.open();
+  const input = { title: "Example", kind: "interactive", content: {
+    controls: [{ id: "min", label: "Minimum", kind: "slider", min: 0, max: 20, step: 1, initial: 0 }],
+    datasets: [{ id: "test", columns: [{ id: "name", label: "Name", type: "string" }, { id: "value", label: "Value", type: "number" }], rows: [["first", 4], ["second", 12]] }],
+    views: [{ id: "total", title: "Total", kind: "metric", datasetId: "test", valueColumn: "value", aggregate: "sum", filter: { controlId: "min", columnId: "value", op: "gte" } }],
+  } };
+  const record = await store.publish(f.scope, input);
+  assert.equal((await store.evaluate(f.scope, { id: record.id, revision: record.revision, contentHash: record.contentHash, controls: {} })).views[0].value, 16);
+  assert.equal((await store.evaluate(f.scope, { id: record.id, revision: record.revision, contentHash: record.contentHash, controls: { min: 10 } })).views[0].value, 12);
+  await assert.rejects(store.evaluate(f.scope, { id: record.id, revision: record.revision, contentHash: record.contentHash, controls: { min: "script" } }), /slider value/);
+  const executable = structuredClone(input);
+  executable.content.views[0].script = "invalid field";
+  await assert.rejects(store.publish(f.scope, executable), /Invalid artifact view/);
+});
+
+test("feedback records a durable exact native receipt and never retries unconfirmed attempts", async (t) => {
+  const f = await fixture(t);
+  const store = f.open();
+  const first = await store.publish(f.scope, plan());
+  const comment = await store.addComment(f.scope, { ...identity(first), anchor: { kind: "section", sectionId: "inspect" }, body: "Preserve existing inputs." });
+  const queued = await store.queueFeedback(f.scope, { ...identity(first), commentIds: [comment.id] });
+  const envelope = await store.prepareDelivery(f.scope, queued.id);
+  await assert.rejects(store.confirmDelivery(f.scope, { requestId: envelope.requestId, attempt: envelope.attempt,
+    receipt: { sessionId: "different", taskId: f.scope.taskId, event: { type: "message_start", message: { role: "user", content: envelope.message } } } }), /does not match/);
+  await store.markUnconfirmed(f.scope, envelope);
+  const reopened = f.open();
+  assert.equal((await reopened.feedback(f.scope, first.id))[0].state, "unconfirmed");
+  await assert.rejects(reopened.prepareDelivery(f.scope, queued.id), /already been submitted/);
+  const retry = await reopened.queueFeedback(f.scope, { ...identity(first), commentIds: [comment.id] });
+  const next = await reopened.prepareDelivery(f.scope, retry.id);
+  const receipt = { sessionId: f.scope.sessionId, taskId: f.scope.taskId, event: { type: "message_start", message: { role: "user", content: [{ type: "text", text: next.message }] } } };
+  const received = await reopened.confirmDelivery(f.scope, { requestId: next.requestId, attempt: next.attempt, receipt });
+  assert.equal(received.state, "delivered");
+  assert.ok(received.receivedAt);
+  assert.equal((await reopened.publish(f.scope, { ...plan("Inputs are preserved"), id: first.id, baseRevision: 1, sourceRequestId: retry.id })).sourceRequestId, retry.id);
+});
+
+test("steering scopes the send atomically and waits for message_start; sender IPC cannot override its root", async (t) => {
+  const f = await fixture(t);
+  const store = f.open();
+  const artifact = await store.publish(f.scope, plan());
+  const comment = await store.addComment(f.scope, { ...identity(artifact), anchor: { kind: "section", sectionId: "inspect" }, body: "Review" });
+  const queued = await store.queueFeedback(f.scope, { ...identity(artifact), commentIds: [comment.id] });
+  const receivedByTransport = Promise.withResolvers();
+  let listener;
+  let locked = false;
+  const steer = createArtifactSteering({ bind: () => ({ root: f.scope.root, taskId: f.scope.taskId,
+    onEvent(callback) { listener = callback; return () => {}; },
+    async withScope(execute) { locked = true; try { return await execute(); } finally { locked = false; } },
+    async command(payload) {
+      if (payload.type === "get_state") return { sessionId: f.scope.sessionId, isStreaming: true };
+      assert.equal(locked, true);
+      assert.equal(payload.type, "steer");
+      receivedByTransport.resolve(payload.message);
+    },
+  }) });
+  const handlers = new Map();
+  const dispose = registerArtifactIpc({ ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: (channel) => handlers.delete(channel) },
+    recordForEvent: (event) => ({ config: { surface: event.surface || "codex", routeTier: "full" } }), scopeForRecord: () => f.scope,
+    createStore: () => new ArtifactStore({ databasePath: f.dbPath }), dispatchSteering: steer });
+  t.after(dispose);
+  assert.equal((await handlers.get("workbench:artifact-list")({}, { root: f.outside }))[0].id, artifact.id);
+  await assert.rejects(handlers.get("workbench:artifact-list")({ surface: "chatgpt" }), /full Code/);
+  const waiting = handlers.get("workbench:artifact-feedback-deliver")({}, queued.id);
+  const message = await receivedByTransport.promise;
+  assert.equal((await store.feedback(f.scope, artifact.id))[0].state, "dispatching");
+  listener({ type: "message_start", message: { role: "user", content: "unrelated" } });
+  listener({ type: "message_start", message: { role: "user", content: message } });
+  assert.equal((await waiting).state, "delivered");
+  await dispose();
+});
+
+test("Pi registers actual artifact scopes without inference and the explicit read-only scope cannot publish", async (t) => {
+  const f = await fixture(t);
+  const agentDir = path.join(f.root, "pi-fixture");
+  await fs.mkdir(agentDir);
+  const env = ["BEICHEN_ARTIFACT_DATABASE", "BEICHEN_ARTIFACT_ACCESS", "BEICHEN_ARTIFACT_TASK_ID"].map((key) => [key, process.env[key]]);
+  process.env.BEICHEN_ARTIFACT_DATABASE = f.dbPath;
+  process.env.BEICHEN_ARTIFACT_TASK_ID = f.scope.taskId;
+  t.after(() => {
+    for (const [key, value] of env) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  });
+  const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false });
+  async function create(access) {
+    process.env.BEICHEN_ARTIFACT_ACCESS = access;
+    const settingsManager = SettingsManager.inMemory();
+    const resourceLoader = new DefaultResourceLoader({ cwd: f.project, agentDir, settingsManager, noExtensions: true, noSkills: true,
+      additionalExtensionPaths: [fileURLToPath(new URL("../resources/pi-extensions/artifacts.ts", import.meta.url))] });
+    await resourceLoader.reload();
+    assert.deepEqual(resourceLoader.getExtensions().errors, []);
+    const { session } = await createAgentSession({ cwd: f.project, agentDir, settingsManager, resourceLoader, modelRuntime,
+      sessionManager: SessionManager.inMemory(f.project, { id: f.scope.sessionId }), tools: ["publish_artifact", "read_artifact"] });
+    await session.bindExtensions({ mode: "rpc" });
+    return session;
+  }
+  const writer = await create("publish");
+  try {
+    const tools = new Map(writer.agent.state.tools.map((tool) => [tool.name, tool]));
+    assert.ok(tools.has("publish_artifact") && tools.has("read_artifact"));
+    const published = await tools.get("publish_artifact").execute("fixture", plan());
+    assert.equal(published.details.revision, 1);
+    assert.equal((await f.open().list(f.scope))[0].id, published.details.id);
+  } finally { await writer.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); writer.dispose(); }
+  const reader = await create("read");
+  try {
+    assert.deepEqual(reader.getActiveToolNames(), ["read_artifact"]);
+    const only = await reader.agent.state.tools[0].execute("fixture", {});
+    assert.equal(only.details[0].title, "Parser milestones");
+    assert.equal(only.details[0].content, undefined);
+  } finally { await reader.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); reader.dispose(); }
+});
