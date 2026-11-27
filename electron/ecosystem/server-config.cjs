@@ -169,7 +169,10 @@ function normalizeServer(name, raw, context) {
     throw new ImportError("invalid_server_config");
   }
   const endpointNames = templateNames(endpoint, vendor);
-  const origin = endpointNames.length ? undefined : checkedEndpoint(endpoint).origin;
+  const literalAuthority = /^https?:\/\/[^/?#]+/i.exec(endpoint)?.[0];
+  const origin = endpointNames.length
+    ? (literalAuthority && !templateNames(literalAuthority, vendor).length ? checkedEndpoint(literalAuthority).origin : undefined)
+    : checkedEndpoint(endpoint).origin;
   const authEnvironment = [...new Set([...Object.values(environmentHeaders), ...(bearerEnvironment ? [bearerEnvironment] : []),
     ...endpointNames, ...Object.values(headers).flatMap((value) => templateNames(value, vendor))])];
   const usesExternalLogin = raw.auth === "chatgpt" || Object.keys(oauth).length > 0 || scopes.length > 0;

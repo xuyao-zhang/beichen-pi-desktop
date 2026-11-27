@@ -38,3 +38,31 @@ export interface EcosystemPreview {
 
 export interface EcosystemImportSelection { revision: string; ids: string[] }
 export interface EcosystemImportResult { imported: EcosystemItem[] }
+
+export interface McpRuntimeScope { projectRoot?: string }
+
+export interface McpServerStatus {
+  item: Extract<EcosystemItem, { kind: "mcp" }>;
+  connection: "disconnected" | "connecting" | "connected" | "failed";
+  protocolVersion?: string;
+  issue?: string;
+  approvedTools: string[];
+  tools?: { name: string; enabled: boolean }[];
+  timings?: { connectionMs: number; discoveryMs: number; definitionBytes: number };
+}
+
+export interface McpServerAuthorization {
+  id: string;
+  revision: number;
+  enabled: boolean;
+  environmentGrants?: string[];
+}
+
+export interface McpToolAuthorization {
+  id: string;
+  revision: number;
+  name: string;
+  enabled: boolean;
+}
+
+export interface McpToolCall { serverId: string; name: string; args?: Record<string, unknown> }

@@ -39,8 +39,11 @@ class EcosystemStore {
         "environment_grants TEXT NOT NULL DEFAULT '[]'); " +
         "CREATE TABLE IF NOT EXISTS ecosystem_tool_grants (" +
         "server_id TEXT NOT NULL REFERENCES ecosystem_items(id) ON DELETE CASCADE, name TEXT NOT NULL, " +
-        "PRIMARY KEY (server_id, name));",
+        "fingerprint TEXT, PRIMARY KEY (server_id, name));",
       );
+      if (!this.db.prepare("PRAGMA table_info(ecosystem_tool_grants)").all().some((column) => column.name === "fingerprint")) {
+        this.db.exec("ALTER TABLE ecosystem_tool_grants ADD COLUMN fingerprint TEXT");
+      }
     } catch (error) {
       this.db.close();
       throw error;
@@ -124,11 +127,20 @@ class EcosystemStore {
     return { item: publicRow(row), payload: this.openBody(row) };
   }
 
+  item(id) {
+    const row = this.db.prepare("SELECT id, kind, preview, revision, imported_at, enabled, environment_grants FROM ecosystem_items WHERE id=?")
+      .get(requireId(id));
+    return publicRow(row);
+  }
+
+  toolGrants(id) {
+    return new Map(this.db.prepare("SELECT name, fingerprint FROM ecosystem_tool_grants WHERE server_id=? ORDER BY name").all(requireId(id))
+      .map((row) => [row.name, row.fingerprint]));
+  }
+
   server(id) {
     const { item, payload } = this.readItem(id, "mcp");
-    const toolGrants = new Set(this.db.prepare("SELECT name FROM ecosystem_tool_grants WHERE server_id=? ORDER BY name").all(id)
-      .map((row) => row.name));
-    return { item, config: payload, toolGrants };
+    return { item, config: payload, toolGrants: this.toolGrants(id) };
   }
 
   setServerEnabled(id, { revision, enabled, environmentGrants = [] }) {
@@ -152,8 +164,9 @@ class EcosystemStore {
     });
   }
 
-  setToolEnabled(id, { revision, name, enabled }) {
-    if (!Number.isSafeInteger(revision) || typeof name !== "string" || !TOOL_NAME.test(name) || typeof enabled !== "boolean") {
+  setToolEnabled(id, { revision, name, enabled, fingerprint }) {
+    if (!Number.isSafeInteger(revision) || typeof name !== "string" || !TOOL_NAME.test(name) || typeof enabled !== "boolean" ||
+        (enabled && (typeof fingerprint !== "string" || !ITEM_ID.test(fingerprint)))) {
       throw new ImportError("invalid_authorization");
     }
     return this.transaction(() => {
@@ -164,10 +177,12 @@ class EcosystemStore {
          (payload.toolPolicy.allow !== null && !payload.toolPolicy.allow.includes(name)))) {
         throw new ImportError("tool_excluded");
       }
-      const statement = enabled
-        ? "INSERT INTO ecosystem_tool_grants(server_id,name) VALUES (?,?) ON CONFLICT(server_id,name) DO NOTHING"
-        : "DELETE FROM ecosystem_tool_grants WHERE server_id=? AND name=?";
-      this.db.prepare(statement).run(id, name);
+      if (enabled) {
+        this.db.prepare("INSERT INTO ecosystem_tool_grants(server_id,name,fingerprint) VALUES (?,?,?) " +
+          "ON CONFLICT(server_id,name) DO UPDATE SET fingerprint=excluded.fingerprint").run(id, name, fingerprint);
+      } else {
+        this.db.prepare("DELETE FROM ecosystem_tool_grants WHERE server_id=? AND name=?").run(id, name);
+      }
     });
   }
 }

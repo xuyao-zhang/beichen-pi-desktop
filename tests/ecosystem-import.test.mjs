@@ -208,7 +208,7 @@ test("rolls back the entire import on vault failure and resets grants when selec
   const imported = (await importer.apply(input)).imported;
   const server = imported.find((item) => item.title === "first");
   const enabled = store.setServerEnabled(server.id, { revision: server.revision, enabled: true });
-  store.setToolEnabled(server.id, { revision: enabled.revision, name: "read_only", enabled: true });
+  store.setToolEnabled(server.id, { revision: enabled.revision, name: "read_only", enabled: true, fingerprint: "a".repeat(64) });
   assert.ok(store.server(server.id).toolGrants.has("read_only"));
 
   let refresh = await importer.preview(scope);

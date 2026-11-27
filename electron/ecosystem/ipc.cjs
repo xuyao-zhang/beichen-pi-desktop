@@ -2,14 +2,31 @@
 
 const { ImportError } = require("./source-files.cjs");
 
-function registerEcosystemIpc({ ipcMain, recordForEvent, importer, store, projectRootsForRecord = (record) => [record.cwd] }) {
+function registerEcosystemIpc({
+  ipcMain, recordForEvent, importer, store, gateway,
+  projectRootsForRecord = (record) => [record.cwd],
+  mcpScopeForRecord = (record) => ({ projectRoot: record.cwd }),
+}) {
   const handlers = {
     "ecosystem:preview": (_input, record, owner) => importer.preview({ owner, projectRoots: projectRootsForRecord(record) }),
-    "ecosystem:import": (input, record, owner) => importer.apply({
-      owner, projectRoots: projectRootsForRecord(record), revision: input?.revision, ids: input?.ids,
-    }),
+    "ecosystem:import": async (input, record, owner) => {
+      const result = await importer.apply({
+        owner, projectRoots: projectRootsForRecord(record), revision: input?.revision, ids: input?.ids,
+      });
+      await gateway?.invalidateChanged(result.imported);
+      return result;
+    },
     "ecosystem:list": () => store.list(),
   };
+  if (gateway) {
+    Object.assign(handlers, {
+      "ecosystem:mcp-catalog": (_input, record) => gateway.catalog(mcpScopeForRecord(record)),
+      "ecosystem:mcp-diagnose": (input, record) => gateway.diagnose(input?.id, mcpScopeForRecord(record)),
+      "ecosystem:mcp-disconnect": (input, record) => gateway.disconnect(input?.id, mcpScopeForRecord(record)),
+      "ecosystem:mcp-server-enable": (input, record) => gateway.setServerEnabled(input?.id, input ?? {}, mcpScopeForRecord(record)),
+      "ecosystem:mcp-tool-enable": (input, record) => gateway.setToolEnabled(input?.id, input ?? {}, mcpScopeForRecord(record)),
+    });
+  }
   for (const [channel, handler] of Object.entries(handlers)) {
     ipcMain.handle(channel, async (event, input) => {
       try {
