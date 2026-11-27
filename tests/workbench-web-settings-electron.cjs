@@ -143,6 +143,7 @@ void (async () => {
 
   const show = dialog.showMessageBox;
   let denyNext = true;
+  let deferredApproval;
   dialog.showMessageBox = async (window, options) => {
     if (options?.title !== "Web connection test" && options?.title !== "Web credential") return show.call(dialog, window, options);
     assert(BrowserWindow.getAllWindows().includes(window));
@@ -150,6 +151,10 @@ void (async () => {
     assert.equal(options.cancelId, 0);
     assert(options.detail.startsWith(origin) && !options.detail.includes(header));
     report.approvals.push(options.title);
+    if (deferredApproval) {
+      deferredApproval.entered.resolve();
+      await deferredApproval.release.promise;
+    }
     const deny = options.title === "Web connection test" && denyNext;
     if (deny) denyNext = false;
     return { response: deny ? 0 : 1, checkboxChecked: false };
@@ -199,6 +204,14 @@ void (async () => {
     Object.getOwnPropertyDescriptor(proto, "value").set.call(element, input);
     element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   }, selector, value);
+  assert.equal(await js("Boolean(document.querySelector('.wb-artifact-panel'))"), false);
+  assert.equal(await js("Boolean(document.querySelector('.wb-browser-preview'))"), false);
+  await clickText(".wb-inspector-tabs button", "Browser");
+  await until(() => js("Boolean(document.querySelector('.wb-browser-preview input'))"), Boolean, "existing Browser preview opens on demand");
+  assert.equal(await js("window.beichen.getWorkbenchPreview()"), null);
+  await clickText(".wb-inspector-tabs button", "Artifacts");
+  await until(() => js("Boolean(document.querySelector('.wb-artifact-panel .wb-empty'))"), Boolean, "existing Artifacts panel opens on demand");
+  report.artifactsStillOpenOnDemand = true;
   await clickText(".wb-inspector-tabs button", "Web evidence");
   await until(notice, (value) => value?.includes("Fetch permissions"), "real Web settings pane");
   const initial = await settings();
@@ -242,6 +255,21 @@ void (async () => {
   await until(notice, (value) => value?.includes("HTTP status 200"), "explicit approved fetch diagnosed");
   assert.equal(report.fetchRequests, 1);
 
+  deferredApproval = { entered: Promise.withResolvers(), release: Promise.withResolvers() };
+  const oldDiagnostic = js("window.beichen.webSettings.diagnostic({kind:'search',revision:2,locale:'en'})").then(
+    () => false, (error) => /web_settings_revision_changed/.test(error.message));
+  await Promise.race([deferredApproval.entered.promise, delay(6000, undefined, { ref: false }).then(() => {
+    throw new Error("delayed diagnostic approval was not presented");
+  })]);
+  const revised = await evaluate((value) => window.beichen.webSettings.save({ revision: value.revision,
+    policy: { ...value.policy, fetch: [...value.policy.fetch, { ...value.policy.fetch[0], pathPrefix: "/reference" }] } }),
+  configured);
+  deferredApproval.release.resolve();
+  deferredApproval = undefined;
+  assert.equal(await oldDiagnostic, true);
+  assert.equal(report.searchRequests, 1);
+  report.staleDiagnosticDeniedBeforeSending = true;
+
   const search = (await webSearch("approved native tool action")).details;
   assert.equal(search.ok, true);
   assert.equal(search.sources[0].url, "https://example.org/source");
@@ -264,7 +292,7 @@ void (async () => {
   assert.equal((await webFetch(origin + "/guide/start")).details.issue, "scope_changed");
   const liveTools = await createNativeFixtureTools(second, natives[0].environment);
   assert.equal((await liveTools.get("web_fetch").execute("fixture", { url: origin + "/guide/start" })).details.ok, true);
-  assert.equal((await settings()).revision, configured.revision);
+  assert.equal((await settings()).revision, revised.revision);
   report.sameNativeChildRebind = true;
   report.protectedCredential = true;
   await js("window.beichen.setWorkbenchPermissionMode('plan')");

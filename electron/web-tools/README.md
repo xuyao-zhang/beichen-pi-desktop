@@ -12,8 +12,10 @@ HTML is parsed inertly by parse5. Results carry final source URLs, retrieval tim
 
 ## Desktop and native Pi bindings
 
-`registerWebToolsIpc({ ipcMain, recordForEvent, scopeForRecord, service })` binds `web-tools:{capabilities,search,fetch}` to authenticated full Code windows. `scopeForRecord` returns a binding derived from the actual current native Pi state. The returned disposer unregisters the handlers and cancels pending requests.
+Open **Web evidence** in the full Code inspector to save the SearXNG endpoint and approved fetch origins and paths. Saving changes updates the project policy. A connection diagnostic shows its target in a native confirmation before sending a bounded request. The window and native Pi generation must remain current through confirmation and response.
 
-`createWebToolsNativeHost(service).attach(scope, { workerSessionId? })` returns private pipe variables for the verified native session. Pass these variables into the child and load `resources/pi-extensions/web-tools.ts`. Enable the applicable `web_search` and `web_fetch` tools for that worker. The private channel shares the tested framing from `electron/browser-verifier/transport.cjs` and uses Web-specific capability variables. Close the binding when its session or worker changes. Package the Web tools directory, the shared pipe transport and Pi extension as unpacked resources for native workers. Provider credentials stay in the host process.
+A host can supply a complete Authorization value in `BEICHEN_WEB_SEARXNG_AUTH_<ALIAS>`. Link the alias to the saved provider through the native confirmation, then select the secure reference. Electron seals the credential for that project and exact origin. The renderer and Pi receive only reference or capability metadata.
+
+The desktop binds `bindForeground({ cwd, resolveScope })` separately to each full Code Pi child. The private channel checks the actual session and its generation before authorizing a tool call. The permission broker admits the two typed Web tools according to the user's mode. The Windows bundle unpacks the native extension, private transport and its runtime files. `attach(scope, { workerSessionId? })` supports an independently bound native worker.
 
 `node --test tests/web-tools.test.mjs` exercises actual loopback HTTP requests, cancellation, proof boundaries and the real offline Pi handlers. The fixture does not contact an external search provider or issue a model prompt.

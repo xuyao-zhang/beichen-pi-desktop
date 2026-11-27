@@ -87,8 +87,6 @@ import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget 
 import type { IndexHit } from "../electron/indexing/contracts";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
-import { WorkbenchBrowser } from "./WorkbenchBrowser";
-import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
 import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
 import { automationCopy } from "./automationPanelCopy";
@@ -160,8 +158,20 @@ const DeferredArchivePanel = lazy(() => import("./WorkbenchArchivePanel").then((
   ({ default: WorkbenchArchivePanel })));
 const DeferredBrowserVerification = lazy(() => import("./WorkbenchBrowserVerification").then(({ WorkbenchBrowserVerification }) =>
   ({ default: WorkbenchBrowserVerification })));
+const DeferredBrowserPreview = lazy(() => import("./WorkbenchBrowser").then(({ WorkbenchBrowser }) =>
+  ({ default: WorkbenchBrowser })));
 const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
   ({ default: WorkbenchWebToolsSettings })));
+const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
+  ({ default: WorkbenchArtifacts })));
+
+function useVisitedInspector(visible: boolean, scope: string) {
+  const [visitedScope, setVisitedScope] = useState<string>();
+  useEffect(() => {
+    if (visible) setVisitedScope(scope);
+  }, [visible, scope]);
+  return visible || visitedScope === scope;
+}
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -3520,15 +3530,13 @@ export default function App() {
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorVisible && inspectorTab === "browser-verification");
-  const [openedBrowserVerification, setOpenedBrowserVerification] = useState("");
+  const browserVisible = browserAvailable && inspectorVisible && inspectorTab === "browser";
   const webSettingsVisible = Boolean(webSettings && inspectorVisible && inspectorTab === "web");
-  const [openedWebSettings, setOpenedWebSettings] = useState("");
-  useEffect(() => {
-    if (browserVerificationVisible) setOpenedBrowserVerification(indexScope);
-  }, [browserVerificationVisible, indexScope]);
-  useEffect(() => {
-    if (webSettingsVisible) setOpenedWebSettings(indexScope);
-  }, [webSettingsVisible, indexScope]);
+  const artifactsVisible = artifactsAvailable && inspectorVisible && inspectorTab === "artifacts";
+  const mountBrowserVerification = useVisitedInspector(browserVerificationVisible, indexScope);
+  const mountBrowserPreview = useVisitedInspector(browserVisible, "window");
+  const mountWebSettings = useVisitedInspector(webSettingsVisible, indexScope);
+  const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
@@ -3897,30 +3905,33 @@ export default function App() {
     }] : []),
     ...(browserAvailable ? [{
       tab: "browser" as const, label: browser.title,
-      panel: <WorkbenchBrowser cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale} active={inspectorVisible && inspectorTab === "browser"}
-        covered={Boolean(settingsOpen || authPrompt || extensionDialog || commandCenterOpen || workbenchFork ||
-          workbenchSessionEditor || !securityNoticeAccepted)} />,
+      panel: mountBrowserPreview ? <Suspense fallback={null}>
+        <DeferredBrowserPreview cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale} active={browserVisible}
+          covered={Boolean(settingsOpen || authPrompt || extensionDialog || commandCenterOpen || workbenchFork ||
+            workbenchSessionEditor || !securityNoticeAccepted)} />
+      </Suspense> : null,
     }] : []),
     ...(browserVerification ? [{
       tab: "browser-verification" as const, label: browser.verificationTitle,
-      panel: browserVerificationVisible || openedBrowserVerification === indexScope ? <Suspense fallback={null}>
+      panel: mountBrowserVerification ? <Suspense fallback={null}>
         <DeferredBrowserVerification api={browserVerification} locale={locale} scopeKey={indexScope} />
       </Suspense> : null,
     }] : []),
     ...(webSettings ? [{
       tab: "web" as const, label: webSettingsLabel,
-      panel: webSettingsVisible || openedWebSettings === indexScope ? <Suspense fallback={null}>
+      panel: mountWebSettings ? <Suspense fallback={null}>
         <DeferredWebSettings api={webSettings} locale={locale} scopeKey={indexScope} />
       </Suspense> : null,
     }] : []),
     ...(artifactsAvailable ? [{
       tab: "artifacts" as const, label: artifacts.title,
-      panel: <WorkbenchArtifacts key={JSON.stringify([config.cwd, sessionStats?.sessionId])} locale={locale}
-        active={inspectorVisible && inspectorTab === "artifacts"} canSteer={isStreaming && !switching}
-        onSource={reviewFilesAvailable ? (source) => {
-          setSourceRequest({ cwd: config.cwd, source });
-          openInspectorTab("files");
-        } : undefined} />,
+      panel: mountArtifacts ? <Suspense fallback={null}>
+        <DeferredArtifactsPanel key={indexScope} locale={locale} active={artifactsVisible} canSteer={isStreaming && !switching}
+          onSource={reviewFilesAvailable ? (source) => {
+            setSourceRequest({ cwd: config.cwd, source });
+            openInspectorTab("files");
+          } : undefined} />
+      </Suspense> : null,
     }] : []),
     ...(sideChatApi ? [{
       tab: "side-chat" as const, label: side.title,

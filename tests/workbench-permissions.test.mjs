@@ -199,6 +199,10 @@ test("permission modes consistently gate scoped file actions and isolated shell 
   assert.equal(permissions.permissionFor("bypass", POWERSHELL_TOOL, { command: "Write-Output okay" }), "allow");
   assert.equal(permissions.permissionFor("bypass", "powershell"), "deny");
   assert.equal(permissions.permissionFor("bypass", "bash"), "deny");
+  assert.equal(permissions.permissionFor("plan", "web_fetch"), "deny");
+  assert.equal(permissions.permissionFor("manual", "web_search"), "confirm");
+  assert.equal(permissions.permissionFor("accept-edits", "web_fetch"), "confirm");
+  assert.equal(permissions.permissionFor("auto", "web_search"), "allow");
 });
 
 test("the actual offline Pi CLI proves the bundled policy source and rejects missing or substituted markers", {
