@@ -36,6 +36,9 @@ const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecyc
 const { AutomationService } = require("./automations/runtime.cjs");
 const { registerAutomationIpc } = require("./automations/ipc.cjs");
 const { createNativeAutomationRunner } = require("./automations/managed-runner.cjs");
+const { registerSideChatIpc } = require("./side-chat/ipc.cjs");
+const { SideChatService } = require("./side-chat/runtime.cjs");
+const { createSideChatTransport } = require("./side-chat/transport.cjs");
 const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -274,6 +277,10 @@ function resolveArtifactExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "artifacts.ts"));
 }
 
+function resolveSideChatResource(name) {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", name));
+}
+
 function resolveSandboxHelper() {
   return app.isPackaged ? path.join(process.resourcesPath, "native", "beichen-windows-sandbox.exe")
     : path.join(ROOT_DIR, "output", "native", "beichen-windows-sandbox.exe");
@@ -320,6 +327,13 @@ function missionSessionDirectory(task) {
   return path.join(app.getPath("userData"), "workbench", "mission-sessions", task.id);
 }
 
+function configuredChildEnvironment() {
+  applyCustomApiEnvironment();
+  const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+}
+
 function backgroundWorkerOptions() {
   return {
     resolveNodeRuntime,
@@ -331,12 +345,7 @@ function backgroundWorkerOptions() {
     workspaceStateDirectory,
     sessionDirectory: missionSessionDirectory,
     offline: process.env.PI_OFFLINE === "1",
-    childEnvironment: () => {
-      applyCustomApiEnvironment();
-      const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
-      delete env.ELECTRON_RUN_AS_NODE;
-      return env;
-    },
+    childEnvironment: configuredChildEnvironment,
   };
 }
 
@@ -457,6 +466,7 @@ function getWorkbench() {
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
+      onSessionChanged: closeSideChatForRecord,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -521,6 +531,9 @@ async function openWorkbenchTask(record, id) {
 function makeBackend(record, config) {
   return new PiBackend(record.window, config, (backend, channel, payload) => {
     workbenchRuntime?.observe(record, backend, channel, payload);
+    if (backend === record.backend && channel === "backend:status" && (payload.state === "stopped" || payload.state === "error")) {
+      closeSideChatForRecord(record);
+    }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   });
@@ -998,6 +1011,7 @@ function createWindow(overrides = {}) {
     const current = windows.get(webContentsId);
     if (current) {
       current.closed = true;
+      closeSideChatForRecord(current);
       const settling = current.backend || current.backendRestartPromise || workbenchRuntime?.life(current).transition
         ? trackBackendStop(current) : undefined;
       settleWorkbenchWindow(current, settling);
@@ -1839,6 +1853,7 @@ async function performBackendRestart(record, patch) {
     if (preferencesOnly) model = state?.model;
   }
 
+  closeSideChatForRecord(record);
   if (record.backend) await record.backend.stop();
   if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
   if (appShutdownStarted) throw new Error("应用正在退出");
@@ -1913,6 +1928,7 @@ async function setRuntimeModel(record, provider, modelId) {
   if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) {
     throw new Error("模型参数无效");
   }
+  if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
   await backend.command({ type: "set_model", provider, modelId });
   const [state, available] = await Promise.all([
@@ -1928,6 +1944,7 @@ async function setRuntimeModel(record, provider, modelId) {
 
 async function setRuntimeThinking(record, level) {
   if (typeof level !== "string" || !level) throw new Error("思考强度无效");
+  if (record.config.thinkingLevel !== level) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
   await backend.command({ type: "set_thinking_level", level });
   const [state, available] = await Promise.all([
@@ -2340,6 +2357,48 @@ const disposeArtifacts = registerArtifactIpc({
   dispatchSteering: dispatchArtifactSteering,
   notify: invalidateWorkbenchArtifacts,
 });
+const sideChatIpc = registerSideChatIpc({
+  ipcMain,
+  recordForEvent,
+  createService: () => new SideChatService({
+    openTransport: createSideChatTransport({
+      resolveNodeRuntime,
+      resolvePiCli,
+      resolveHost: () => resolveSideChatResource("side-chat-host.mjs"),
+      resolveScopeExtension: () => resolveSideChatResource("side-chat-scope.ts"),
+      resolveContextExtension,
+      agentDirectory: () => PI_AGENT_DIR,
+      settingsForRecord: () => readJson(path.join(PI_AGENT_DIR, "settings.json"), {}),
+      childEnvironment: (record) => ({
+        ...configuredChildEnvironment(),
+        BEICHEN_CONTEXT_MODE: getProfile(record.config.profile).contextMode,
+        BEICHEN_CONTEXT_POLICY: normalizeContextPolicy(record.config.contextPolicy),
+        BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(record.config.contextTargetTokens)),
+      }),
+    }),
+    async parentForRecord(record) {
+      const workbench = getWorkbench();
+      workbench.assertOpen(record);
+      const transition = record.backendRestartPromise || workbench.life(record).transition;
+      if (transition) await transition;
+      const backend = ensureBackend(record);
+      const config = { ...record.config };
+      return { backend, cwd: config.cwd, stillCurrent: () =>
+        !appShutdownStarted && !record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) &&
+        backend === record.backend && pathsEqual(config.cwd, record.config.cwd) &&
+        config.provider === record.config.provider && config.modelId === record.config.modelId && config.thinkingLevel === record.config.thinkingLevel &&
+        !record.backendRestartPromise && !workbench.life(record).transition && !workbench.hasWorkspaceMutation(config.cwd),
+      };
+    },
+    sendEvent(record, event) {
+      if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("side-chat:event", event);
+    },
+  }),
+});
+
+function closeSideChatForRecord(record) {
+  void sideChatIpc.closeForRecord(record)?.catch(() => undefined);
+}
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
@@ -2538,7 +2597,8 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), disposeArtifacts(), disposeWorkspaceLifecycle()];
+  const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(),
+    disposeArtifacts(), disposeWorkspaceLifecycle()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

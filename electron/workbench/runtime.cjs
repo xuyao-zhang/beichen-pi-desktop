@@ -38,7 +38,8 @@ function taskTitle(input) {
 }
 
 class WorkbenchRuntime {
-  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary, rawShellBlocked = false, isShuttingDown = () => false }) {
+  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
+    rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {} }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -50,6 +51,7 @@ class WorkbenchRuntime {
     this.runBranchSummary = runBranchSummary;
     this.rawShellBlocked = rawShellBlocked;
     this.isShuttingDown = isShuttingDown;
+    this.onSessionChanged = onSessionChanged;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -84,7 +86,10 @@ class WorkbenchRuntime {
     this.assertOpen(record);
     const state = await backend.command({ type: "get_state" }, RPC_CONTROL_TIMEOUT);
     if (backend === record.backend && validSessionId(state?.sessionId)) {
-      this.life(record).session = { id: state.sessionId, path: state.sessionFile };
+      const life = this.life(record);
+      const previous = life.session?.id;
+      life.session = { id: state.sessionId, path: state.sessionFile };
+      if (previous && previous !== state.sessionId) this.onSessionChanged(record);
     }
     return state;
   }
