@@ -12,6 +12,7 @@ import { GitPushService } from "../electron/git-publish/push.cjs";
 import { GitHubPublicationService } from "../electron/git-publish/github.cjs";
 import { GithubCredentials } from "../electron/git-publish/github-credentials.cjs";
 import { registerGitPublishIpc } from "../electron/git-publish/ipc.cjs";
+import { GitMessageService, openNativeMessageReviewer } from "../electron/git-publish/message.cjs";
 
 async function fixture(t, options = {}) {
   const temp = await fs.realpath(os.tmpdir());
@@ -381,4 +382,48 @@ test("remote SHA drift, redirect, token rotation and ambiguous PR results fail b
   assert.equal(noResponse.receipt, undefined);
   assert.deepEqual(await service.details(f.scope, disconnected, "pull-request"), noResponse);
   assert.equal(f.seen.filter(([method]) => method === "POST").length, 2);
+});
+
+test("optional commit message review freezes actual staged evidence and boots the selected tool-free Pi session offline", { timeout: 18_000 }, async (t) => {
+  const f = await fixture(t);
+  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
+  const selection = { provider: "git-review-fixture", modelId: "offline-reviewer", thinkingLevel: "off" };
+  let traffic = 0;
+  const endpoint = await listen(t, (_request, response) => { traffic++; response.end(); });
+  const modelsPath = path.join(f.stateDir, "models-fixture.json");
+  await fs.writeFile(modelsPath, JSON.stringify({ providers: { [selection.provider]: {
+    api: "openai-completions", baseUrl: endpoint + "/v1", apiKey: "offline-fixture", models: [
+      { id: selection.modelId, name: "Offline configured reviewer", reasoning: false, input: ["text"], contextWindow: 8192, maxTokens: 1024 },
+    ],
+  } } }));
+  const runtime = await ModelRuntime.create({ modelsPath, authPath: path.join(f.stateDir, "auth-fixture.json"),
+    modelsStorePath: path.join(f.stateDir, "models-cache-fixture.json"), allowModelNetwork: false, refreshOnCreate: false });
+  const service = new GitMessageService({ commit: f.service, getModelRuntime: () => runtime });
+  const original = (await f.run(["rev-parse", "HEAD"])).text();
+  const proposal = await service.preview(f.scope, { selection });
+  assert.equal(proposal.status, "preview");
+  assert.equal(proposal.head, original);
+  assert.deepEqual(proposal.selection, selection);
+  assert.deepEqual(proposal.changes, [{ status: "M", path: "selected.txt" }]);
+  assert(proposal.evidenceBytes > proposal.diffBytes && proposal.diffBytes > 0);
+  assert.equal(proposal.truncated, false);
+  assert.equal(proposal.receipt, undefined);
+  assert(!JSON.stringify(proposal).includes(endpoint));
+  const scratch = path.join(f.stateDir, "reviewer-inspection");
+  await fs.mkdir(scratch);
+  const session = await openNativeMessageReviewer({ directory: scratch, modelRuntime: runtime,
+    model: runtime.getModel(selection.provider, selection.modelId), selection, signal: new AbortController().signal });
+  try {
+    assert.equal(session.model.id, selection.modelId);
+    assert.equal(session.thinkingLevel, selection.thinkingLevel);
+    assert.deepEqual(session.getActiveToolNames(), []);
+    assert.deepEqual(session.messages, []);
+    assert.match(session.systemPrompt, /staged Git changes/);
+  } finally { session.dispose(); }
+  await assert.rejects(service.confirm(f.scope, { id: proposal.id, fingerprint: "0".repeat(64) }), /git_publish_approval_invalid/);
+  await fs.writeFile(f.p("selected.txt"), "new staged content\n");
+  await f.run(["add", "--", "selected.txt"]);
+  await assert.rejects(service.confirm(f.scope, proposal), /git_publish_index_or_checkout_changed/);
+  assert.equal((await f.run(["rev-parse", "HEAD"])).text(), original);
+  assert.equal(traffic, 0);
 });

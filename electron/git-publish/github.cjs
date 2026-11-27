@@ -99,7 +99,10 @@ function pullRequestInput(input) {
 }
 
 function exactLink(value, expected) {
-  try { return new URL(value).href === expected ? expected : undefined; } catch { return undefined; }
+  try {
+    const url = new URL(value);
+    return url.href.toLowerCase() === expected.toLowerCase() ? url.href : undefined;
+  } catch { return undefined; }
 }
 
 function pullReceipt(rest, proposal, value, baseCommit) {

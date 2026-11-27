@@ -7,12 +7,13 @@ const { pathKey } = require("../workspace/workspace-paths.cjs");
 const { issue } = require("./git.cjs");
 
 const OWNER = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
-const REPO = /^[a-z\d_][a-z\d._-]{0,99}$/i;
+const REPO = /^[a-z\d._-]{1,100}$/i;
 const TOKEN = /^[a-zA-Z0-9_.-]{8,512}$/;
 const OPERATIONS = new Set(["pull-request", "checks", "push"]);
 
 function slug(owner, repo) {
-  if (typeof owner !== "string" || typeof repo !== "string" || !OWNER.test(owner) || !REPO.test(repo)) throw issue("github_target_invalid");
+  if (typeof owner !== "string" || typeof repo !== "string" || !OWNER.test(owner) || !REPO.test(repo) ||
+      repo === "." || repo === "..") throw issue("github_target_invalid");
   return { owner: owner.toLowerCase(), repo: repo.toLowerCase() };
 }
 

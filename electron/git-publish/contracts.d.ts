@@ -1,4 +1,4 @@
-export type PublicationStatus = "preview" | "applying" | "applied" | "failed" | "uncertain";
+export type PublicationStatus = "preview" | "applying" | "applied" | "failed" | "uncertain" | "cancelled";
 export interface PublicationApproval { id: string; fingerprint: string }
 export interface PublicationRecord extends PublicationApproval {
   status: PublicationStatus;
@@ -17,6 +17,13 @@ export interface CommitPreview extends PublicationRecord {
   author: string;
   message: string;
   receipt?: CommitReceipt;
+}
+
+export interface GitReviewerModel { provider: string; modelId: string; thinkingLevel: string }
+export interface CommitMessagePreview extends PublicationRecord {
+  selection: GitReviewerModel; ref: string; head: string | null; tree: string; changes: CommitChange[];
+  evidenceBytes: number; diffBytes: number; truncated: boolean;
+  receipt?: { message: string; selection: GitReviewerModel; tree: string };
 }
 
 export type GitPushProtocol = "https" | "file";

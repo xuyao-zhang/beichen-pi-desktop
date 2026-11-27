@@ -8,7 +8,7 @@ const { pathKey } = require("../workspace/workspace-paths.cjs");
 const { issue } = require("./git.cjs");
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const KINDS = new Set(["commit", "push", "pull-request", "checks"]);
+const KINDS = new Set(["commit", "push", "pull-request", "checks", "message"]);
 const LIFE = 10 * 60_000;
 
 function fingerprint(kind, input) { return createHash("sha256").update(JSON.stringify([kind, input])).digest("hex"); }

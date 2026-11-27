@@ -224,4 +224,4 @@ class GitCommitService {
   }
 }
 
-module.exports = { GitCommitService, commitMessage };
+module.exports = { GitCommitService, commitMessage, captureCommit };

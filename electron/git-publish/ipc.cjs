@@ -2,7 +2,7 @@
 
 const { issue } = require("./git.cjs");
 
-function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit, push, github, notify = () => {}, withMutation }) {
+function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit, push, github, message, notify = () => {}, withMutation }) {
   const pending = new Set();
   let closed = false;
   const actions = {
@@ -10,6 +10,12 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
     "git-publish:preview-commit": (scope, input) => commit.preview(scope, input),
     "git-publish:confirm-commit": (scope, input) => commit.confirm(scope, input),
     "git-publish:commit-details": (scope, input) => commit.details(scope, input),
+    ...(message ? {
+      "git-publish:preview-message": (scope, input) => message.preview(scope, input),
+      "git-publish:confirm-message": (scope, input) => message.confirm(scope, input),
+      "git-publish:cancel-message": (scope, input) => message.cancel(scope, input),
+      "git-publish:message-details": (scope, input) => message.details(scope, input),
+    } : {}),
     "git-publish:preview-push": (scope, input) => push.preview(scope, input),
     "git-publish:confirm-push": (scope, input) => push.confirm(scope, input),
     "git-publish:push-details": (scope, input) => push.details(scope, input),
@@ -54,6 +60,7 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
   return async () => {
     closed = true;
     for (const channel of Object.keys(actions)) ipcMain.removeHandler(channel);
+    message?.stopAll();
     await Promise.allSettled(pending);
   };
 }
