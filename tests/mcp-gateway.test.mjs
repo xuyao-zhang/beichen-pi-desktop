@@ -9,6 +9,7 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { createMcpHandler, Server as StatelessServer } from "@modelcontextprotocol/server";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -301,8 +302,12 @@ test("diagnoses auth, redirect, unsupported negotiation and rejects unreviewable
   const incompatible = await listen(t, async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
-    const { id } = JSON.parse(raw);
+    const { id, method } = JSON.parse(raw);
     res.setHeader("Content-Type", "application/json");
+    if (method === "server/discover") {
+      res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Unknown method" } }));
+      return;
+    }
     res.end(JSON.stringify({ jsonrpc: "2.0", id, result: {
       protocolVersion: "2050-01-01", capabilities: {}, serverInfo: { name: "fixture", version: "1.0" },
     } }));
@@ -374,4 +379,74 @@ test("bounds tool arguments and responses, aborts a real request, and revokes ol
   assert.equal(invoked, 2);
   await setup.gateway.setToolEnabled(item.id, toolPermission(status, "echo"), scope);
   assert.equal((await setup.gateway.callTool({ serverId: item.id, name: "echo" }, scope)).content[0].text, "success");
+});
+
+
+test("negotiates the current stateless Streamable HTTP revision and verifies each approved tool definition", async (t) => {
+  let invoked = 0;
+  let description = "Stable stateless tool";
+  const privateAccessToken = "scoped-private-fixture-token";
+  const credentialRequests = [];
+  const requests = [];
+  const handler = createMcpHandler(() => {
+    const server = new StatelessServer({ name: "real-current-fixture", version: "1.0.0" }, { capabilities: { tools: {} } });
+    server.setRequestHandler("tools/list", () => ({ tools: [definition("echo", description)] }));
+    server.setRequestHandler("tools/call", ({ params }) => {
+      invoked++;
+      return { content: [{ type: "text", text: params.arguments.text }] };
+    });
+    return server;
+  }, { legacy: "reject" });
+  const origin = await listen(t, async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    requests.push({
+      method: req.method, protocol: req.headers["mcp-protocol-version"], name: req.headers["mcp-name"],
+      rpc: req.headers["mcp-method"], session: req.headers["mcp-session-id"],
+    });
+    if (req.headers.authorization !== "Bearer " + privateAccessToken) {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
+    const request = new Request(origin + req.url, { method: req.method, headers: req.headers, ...(body.length ? { body } : {}) });
+    const response = await handler.fetch(request);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    if (response.body) for await (const chunk of response.body) res.write(chunk);
+    res.end();
+  });
+  const setup = await fixture(t, { credentials: {
+    accessToken(context) {
+      credentialRequests.push(context);
+      return privateAccessToken;
+    },
+  } });
+  const [item] = await setup.import({ current: { type: "http", url: origin + "/mcp", oauth: { scopes: ["repo:read"] } } });
+  const scope = { projectRoot: setup.project };
+  const call = { serverId: item.id, name: "echo", args: { text: "current stateless result" } };
+  await setup.gateway.setServerEnabled(item.id, serverPermission(item), scope);
+  assert.deepEqual(requests, []);
+  let status = await setup.gateway.diagnose(item.id, scope);
+  assert.equal(status.connection, "connected");
+  assert.equal(status.protocolVersion, "2026-07-28");
+  assert.deepEqual(credentialRequests, [{ serverId: item.id, origin, scopes: ["repo:read"], projectRoot: setup.project }]);
+  assert.equal(JSON.stringify(status).includes(privateAccessToken), false);
+  await setup.gateway.setToolEnabled(item.id, toolPermission(status, "echo"), scope);
+  const first = await setup.gateway.callTool(call, scope);
+  assert.equal(first.content[0].text, "current stateless result");
+  assert.equal(invoked, 1);
+  assert.ok(requests.some((entry) => entry.rpc === "server/discover"));
+  assert.ok(requests.some((entry) => entry.rpc === "tools/call" && entry.name === "echo" && entry.protocol === "2026-07-28"));
+
+  description = "Different stateless tool schema";
+  await assert.rejects(setup.gateway.callTool(call, scope), { code: "tool_permission_required" });
+  assert.equal(invoked, 1);
+  status = setup.gateway.status(item.id, scope);
+  assert.deepEqual(status.tools, [{ name: "echo", enabled: false }]);
+  await setup.gateway.setToolEnabled(item.id, toolPermission(status, "echo"), scope);
+  await setup.gateway.callTool(call, scope);
+  assert.equal(invoked, 2);
+  await setup.gateway.disconnect(item.id, scope);
+  assert.ok(requests.every((entry) => entry.method === "POST" && entry.session === undefined));
 });

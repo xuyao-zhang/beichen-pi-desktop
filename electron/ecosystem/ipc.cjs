@@ -4,8 +4,8 @@ const { ImportError } = require("./source-files.cjs");
 
 function registerEcosystemIpc({
   ipcMain, recordForEvent, importer, store, gateway,
-  projectRootsForRecord = (record) => [record.cwd],
-  mcpScopeForRecord = (record) => ({ projectRoot: record.cwd }),
+  projectRootsForRecord = (record) => [record.config?.cwd ?? record.cwd],
+  mcpScopeForRecord = (record) => ({ projectRoot: record.config?.cwd ?? record.cwd }),
 }) {
   const handlers = {
     "ecosystem:preview": (_input, record, owner) => importer.preview({ owner, projectRoots: projectRootsForRecord(record) }),

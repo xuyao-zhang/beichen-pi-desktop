@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { ImportError } = require("./source-files.cjs");
@@ -27,6 +28,12 @@ class EcosystemStore {
   constructor(databasePath, vault) {
     if (!path.isAbsolute(databasePath) || typeof vault?.seal !== "function" || typeof vault?.open !== "function") {
       throw new ImportError("secure_storage_required");
+    }
+    for (const file of [databasePath, databasePath + "-wal", databasePath + "-shm"]) {
+      const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (existing && (!existing.isFile() || existing.isSymbolicLink() || existing.nlink !== 1)) {
+        throw new ImportError("invalid_database_location");
+      }
     }
     this.vault = vault;
     this.db = new DatabaseSync(databasePath);

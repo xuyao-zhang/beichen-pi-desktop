@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const path = require("node:path");
 const { performance } = require("node:perf_hooks");
-const { createV1Connection, diagnosticCode, withAbort } = require("./mcp-connection.cjs");
+const { createConnection, diagnosticCode, withAbort } = require("./mcp-connection.cjs");
 const { isRecord, TOOL_NAME } = require("./server-config.cjs");
 const { ImportError, samePath } = require("./source-files.cjs");
 
@@ -273,7 +273,7 @@ class McpGateway {
     const started = performance.now();
     try {
       signal.throwIfAborted();
-      entry.connection = await withAbort(createV1Connection({
+      entry.connection = await withAbort(createConnection({
         server, scope: entry.scope, credentials: this.credentials, controller: entry.controller, fetchImpl: this.fetch, signal,
         onProtocol: (version) => { entry.protocolVersion = version; },
         onToolListChanged: () => {
@@ -345,7 +345,7 @@ class McpGateway {
     const bounded = AbortSignal.any([entry.controller.signal, deadline, ...(signal ? [signal] : [])]);
     let dispatched = false;
     try {
-      if (entry.dirty) await this.refresh(entry, server, bounded);
+      if (entry.dirty || entry.connection.revalidateTools?.()) await this.refresh(entry, server, bounded);
       const { item: latest, toolGrants } = this.store.server(serverId);
       if (!latest.enabled || latest.revision !== entry.revision) throw new ImportError("stale_server");
       const tool = entry.tools.get(name);

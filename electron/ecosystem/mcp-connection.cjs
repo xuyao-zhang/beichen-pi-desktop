@@ -1,11 +1,7 @@
 "use strict";
 
 const path = require("node:path");
-const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
-const { StreamableHTTPClientTransport } = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
-const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
-const { ErrorCode, ToolListChangedNotificationSchema } = require("@modelcontextprotocol/sdk/types.js");
+
 const { checkedEndpoint, expandTemplate } = require("./server-config.cjs");
 const { ImportError, directStat } = require("./source-files.cjs");
 
@@ -73,12 +69,20 @@ function scopedFetch(endpoint, controller, fetchImpl) {
   return async (input, init) => {
     if (controller.signal.aborted) throw controller.signal.reason;
     const url = checkedEndpoint(input instanceof Request ? input.url : input.toString());
-    if (url.origin !== endpoint.origin) throw new ImportError("endpoint_origin_changed");
+    if (url.origin !== endpoint.origin) {
+      const error = new ImportError("endpoint_origin_changed");
+      controller.abort(error);
+      throw error;
+    }
     const signal = init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
     const response = await fetchImpl(input, { ...init, signal, redirect: "manual", credentials: "omit" });
-    if (response.status >= 300 && response.status < 400) {
+    const code = response.status >= 300 && response.status < 400 ? "redirect_disallowed"
+      : response.status === 401 || response.status === 403 ? "authentication_required" : undefined;
+    if (code) {
       void response.body?.cancel().catch(() => {});
-      throw new ImportError("redirect_disallowed");
+      const error = new ImportError(code);
+      controller.abort(error);
+      throw error;
     }
     return bodyLimit(response, controller);
   };
@@ -144,8 +148,8 @@ async function remoteParameters(server, credentials, scope, expand, lookup, sign
       if (!token) throw new ImportError("missing_environment");
       headers.set("Authorization", "Bearer " + token);
     }
-    if (config.usesExternalLogin && !headers.has("Authorization")) {
-      const token = safeCredential(await withAbort(credentials?.accessToken?.({
+    if (!headers.has("Authorization") && credentials?.accessToken) {
+      const token = safeCredential(await withAbort(credentials.accessToken({
         serverId: server.item.id, origin: endpoint.origin, scopes: config.scopes, projectRoot: scope.projectRoot,
       }), signal));
       if (token) headers.set("Authorization", "Bearer " + token);
@@ -158,20 +162,30 @@ async function remoteParameters(server, credentials, scope, expand, lookup, sign
   return { endpoint, headers };
 }
 
-async function createV1Connection({ server, scope, credentials, controller, fetchImpl, signal, onProtocol, onToolListChanged, onClosed }) {
+async function createConnection({ server, scope, credentials, controller, fetchImpl, signal, onProtocol, onToolListChanged, onClosed }) {
   const { config } = server;
   const lookup = await credentialLookup(server, credentials, scope, signal);
   const expand = (value) => expandTemplate(value, config.vendor, lookup);
+  if (config.transport === "http") {
+    const { endpoint, headers } = await remoteParameters(server, credentials, scope, expand, lookup, signal);
+    const { createAdaptiveHttpConnection } = require("./mcp-v2-connection.cjs");
+    return createAdaptiveHttpConnection({
+      endpoint, headers, fetch: scopedFetch(endpoint, controller, fetchImpl), controller,
+      connectTimeoutMs: config.connectTimeoutMs, callTimeoutMs: config.callTimeoutMs, clientInfo: CLIENT_INFO,
+      signal, onProtocol, onToolListChanged, onClosed, withAbort,
+    });
+  }
+
+  const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+  const { ToolListChangedNotificationSchema } = require("@modelcontextprotocol/sdk/types.js");
   let transport;
   if (config.transport === "stdio") {
+    const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
     transport = new StdioClientTransport(await stdioParameters(server, scope, expand, lookup));
   } else {
+    const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
     const { endpoint, headers } = await remoteParameters(server, credentials, scope, expand, lookup, signal);
-    const fetch = scopedFetch(endpoint, controller, fetchImpl);
-    const options = { fetch, requestInit: { headers } };
-    transport = config.transport === "sse"
-      ? new SSEClientTransport(endpoint, options)
-      : new StreamableHTTPClientTransport(endpoint, options);
+    transport = new SSEClientTransport(endpoint, { fetch: scopedFetch(endpoint, controller, fetchImpl), requestInit: { headers } });
   }
   const setProtocolVersion = transport.setProtocolVersion?.bind(transport);
   transport.setProtocolVersion = (version) => {
@@ -199,15 +213,7 @@ async function createV1Connection({ server, scope, credentials, controller, fetc
     async call(name, args, requestSignal) {
       return client.callTool({ name, arguments: args }, undefined, request(requestSignal, config.callTimeoutMs));
     },
-    async close({ grace = false } = {}) {
-      if (grace && config.transport === "http" && transport.sessionId && !controller.signal.aborted) {
-        const deadline = AbortSignal.timeout(1000);
-        try {
-          await withAbort(transport.terminateSession(), deadline);
-        } catch {
-          // The request may outlive the peer. Aborting the transport also closes its streams.
-        }
-      }
+    async close() {
       controller.abort();
       await client.close();
     },
@@ -217,16 +223,23 @@ async function createV1Connection({ server, scope, credentials, controller, fetc
 function diagnosticCode(error, signal) {
   if (error instanceof ImportError) return error.code;
   if (signal?.reason instanceof ImportError) return signal.reason.code;
-  if (error?.name === "TimeoutError" || error?.code === ErrorCode.RequestTimeout || signal?.reason?.name === "TimeoutError") {
+  const code = error?.code;
+  const modernStatus = error?.data?.status;
+  if (error?.name === "TimeoutError" || code === -32001 || code === "REQUEST_TIMEOUT" || signal?.reason?.name === "TimeoutError") {
     return "request_timed_out";
   }
   if (error?.name === "AbortError" || signal?.aborted) return "request_cancelled";
-  if (error?.code === 401 || error?.code === 403) return "authentication_required";
-  if (error?.code === "ENOENT") return "executable_not_found";
-  if (error?.code === "EACCES" || error?.code === "EPERM") return "transport_permission_denied";
-  if (error?.code === ErrorCode.ConnectionClosed) return "connection_closed";
-  if (typeof error?.message === "string" && error.message.startsWith("Server's protocol version is not supported:")) return "unsupported_protocol";
+  if (code === 401 || code === 403 || modernStatus === 401 || modernStatus === 403 ||
+      code === "CLIENT_HTTP_AUTHENTICATION" || code === "CLIENT_HTTP_FORBIDDEN") return "authentication_required";
+  if (code === "ENOENT") return "executable_not_found";
+  if (code === "EACCES" || code === "EPERM") return "transport_permission_denied";
+  if (code === -32000 || code === "CONNECTION_CLOSED") return "connection_closed";
+  if (code === "LIST_PAGINATION_EXCEEDED") return "too_many_tool_definitions";
+  if (code === -32022 || code === "ERA_NEGOTIATION_FAILED" || code === "METHOD_NOT_SUPPORTED_BY_PROTOCOL_VERSION" ||
+      (typeof error?.message === "string" && error.message.startsWith("Server's protocol version is not supported:"))) {
+    return "unsupported_protocol";
+  }
   return "protocol_error";
 }
 
-module.exports = { createV1Connection, diagnosticCode, withAbort };
+module.exports = { createConnection, diagnosticCode, withAbort };

@@ -175,7 +175,7 @@ function normalizeServer(name, raw, context) {
     : checkedEndpoint(endpoint).origin;
   const authEnvironment = [...new Set([...Object.values(environmentHeaders), ...(bearerEnvironment ? [bearerEnvironment] : []),
     ...endpointNames, ...Object.values(headers).flatMap((value) => templateNames(value, vendor))])];
-  const usesExternalLogin = raw.auth === "chatgpt" || Object.keys(oauth).length > 0 || scopes.length > 0;
+  const usesExternalLogin = raw.auth === "chatgpt" || raw.auth === "oauth" || Object.keys(oauth).length > 0 || scopes.length > 0;
   return {
     payload: { ...base, endpoint, headers, environmentHeaders, bearerEnvironment, authEnvironment, usesExternalLogin },
     publicFields: {
