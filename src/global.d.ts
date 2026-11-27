@@ -21,6 +21,7 @@ import type {
 } from "./reviewTypes";
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
+import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 
 declare global {
   interface Window {
@@ -44,6 +45,13 @@ declare global {
       listWorkbenchTasks?(): Promise<WorkbenchTask[]>;
       onWorkbenchTasks?(callback: () => void): () => void;
       openWorkbenchTask?(id: string): Promise<void>;
+      listWorkbenchMissions?(): Promise<WorkbenchMission[]>;
+      createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
+      startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
+      cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
+      cancelWorkbenchMissionTask?(taskId: string): Promise<boolean>;
+      listWorkbenchMissionApprovals?(missionId: string): Promise<MissionApproval[]>;
+      replyWorkbenchMissionApproval?(input: MissionApprovalReply): Promise<{ submitted: true }>;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean; checkpointSummary?: boolean }>;
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;

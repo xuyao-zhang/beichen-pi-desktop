@@ -77,6 +77,7 @@ import { WorkbenchFileEditor } from "./WorkbenchFileEditor";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { WorkbenchBrowser } from "./WorkbenchBrowser";
+import { WorkbenchMissions } from "./WorkbenchMissions";
 import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
 import { rewindText } from "./rewindCopy";
@@ -2316,6 +2317,7 @@ export default function App() {
   const workbench = config?.surface === "codex";
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
+  const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
   const reviewChangesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
@@ -3231,6 +3233,16 @@ export default function App() {
     setWorkbenchView(view);
     setMaxPane(null);
   };
+  const openMissionTask = async (taskId: string) => {
+    const open = window.beichen.openWorkbenchTask;
+    if (!open) return;
+    await open(taskId);
+    const current = await window.beichen.bootstrap();
+    configRef.current = current.config;
+    setConfig(current.config);
+    setView("code");
+    await loadEngineState();
+  };
   const openInspectorTab = (tab: InspectorTab) => {
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
@@ -3533,13 +3545,11 @@ export default function App() {
           <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
             <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
-              onOpen={async (taskId) => {
-                const open = window.beichen.openWorkbenchTask;
-                if (!open) return;
-                await open(taskId);
-                setView("code");
-                await loadEngineState();
-              }} />
+              onOpen={openMissionTask}
+              planPanel={missionPlansAvailable ? <WorkbenchMissions cwd={config.cwd} locale={locale} models={engineModels}
+                allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
+                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /> : undefined}
+            />
           </main>
         ) : null}
 

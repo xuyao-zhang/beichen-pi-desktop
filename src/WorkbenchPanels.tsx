@@ -117,7 +117,7 @@ function inTaskFilter(task: WorkbenchTask, filter: TaskFilter) {
   return task.state === "completed" || task.state === "failed" || task.state === "cancelled";
 }
 
-export function MissionControl({ text, locale, tasks, loading, error, onRetry, onOpen }: {
+export function MissionControl({ text, locale, tasks, loading, error, onRetry, onOpen, planPanel }: {
   text: WorkbenchText;
   locale: Locale;
   tasks: WorkbenchTask[];
@@ -125,6 +125,7 @@ export function MissionControl({ text, locale, tasks, loading, error, onRetry, o
   error: string;
   onRetry: () => void;
   onOpen: (id: string) => Promise<void>;
+  planPanel?: ReactNode;
 }) {
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [opening, setOpening] = useState<string | null>(null);
@@ -137,6 +138,7 @@ export function MissionControl({ text, locale, tasks, loading, error, onRetry, o
   return (
     <section className="wb-mission" aria-label={text.mission}>
       <header><h1>{text.mission}</h1></header>
+      {planPanel}
       <div className="wb-mission-filters" aria-label={text.tasks}>
         {TASK_FILTERS.map((category) => (
           <button type="button" key={category} aria-pressed={category === filter} onClick={() => setFilter(category)}>
