@@ -50,8 +50,18 @@ function createCodeReviewMissionBridge({ missionDatabasePath, store, getMissions
       return getMissions().start(record, review.missionId);
     },
     async find(record, missionId) { return (await getMissions().list(record)).find(({ id }) => id === missionId); },
+    recoverUnpublished(scope, review) {
+      return database.transaction(() => {
+        const plan = database.plans().find(({ id }) => id === review.missionId);
+        if ((!plan || ["draft", "preparing"].includes(plan.state)) && !database.list(review.missionId).length) {
+          return store.recoverStart(scope, review.id);
+        }
+        return review;
+      });
+    },
     async cancel(record, missionId) {
-      if (!(await this.find(record, missionId))) return undefined;
+      // A concurrent planner publication owns this same write lock until it is visible to cancellation.
+      if (!database.transaction(() => database.plans().some(({ id }) => id === missionId))) return undefined;
       return getMissions().cancel(record, missionId);
     },
     workerExtras(task) {
@@ -59,12 +69,16 @@ function createCodeReviewMissionBridge({ missionDatabasePath, store, getMissions
       if (!review) return undefined;
       if (task.payload.role !== "reviewer" || task.key !== "review" || !task.resource.worktreeId) throw issue("worker_scope_unavailable");
       const token = store.bindWorker({ reviewId: review.id, missionId: review.missionId, taskId: task.id, cwd: task.cwd });
-      return { extension: resolveReviewExtension(), environment: {
-        BEICHEN_CODE_REVIEW_DB: store.databasePath,
-        BEICHEN_CODE_REVIEW_ID: review.id,
-        BEICHEN_CODE_REVIEW_TASK_ID: task.id,
-        BEICHEN_CODE_REVIEW_TOKEN: token,
-      } };
+      return {
+        extension: resolveReviewExtension(),
+        environment: {
+          BEICHEN_CODE_REVIEW_DB: store.databasePath,
+          BEICHEN_CODE_REVIEW_ID: review.id,
+          BEICHEN_CODE_REVIEW_TASK_ID: task.id,
+          BEICHEN_CODE_REVIEW_TOKEN: token,
+        },
+        launch: (sessionId, send) => store.launchWorker({ reviewId: review.id, taskId: task.id, cwd: task.cwd, sessionId, token }, send),
+      };
     },
     close() { database.close(); },
   };

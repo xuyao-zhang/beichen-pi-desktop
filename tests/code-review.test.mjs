@@ -177,7 +177,8 @@ test("only explicit scoped Start queues a Reviewer Mission with real checkout an
   let missions;
   const bridge = createCodeReviewMissionBridge({ missionDatabasePath: databasePath, store: f.store,
     getMissions: () => missions, resolveReviewExtension: () => extension("code-review-tools.ts") });
-  worker.workerExtras = (task) => bridge.workerExtras(task);
+  let binding;
+  worker.workerExtras = (task) => binding = bridge.workerExtras(task);
   missions = createMissionService({ databasePath, workspace, worker, autoDispatch: false,
     readSelectedState: () => assert.fail("Explicit Reviewer model must stay selected"),
     resolveConfiguredModel: (_record, selected) => runtime.getModel(selected.provider, selected.modelId) });
@@ -225,12 +226,85 @@ test("only explicit scoped Start queues a Reviewer Mission with real checkout an
       assert.equal(state.messageCount, 0);
       const { commands } = await child.command({ type: "get_commands" });
       assert.equal(commands.find(({ name }) => name === "beichen-code-review-scope")?.sourceInfo.path, extension("code-review-tools.ts"));
+      let authorized = 0;
+      binding.launch(state.sessionId, () => { authorized++; });
+      const observer = new CodeReviewStore(f.database);
+      try { observer.requestCancellation(f.scope, draft.id); }
+      finally { observer.close(); }
+      assert.throws(() => binding.launch(state.sessionId, () => { authorized++; }), /code_review_worker_scope_unavailable/);
+      assert.equal(authorized, 1);
+      assert.equal((await child.command({ type: "get_state" })).messageCount, 0);
+      const cancelled = await handlers.get("code-review:cancel")({ sender: 1 }, { id: started.id });
+      assert.equal(cancelled.state, "cancelled");
     } finally { await child.stop(); }
-    const cancelled = await handlers.get("code-review:cancel")({ sender: 1 }, { id: started.id });
-    assert.equal(cancelled.state, "cancelled");
     assert.deepEqual((await app.details(f.scope, draft.id, record)).findings, []);
     assert.match(await fs.readFile(f.source, "utf8"), /live change/);
   } finally { await closeIpc(); await missions.close(); bridge.close(); }
+});
+
+test("cancelling while the last real Worktree is being prepared retains no native job", { timeout: 15_000 }, async (t) => {
+  const f = await fixture(t);
+  const { runtime } = await modelFixture(f);
+  const workspace = createWorkspaceBridge(path.join(f.stateDirectory, "workspace"));
+  const databasePath = path.join(f.stateDirectory, "mission.sqlite");
+  const ready = Promise.withResolvers();
+  const hold = Promise.withResolvers();
+  const record = appRecord(f);
+  const missions = createMissionService({ databasePath, worker: {}, autoDispatch: false,
+    workspace: { ...workspace, async create(input) {
+      const checkout = await workspace.create(input);
+      ready.resolve(checkout);
+      await hold.promise;
+      return checkout;
+    } },
+    resolveConfiguredModel: (_record, selected) => runtime.getModel(selected.provider, selected.modelId),
+  });
+  const bridge = createCodeReviewMissionBridge({ missionDatabasePath: databasePath, store: f.store, getMissions: () => missions });
+  const app = new CodeReviewService({ store: f.store, stateDirectory: f.stateDirectory, missions: bridge });
+  let start;
+  try {
+    const draft = await app.create(f.scope, { mode: "unstaged" });
+    start = app.start(f.scope, { id: draft.id, fingerprint: draft.fingerprint, model }, { record });
+    const checkout = await Promise.race([ready.promise, start.then(() => assert.fail("Start returned before the Worktree gate"))]);
+    assert.equal(await fs.realpath(checkout.cwd), checkout.cwd);
+    assert.equal((await app.cancel(f.scope, draft.id, record)).state, "cancelled");
+    hold.resolve();
+    assert.equal((await start).state, "cancelled");
+    assert.equal((await missions.list(record))[0].tasks[0].task, null);
+    assert.deepEqual(await workspace.list(), []);
+    assert.match(await fs.readFile(f.source, "utf8"), /live change/);
+  } finally {
+    hold.resolve();
+    await start?.catch(() => undefined);
+    await missions.close();
+    bridge.close();
+  }
+});
+
+test("an exited process's unpublished launch is recovered from SQLite without a synthesized native receipt", async (t) => {
+  const f = await fixture(t);
+  const draft = await f.service().create(f.scope, { mode: "staged" });
+  const code = [
+    "const [modulePath,database,cwd,sessionId,id,fingerprint] = process.argv.slice(1)",
+    "const {CodeReviewStore} = require(modulePath)",
+    "const store = new CodeReviewStore(database)",
+    "store.begin({cwd,sessionId},id,fingerprint)",
+    "store.close()",
+  ].join(";\n");
+  await execute(process.execPath, ["-e", code, fileURLToPath(new URL("../electron/code-review/store.cjs", import.meta.url)),
+    f.database, f.cwd, f.scope.sessionId, draft.id, draft.fingerprint], { cwd: f.root, windowsHide: true });
+  assert.equal((await f.reopen().details(f.scope, draft.id)).review.state, "starting");
+  const databasePath = path.join(f.stateDirectory, "mission.sqlite");
+  const missions = createMissionService({ databasePath, worker: {}, autoDispatch: false });
+  const bridge = createCodeReviewMissionBridge({ missionDatabasePath: databasePath, store: f.store, getMissions: () => missions });
+  try {
+    const app = new CodeReviewService({ store: f.store, stateDirectory: f.stateDirectory, missions: bridge });
+    const recovered = await app.details(f.scope, draft.id, appRecord(f));
+    assert.equal(recovered.review.state, "failed");
+    assert.equal(recovered.review.issue, "code_review_start_interrupted");
+    assert.equal(recovered.review.fingerprint, draft.fingerprint);
+    assert.deepEqual(await missions.list(appRecord(f)), []);
+  } finally { await missions.close(); bridge.close(); }
 });
 
 test("the installed readonly Pi review tools page actual captured hunks and publish only anchored findings", { timeout: 15_000 }, async (t) => {

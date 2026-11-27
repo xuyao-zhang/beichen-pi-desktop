@@ -51,7 +51,8 @@ async function validatedReviewExtras(task, extras, scopeExtension) {
   const extension = path.join(path.dirname(scopeExtension), "code-review-tools.ts");
   const supplied = extras?.environment;
   if (task.payload.role !== "reviewer" || typeof extras !== "object" || !extras ||
-      Object.keys(extras).some((key) => key !== "extension" && key !== "environment") || !pathsEqual(extras.extension, extension) ||
+      Object.keys(extras).some((key) => !["extension", "environment", "launch"].includes(key)) ||
+      !pathsEqual(extras.extension, extension) || typeof extras.launch !== "function" ||
       !supplied || typeof supplied !== "object" || Array.isArray(supplied) || Object.keys(supplied).length !== REVIEW_ENV.size ||
       Object.keys(supplied).some((key) => !REVIEW_ENV.has(key) || typeof supplied[key] !== "string" || supplied[key].includes("\0")) ||
       !path.isAbsolute(supplied.BEICHEN_CODE_REVIEW_DB ?? "") || supplied.BEICHEN_CODE_REVIEW_DB.length > 4096 ||
@@ -63,7 +64,7 @@ async function validatedReviewExtras(task, extras, scopeExtension) {
   if (!source.isFile() || source.isSymbolicLink() || !pathsEqual(extension, await fs.realpath(extension))) {
     throw new Error("Code Review extension does not match its package path");
   }
-  return { extension, environment: Object.fromEntries([...REVIEW_ENV].map((key) => [key, supplied[key]])) };
+  return { extension, environment: Object.fromEntries([...REVIEW_ENV].map((key) => [key, supplied[key]])), launch: extras.launch };
 }
 
 function piRpcTransport(child) {
@@ -201,6 +202,12 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
         throw new Error("Pi Mission scope extension did not load");
       }
       signal.throwIfAborted();
+      if (review) {
+        const command = transport.command;
+        transport.command = async (payload, timeout) => payload?.type === "prompt"
+          ? review.launch(state.sessionId, () => command(payload, timeout))
+          : command(payload, timeout);
+      }
       return transport;
     } catch (error) {
       await transport.stop();

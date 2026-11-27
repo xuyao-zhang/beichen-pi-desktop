@@ -60,6 +60,8 @@ class CodeReviewService {
     const current = mission ?? await this.missions.find(record, review.missionId);
     scope.assertCurrent?.();
     const state = observedReview(review, current);
+    if (review.state === "cancelling" && current?.state !== "cancelled") return this.finishCancellation(scope, review, record);
+    if (review.state === "starting" && !state) return this.missions.recoverUnpublished(scope, review);
     return state && state !== review.state ? this.store.settle(review.id, review.missionId, state,
       state === "failed" ? "code_review_worker_failed" : undefined) : review;
   }
@@ -106,16 +108,24 @@ class CodeReviewService {
       catch { throw issue("receipt_unavailable"); }
       const state = observedReview(prepared, actual);
       if (state) return this.store.settle(prepared.id, prepared.missionId, state, state === "failed" ? "code_review_worker_failed" : undefined);
+      const stored = this.store.details(input, prepared.id).review;
+      if (stored.state === "cancelling") return stored;
       return this.store.settle(prepared.id, prepared.missionId, "failed", /^code_review_[a-z_]+$/.test(error?.message ?? "") ? error.message : "code_review_dispatch_failed");
+    } finally {
+      this.store.releaseLaunch(prepared.id);
     }
   }
 
   async cancel(input, id, record) {
     const scope = await this.scope(input);
-    const review = this.store.details(scope, id).review;
-    if (!this.missions || !record || !review.missionId || !["starting", "active"].includes(review.state)) throw issue("cancel_unavailable");
+    if (!this.missions || !record) throw issue("cancel_unavailable");
     scope.assertCurrent?.();
+    return this.finishCancellation(scope, this.store.requestCancellation(scope, id), record);
+  }
+
+  async finishCancellation(scope, review, record) {
     const mission = await this.missions.cancel(record, review.missionId);
+    scope.assertCurrent?.();
     return this.store.settle(review.id, review.missionId, observedReview(review, mission) ?? (mission ? "cancelling" : "cancelled"));
   }
 

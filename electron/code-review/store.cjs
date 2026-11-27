@@ -42,7 +42,7 @@ class CodeReviewStore {
     this.databasePath = databasePath;
     try {
       this.db.exec("PRAGMA busy_timeout=3000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;");
-      if (this.db.prepare("PRAGMA user_version").get().user_version > 1) throw issue("storage_version");
+      if (this.db.prepare("PRAGMA user_version").get().user_version > 2) throw issue("storage_version");
       this.db.exec(`CREATE TABLE IF NOT EXISTS code_reviews (
         id TEXT PRIMARY KEY, scope_key TEXT NOT NULL, cwd TEXT NOT NULL, session_id TEXT NOT NULL,
         fingerprint TEXT NOT NULL, summary TEXT NOT NULL, snapshot TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -55,7 +55,9 @@ class CodeReviewStore {
           id TEXT PRIMARY KEY, review_id TEXT REFERENCES code_reviews(id), task_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
           finding TEXT NOT NULL, created_at INTEGER NOT NULL, comment_id TEXT, claim TEXT, owner_pid INTEGER,
           UNIQUE(review_id, fingerprint));
-        PRAGMA user_version=1;`);
+        CREATE TABLE IF NOT EXISTS code_review_launch (
+          review_id TEXT PRIMARY KEY REFERENCES code_reviews(id), owner_pid INTEGER NOT NULL);
+        PRAGMA user_version=2;`);
     } catch (error) { this.db.close(); throw error; }
   }
 
@@ -116,6 +118,32 @@ class CodeReviewStore {
       const row = this.scoped(scope, id);
       if (row.fingerprint !== fingerprint || row.state !== "draft") throw issue("start_unavailable");
       this.db.prepare("UPDATE code_reviews SET state='starting',mission_id=? WHERE id=?").run(crypto.randomUUID(), id);
+      this.db.prepare("INSERT INTO code_review_launch VALUES(?,?)").run(id, process.pid);
+      return publicReview(this.row(id));
+    });
+  }
+
+  releaseLaunch(id) {
+    this.db.prepare("DELETE FROM code_review_launch WHERE review_id=? AND owner_pid=?").run(id, process.pid);
+  }
+
+  recoverStart(scope, id) {
+    return this.transaction(() => {
+      const row = this.scoped(scope, id);
+      const owner = this.db.prepare("SELECT owner_pid FROM code_review_launch WHERE review_id=?").get(id);
+      if (row.state !== "starting" || activeProcess(owner?.owner_pid)) return publicReview(row);
+      this.db.prepare("UPDATE code_reviews SET state='failed',issue='code_review_start_interrupted' WHERE id=?").run(id);
+      this.db.prepare("DELETE FROM code_review_launch WHERE review_id=?").run(id);
+      return publicReview(this.row(id));
+    });
+  }
+
+  requestCancellation(scope, id) {
+    return this.transaction(() => {
+      const row = this.scoped(scope, id);
+      if (!row.mission_id || !["starting", "active", "cancelling"].includes(row.state)) throw issue("cancel_unavailable");
+      this.db.prepare("UPDATE code_reviews SET state='cancelling' WHERE id=?").run(id);
+      this.db.prepare("UPDATE code_review_worker SET revoked=1 WHERE review_id=?").run(id);
       return publicReview(this.row(id));
     });
   }
@@ -127,6 +155,7 @@ class CodeReviewStore {
       if (!row || row.mission_id !== missionId) throw issue("not_found");
       if (["starting", "active", "cancelling"].includes(row.state) && !(row.state === "cancelling" && state === "active")) {
         this.db.prepare("UPDATE code_reviews SET state=?,issue=? WHERE id=?").run(state, error ?? null, id);
+        this.db.prepare("DELETE FROM code_review_launch WHERE review_id=?").run(id);
         if (state !== "active") this.db.prepare("UPDATE code_review_worker SET revoked=1 WHERE review_id=?").run(id);
       }
       return publicReview(this.row(id));
@@ -159,6 +188,14 @@ class CodeReviewStore {
   }
 
   activate(authority) { this.transaction(() => this.workerRow(authority, true)); }
+
+  launchWorker(authority, send) {
+    return this.transaction(() => {
+      this.workerRow(authority);
+      // Pi's synchronous RPC write is inside the fence. The caller awaits the acknowledgement after COMMIT.
+      return send();
+    });
+  }
 
   workerSnapshot(authority) { return this.snapshot(this.workerRow(authority)); }
 
