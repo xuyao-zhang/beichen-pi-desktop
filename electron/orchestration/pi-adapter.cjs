@@ -1,0 +1,131 @@
+"use strict";
+
+const UI_REQUESTS = new Set(["confirm", "input", "select", "editor"]);
+const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
+
+// The host binds `open` to an isolated, authorized Pi RPC child for task.cwd.
+// It starts only the transport and exposes { pid, command, onEvent, stop }.
+// `onEvent` forwards Pi events and a worker_exit event on transport failure.
+function createPiTaskAdapter({ open }) {
+  function validate(payload) {
+    if (typeof payload?.text !== "string" || !payload.text.trim() || Buffer.byteLength(payload.text, "utf8") > 128 * 1024
+      || payload.text.trimStart().startsWith("/")) throw new Error("A Pi task needs bounded text, not a slash command");
+    if (payload.sessionId !== undefined && (typeof payload.sessionId !== "string" || !ID.test(payload.sessionId))) {
+      throw new Error("Invalid expected Pi session");
+    }
+    return { text: payload.text, ...(payload.sessionId ? { sessionId: payload.sessionId } : {}) };
+  }
+
+  async function prepare(task, { signal }) {
+    const payload = validate(task.payload);
+    signal.throwIfAborted();
+    const transport = await open(task, { signal });
+    let stopping;
+    let runActive = false;
+    const waiting = new Set();
+    let state;
+
+    function stop() {
+      stopping ??= (async () => {
+        try {
+          if (runActive) {
+            for (const id of waiting) await transport.reply?.({ id, cancelled: true });
+            await transport.command({ type: "clear_queue" }, 4_000);
+            await transport.command({ type: "abort" }, 5_000);
+          }
+        } catch {
+          // A closed or stalled RPC channel still needs transport termination.
+        } finally {
+          await transport.stop();
+        }
+      })();
+      return stopping;
+    }
+
+    try {
+      if (!Number.isSafeInteger(transport.pid) || transport.pid <= 0 || typeof transport.command !== "function"
+        || typeof transport.onEvent !== "function" || typeof transport.stop !== "function") throw new Error("Invalid Pi task transport");
+      state = await transport.command({ type: "get_state" }, 15_000);
+      if (!state?.sessionId || (payload.sessionId && payload.sessionId !== state.sessionId) || state.isStreaming || state.isCompacting) {
+        throw new Error("Pi task opened an unexpected or busy session");
+      }
+      signal.throwIfAborted();
+    } catch (error) {
+      await transport.stop?.();
+      throw error;
+    }
+
+    return {
+      pid: transport.pid,
+      async run({ signal, report }) {
+        signal.throwIfAborted();
+        if (!state.model) return { state: "failed", reason: "model-unavailable" };
+        const terminal = Promise.withResolvers();
+        const tools = new Map();
+        let lastReason;
+        let entered = false;
+        const unsubscribe = transport.onEvent((event) => {
+          try {
+            switch (event?.type) {
+              case "agent_start":
+                entered = true;
+                lastReason = undefined;
+                report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid });
+                break;
+              case "message_end":
+                if (event.message?.role === "assistant") lastReason = event.message.stopReason;
+                break;
+              case "tool_execution_start":
+                tools.set(event.toolCallId, event.toolName);
+                report({ kind: "tool", activeTool: event.toolName });
+                break;
+              case "tool_execution_end":
+                tools.delete(event.toolCallId);
+                report({ kind: "tool", activeTool: [...tools.values()].at(-1) });
+                break;
+              case "extension_ui_request":
+                if (UI_REQUESTS.has(event.method) && typeof event.id === "string") {
+                  waiting.add(event.id);
+                  report({ kind: "awaiting_input" });
+                }
+                break;
+              case "agent_settled":
+                runActive = false;
+                terminal.resolve(signal.aborted || lastReason === "aborted" ? { state: "cancelled" }
+                  : entered && lastReason === "stop" ? { state: "completed" } : { state: "failed", reason: "no-final-response" });
+                break;
+              case "worker_exit":
+                runActive = false;
+                terminal.resolve({ state: signal.aborted ? "cancelled" : "failed", reason: "pi-exited" });
+                break;
+            }
+          } catch (error) {
+            terminal.reject(error);
+          }
+        });
+        terminal.promise.catch(() => undefined);
+        const abort = () => { void stop().then(() => terminal.resolve({ state: "cancelled" }), terminal.reject); };
+        signal.addEventListener("abort", abort, { once: true });
+        try {
+          signal.throwIfAborted();
+          runActive = true;
+          await transport.command({ type: "prompt", message: payload.text }, 120_000);
+          if (!entered && !(await transport.command({ type: "get_state" }, 15_000))?.isStreaming) {
+            // A success acknowledgement can represent a handled input hook
+            // instead of a model run. An actual terminal event is required.
+            terminal.resolve({ state: "failed", reason: "no-observed-start" });
+          }
+          return await terminal.promise;
+        } finally {
+          signal.removeEventListener("abort", abort);
+          unsubscribe();
+        }
+      },
+      stop,
+    };
+  }
+
+  return { validate, prepare };
+}
+
+module.exports = { createPiTaskAdapter };
