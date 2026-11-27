@@ -8,6 +8,28 @@ const { registerEcosystemIpc } = require("./ipc.cjs");
 const { McpGateway } = require("./mcp-gateway.cjs");
 const { AgentMcpBroker } = require("./agent-broker.cjs");
 const { ImportError } = require("./source-files.cjs");
+const { pathsEqual } = require("../runtime-utils.cjs");
+
+function bindDesktopMcp({ broker, record, backend, assertRecord, lifecycle, allowExternalCalls }) {
+  const binding = broker.issueReady({ cwd: backend.config.cwd, liveScope: true,
+    async verify({ cwd, sessionId, signal }) {
+      function requireCurrent() {
+        assertRecord(record);
+        const life = lifecycle(record);
+        if (backend !== record.backend || backend.mcpBinding !== binding || !backend.child ||
+            !pathsEqual(cwd, record.config.cwd) || life?.transition || life?.stop) throw new Error("mcp_broker_scope_mismatch");
+        signal.throwIfAborted();
+      }
+      requireCurrent();
+      const state = await backend.command({ type: "get_state" }, 4000);
+      requireCurrent();
+      if (state?.sessionId !== sessionId) throw new Error("mcp_broker_scope_mismatch");
+      return { cwd: record.config.cwd, sessionId: state.sessionId, allowCatalog: true, allowCalls:
+        state.isStreaming === true && !lifecycle(record)?.run?.cancelled && allowExternalCalls(record) };
+    },
+  });
+  return binding;
+}
 
 function protectedVault(safeStorage) {
   function check() {
@@ -57,4 +79,4 @@ async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord,
   }
 }
 
-module.exports = { startDesktopEcosystem };
+module.exports = { startDesktopEcosystem, bindDesktopMcp };

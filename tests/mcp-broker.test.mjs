@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -12,6 +13,9 @@ import { AgentMcpBroker, MCP_BROKER_ENV, withoutMcpBrokerEnvironment } from "../
 import { EcosystemStore } from "../electron/ecosystem/store.cjs";
 import { createEcosystemImporter } from "../electron/ecosystem/importer.cjs";
 import { McpGateway } from "../electron/ecosystem/mcp-gateway.cjs";
+import { bindDesktopMcp } from "../electron/ecosystem/desktop.cjs";
+import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
+import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
 
 const require = createRequire(import.meta.url);
 const extension = fileURLToPath(new URL("../resources/pi-extensions/mcp-tools.ts", import.meta.url));
@@ -259,4 +263,84 @@ test("a ready native binding cancels its in-flight request while preserving the 
   }
   assert.equal((await rawRequest(lease, { ...request, sequence: 2 })).ok, true);
   await assert.rejects(fs.stat(f.startupMarker), { code: "ENOENT" });
+});
+
+test("the same real Pi RPC child follows a managed Worktree session switch and rejects old MCP scope", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  const git = (...args) => execFileSync("git", args, { cwd: f.project, windowsHide: true, stdio: "pipe", env: {
+    ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_TERMINAL_PROMPT: "0",
+  } });
+  git("init", "--initial-branch=fixture");
+  await fs.writeFile(path.join(f.project, "source.txt"), "source checkout\n");
+  git("add", "source.txt");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+  const checkout = await createWorktreeService({ stateDir: path.join(f.root, "worktrees") }).create({ cwd: f.project, title: "MCP switch" });
+  const targetManager = SessionManager.inMemory(checkout.cwd);
+  const target = { id: targetManager.getSessionId(), workspaceId: checkout.workspaceId, cwd: checkout.cwd, path: path.join(f.root, "switch-target.jsonl") };
+  await fs.writeFile(target.path, JSON.stringify(targetManager.getHeader()) + "\n");
+  const probe = path.join(f.root, "scope-probe.cjs");
+  const activations = path.join(f.root, "native-activations.ndjson");
+  await fs.writeFile(probe, "module.exports = pi => pi.on('session_start', (_event, ctx) => " +
+    "require('node:fs').appendFileSync(" + JSON.stringify(activations) + ", JSON.stringify({" +
+    "pid: process.pid, cwd: ctx.cwd, sessionId: ctx.sessionManager.getSessionId(), tools: pi.getActiveTools()}) + '\\n')); ");
+  await f.broker.start();
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let hold = false;
+  let native;
+  const backend = { config: { cwd: f.project }, child: true,
+    async command({ type, sessionPath }) {
+      if (type === "switch_session") return native.switchSession(sessionPath);
+      assert.equal(type, "get_state");
+      if (!hold) return native.getState();
+      hold = false;
+      const state = await native.getState();
+      entered.resolve();
+      await release.promise;
+      return state;
+    },
+  };
+  const record = { config: { cwd: f.project, surface: "codex", routeTier: "full" }, backend };
+  const workbench = new WorkbenchRuntime({ ensureBackend: () => backend, getWindows: () => [record], invalidateTasks: () => {},
+    onSessionChanging: () => backend.mcpBinding.invalidateScope(), onSessionChanged: () => backend.mcpBinding.invalidateScope() });
+  const binding = backend.mcpBinding = bindDesktopMcp({ broker: f.broker, record, backend,
+    assertRecord: (selected) => workbench.assertOpen(selected), lifecycle: (selected) => workbench.life(selected), allowExternalCalls: () => true });
+  native = new RpcClient({
+    cwd: f.project,
+    cliPath: path.join(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js"),
+    args: ["--offline", "--no-context-files", "--no-skills", "--no-extensions", "--no-prompt-templates",
+      "--tools", "mcp_list,mcp_call", "--extension", extension, "--extension", probe],
+    env: { ...withoutMcpBrokerEnvironment(process.env), ...binding.environment, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: f.agent },
+  });
+  try {
+    await native.start();
+    const original = await workbench.readState(record, backend);
+    const old = { cwd: f.project, sessionId: original.sessionId, operation: "catalog", sequence: 1 };
+    assert.equal((await rawRequest(binding, old)).result.servers[0].id, f.item.id);
+    hold = true;
+    const outdated = rawRequest(binding, { ...old, sequence: 2 });
+    await entered.promise;
+    assert.deepEqual(await workbench.replace(record, () => workbench.select(record, target, backend)),
+      { cancelled: false, cwd: checkout.cwd, sessionId: target.id });
+    assert.equal((await outdated).issue, "mcp_broker_scope_mismatch");
+    release.resolve();
+    assert.equal((await rawRequest(binding, { ...old, sequence: 3 })).issue, "mcp_broker_scope_mismatch");
+    const scoped = { ...old, cwd: checkout.cwd, sessionId: target.id, sequence: 4 };
+    assert.deepEqual(await rawRequest(binding, scoped), { v: 1, ok: true, result: { servers: [] } });
+    assert.equal((await rawRequest(binding, { ...scoped, sequence: 5, sessionId: original.sessionId })).issue, "mcp_broker_scope_mismatch");
+    const observed = (await fs.readFile(activations, "utf8")).trim().split("\n").map(JSON.parse);
+    assert.equal(new Set(observed.map(({ pid }) => pid)).size, 1);
+    assert(observed.length >= 2);
+    assert.equal(observed[0].cwd, f.project);
+    assert.equal(observed[0].sessionId, original.sessionId);
+    assert(observed.slice(1).every(({ cwd, sessionId }) => cwd === checkout.cwd && sessionId === target.id));
+    for (const step of observed) assert.deepEqual(step.tools, ["mcp_list", "mcp_call"]);
+    assert.equal((await native.getState()).messageCount, 0);
+    await assert.rejects(fs.stat(f.startupMarker), { code: "ENOENT" });
+  } finally {
+    release.resolve();
+    binding.revoke();
+    await native.stop();
+  }
 });

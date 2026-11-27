@@ -122,22 +122,26 @@ class AgentMcpBroker {
     return this.bind(root, verify);
   }
 
-  issueReady({ cwd, verify }) {
+  issueReady({ cwd, verify, liveScope = false }) {
     if (!path.isAbsolute(cwd || "") || typeof verify !== "function" || !this.endpoint || this.closed) throw issue("mcp_broker_binding_unavailable");
     const root = realpathSync(cwd);
     if (!pathsEqual(cwd, root) || !lstatSync(root).isDirectory()) throw issue("mcp_broker_scope_mismatch");
-    return this.bind(root, verify);
+    return this.bind(root, verify, liveScope === true);
   }
 
-  bind(root, verify) {
+  bind(root, verify, liveScope = false) {
     if (this.closed || !this.endpoint || !this.server?.listening || this.bindings.size >= MAX_BINDINGS) throw issue("mcp_broker_binding_unavailable");
     const id = crypto.randomUUID();
     const token = crypto.randomBytes(32).toString("base64url");
-    const lease = { verify, root, hash: tokenHash(token), controller: new AbortController(), sequence: 0 };
+    const lease = { verify, root, liveScope, generation: 0, hash: tokenHash(token), controller: new AbortController(), sequence: 0 };
     this.bindings.set(id, lease);
     return {
       environment: Object.freeze({ [ENV.endpoint]: this.endpoint, [ENV.binding]: id, [ENV.token]: token }),
       cancelCurrent: () => lease.activeController?.abort(issue("mcp_broker_request_cancelled")),
+      invalidateScope: () => {
+        lease.generation++;
+        lease.activeController?.abort(issue("mcp_broker_scope_mismatch"));
+      },
       revoke: () => {
         if (this.bindings.get(id) !== lease) return;
         this.bindings.delete(id);
@@ -151,7 +155,7 @@ class AgentMcpBroker {
     if (!crypto.timingSafeEqual(lease?.hash ?? Buffer.alloc(32), tokenHash(request.token)) || !lease) {
       throw issue("mcp_broker_unauthorized");
     }
-    if (!pathsEqual(request.cwd, lease.root)) throw issue("mcp_broker_scope_mismatch");
+    if (!lease.liveScope && !pathsEqual(request.cwd, lease.root)) throw issue("mcp_broker_scope_mismatch");
     if (request.sequence <= lease.sequence) throw issue("mcp_broker_replayed_request");
     if (lease.active) throw issue("mcp_broker_busy");
     lease.sequence = request.sequence;
@@ -159,26 +163,28 @@ class AgentMcpBroker {
     return lease;
   }
 
-  async authorized(lease, request, signal) {
+  async authorized(lease, request, signal, generation) {
     signal.throwIfAborted();
-    const scope = await interruptible(lease.verify({ cwd: lease.root, sessionId: request.sessionId, operation: request.operation, signal }), signal);
-    if (!scope || scope.sessionId !== request.sessionId || !pathsEqual(scope.cwd, lease.root) ||
+    if (lease.generation !== generation) throw issue("mcp_broker_scope_mismatch");
+    const scope = await interruptible(lease.verify({ cwd: request.cwd, sessionId: request.sessionId, operation: request.operation, signal }), signal);
+    if (!scope || scope.sessionId !== request.sessionId || !pathsEqual(scope.cwd, request.cwd) ||
       (request.operation === "catalog" ? scope.allowCatalog !== true : scope.allowCalls !== true)) {
       throw issue("mcp_broker_scope_mismatch");
     }
-    const root = await realDirectory(lease.root);
-    if (!pathsEqual(root, lease.root)) throw issue("mcp_broker_scope_mismatch");
+    const root = await realDirectory(scope.cwd);
+    if (lease.generation !== generation || !pathsEqual(root, scope.cwd)) throw issue("mcp_broker_scope_mismatch");
     signal.throwIfAborted();
     return { projectRoot: root };
   }
 
   async command(request, signal) {
     const lease = this.authenticate(request);
+    const generation = lease.generation;
     const active = new AbortController();
     lease.activeController = active;
     const bounded = AbortSignal.any([signal, lease.controller.signal, active.signal, AbortSignal.timeout(120_000)]);
     try {
-      const scope = await this.authorized(lease, request, bounded);
+      const scope = await this.authorized(lease, request, bounded, generation);
       if (request.operation === "catalog") {
         return { servers: this.gateway.catalog(scope).filter(({ item }) => item.enabled).slice(0, 80).map(({ item, approvedTools, connection }) => ({
           id: item.id, label: item.title, transport: item.transport, connection, approvedTools: approvedTools.slice(0, 256),
@@ -187,10 +193,10 @@ class AgentMcpBroker {
       const result = request.operation === "definitions"
         ? await this.gateway.approvedDefinitions(request.serverId, scope, { signal: bounded })
         : await this.gateway.callTool({ serverId: request.serverId, name: request.name, args: request.args }, scope, {
-          signal: bounded, beforeInvoke: () => this.authorized(lease, request, bounded),
+          signal: bounded, beforeInvoke: () => this.authorized(lease, request, bounded, generation),
         });
       // Never deliver results into a session which replaced the authorized one.
-      await this.authorized(lease, request, bounded);
+      await this.authorized(lease, request, bounded, generation);
       return result;
     } finally {
       lease.activeController = null;

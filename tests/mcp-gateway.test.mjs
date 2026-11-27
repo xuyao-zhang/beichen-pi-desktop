@@ -106,6 +106,70 @@ async function listen(t, handler) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
+test("abandoned stdio negotiation terminates its actual child but another waiter owns a shared start", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  const started = path.join(f.root, "connecting.ndjson");
+  const release = path.join(f.root, "allow-initialize");
+  const entry = path.join(f.root, "delayed-stdio.cjs");
+  const sdk = (name) => JSON.stringify(require.resolve("@modelcontextprotocol/sdk/" + name));
+  await fs.writeFile(entry, [
+    'const fs = require("node:fs");',
+    'const { Server } = require(' + sdk("server/index.js") + ');',
+    'const { StdioServerTransport } = require(' + sdk("server/stdio.js") + ');',
+    'const { ListToolsRequestSchema } = require(' + sdk("types.js") + ');',
+    'fs.appendFileSync(process.argv[2], String(process.pid) + "\\n");',
+    'const wait = setInterval(() => {',
+    '  if (!fs.existsSync(process.argv[3])) return;',
+    '  clearInterval(wait);',
+    '  const server = new Server({name:"delayed",version:"1"},{capabilities:{tools:{}}});',
+    '  server.setRequestHandler(ListToolsRequestSchema, () => ({tools:[]}));',
+    '  server.connect(new StdioServerTransport());',
+    '}, 15);',
+  ].join("\n"));
+  const [item] = await f.import({ delayed: { command: process.execPath, args: [entry, started, release] } });
+  const scope = { projectRoot: f.project };
+  await f.gateway.setServerEnabled(item.id, { revision: item.revision, enabled: true }, scope);
+  const pids = async () => (await fs.readFile(started, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(Number);
+  const alive = (pid) => {
+    try { process.kill(pid, 0); return true; }
+    catch (error) { if (error.code === "ESRCH") return false; throw error; }
+  };
+  async function wait(check, label) {
+    const deadline = Date.now() + 6000;
+    while (Date.now() < deadline) {
+      const value = await check();
+      if (value) return value;
+      await delay(18);
+    }
+    assert.fail(label);
+  }
+
+  const abandoned = new AbortController();
+  const first = f.gateway.diagnose(item.id, scope, { signal: abandoned.signal });
+  first.catch(() => {});
+  const orphan = await wait(async () => (await pids())[0], "First real stdio child did not start");
+  abandoned.abort();
+  await assert.rejects(first, /request_cancelled/);
+  await wait(() => !alive(orphan), "Unowned stdio child survived cancellation");
+  assert.equal(f.gateway.status(item.id, scope).connection, "disconnected");
+
+  const origin = new AbortController();
+  const originRequest = f.gateway.diagnose(item.id, scope, { signal: origin.signal });
+  originRequest.catch(() => {});
+  const owner = await wait(async () => (await pids())[1], "Shared real stdio child did not start");
+  const retained = f.gateway.diagnose(item.id, scope);
+  retained.catch(() => {});
+  origin.abort();
+  await assert.rejects(originRequest, /request_cancelled/);
+  assert(alive(owner));
+  assert.equal(f.gateway.status(item.id, scope).connection, "connecting");
+  await fs.writeFile(release, "authorized fixture connection");
+  assert.equal((await retained).connection, "connected");
+  assert.deepEqual(await pids(), [orphan, owner]);
+  await f.gateway.disconnect(item.id, scope);
+  await wait(() => !alive(owner), "Shared stdio child survived disconnect");
+});
+
 async function streamableFixture(t, options = {}) {
   const requests = [];
   const sessions = new Map();

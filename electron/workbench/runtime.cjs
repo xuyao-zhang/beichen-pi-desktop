@@ -39,7 +39,7 @@ function taskTitle(input) {
 
 class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
-    rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {},
+    rawShellBlocked = false, isShuttingDown = () => false, onSessionChanging = () => {}, onSessionChanged = () => {},
     withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
     onStopRequested = () => {} }) {
     this.store = store;
@@ -54,6 +54,7 @@ class WorkbenchRuntime {
     this.rawShellBlocked = rawShellBlocked;
     this.isShuttingDown = isShuttingDown;
     this.onSessionChanged = onSessionChanged;
+    this.onSessionChanging = onSessionChanging;
     this.withNativeMutation = withNativeMutation;
     this.beforeMutatingRun = beforeMutatingRun;
     this.prepareWorkspaceReferences = prepareWorkspaceReferences;
@@ -144,6 +145,7 @@ class WorkbenchRuntime {
     if (owner) throw new Error("此会话已在另一个窗口打开");
     this.claims.set(session.id, record);
     try {
+      this.onSessionChanging(record);
       const data = await backend.command({ type: "switch_session", sessionPath: session.path }, RPC_CONTROL_TIMEOUT);
       if (data?.cancelled) return { cancelled: true };
       const state = await this.readState(record, backend);
@@ -544,6 +546,7 @@ class WorkbenchRuntime {
           payload = { ...payload, parentSession: parent.path };
         }
         this.assertOpen(record);
+        this.onSessionChanging(record);
         const result = await backend.command(payload);
         if (!result?.cancelled) {
           const state = await this.readState(record, backend);

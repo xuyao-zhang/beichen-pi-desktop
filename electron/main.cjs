@@ -36,7 +36,7 @@ const { createWorkflowMissionAdapter } = require("./workflows/mission-adapter.cj
 const { createWorkflowWorkspaceBridge } = require("./workflows/resume.cjs");
 const { hasWorkflowAttempt } = require("./workflows/store.cjs");
 const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.cjs");
-const { startDesktopEcosystem } = require("./ecosystem/desktop.cjs");
+const { startDesktopEcosystem, bindDesktopMcp } = require("./ecosystem/desktop.cjs");
 const { withoutMcpBrokerEnvironment } = require("./ecosystem/agent-broker.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
@@ -602,9 +602,12 @@ function getWorkbench() {
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
+      onSessionChanging(record) {
+        record.backend?.mcpBinding?.invalidateScope();
+      },
       onSessionChanged(record, previous) {
         closeSideChatForRecord(record);
-        record.backend?.mcpBinding?.cancelCurrent();
+        record.backend?.mcpBinding?.invalidateScope();
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
       withNativeMutation: withNativeWorkspaceMutation,
@@ -677,23 +680,10 @@ async function openWorkbenchTask(record, id) {
 
 function bindBackendMcp(record, backend) {
   if (!ecosystemRuntime || !workspaceToolsEnabled(backend.config)) return undefined;
-  const binding = ecosystemRuntime.broker.issueReady({ cwd: backend.config.cwd,
-    async verify({ cwd, sessionId, signal }) {
-      function requireCurrent() {
-        assertEcosystemRecord(record);
-        if (backend !== record.backend || backend.mcpBinding !== binding || !backend.child ||
-            !pathsEqual(cwd, record.config.cwd) || workbenchRuntime?.life(record).stop) throw new Error("mcp_broker_scope_mismatch");
-        signal.throwIfAborted();
-      }
-      requireCurrent();
-      const state = await backend.command({ type: "get_state" }, 4000);
-      requireCurrent();
-      if (state?.sessionId !== sessionId) throw new Error("mcp_broker_scope_mismatch");
-      return { cwd, sessionId, allowCatalog: true, allowCalls: state.isStreaming === true &&
-        !workbenchRuntime?.life(record).run?.cancelled && normalizePermissionMode(record.config.permissionMode) !== "plan" };
-    },
+  return bindDesktopMcp({ broker: ecosystemRuntime.broker, record, backend, assertRecord: assertEcosystemRecord,
+    lifecycle: (record) => workbenchRuntime?.life(record),
+    allowExternalCalls: (record) => normalizePermissionMode(record.config.permissionMode) !== "plan",
   });
-  return binding;
 }
 
 function makeBackend(record, config) {

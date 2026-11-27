@@ -252,6 +252,17 @@ class McpGateway {
     }
   }
 
+  async waitForConnection(entry, signal) {
+    const waiter = Symbol();
+    entry.waiters.add(waiter);
+    try {
+      return await withAbort(entry.ready, signal);
+    } finally {
+      entry.waiters.delete(waiter);
+      if (entry.state === "connecting" && entry.waiters.size === 0) await this.closeEntry(entry);
+    }
+  }
+
   open(server, scope, signal) {
     signal?.throwIfAborted();
     if (!server.item.enabled) throw new ImportError("server_disabled");
@@ -259,21 +270,21 @@ class McpGateway {
     const key = this.key(id, scope);
     const previous = this.entries.get(key);
     if (previous?.revision === revision && !previous.closing) {
-      return withAbort(previous.ready, signal);
+      return this.waitForConnection(previous, signal);
     }
     const active = [...this.entries.values()].filter((entry) => !entry.closed);
     if (active.length >= MAX_ACTIVE_CONNECTIONS && !active.includes(previous)) throw new ImportError("connection_limit");
     if (this.entries.size >= MAX_RETAINED_STATUS) this.prune();
     const entry = {
       id, revision, scope, state: "connecting", tools: new Map(),
-      controller: new AbortController(), catalogGeneration: 0, dirty: false,
+      controller: new AbortController(), waiters: new Set(), catalogGeneration: 0, dirty: false,
     };
     this.entries.set(key, entry);
     entry.ready = Promise.resolve().then(async () => {
       if (previous) await this.closeEntry(previous);
       return this.connect(entry, server);
     });
-    return withAbort(entry.ready, signal);
+    return this.waitForConnection(entry, signal);
   }
 
   async connect(entry, server) {
