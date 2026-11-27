@@ -145,6 +145,10 @@ function createMergeService({ withRegistry, registryTransaction, git, getRecord,
     });
   }
 
+  async function lookupMerge({ mergeId }) {
+    return withRegistry((db) => mergeView(getMerge(db, mergeId)));
+  }
+
   async function resolveMerge({ mergeId, path: file, choice }) {
     const name = relativePath(file);
     if (!["target", "task", "working"].includes(choice)) throw new Error("Choose a conflict side or stage the edited file");
@@ -259,7 +263,7 @@ function createMergeService({ withRegistry, registryTransaction, git, getRecord,
     });
   }
 
-  return { prepareMerge, mergeStatus, resolveMerge, continueMerge, applyMerge, closeMerge, listMerges };
+  return { prepareMerge, lookupMerge, mergeStatus, resolveMerge, continueMerge, applyMerge, closeMerge, listMerges };
 }
 
 module.exports = { createMergeService };

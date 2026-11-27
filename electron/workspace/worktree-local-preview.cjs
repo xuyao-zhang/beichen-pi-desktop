@@ -163,12 +163,20 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
     });
   }
 
-  async function listLocalPreviews({ workspaceId } = {}) {
+  async function lookupLocalPreview({ previewId }) {
+    return withRegistry((db) => {
+      const row = getPreview(db, previewId);
+      return { previewId: row.preview_id, workspaceId: row.workspace_id, cwd: row.cwd };
+    });
+  }
+
+  async function listLocalPreviews({ workspaceId, workspaceIds } = {}) {
+    const allowed = workspaceIds === undefined ? undefined : new Set(workspaceIds);
     return withRegistry(async (db) => {
       const pending = db.prepare("SELECT * FROM worktree_previews WHERE phase <> 'returned' ORDER BY created_at DESC").all();
       const views = [];
       for (const row of pending) {
-        if (workspaceId && row.workspace_id !== workspaceId) continue;
+        if (workspaceId && row.workspace_id !== workspaceId || allowed && !allowed.has(row.workspace_id)) continue;
         try {
           const backup = db.prepare("SELECT manifest FROM worktree_preview_backups WHERE preview_id = ?").get(row.preview_id);
           views.push(previewView(row, await observe(row), backup && JSON.parse(backup.manifest), savedPreview(db, row.preview_id)));
@@ -271,7 +279,7 @@ function createLocalPreviewService({ withRegistry, registryTransaction, git, get
     }));
   }
 
-  return { beginLocalPreview, localPreviewStatus, listLocalPreviews, returnLocalPreview };
+  return { beginLocalPreview, lookupLocalPreview, localPreviewStatus, listLocalPreviews, returnLocalPreview };
 }
 
 module.exports = { createLocalPreviewService, inspectCheckout };
