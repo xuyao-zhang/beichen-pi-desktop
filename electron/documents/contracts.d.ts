@@ -10,6 +10,8 @@ export interface DocumentPaging {
 
 export type DocumentRequest = DocumentPaging & { path: string };
 export type DocumentAttachmentRequest = DocumentPaging & { name: string; bytes: Uint8Array | ArrayBuffer };
+export interface DocumentPdfSourceRequest { path: string; revision: string }
+export interface DocumentPdfSource extends DocumentPdfSourceRequest { bytes: Uint8Array }
 
 interface DocumentBase { path: string; bytes: number; revision: string }
 export type TextDocumentPage = DocumentBase & {

@@ -52,6 +52,26 @@ class DocumentService {
     });
   }
 
+  readPdfSource(cwd, input, { signal } = {}) {
+    return this.track(async () => {
+      const options = acceptedOptions(input);
+      if (!options.revision) throw issue("request_invalid");
+      const bounded = this.signal(signal);
+      const source = await workspaceSource(cwd, options.path, bounded);
+      try {
+        if (options.revision !== source.revision) throw issue("source_changed");
+        if (source.size > MAX_PDF) throw issue("pdf_limit");
+        if ((await source.readAt(0, 1024)).indexOf(PDF_MAGIC) < 0) throw issue("pdf_invalid");
+        const bytes = await source.readAt(0, source.size);
+        await source.verify();
+        bounded.throwIfAborted();
+        return { path: source.path, revision: source.revision, bytes };
+      } finally {
+        await source.close();
+      }
+    });
+  }
+
   track(action) {
     if (this.controller.signal.aborted || this.pending.size >= 8) return Promise.reject(issue("busy"));
     const work = Promise.resolve().then(action);

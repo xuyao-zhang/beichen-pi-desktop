@@ -11,6 +11,7 @@ function registerDocumentIpc({ ipcMain, recordForEvent, createService }) {
   const operations = {
     "documents:read": (root, input) => runtime().read(root, input, { signal: controller.signal }),
     "documents:attachment": (_root, input) => runtime().previewAttachment(input, { signal: controller.signal }),
+    "documents:pdf-source": (root, input) => runtime().readPdfSource(root, input, { signal: controller.signal }),
   };
   for (const [name, operation] of Object.entries(operations)) {
     ipcMain.handle(name, async (event, input) => {

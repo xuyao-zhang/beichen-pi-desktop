@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { DocumentService } from "../electron/documents/document-service.cjs";
 import { registerDocumentIpc } from "../electron/documents/ipc.cjs";
+import { makePdf } from "./fixtures/pdf-document.cjs";
 
 const base = fileURLToPath(new URL("..", import.meta.url));
 const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAMDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAH/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AAHgNP//Z", "base64");
@@ -34,44 +35,6 @@ function pngFixture(width = 3, height = 2) {
   raster[0] = 0; raster[10] = 0;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header),
     chunk("IDAT", deflateSync(raster)), chunk("IEND", Buffer.alloc(0))]);
-}
-
-function makePdf(url = "http://127.0.0.1:9/unreachable") {
-  function stream(contents) {
-    return "<< /Length " + Buffer.byteLength(contents, "latin1") + " >>\nstream\n" + contents + "\nendstream";
-  }
-  const cmap = [
-    "/CIDInit /ProcSet findresource begin", "12 dict begin", "begincmap",
-    "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
-    "/CMapName /FixtureUCS def", "/CMapType 2 def", "1 begincodespacerange", "<0000> <FFFF>", "endcodespacerange",
-    "2 beginbfchar", "<0001> <4E2D>", "<0002> <6587>", "endbfchar",
-    "endcmap", "CMapName currentdict /CMap defineresource pop", "end", "end",
-  ].join("\n");
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R /OpenAction 11 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] /Resources << /Font << /F1 5 0 R >> >> /Contents 9 0 R >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 160] /Rotate 90 /Resources << /Font << /F2 6 0 R >> >> /Contents 10 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-    "<< /Type /Font /Subtype /Type0 /BaseFont /FixtureCID /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 8 0 R >>",
-    "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /FixtureCID /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> " +
-      "/FontDescriptor << /Type /FontDescriptor /FontName /FixtureCID /Flags 4 /FontBBox [0 -200 1000 800] /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /ItalicAngle 0 >> /DW 1000 /CIDToGIDMap /Identity >>",
-    stream(cmap),
-    stream("BT /F1 12 Tf 10 90 Td <436166e9> Tj ET"),
-    stream("BT /F2 12 Tf 12 70 Td <00010002> Tj ET"),
-    "<< /S /URI /URI (" + url + ") >>",
-  ];
-  const prefix = "%PDF-1.7\n%\xF0\xF1\xF2\xF3\n";
-  let output = prefix;
-  const offsets = ["0000000000 65535 f \n"];
-  for (const [index, object] of objects.entries()) {
-    offsets.push(String(Buffer.byteLength(output, "latin1")).padStart(10, "0") + " 00000 n \n");
-    output += String(index + 1) + " 0 obj\n" + object + "\nendobj\n";
-  }
-  const start = Buffer.byteLength(output, "latin1");
-  output += "xref\n0 " + (objects.length + 1) + "\n" + offsets.join("") +
-    "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF\n";
-  return Buffer.from(output, "latin1");
 }
 
 async function fixture(t) {
@@ -159,6 +122,11 @@ test("PDF.js returns evidence and rotated Unicode page coordinates without exter
   assert.equal(second.nextPage, undefined);
   assert.equal(requests, 0);
   assert.deepEqual(await fs.readFile(path.join(f.cwd, "genuine.pdf")), bytes);
+  const source = await f.documents.readPdfSource(f.cwd, { path: "genuine.pdf", revision: first.revision });
+  assert.equal(source.path, first.path);
+  assert.deepEqual(source.bytes, bytes);
+  await assert.rejects(f.documents.readPdfSource(f.cwd, { path: "genuine.pdf" }), /document_request_invalid/);
+  await assert.rejects(f.documents.readPdfSource(f.cwd, { path: "genuine.pdf", revision: "0".repeat(64) }), /document_source_changed/);
   await assert.rejects(f.documents.read(f.cwd, { path: "genuine.pdf", startPage: 3 }), /document_page_outside_document/);
   await assert.rejects(f.documents.previewAttachment({ name: "truncated.pdf", bytes: Buffer.from("%PDF-1.7\nbroken") }), /document_pdf_invalid/);
 });
@@ -181,6 +149,7 @@ test("scope denies links, protected histories and foreign senders, and attachmen
     createService: () => f.documents,
   });
   await assert.rejects(handles.get("documents:attachment")({ sender: 2 }, { name: "selected.txt", bytes: Buffer.from("scope") }), /document_scope_unavailable/);
+  await assert.rejects(handles.get("documents:pdf-source")({ sender: 2 }, { path: "private.pdf", revision: "0".repeat(64) }), /document_scope_unavailable/);
   const valid = await handles.get("documents:attachment")({ sender: 1 }, { name: "selected.txt", bytes: Buffer.from("跨界附件由用户选中") });
   assert.equal(valid.lines[0].text, "跨界附件由用户选中");
   await assert.rejects(handles.get("documents:attachment")({ sender: 1 }, { name: "../private.txt", bytes: Buffer.from("invalid") }), /document_attachment_name_invalid/);
