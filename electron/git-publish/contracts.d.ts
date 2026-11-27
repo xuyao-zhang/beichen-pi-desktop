@@ -42,3 +42,31 @@ export interface PushPreview extends PublicationRecord {
   commit: string;
   receipt?: PushReceipt;
 }
+
+export interface GithubTarget { owner: string; repo: string }
+export interface PullRequestDraft {
+  remote: string; headRef?: string; baseRef: string; title: string; body?: string; draft?: boolean;
+}
+export interface PullRequestReceipt {
+  number: number; url: string; head: string; base: string; commit: string;
+  commentsUrl?: string; statusesUrl?: string; matchedHead: boolean; matchedBase: boolean;
+}
+export interface PullRequestPreview extends PublicationRecord {
+  remote: string; target: GithubTarget; headRef: string; sourceRef: string; baseRef: string;
+  commit: string; title: string; body: string; draft: boolean; receipt?: PullRequestReceipt;
+}
+export type ChecksDraft = { remote: string; pullRequestId?: never } | { remote?: never; pullRequestId: string };
+export interface CommitCheck {
+  id: number; name: string; status: "queued" | "in_progress" | "completed" | "waiting" | "requested" | "pending";
+  conclusion: "action_required" | "cancelled" | "failure" | "neutral" | "success" | "skipped" | "stale" | "timed_out" | "startup_failure" | null;
+  url?: string;
+}
+export interface ChecksReceipt {
+  commit: string; observedAt: number; checks: CommitCheck[]; checkCount: number;
+  legacy: { state: "failure" | "pending" | "success"; total: number;
+    statuses: { context: string; state: "error" | "failure" | "pending" | "success"; url?: string }[] };
+}
+export interface ChecksPreview extends PublicationRecord {
+  remote: string; target: GithubTarget; headRef: string; sourceRef?: string; commit: string;
+  pullRequestId?: string; receipt?: ChecksReceipt;
+}

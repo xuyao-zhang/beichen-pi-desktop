@@ -169,4 +169,4 @@ class GitPushService {
   }
 }
 
-module.exports = { GitPushService };
+module.exports = { GitPushService, capturePush };

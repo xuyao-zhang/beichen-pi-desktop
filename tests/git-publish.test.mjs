@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,6 +9,9 @@ import { withWorkspaceImageLease } from "../electron/workspace/apply-patch.cjs";
 import { createGit, resolveGitExecutable } from "../electron/git-publish/git.cjs";
 import { GitCommitService } from "../electron/git-publish/commit.cjs";
 import { GitPushService } from "../electron/git-publish/push.cjs";
+import { GitHubPublicationService } from "../electron/git-publish/github.cjs";
+import { GithubCredentials } from "../electron/git-publish/github-credentials.cjs";
+import { registerGitPublishIpc } from "../electron/git-publish/ipc.cjs";
 
 async function fixture(t, options = {}) {
   const temp = await fs.realpath(os.tmpdir());
@@ -32,13 +37,16 @@ async function fixture(t, options = {}) {
   }
   await run(["add", "--", "selected.txt"]);
   let service = new GitCommitService({ git, stateDir, workspaceStateDir });
+  const disposals = [];
   t.after(async () => {
+    for (const release of disposals) await release();
     service.store.close();
     assert.equal(path.dirname(await fs.realpath(root)), temp);
     await fs.rm(root, { recursive: true, force: true });
   });
   return { root, cwd, stateDir, workspaceStateDir, git, run, p, scope: { cwd, sessionId: "native-session" },
     get service() { return service; },
+    onClose(release) { disposals.push(release); },
     reopen() { service.store.close(); service = new GitCommitService({ git, stateDir, workspaceStateDir }); return service; },
   };
 }
@@ -184,4 +192,193 @@ test("a divergent native remote rejects publication without changing the remote 
   assert.equal(outcome.receipt, undefined);
   assert.equal((await f.git(remote, ["rev-parse", sourceRef])).text(), remoteCommit);
   assert.notEqual(remoteCommit, local.receipt.oid);
+});
+
+function encryptedFixtureVault() {
+  const key = randomBytes(32);
+  return {
+    seal(token) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      const sealed = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+      return Buffer.concat([iv, cipher.getAuthTag(), sealed]);
+    },
+    open(sealed) {
+      const decoder = createDecipheriv("aes-256-gcm", key, sealed.subarray(0, 12));
+      decoder.setAuthTag(sealed.subarray(12, 28));
+      return Buffer.concat([decoder.update(sealed.subarray(28)), decoder.final()]).toString("utf8");
+    },
+  };
+}
+
+async function listen(t, listener) {
+  const server = http.createServer(listener);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return "http://127.0.0.1:" + server.address().port;
+}
+
+async function githubFixture(t) {
+  const f = await fixture(t);
+  const remote = "publication";
+  const owner = "fixture-team";
+  const repo = "source";
+  const fullName = owner + "/" + repo;
+  const root = "/repos/" + fullName;
+  const scoped = { cwd: f.cwd, owner, repo };
+  const credentialFile = path.join(f.stateDir, "github.sqlite");
+  const vault = encryptedFixtureVault();
+  let credentials = new GithubCredentials(credentialFile, vault);
+  f.onClose(() => credentials.close());
+  const secret = "fixture_secret_" + randomBytes(12).toString("hex");
+  credentials.configure({ ...scoped, token: secret, operations: ["pull-request", "checks"] });
+  const base = (await f.run(["rev-parse", "HEAD"])).text();
+  await f.run(["switch", "-c", "feature/approved"]);
+  await f.run(["remote", "add", remote, "https://github.com/" + fullName + ".git"]);
+  const result = await f.service.confirm(f.scope, await f.service.preview(f.scope, { message: "Publish the reviewed test changes" }));
+  assert.equal(result.status, "applied", result.issue);
+  const commit = result.receipt.oid;
+  const seen = [];
+  const behavior = { head: commit, postedHead: commit, unauthorizedCalls: 0, rejectPost: false };
+  const reply = (response, status, value) => {
+    response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify(value));
+  };
+  const origin = await listen(t, (request, response) => {
+    void (async () => {
+      seen.push([request.method, request.url]);
+      if (request.headers.authorization !== "Bearer " + secret || request.headers["x-github-api-version"] !== "2026-03-10") {
+        behavior.unauthorizedCalls++;
+        return reply(response, 401, {});
+      }
+      if (request.method === "GET" && request.url === root + "/git/ref/heads/main") {
+        return reply(response, 200, { ref: "refs/heads/main", object: { type: "commit", sha: base } });
+      }
+      if (request.method === "GET" && request.url === root + "/git/ref/heads/feature/approved") {
+        if (behavior.redirect) { response.writeHead(302, { Location: behavior.redirect }); response.end(); return; }
+        return reply(response, 200, { ref: "refs/heads/feature/approved", object: { type: "commit", sha: behavior.head } });
+      }
+      if (request.method === "POST" && request.url === root + "/pulls") {
+        const chunks = [];
+        for await (const chunk of request) chunks.push(chunk);
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        behavior.posted = body;
+        if (behavior.rejectPost) { response.destroy(); return; }
+        return reply(response, 201, { number: 42, html_url: "https://github.com/" + fullName + "/pull/42",
+          head: { sha: behavior.postedHead, ref: body.head, repo: { full_name: fullName } },
+          base: { sha: base, ref: body.base, repo: { full_name: fullName } },
+          title: body.title, body: body.body, draft: body.draft,
+          comments_url: origin + root + "/issues/42/comments", statuses_url: origin + root + "/statuses/" + behavior.postedHead });
+      }
+      if (request.method === "GET" && request.url === root + "/commits/" + commit + "/check-runs?filter=latest&per_page=50") {
+        return reply(response, 200, { total_count: 2, check_runs: [
+          { id: 1, head_sha: commit, name: "Lint", status: "completed", conclusion: "failure", html_url: "https://github.com/" + fullName + "/actions/runs/1" },
+          { id: 2, head_sha: commit, name: "Unit", status: "queued", conclusion: null, html_url: "https://external.invalid/untrusted" },
+        ] });
+      }
+      if (request.method === "GET" && request.url === root + "/commits/" + commit + "/status?per_page=50") {
+        return reply(response, 200, { sha: commit, total_count: 1, state: "failure", statuses: [{ state: "failure", context: "ci/e2e" }] });
+      }
+      reply(response, 404, {});
+    })().catch(() => { response.destroy(); });
+  });
+  const open = () => new GitHubPublicationService({ git: f.git, store: f.service.store, credentials, apiBase: origin, allowLoopback: true });
+  return { ...f, scoped, origin, remote, fullName, secret, commit, base, root, seen, behavior, open,
+    get credentials() { return credentials; },
+    async verifySealed() {
+      assert(!(await fs.readFile(credentialFile)).includes(secret));
+      assert(!(await fs.readFile(credentialFile + "-wal")).includes(secret));
+    },
+    reopenAll() { f.reopen(); credentials.close(); credentials = new GithubCredentials(credentialFile, vault); return open(); },
+  };
+}
+
+const pullDraft = (f) => ({ remote: f.remote, baseRef: "refs/heads/main", title: "Reviewed fix", body: "A precise change", draft: true });
+
+test("authorized GitHub PR and check requests use exact verified commit, project-bound sealed token and durable real receipts", { timeout: 18_000 }, async (t) => {
+  const f = await githubFixture(t);
+  await f.verifySealed();
+  let service = f.open();
+  assert.throws(() => new GitHubPublicationService({ apiBase: f.origin }), /git_publish_github_endpoint_invalid/);
+  const channels = new Map();
+  const caller = { sender: 1 };
+  const record = { config: { surface: "codex", routeTier: "full" } };
+  const dispose = registerGitPublishIpc({
+    ipcMain: { handle: (key, fn) => channels.set(key, fn), removeHandler: (key) => channels.delete(key) },
+    recordForEvent: ({ sender }) => sender === 1 ? record : undefined, scopeForRecord: () => f.scope, github: service,
+  });
+  let draft;
+  let result;
+  try {
+    await assert.rejects(channels.get("git-publish:preview-pr")({ sender: 2 }, pullDraft(f)), /git_publish_scope_unavailable/);
+    draft = await channels.get("git-publish:preview-pr")(caller, pullDraft(f));
+    assert.equal(draft.commit, f.commit);
+    assert.deepEqual(f.seen, []);
+    await assert.rejects(service.confirmPullRequest({ ...f.scope, sessionId: "another-session" }, draft), /git_publish_not_found/);
+    assert.deepEqual(f.seen, []);
+    result = await channels.get("git-publish:confirm-pr")(caller, draft);
+  } finally { await dispose(); }
+  assert.equal(channels.size, 0);
+  assert.equal(result.status, "applied", result.issue);
+  assert.deepEqual(f.behavior.posted, { title: "Reviewed fix", body: "A precise change", head: "feature/approved", base: "main", draft: true });
+  assert.deepEqual(f.seen.map(([method]) => method), ["GET", "GET", "POST"]);
+  assert.deepEqual(result.receipt, { number: 42, url: "https://github.com/" + f.fullName + "/pull/42", head: f.commit, base: f.base,
+    commit: f.commit, commentsUrl: f.origin + f.root + "/issues/42/comments", statusesUrl: f.origin + f.root + "/statuses/" + f.commit,
+    matchedHead: true, matchedBase: true });
+  service = f.reopenAll();
+  assert.deepEqual(await service.confirmPullRequest(f.scope, draft), result);
+  assert.equal(f.seen.length, 3);
+  const refresh = await service.previewChecks(f.scope, { pullRequestId: result.id });
+  assert.equal(f.seen.length, 3);
+  const checks = await service.confirmChecks(f.scope, refresh);
+  assert.equal(checks.status, "applied", checks.issue);
+  assert.equal(checks.receipt.commit, f.commit);
+  assert.equal(checks.receipt.legacy.statuses[0].context, "ci/e2e");
+  assert.deepEqual(checks.receipt.checks.map(({ status, conclusion }) => [status, conclusion]), [["completed", "failure"], ["queued", null]]);
+  assert.equal(checks.receipt.checks[1].url, undefined);
+  assert.equal(f.behavior.unauthorizedCalls, 0);
+  assert(!JSON.stringify([result, checks]).includes(f.secret));
+  assert.equal(f.seen.length, 5);
+});
+
+test("remote SHA drift, redirect, token rotation and ambiguous PR results fail before any unapproved retry", { timeout: 18_000 }, async (t) => {
+  const f = await githubFixture(t);
+  const service = f.open();
+  const stale = await service.previewPullRequest(f.scope, pullDraft(f));
+  f.behavior.head = f.base;
+  const stopped = await service.confirmPullRequest(f.scope, stale);
+  assert.equal(stopped.status, "failed");
+  assert.equal(stopped.issue, "git_publish_github_head_changed");
+  assert(f.seen.every(([method]) => method === "GET"));
+  f.behavior.head = f.commit;
+  let redirects = 0;
+  f.behavior.redirect = await listen(t, (_request, response) => { redirects++; response.end(); });
+  const redirect = await service.previewPullRequest(f.scope, pullDraft(f));
+  assert.equal((await service.confirmPullRequest(f.scope, redirect)).status, "failed");
+  assert.equal(redirects, 0);
+  f.behavior.redirect = undefined;
+
+  const rotation = await service.previewPullRequest(f.scope, pullDraft(f));
+  f.credentials.configure({ ...f.scoped, token: f.secret, operations: ["pull-request", "checks"] });
+  const before = f.seen.length;
+  await assert.rejects(service.confirmPullRequest(f.scope, rotation), /git_publish_remote_or_commit_changed/);
+  assert.equal(f.seen.length, before);
+
+  const raced = await service.previewPullRequest(f.scope, pullDraft(f));
+  f.behavior.postedHead = f.base;
+  const unconfirmed = await service.confirmPullRequest(f.scope, raced);
+  assert.equal(unconfirmed.status, "uncertain");
+  assert.equal(unconfirmed.receipt.number, 42);
+  assert.equal(unconfirmed.receipt.matchedHead, false);
+  assert.equal(unconfirmed.receipt.head, f.base);
+  assert.deepEqual(await service.confirmPullRequest(f.scope, raced), unconfirmed);
+  assert.equal(f.seen.filter(([method]) => method === "POST").length, 1);
+
+  const disconnected = await service.previewPullRequest(f.scope, pullDraft(f));
+  f.behavior.rejectPost = true;
+  const noResponse = await service.confirmPullRequest(f.scope, disconnected);
+  assert.equal(noResponse.status, "uncertain");
+  assert.equal(noResponse.receipt, undefined);
+  assert.deepEqual(await service.details(f.scope, disconnected, "pull-request"), noResponse);
+  assert.equal(f.seen.filter(([method]) => method === "POST").length, 2);
 });
