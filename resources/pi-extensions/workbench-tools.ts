@@ -15,6 +15,7 @@ type PatchHost = {
 type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool"; label: string; paths?: string[] };
 type CheckpointService = { capture(input: CheckpointSource): Promise<unknown> };
 type WorkspaceLease = { withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T> };
+type MissionFileClaim = { path: string; kind: "file" | "directory" };
 
 function checkpointSource(ctx: ExtensionContext) {
   const session = ctx.sessionManager;
@@ -41,6 +42,11 @@ export default function workbenchTools(pi: ExtensionAPI) {
   const { createPatchHost } = require("../../electron/workbench/patch-host.cjs") as { createPatchHost(stateDir: string): PatchHost };
   const { WorkspaceCheckpoints } = require("../../electron/workspace/checkpoints.cjs") as { WorkspaceCheckpoints: new (input: { stateDir: string }) => CheckpointService };
   const { parsePatch } = require("../../electron/workspace/patch-format.cjs") as { parsePatch(input: string): { file: string; destination?: string }[] };
+  const { parseMissionWriteScope, assertMissionPatchScope } = require("../../electron/workspace/mission-write-scope.cjs") as {
+    parseMissionWriteScope(raw: string | undefined): MissionFileClaim[] | undefined;
+    assertMissionPatchScope(root: string, patch: string, claims: MissionFileClaim[]): Promise<void>;
+  };
+  const missionScope = parseMissionWriteScope(process.env.BEICHEN_MISSION_ROLE ? process.env.BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE : undefined);
   const host = createPatchHost(stateDir);
   const checkpoints = new WorkspaceCheckpoints({ stateDir });
   const sessionDatabase = process.env.BEICHEN_WORKBENCH_SESSION_DATABASE;
@@ -70,7 +76,11 @@ export default function workbenchTools(pi: ExtensionAPI) {
         throw new Error("Provide patch text up to 1 MiB in UTF-8.");
       }
       signal?.throwIfAborted();
-      const apply = () => host.apply(ctx.cwd, patch);
+      const apply = async () => {
+        if (missionScope) await assertMissionPatchScope(ctx.cwd, patch, missionScope);
+        signal?.throwIfAborted();
+        return host.apply(ctx.cwd, patch);
+      };
       const result = await (native ? native.withWorkspaceWriteLease(ctx.cwd, apply) : apply());
       const changes = result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
       return {

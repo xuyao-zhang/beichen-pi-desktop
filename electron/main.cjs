@@ -2640,6 +2640,31 @@ const rulesIpc = registerRulesIpc({
     return getWorkbench().replace(record, operation);
   },
 });
+
+function canUseWorkflowCheckout({ checkoutRoot, workspaceId, missionId }) {
+  try {
+    if (appShutdownStarted || !path.isAbsolute(checkoutRoot ?? "") || typeof workspaceId !== "string") return false;
+    const workbench = getWorkbench();
+    return !workbench.hasWindowInWorkspace(checkoutRoot) && !workbench.hasWorkspaceMutation(checkoutRoot) &&
+      !workbench.removingWorktrees.has(workspaceId) && !terminalIpc.usesWorktree(workspaceId) &&
+      missionIpc.readWorktreeLease(workspaceId, missionId) === false && automationIpc.readWorktreeLease(workspaceId) === false;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyWorkflowCheckout(scope) {
+  if (!canUseWorkflowCheckout(scope) || (process.platform === "win32" && process.arch === "x64" && !fs.existsSync(resolveSandboxHelper()))) {
+    throw new Error("workflow_checkout_authority_unavailable");
+  }
+  const { workspaceId } = scope;
+  const archived = await getWorkbench().workspace.lifecycle.listWorktreeArchives({ workspaceId });
+  if (archived.length) throw new Error("workflow_resume_checkout_unavailable");
+  await withNativeWorktreeLeases([workspaceId], () => {
+    if (!canUseWorkflowCheckout(scope)) throw new Error("workflow_checkout_authority_unavailable");
+  });
+}
+
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
@@ -2649,11 +2674,13 @@ const missionIpc = registerMissionIpc({
     workspace: createWorkflowWorkspaceBridge({
       workspace: getWorkbench().workspace,
       databasePath: workflowDatabasePath(),
-      isCheckoutBusy: async (cwd, id) => getWorkbench().hasWorkspaceMutation(cwd) ||
-        getWorkbench().removingWorktrees.has(id) || terminalIpc.usesWorktree(id) || missionIpc.usesWorktree(id) ||
-        automationIpc.readWorktreeLease(id) === true ||
-        (await getWorkbench().workspace.lifecycle.listWorktreeArchives({ workspaceId: id })).length > 0,
+      async isCheckoutBusy(scope) {
+        try { await verifyWorkflowCheckout(scope); return false; }
+        catch { return true; }
+      },
     }),
+    workflowAccess: { ownsAttempt: (id) => hasWorkflowAttempt(workflowDatabasePath(), id),
+      canUse: canUseWorkflowCheckout, verify: verifyWorkflowCheckout },
     readSelectedState: (record) => getWorkbench().readState(record),
     resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
     notify: notifyMissionChanged,
@@ -2668,7 +2695,18 @@ const disposeWorkflows = registerWorkflowIpc({
   recordForEvent: (event) => appShutdownStarted ? undefined : recordForEvent(event),
   createService: () => {
     const missions = createWorkflowMissionAdapter({ databasePath: missionDatabasePath(), missions: missionIpc.service(),
-      plannerArtifacts: true, resume: true });
+      plannerArtifacts: true, resume: true,
+      async verifyResume(layout) {
+        for (const binding of layout.checkouts) {
+          const state = await getWorkbench().workspace.status({ workspaceId: binding.workspaceId });
+          if (!state.exists || !state.registered || !state.branchMatches || state.locked ||
+              (!pathsEqual(state.cwd, binding.cwd) && !isPathInside(state.cwd, binding.cwd))) {
+            throw new Error("workflow_resume_checkout_unavailable");
+          }
+          await verifyWorkflowCheckout({ ...binding, checkoutRoot: state.cwd });
+        }
+      },
+    });
     let artifacts;
     try {
       artifacts = openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());

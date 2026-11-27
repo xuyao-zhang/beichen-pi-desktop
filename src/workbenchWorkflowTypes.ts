@@ -12,6 +12,7 @@ export interface WorkflowDetails {
   verification: WorkflowVerification[];
   failures: WorkflowFailure[];
   mission?: WorkbenchMission;
+  resumeAvailable: boolean;
 }
 
 export interface WorkflowPanelActions {

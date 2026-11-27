@@ -197,7 +197,16 @@ class MissionScheduler {
         outcome = { state: "cancelled", reason: "not-started" };
         return;
       }
-      outcome = executionResult(await job.handle.run({ signal, report: (update) => {
+      const launch = (send) => this.store.transaction(() => {
+        signal.throwIfAborted();
+        if (!this.canDispatch() || this.store.control(task.id, this.owner.id) !== "starting") {
+          throw new Error("Mission launch was cancelled before Pi submission");
+        }
+        // Only the synchronous RPC write is inside this transaction. Pi's
+        // acknowledgement and eventual response are handled after COMMIT.
+        return send();
+      });
+      outcome = executionResult(await job.handle.run({ signal, launch, report: (update) => {
         if (!update || !["started", "tool", "awaiting_input", "resumed"].includes(update.kind)) return;
         const sessionId = typeof update.sessionId === "string" && IDENTIFIER.test(update.sessionId) ? update.sessionId : undefined;
         const activeTool = typeof update.activeTool === "string" && IDENTIFIER.test(update.activeTool) ? update.activeTool : undefined;

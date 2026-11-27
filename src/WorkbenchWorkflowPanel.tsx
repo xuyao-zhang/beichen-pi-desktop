@@ -137,9 +137,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
   const issue = error ? issueText(copy, error) : undefined;
   const close = () => { if (!locks.current.has("dialog")) { setDialog(undefined); setError(undefined); } };
   const draftSaved = (workflow: Workflow) => { selection.current = workflow.id; setDialog(undefined); };
-  const nativeRemaining = details?.mission?.tasks ?? [];
-  const canResume = controls?.resume && nativeRemaining.some(({ task }) => task && task.state !== "completed") &&
-    nativeRemaining.every(({ task }) => task && !task.resourcesHeld && ["completed", "failed", "blocked", "cancelled", "interrupted"].includes(task.state));
+  const canResume = controls?.resume && details?.resumeAvailable;
   const actionBusy = busy.some((item) => item === "start" || item === "dialog");
 
   return <section className="wb-workflow-panel" aria-label={copy.title}>

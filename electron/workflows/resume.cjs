@@ -58,7 +58,7 @@ function createWorkflowWorkspaceBridge({ workspace, databasePath, isCheckoutBusy
       for (const { id, layout, cwd } of readLayouts(databasePath)) {
         for (const binding of layout.checkouts) {
           const entry = byId.get(binding.workspaceId);
-          if (!entry || await isCheckoutBusy(binding.cwd, binding.workspaceId)) continue;
+          if (!entry || await isCheckoutBusy({ cwd: binding.cwd, workspaceId: binding.workspaceId, missionId: id, checkoutRoot: entry.cwd })) continue;
           try {
             const status = await workspace.status({ workspaceId: binding.workspaceId });
             const relative = path.relative(status.repository, cwd);

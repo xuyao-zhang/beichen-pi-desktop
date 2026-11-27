@@ -1,14 +1,14 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { relativePath, inspectWorkspacePath, realDirectory } = require("../workspace/workspace-paths.cjs");
+const { inspectWorkspacePath, realDirectory } = require("../workspace/workspace-paths.cjs");
+const { scopePath, normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 const { validSelection } = require("../orchestration/mission-transport.cjs");
 const { validateGraph } = require("../orchestration/mission-scheduler.cjs");
 
 const TASK_ID = /^[a-z\d][a-z\d._-]{0,95}$/i;
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const MAX_TASKS = 50;
-const PRIVATE = /^(?:\.(?:git|codex|claude|gemini|pi|beichen|env(?:\..*)?)|node_modules|auth\.json|credentials\.json)$/i;
 
 function issue(name) { return new Error("workflow_" + name); }
 
@@ -53,8 +53,7 @@ function fileClaims(value) {
   const normalized = new Map();
   for (const input of value) {
     let file;
-    try { file = relativePath(input); } catch { throw issue("file_claim_invalid"); }
-    if (file.split("/").some((segment) => PRIVATE.test(segment))) throw issue("file_claim_invalid");
+    try { file = scopePath(input); } catch { throw issue("file_claim_invalid"); }
     normalized.set(process.platform === "win32" ? file.toLowerCase() : file, file);
   }
   return [...normalized.values()];
@@ -189,12 +188,22 @@ async function compileWorkflow({ root, input, artifact }) {
     throw issue("source_invalid");
   }
   if (!steps.length || steps.length > MAX_TASKS) throw issue("task_count_invalid");
+  const kinds = new Map();
   for (const file of new Set(steps.flatMap((step) => step.fileScope))) {
     try {
-      await inspectWorkspacePath(cwd, file);
+      const location = await inspectWorkspacePath(cwd, file);
+      if (location.info?.nlink > 1) throw issue("file_scope_unavailable");
+      kinds.set(file, "file");
     } catch {
-      try { await inspectWorkspacePath(cwd, file, "directory"); } catch { throw issue("file_scope_unavailable"); }
+      try {
+        if (!(await inspectWorkspacePath(cwd, file, "directory")).info) throw issue("file_scope_unavailable");
+        kinds.set(file, "directory");
+      } catch { throw issue("file_scope_unavailable"); }
     }
+  }
+  for (const step of steps.filter(({ role }) => role === "executor")) {
+    try { step.writeScope = normalizeMissionWriteScope(step.fileScope.map((file) => ({ path: file, kind: kinds.get(file) }))); }
+    catch { throw issue("file_claim_invalid"); }
   }
   checkoutValidation(steps);
   const value = { cwd, title, origin, tasks: steps };

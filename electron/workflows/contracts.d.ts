@@ -10,8 +10,9 @@ export type WorkflowSource =
 export type WorkflowStep = {
   key: string; title: string; role: WorkflowRole; text: string; dependsOn: string[];
   model: WorkflowModel; workspaceKey: string; fileScope: string[];
+  writeScope?: { path: string; kind: "file" | "directory" }[];
 };
-export type WorkflowStepInput = Omit<WorkflowStep, "dependsOn" | "model" | "workspaceKey" | "fileScope"> & {
+export type WorkflowStepInput = Omit<WorkflowStep, "dependsOn" | "model" | "workspaceKey" | "fileScope" | "writeScope"> & {
   dependsOn?: string[]; model?: WorkflowModel; workspaceKey?: string; fileScope?: string[];
 };
 export type WorkflowDraftInput =

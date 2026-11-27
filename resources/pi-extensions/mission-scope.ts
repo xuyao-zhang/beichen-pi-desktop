@@ -1,4 +1,5 @@
 import { realpath } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -14,6 +15,14 @@ function scopeAllows(root: string, target: string) {
 export default function missionScope(pi: ExtensionAPI) {
   const role = process.env.BEICHEN_MISSION_ROLE;
   if (role !== "planner" && role !== "executor" && role !== "reviewer") return;
+  type Claim = { path: string; kind: "file" | "directory" };
+  const require = createRequire(import.meta.url);
+  const { parseMissionWriteScope, assertMissionPatchScope } = require("../../electron/workspace/mission-write-scope.cjs") as {
+    parseMissionWriteScope(raw: string | undefined): Claim[] | undefined;
+    assertMissionPatchScope(root: string, patch: string, scope: Claim[]): Promise<void>;
+  };
+  const writeScope = parseMissionWriteScope(process.env.BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE);
+  if (writeScope && role !== "executor") throw new Error("Only Workflow Executors can have a write scope");
   const allowedNames = new Set(["read", "grep", "find", "ls"]);
   if (role === "executor") allowedNames.add("apply_patch");
   const artifacts = process.env.BEICHEN_ARTIFACT_ACCESS === "publish";
@@ -35,9 +44,19 @@ export default function missionScope(pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
-    if (!allowedNames.has(event.toolName)) return { block: true, reason: "This tool is unavailable in the Mission role." };
-    if (event.toolName === "apply_patch" || (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact"))) return;
+    if (ctx.mode !== "rpc" || !allowedNames.has(event.toolName)) return { block: true, reason: "This tool is unavailable in the Mission role." };
     const args = event.input as Record<string, unknown>;
+    if (event.toolName === "apply_patch") {
+      if (!writeScope) return;
+      try {
+        if (typeof args.patch !== "string") throw new Error("A scoped patch needs patch text.");
+        await assertMissionPatchScope(ctx.cwd, args.patch, writeScope);
+      } catch (error) {
+        return { block: true, reason: error instanceof Error ? error.message : "The reviewed Workflow scope could not be verified." };
+      }
+      return;
+    }
+    if (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact")) return;
     const requested = args.path ?? args.file_path ?? ".";
     if (typeof requested !== "string" || !requested || requested.includes("\0")) return { block: true, reason: "Use a path inside this managed checkout." };
     const expanded = /^~[/\\]/.test(requested) ? path.join(os.homedir(), requested.slice(2)) : requested;

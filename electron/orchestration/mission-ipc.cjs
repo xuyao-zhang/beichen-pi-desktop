@@ -7,6 +7,7 @@ const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { MissionScheduler, validateGraph } = require("./mission-scheduler.cjs");
 const { createPiTaskAdapter } = require("./pi-adapter.cjs");
 const { createMissionTransportFactory, validSelection } = require("./mission-transport.cjs");
+const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -47,8 +48,8 @@ function isLocal(baseUrl) {
 }
 
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
-  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false }) {
-  const preparingWorktrees = new Set();
+  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false, workflowAccess }) {
+  const preparingWorktrees = new Map();
   async function validateCheckout(workspaceId, cwd) {
     const status = await workspace.status({ workspaceId });
     const realCwd = await fs.realpath(cwd);
@@ -57,12 +58,36 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     }
     return status;
   }
+  function assertWorkflowCheckout(scope) {
+    if (workflowAccess && workflowAccess.ownsAttempt(scope.missionId) && workflowAccess.canUse(scope) !== true) {
+      throw new Error("workflow_checkout_authority_unavailable");
+    }
+  }
+  async function verifyWorkflowTask(task, signal) {
+    if (!workflowAccess?.ownsAttempt(task.missionId)) return;
+    if (task.payload.role === "executor" && !task.payload.workflowWriteScope) throw new Error("workflow_file_scope_unavailable");
+    const checkout = await validateCheckout(task.resource.worktreeId, task.cwd);
+    const scope = { missionId: task.missionId, workspaceId: task.resource.worktreeId, cwd: task.cwd, checkoutRoot: checkout.cwd };
+    assertWorkflowCheckout(scope);
+    await workflowAccess.verify(scope);
+    signal.throwIfAborted();
+    assertWorkflowCheckout(scope);
+  }
   const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout });
-  const pi = createPiTaskAdapter({ open: transportFactory });
+  const pi = createPiTaskAdapter({
+    async open(task, { signal }) {
+      await verifyWorkflowTask(task, signal);
+      return transportFactory(task, { signal });
+    },
+    beforePrompt: workflowAccess && ((task, { signal }) => verifyWorkflowTask(task, signal)),
+  });
   const adapter = {
     validate(input) {
       if (!ROLE.has(input?.role) || !validSelection(input?.selection)) throw new Error("Invalid persisted Mission worker configuration");
-      return { ...pi.validate(input), role: input.role, selection: input.selection };
+      const scope = input.workflowWriteScope;
+      if (scope !== undefined && input.role !== "executor") throw new Error("Only Workflow Executors have a write scope");
+      return { ...pi.validate(input), role: input.role, selection: input.selection,
+        ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }) };
     },
     prepare: pi.prepare,
   };
@@ -118,13 +143,17 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     if (!matches.length) {
       const created = await workspace.create({ cwd: plan.cwd, title: `${plan.title} ${workspaceKey}`, sessionId: plan.id, entryId: workspaceKey });
       fresh.push(created);
-      return created;
+      if (!workflowAccess?.ownsAttempt(plan.id)) return created;
+      const relative = path.relative(created.repository, plan.cwd);
+      if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + path.sep)) throw new Error("workflow_checkout_authority_unavailable");
+      const checkoutRoot = path.resolve(created.cwd, ...relative.split(path.sep).filter(Boolean).map(() => ".."));
+      return { ...created, checkoutRoot };
     }
     const previous = matches[0];
     if (!pathsEqual(previous.repository, plan.cwd) && !isPathInside(previous.repository, plan.cwd)) throw new Error("Mission checkout no longer belongs to the original project");
     const cwd = await fs.realpath(path.join(previous.cwd, path.relative(previous.repository, plan.cwd)));
     await validateCheckout(previous.workspaceId, cwd);
-    return { ...previous, cwd };
+    return { ...previous, cwd, checkoutRoot: previous.cwd };
   }
 
   return {
@@ -161,22 +190,31 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
         if (isShuttingDown()) throw new Error("The workbench is shutting down");
         if (isWorkspaceBusy(plan.cwd)) throw new Error("The Mission project is changing its Worktree");
         scheduler.store.assertPreparing(plan.id);
+        for (const { workspaceId, cwd, checkoutRoot } of worktrees.values()) {
+          assertWorkflowCheckout({ missionId: plan.id, workspaceId, cwd, checkoutRoot });
+        }
       };
       try {
         const known = await workspace.list();
         assertPreparing();
         for (const key of new Set(plan.tasks.map((task) => task.workspaceKey))) {
           const worktree = await prepareWorktree(plan, key, known, fresh);
+          const owner = preparingWorktrees.get(worktree.workspaceId);
+          if (owner && owner !== plan.id) throw new Error("The managed Mission checkout is already being prepared");
           worktrees.set(key, worktree);
-          preparingWorktrees.add(worktree.workspaceId);
+          preparingWorktrees.set(worktree.workspaceId, plan.id);
           assertPreparing();
+          if (workflowAccess?.ownsAttempt(plan.id)) {
+            await workflowAccess.verify({ missionId: plan.id, workspaceId: worktree.workspaceId, cwd: worktree.cwd, checkoutRoot: worktree.checkoutRoot });
+            assertPreparing();
+          }
         }
         await scheduler.enqueue({ id: plan.id, title: plan.title, tasks: plan.tasks.map((task) => {
           const worker = worktrees.get(task.workspaceKey);
           const { selection, localModel } = selections.get(task.key);
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
-            payload: { role: task.role, text: task.text, selection } };
+            payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {
@@ -195,7 +233,9 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
         if (cleanup.some((result) => result.status === "rejected")) throw new Error("Mission start failed; an unused managed checkout has been retained for recovery", { cause: error });
         throw error;
       } finally {
-        for (const { workspaceId } of worktrees.values()) preparingWorktrees.delete(workspaceId);
+        for (const { workspaceId } of worktrees.values()) {
+          if (preparingWorktrees.get(workspaceId) === plan.id) preparingWorktrees.delete(workspaceId);
+        }
         notify();
       }
     },
@@ -221,6 +261,12 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       await scopedPlan(record, task.missionId);
       return scheduler.replyApproval(task.id, input.requestId, input);
     },
+    async approvalMission(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      return task.missionId;
+    },
     async taskSession(record, taskId) {
       const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
       if (!task) return undefined;
@@ -234,15 +280,16 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
         state: task.state === "starting" ? "queued" : task.state === "cancelling" ? "running"
           : task.state === "blocked" || task.state === "interrupted" ? "failed" : task.state }));
     },
-    usesWorktree(workspaceId) {
-      return preparingWorktrees.has(workspaceId) || scheduler.list().some((task) =>
+    usesWorktree(workspaceId, exceptMission) {
+      const preparing = preparingWorktrees.get(workspaceId);
+      return Boolean(preparing && preparing !== exceptMission) || scheduler.list().some((task) => task.missionId !== exceptMission &&
         task.resource.worktreeId === workspaceId && (ACTIVE.has(task.state) || task.resourcesHeld));
     },
     close: () => scheduler.close(),
   };
 }
 
-function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflowAttempt = () => false }) {
+function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflowAttempt }) {
   let service;
   const pending = new Set();
   const runtime = () => service ??= createService();
@@ -254,12 +301,19 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
       const record = recordForEvent(event);
-      if (method === "start" && isWorkflowAttempt(input)) throw new Error("请从工作流审核并启动此任务。");
-      const operation = runtime()[method](record, input);
+      if (method === "start" && isWorkflowAttempt?.(input)) throw new Error("请从工作流审核并启动此任务。");
+      const operation = (async () => {
+        const native = runtime();
+        if (isWorkflowAttempt && ((method === "approvals" && isWorkflowAttempt(input)) ||
+            (method === "reply" && isWorkflowAttempt(await native.approvalMission(record, input?.taskId))))) {
+          throw new Error("请在工作流面板处理此任务的授权。");
+        }
+        return native[method](record, input);
+      })();
       pending.add(operation);
       try {
         const result = await operation;
-        return method === "list" ? result.filter(({ id }) => !isWorkflowAttempt(id)) : result;
+        return method === "list" && isWorkflowAttempt ? result.filter(({ id }) => !isWorkflowAttempt(id)) : result;
       }
       finally { pending.delete(operation); }
     });
@@ -270,7 +324,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     listTasks: () => service?.listTasks() ?? [],
     taskSession: (record, id) => service?.taskSession(record, id),
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
-    readWorktreeLease: (workspaceId) => service?.usesWorktree(workspaceId),
+    readWorktreeLease: (workspaceId, exceptMission) => service?.usesWorktree(workspaceId, exceptMission),
     async dispose() {
       for (const channel of Object.keys(routes)) ipcMain.removeHandler(channel);
       await Promise.allSettled(pending);

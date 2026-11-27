@@ -185,7 +185,21 @@ class WorkflowService {
     const body = workflowRow(this.store.scoped(id, root));
     const mission = body.activeAttemptId ? await this.missions.find(record, body.activeAttemptId) : undefined;
     const observed = await this.observe(record, body, mission);
-    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id), failures: this.store.failures(id), mission };
+    const resumeAvailable = this.missions.resume && observed.state === "failed" &&
+      Boolean(await this.resumeFrom(record, observed, mission).catch(() => undefined));
+    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id),
+      failures: this.store.failures(id), mission, resumeAvailable };
+  }
+
+  async resumeFrom(record, workflow, current) {
+    if (!workflow.activeAttemptId) throw issue("resume_unavailable");
+    const saved = this.store.layout(workflow.activeAttemptId);
+    const active = current ?? await this.missions.find(record, workflow.activeAttemptId);
+    if (saved && !active?.tasks.some(({ task }) => task)) {
+      const original = await this.missions.find(record, saved.fromAttemptId);
+      return resumeLayout({ ...workflow, activeAttemptId: saved.fromAttemptId }, original, this.store.layout(saved.fromAttemptId));
+    }
+    return resumeLayout(workflow, active, saved);
   }
 
   async start(record, id, input, action = "start") {
@@ -202,8 +216,9 @@ class WorkflowService {
       if (!this.missions.resume) throw issue("resume_unavailable");
       if (current.state === "paused_for_decision") throw issue("guardrail_confirmation_required");
       if (current.state !== "failed" || !current.activeAttemptId) throw issue("resume_unavailable");
-      const prior = await this.missions.find(record, current.activeAttemptId);
-      layout = resumeLayout(current, prior, this.store.layout(current.activeAttemptId));
+      layout = await this.resumeFrom(record, current);
+      await this.missions.verifyResume?.(layout);
+      if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
       if (this.starting.has(id)) throw issue("start_in_progress");
     }
     const body = this.store.begin(id, root, input, action, layout);
@@ -269,11 +284,17 @@ class WorkflowService {
     const root = await authorizedRoot(record);
     const body = workflowRow(this.store.scoped(id, root));
     const mission = body.activeAttemptId ? await this.missions.find(record, body.activeAttemptId) : undefined;
-    if (!mission?.tasks.some(({ task }) => task?.id === identifier(input?.taskId))) throw issue("approval_scope_unavailable");
+    const taskId = identifier(input?.taskId);
+    const requestId = identifier(input?.requestId);
+    if (!mission?.tasks.some(({ task }) => task?.id === taskId)) throw issue("approval_scope_unavailable");
+    const approvals = await this.missions.approvals(record, body.activeAttemptId);
+    if (!approvals.some((request) => request.id === requestId && request.taskId === taskId && request.state === "pending") ||
+        pathKey(await authorizedRoot(record)) !== pathKey(root) ||
+        this.store.scoped(id, root).attempt_id !== body.activeAttemptId) throw issue("approval_scope_unavailable");
+    this.store.event(id, body.activeAttemptId, "native_approval_requested", Date.now(), { taskId, requestId });
     const result = await this.missions.reply(record, input);
     if (result.submitted) {
-      this.store.event(id, body.activeAttemptId, "native_approval_submitted", Date.now(),
-        { taskId: input.taskId, requestId: identifier(input.requestId) });
+      this.store.event(id, body.activeAttemptId, "native_approval_submitted", Date.now(), { taskId, requestId });
       this.changed(root);
     }
     return result;

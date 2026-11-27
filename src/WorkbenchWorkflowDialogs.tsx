@@ -182,7 +182,7 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
         <summary>{step.title} · {copy[step.role]} · {step.model.modelId} · {step.model.thinkingLevel}</summary>
         {step.dependsOn.length ? <code>{step.dependsOn.join(", ")}</code> : null}
         <p>{step.text}</p>
-        {step.fileScope.length ? <code>{step.fileScope.join("\n")}</code> : null}
+        {step.fileScope.length ? <code>{(step.writeScope?.map(({ path, kind }) => kind === "directory" ? path + "/" : path) ?? step.fileScope).join("\n")}</code> : null}
       </details>)}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>

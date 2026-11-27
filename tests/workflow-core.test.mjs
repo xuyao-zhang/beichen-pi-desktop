@@ -7,13 +7,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
-import { SessionManager, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { DatabaseSync } from "node:sqlite";
+import { SessionManager, ModelRuntime, createAgentSession, DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
 import { createMissionService, registerMissionIpc } from "../electron/orchestration/mission-ipc.cjs";
 import { MissionScheduler } from "../electron/orchestration/mission-scheduler.cjs";
 import { createProcessTaskAdapter } from "../electron/orchestration/process-adapter.cjs";
 import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
+import { createPiTaskAdapter } from "../electron/orchestration/pi-adapter.cjs";
+import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
 import { compileWorkflow, commandIntent } from "../electron/workflows/compiler.cjs";
 import { WorkflowService } from "../electron/workflows/runtime.cjs";
 import { createWorkflowMissionAdapter } from "../electron/workflows/mission-adapter.cjs";
@@ -34,7 +37,7 @@ async function git(cwd, args) {
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null" } })).stdout.trimEnd();
 }
 
-async function fixture(t) {
+async function fixture(t, { verifyResume, isCheckoutBusy, worktreeAuthority } = {}) {
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "beichen-workflow-test-"));
   const cwd = path.join(root, "repo");
   const other = path.join(root, "other");
@@ -79,7 +82,8 @@ async function fixture(t) {
     await fs.rm(root, { recursive: true, force: true });
   });
   const missions = createMissionService({
-    databasePath, workspace: createWorkflowWorkspaceBridge({ workspace: worktree, databasePath: workflowPath }), worker, autoDispatch: false,
+    databasePath, workspace: createWorkflowWorkspaceBridge({ workspace: worktree, databasePath: workflowPath, isCheckoutBusy }), worker, autoDispatch: false,
+    workflowAccess: worktreeAuthority && { ownsAttempt: (id) => hasWorkflowAttempt(workflowPath, id), ...worktreeAuthority },
     resolveConfiguredModel: (_record, model) => registry.getModel(model.provider, model.modelId),
     readSelectedState: () => { assert.fail("Workflow steps require explicit model selection"); },
   });
@@ -89,7 +93,8 @@ async function fixture(t) {
   const openService = () => {
     current = new WorkflowService({
       databasePath: workflowPath, artifactStore: artifacts,
-      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts: true, resume: true }),
+      missionAdapter: createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts: true, resume: true,
+        verifyResume: verifyResume && ((layout) => verifyResume(layout, worktree)) }),
       scopeForRecord: () => scope,
     });
     return current;
@@ -128,6 +133,12 @@ function planInput() {
 const pointer = (artifact) => ({ id: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash });
 const decision = (workflow) => ({ revision: workflow.revision, contentHash: workflow.contentHash });
 
+function workerPayload(fixture, task) {
+  const database = new DatabaseSync(fixture.databasePath, { readOnly: true });
+  try { return JSON.parse(database.prepare("SELECT payload_json FROM tasks WHERE id=?").get(task.id).payload_json); }
+  finally { database.close(); }
+}
+
 test("an actual published and exact reviewed Plan controls native Pi Mission creation and checkout boundaries", { timeout: 25_000 }, async (t) => {
   const f = await fixture(t);
   const artifact = await f.artifacts.publish(f.scope, planInput());
@@ -154,6 +165,8 @@ test("an actual published and exact reviewed Plan controls native Pi Mission cre
     removeHandler: (channel) => routes.delete(channel) }, recordForEvent: () => f.record,
     isWorkflowAttempt: (id) => hasWorkflowAttempt(f.workflowPath, id), createService: () => ({ ...f.missions, close: () => {} }) });
   await assert.rejects(routes.get("workbench:mission-start")({}, active.activeAttemptId), /从工作流审核/);
+  await assert.rejects(routes.get("workbench:mission-approvals")({}, active.activeAttemptId), /工作流面板处理/);
+  await assert.rejects(routes.get("workbench:mission-approval-reply")({}, { taskId: edit.task.id, requestId: "fixture-authority", confirmed: true }), /工作流面板处理/);
   assert.deepEqual(await routes.get("workbench:mission-list")({}), []);
   assert.equal(missionIpc.listTasks().length, 3);
   await missionIpc.dispose();
@@ -163,6 +176,8 @@ test("an actual published and exact reviewed Plan controls native Pi Mission cre
   assert.match(edit.text, /Verification requested[\s\S]+Check that the project TypeScript/);
   assert.equal(await git(f.cwd, ["status", "--porcelain=v2"]), status);
   assert.equal(await fs.readFile(path.join(edit.task.cwd, "src", "shared.ts"), "utf8"), "const snapshot = true;\n");
+  assert.deepEqual(workerPayload(f, edit.task).workflowWriteScope, [{ path: "src/shared.ts", kind: "file" }]);
+  assert.equal(workerPayload(f, check.task).workflowWriteScope, undefined);
 
   // These are actual bound Pi children. Only boot and inspect their native registry state.
   const open = createMissionTransportFactory({ ...f.worker, validateCheckout: async (workspaceId, cwd) => {
@@ -171,7 +186,7 @@ test("an actual published and exact reviewed Plan controls native Pi Mission cre
     assert.equal(existing.registered, true);
   } });
   for (const step of [edit, check]) {
-    const transport = await open({ ...step.task, payload: { role: step.role, selection: step.model } }, { signal: new AbortController().signal });
+    const transport = await open({ ...step.task, payload: workerPayload(f, step.task) }, { signal: new AbortController().signal });
     try {
       const state = await transport.command({ type: "get_state" });
       assert.equal(state.model.id, step.model.modelId);
@@ -181,6 +196,19 @@ test("an actual published and exact reviewed Plan controls native Pi Mission cre
       await transport.stop();
     }
   }
+  let transport;
+  let released = true;
+  const adapter = createPiTaskAdapter({
+    async open(...args) { return transport = await open(...args); },
+    beforePrompt() { if (!released) throw new Error("checkout-release-changed"); },
+  });
+  const signal = new AbortController().signal;
+  const job = await adapter.prepare({ ...edit.task, payload: workerPayload(f, edit.task) }, { signal });
+  try {
+    released = false;
+    await assert.rejects(job.run({ signal, report: () => assert.fail("Native run entered despite new hold") }), /checkout-release-changed/);
+    assert.deepEqual((await transport.command({ type: "get_messages" })).messages, []);
+  } finally { await job.stop(); }
   await f.reopen();
   const recovered = await f.service.details(f.record, active.id);
   assert.equal(recovered.workflow.activeAttemptId, active.activeAttemptId);
@@ -366,7 +394,18 @@ test("matching real process failures stop retries until an explicit Guardrail de
 
 
 test("resume queues only unfinished native steps on the original managed checkout", { timeout: 25_000 }, async (t) => {
-  const f = await fixture(t);
+  const foreground = [];
+  const windows = new WorkbenchRuntime({ getWindows: () => foreground });
+  let automationLease = false;
+  const isCheckoutBusy = ({ checkoutRoot }) => windows.hasWindowInWorkspace(checkoutRoot) || automationLease !== false;
+  const f = await fixture(t, { isCheckoutBusy,
+    async verifyResume(layout, workspace) {
+      for (const binding of layout.checkouts) {
+        const owned = await workspace.status({ workspaceId: binding.workspaceId });
+        if (isCheckoutBusy({ checkoutRoot: owned.cwd })) throw new Error("workflow_checkout_authority_unavailable");
+      }
+    },
+  });
   const script = path.join(f.root, "resume-step.cjs");
   const gate = path.join(f.root, "allow-verification");
   await fs.writeFile(script, [
@@ -405,6 +444,14 @@ test("resume queues only unfinished native steps on the original managed checkou
   await fs.writeFile(gate, "authorized test input");
 
   await f.reopen();
+  foreground.push({ config: { cwd: path.join(original.cwd, "src") } });
+  await assert.rejects(f.service.start(f.record, first.id, decision(failed.workflow), "resume"), /workflow_checkout_authority_unavailable/);
+  foreground.pop();
+  automationLease = undefined;
+  await assert.rejects(f.service.start(f.record, first.id, decision(failed.workflow), "resume"), /workflow_checkout_authority_unavailable/);
+  assert.equal((await f.service.details(f.record, first.id)).attempts.length, 1);
+  assert.equal((await f.worktree.list()).length, 1);
+  automationLease = false;
   const resumed = await f.service.start(f.record, first.id, decision(failed.workflow), "resume");
   assert.notEqual(resumed.activeAttemptId, first.activeAttemptId);
   await eventually(() => scheduler.list(resumed.activeAttemptId).some((task) => task.state === "completed"));
@@ -420,4 +467,85 @@ test("resume queues only unfinished native steps on the original managed checkou
   assert.equal((await f.worktree.list()).length, 1);
   assert.equal(await fs.readFile(path.join(original.cwd, "src", "result.txt"), "utf8"), "completed step\n");
   await assert.rejects(fs.stat(path.join(f.cwd, "src", "result.txt")), { code: "ENOENT" });
+});
+
+test("Workflow checkout authority must still be released when a real Git checkout finishes preparing", async (t) => {
+  let released = true;
+  let verified;
+  const f = await fixture(t, { worktreeAuthority: { canUse: () => released, async verify(scope) {
+    verified = scope;
+    assert.equal(await fs.realpath(scope.checkoutRoot), scope.checkoutRoot);
+    released = false;
+  } } });
+  const draft = await f.service.create(f.record, { source: "authored", title: "Publication authority", models: selected,
+    tasks: [{ key: "edit", title: "Edit", role: "executor", text: "Change the approved file.", fileScope: ["src/shared.ts"] }] });
+  const approval = await f.service.approve(f.record, draft.id, decision(draft));
+  const failed = await f.service.start(f.record, draft.id, decision(approval));
+  assert(verified.workspaceId);
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.issue, "workflow_checkout_authority_unavailable");
+  assert.equal(f.missions.listTasks().length, 0);
+  assert.deepEqual(await f.worktree.list(), []);
+});
+
+test("native Pi enforces exact reviewed sources and rename destinations while ordinary Executor patches remain available", { timeout: 15_000 }, async (t) => {
+  const f = await fixture(t);
+  const draft = await f.service.create(f.record, { source: "authored", title: "Native write scope", models: selected,
+    tasks: [{ key: "edit", title: "Edit", role: "executor", text: "Use the approved directory and file.", fileScope: ["src", "exact.txt"] }] });
+  assert.deepEqual(draft.tasks[0].writeScope, [{ path: "src", kind: "directory" }, { path: "exact.txt", kind: "file" }]);
+  const approval = await f.service.approve(f.record, draft.id, decision(draft));
+  const active = await f.service.start(f.record, draft.id, decision(approval));
+  const { task } = (await f.service.details(f.record, active.id)).mission.tasks[0];
+  const { workflowWriteScope } = workerPayload(f, task);
+  const agentDir = path.join(f.root, "agent");
+  const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json"),
+    allowModelNetwork: false });
+  const env = { BEICHEN_MISSION_ROLE: "executor", BEICHEN_WORKBENCH_WORKSPACE_STATE: path.join(f.root, "app", "workspace"),
+    BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: JSON.stringify(workflowWriteScope), BEICHEN_ARTIFACT_ACCESS: "",
+    BEICHEN_WORKBENCH_SESSION_DATABASE: "", BEICHEN_WORKBENCH_SANDBOX_HELPER: "" };
+  const given = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, env);
+  t.after(() => { for (const [name, value] of Object.entries(given)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+
+  async function bind() {
+    const settingsManager = SettingsManager.inMemory();
+    const resourceLoader = new DefaultResourceLoader({ cwd: task.cwd, agentDir, settingsManager, noExtensions: true, noSkills: true, noContextFiles: true,
+      additionalExtensionPaths: [f.worker.resolveScopeExtension(), f.worker.resolveWorkspaceExtension()] });
+    await resourceLoader.reload();
+    assert.deepEqual(resourceLoader.getExtensions().errors, []);
+    const { session } = await createAgentSession({ cwd: task.cwd, agentDir, settingsManager, resourceLoader, modelRuntime,
+      sessionManager: SessionManager.inMemory(task.cwd), tools: ["read", "grep", "find", "ls", "apply_patch"] });
+    await session.bindExtensions({ mode: "rpc" });
+    f.closes.push(() => session.dispose());
+    return session;
+  }
+  const scoped = await bind();
+  const change = (body) => "*** Begin Patch\n" + body + "\n*** End Patch";
+  const move = change("*** Update File: src/shared.ts\n*** Move to: outside.txt\n@@\n-const snapshot = true;\n+const snapshot = false;");
+  const addChildToExactFile = change("*** Add File: exact.txt/outside.txt\n+not allowed");
+  const tool = scoped.agent.state.tools.find(({ name }) => name === "apply_patch");
+  assert(tool);
+  for (const [index, patch] of [move, addChildToExactFile].entries()) {
+    const denial = await scoped.extensionRunner.emitToolCall({ type: "tool_call", toolName: "apply_patch", toolCallId: "scope-" + index, input: { patch } });
+    assert.equal(denial?.block, true);
+    assert.match(denial.reason, /outside the reviewed Workflow file scope/);
+    await assert.rejects(tool.execute("direct-" + index, { patch }), /outside the reviewed Workflow file scope/);
+  }
+  assert.equal(await fs.readFile(path.join(task.cwd, "src", "shared.ts"), "utf8"), "const snapshot = true;\n");
+  await assert.rejects(fs.stat(path.join(task.cwd, "outside.txt")), { code: "ENOENT" });
+  const allowed = change("*** Add File: src/within.txt\n+directory claim\n*** Add File: exact.txt\n+exact claim");
+  const before = await scoped.extensionRunner.emitToolCall({ type: "tool_call", toolName: "apply_patch", toolCallId: "in-scope", input: { patch: allowed } });
+  assert.notEqual(before?.block, true, before?.reason);
+  await tool.execute("in-scope", { patch: allowed });
+  assert.equal(await fs.readFile(path.join(task.cwd, "src", "within.txt"), "utf8"), "directory claim\n");
+  assert.equal(await fs.readFile(path.join(task.cwd, "exact.txt"), "utf8"), "exact claim\n");
+  assert.deepEqual(scoped.messages, []);
+
+  delete process.env.BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE;
+  const ordinary = await bind();
+  const unscoped = ordinary.agent.state.tools.find(({ name }) => name === "apply_patch");
+  await unscoped.execute("ordinary", { patch: move });
+  assert.equal(await fs.readFile(path.join(task.cwd, "outside.txt"), "utf8"), "const snapshot = false;\n");
+  assert.deepEqual(ordinary.messages, []);
+  assert.equal(await fs.readFile(path.join(f.cwd, "src", "shared.ts"), "utf8"), "const snapshot = true;\n");
 });

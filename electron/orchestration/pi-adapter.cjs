@@ -6,7 +6,7 @@ const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 // The host binds `open` to an isolated, authorized Pi RPC child for task.cwd.
 // It starts only the transport and exposes { pid, command, onEvent, stop }.
 // `onEvent` forwards Pi events and a worker_exit event on transport failure.
-function createPiTaskAdapter({ open }) {
+function createPiTaskAdapter({ open, beforePrompt }) {
   function validate(payload) {
     if (typeof payload?.text !== "string" || !payload.text.trim() || Buffer.byteLength(payload.text, "utf8") > 128 * 1024
       || payload.text.trimStart().startsWith("/")) throw new Error("A Pi task needs bounded text, not a slash command");
@@ -57,7 +57,9 @@ function createPiTaskAdapter({ open }) {
 
     return {
       pid: transport.pid,
-      async run({ signal, report }) {
+      async run({ signal, report, launch = (send) => send() }) {
+        signal.throwIfAborted();
+        if (beforePrompt) await beforePrompt(task, { signal });
         signal.throwIfAborted();
         if (!state.model) return { state: "failed", reason: "model-unavailable" };
         const terminal = Promise.withResolvers();
@@ -109,7 +111,7 @@ function createPiTaskAdapter({ open }) {
         try {
           signal.throwIfAborted();
           runActive = true;
-          await transport.command({ type: "prompt", message: payload.text }, 120_000);
+          await launch(() => transport.command({ type: "prompt", message: payload.text }, 120_000));
           if (!entered && !(await transport.command({ type: "get_state" }, 15_000))?.isStreaming) {
             // A success acknowledgement can represent a handled input hook
             // instead of a model run. An actual terminal event is required.

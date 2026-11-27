@@ -3,6 +3,7 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
@@ -23,7 +24,8 @@ function workerParams({ role, selection, scopeExtension, workspaceExtension, art
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
   const tools = ["read", "grep", "find", "ls"];
   const args = ["--mode", "rpc", "--approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
-    "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role]];
+    "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role],
+    "--extension", scopeExtension];
   if (role === "executor") {
     if (!path.isAbsolute(workspaceExtension || "")) throw new Error("Executor needs the transactional workspace extension");
     tools.push("apply_patch");
@@ -34,7 +36,7 @@ function workerParams({ role, selection, scopeExtension, workspaceExtension, art
     tools.push("read_artifact", "publish_artifact");
     args.push("--extension", artifactExtension);
   }
-  args.push("--extension", scopeExtension, "--tools", tools.join(","));
+  args.push("--tools", tools.join(","));
   if (offline) args.push("--offline");
   return args;
 }
@@ -127,7 +129,9 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
   resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
   childEnvironment = () => process.env, validateCheckout, offline = false }) {
   return async (task, { signal }) => {
-    const { role, selection } = task.payload;
+    const { role, selection, workflowWriteScope } = task.payload;
+    if (workflowWriteScope !== undefined && role !== "executor") throw new Error("Only Workflow Executors have a write scope");
+    const writeScope = workflowWriteScope === undefined ? "" : JSON.stringify(normalizeMissionWriteScope(workflowWriteScope));
     const scopeExtension = resolveScopeExtension();
     const workspaceExtension = resolveWorkspaceExtension();
     const artifactExtension = resolveArtifactExtension?.();
@@ -146,6 +150,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     if (directory) args.push("--session-dir", directory);
     const env = {
       ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
+      BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,
       BEICHEN_ARTIFACT_DATABASE: databasePath, BEICHEN_ARTIFACT_ACCESS: artifactExtension ? "publish" : "",
       BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",
     };
