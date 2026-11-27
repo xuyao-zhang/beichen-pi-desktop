@@ -93,9 +93,9 @@ class WorkbenchRuntime {
     const state = await backend.command({ type: "get_state" }, RPC_CONTROL_TIMEOUT);
     if (backend === record.backend && validSessionId(state?.sessionId)) {
       const life = this.life(record);
-      const previous = life.session?.id;
+      const previous = life.session;
       life.session = { id: state.sessionId, path: state.sessionFile };
-      if (previous && previous !== state.sessionId) this.onSessionChanged(record);
+      if (previous && previous.id !== state.sessionId) this.onSessionChanged(record, previous);
     }
     return state;
   }
@@ -317,8 +317,12 @@ class WorkbenchRuntime {
     return [...this.getWindows(), ...this.closingOwners].some((open) => overlapping(canonical, canonicalCwd(open.config?.cwd)));
   }
 
-  async withWorkspaceMutation(record, operation, extraDirectories = []) {
-    const directories = [...new Set([record.config.cwd, ...extraDirectories].map(canonicalCwd))];
+  withWorkspaceMutation(record, operation, extraDirectories = []) {
+    return this.withWorkspaceDirectories([record.config.cwd, ...extraDirectories], operation, record);
+  }
+
+  async withWorkspaceDirectories(values, operation, record) {
+    const directories = [...new Set(values.map(canonicalCwd))];
     if (directories.some((cwd) => this.hasWorkspaceMutation(cwd))) throw new Error("工作区正在修改");
     for (const open of [...this.getWindows(), ...this.closingOwners]) {
       if (open === record || !directories.some((cwd) => overlapping(cwd, canonicalCwd(open.config?.cwd)))) continue;

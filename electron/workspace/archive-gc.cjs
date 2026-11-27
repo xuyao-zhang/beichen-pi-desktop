@@ -12,6 +12,7 @@ const HASH = /^[0-9a-f]{64}$/;
 const SESSION_ID = /^[a-z\d](?:[a-z\d._-]{0,126}[a-z\d])?$/i;
 const CAUSES = new Set(["session-archived", "session-closed", "retry"]);
 const HOLDERS = new Set(["foreground", "mission", "terminal", "native", "authority"]);
+const CHANGEABLE_REFUSALS = new Set(["checkout-dirty", "branch-unmerged", "checkout-locked"]);
 
 function id(value) {
   if (typeof value !== "string" || !ID.test(value)) throw new Error("Invalid archive or managed Worktree ID");
@@ -258,7 +259,7 @@ function createArchiveGc({ withRegistry, registryTransaction, git, getRecord, ac
     if (!CAUSES.has(cause)) throw new Error("An explicit Worktree lifecycle event is required");
     return withRegistry((db) => registryTransaction(db, () => {
       const old = getCollection(db, workspaceId);
-      if (old) return old.state === "refused" && old.registration && cause === "retry" ?
+      if (old) return old.state === "refused" && old.registration && (cause === "retry" || CHANGEABLE_REFUSALS.has(old.reason)) ?
         setCollection(db, workspaceId, "pending") : collectionSummary(old);
       const record = getRecord(db, workspaceId);
       let registration;
@@ -429,6 +430,9 @@ function createWorkspaceLifecycleEvents({ workspace, resolveSessionWorkspace, wi
         const workspaceId = (await binding(sessionId))?.workspaceId;
         return workspaceId && request(workspaceId, "session-closed");
       });
+    },
+    archivePublished({ workspaceId } = {}) {
+      return track(() => request(id(workspaceId), "session-archived"));
     },
     released({ workspaceId, holder } = {}) {
       if (!HOLDERS.has(holder) || holder === "authority") throw new Error("Invalid Worktree lease release");

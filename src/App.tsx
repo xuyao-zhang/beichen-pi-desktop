@@ -141,6 +141,8 @@ const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ Wo
   ({ default: WorkbenchIndexPanel })));
 const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
   ({ default: WorkbenchRulesPanel })));
+const DeferredArchivePanel = lazy(() => import("./WorkbenchArchivePanel").then(({ WorkbenchArchivePanel }) =>
+  ({ default: WorkbenchArchivePanel })));
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -2352,7 +2354,9 @@ export default function App() {
   const fullCode = workbench && config?.routeTier === "full";
   const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
   const workbenchRules = fullCode && sessionStats?.sessionId ? window.beichen.rules : undefined;
+  const worktreeArchiveApi = fullCode && sessionStats?.sessionId ? window.beichen.worktreeArchives : undefined;
   const rulesTitle = locale === "zh" ? "规则" : "Rules";
+  const archiveTitle = locale === "zh" ? "工作树归档" : "Worktree archives";
   const rulesScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId,
     config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
   const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
@@ -3323,7 +3327,7 @@ export default function App() {
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
-    (preferredInspectorTab === "rules" && !workbenchRules)
+    (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "archives" && !worktreeArchiveApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
@@ -3520,6 +3524,7 @@ export default function App() {
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
+    ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, action: () => openInspectorTab("archives") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
@@ -3636,6 +3641,13 @@ export default function App() {
       tab: "rules" as const, label: rulesTitle,
       panel: inspectorVisible && inspectorTab === "rules" ? <Suspense fallback={null}>
         <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
+      </Suspense> : null,
+    }] : []),
+    ...(worktreeArchiveApi && sessionStats?.sessionId ? [{
+      tab: "archives" as const, label: archiveTitle,
+      panel: inspectorVisible && inspectorTab === "archives" ? <Suspense fallback={null}>
+        <DeferredArchivePanel key={JSON.stringify([config.cwd, sessionStats.sessionId])} api={worktreeArchiveApi}
+          locale={locale} sessionId={sessionStats.sessionId} onSaved={refreshWorkbenchViews} onRestored={selectSession} />
       </Suspense> : null,
     }] : []),
     ...(rewindAvailable ? [{

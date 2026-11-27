@@ -34,6 +34,7 @@ const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
 const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecycle-ipc.cjs");
+const { registerWorktreeArchiveIpc } = require("./workbench/worktree-archive-ipc.cjs");
 const { AutomationService } = require("./automations/runtime.cjs");
 const { registerAutomationIpc } = require("./automations/ipc.cjs");
 const { createNativeAutomationRunner } = require("./automations/managed-runner.cjs");
@@ -130,10 +131,23 @@ function trackBackendStop(record) {
 
 function settleWorkbenchWindow(record, settlement) {
   try {
-    workbenchRuntime?.closeWindow(record, settlement);
+    if (workbenchRuntime) {
+      const session = workbenchRuntime.life(record).session;
+      workbenchRuntime.closeWindow(record, settlement);
+      if (session?.id) queueWorktreeSessionClose(session.id);
+      if (settlement) void settlement.then(() => worktreeArchiveIpc.wake(), () => worktreeArchiveIpc.wake());
+    }
   } catch {
     // The backend must still stop even when task metadata cannot be saved.
   }
+}
+
+function worktreeLifecycleDiagnostic() {
+  process.stderr.write("A Worktree archive or release could not finish. Its receipt remains available.\n");
+}
+
+function queueWorktreeSessionClose(sessionId) {
+  void worktreeArchiveIpc.foregroundClosed(sessionId).catch(worktreeLifecycleDiagnostic);
 }
 
 function unpackedPath(inputPath) {
@@ -557,7 +571,10 @@ function getWorkbench() {
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
-      onSessionChanged: closeSideChatForRecord,
+      onSessionChanged(record, previous) {
+        closeSideChatForRecord(record);
+        if (previous?.id) queueWorktreeSessionClose(previous.id);
+      },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
@@ -875,6 +892,7 @@ class PiBackend {
       }
 
       if (message.type === "agent_start" && this.contextEnabled) this.startContextRun();
+      if (message.type === "agent_settled" && workspaceToolsEnabled(this.config)) worktreeArchiveIpc.wake();
       this.emit("pi:event", message);
     }
   }
@@ -2325,8 +2343,13 @@ ipcMain.handle("workbench:create-managed-session", (event, input) => {
   return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "create" }, create) : create();
 });
 ipcMain.handle("workbench:update-session", (event, id, patch) => {
-  recordForEvent(event);
-  return getWorkbench().updateSession(id, patch);
+  const record = recordForEvent(event);
+  const workbench = getWorkbench();
+  const metadata = workbench.store.session(id);
+  if (patch?.archived === true && metadata?.workspaceId && !metadata.archived && workspaceToolsEnabled(record.config)) {
+    return worktreeArchiveIpc.archive(record, { sessionId: id, snapshot: { untrackedPaths: [] } }, patch).then(({ session }) => session);
+  }
+  return workbench.updateSession(id, patch);
 });
 ipcMain.handle("workbench:list-tasks", (event) => {
   recordForEvent(event);
@@ -2446,6 +2469,19 @@ const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
   withMutation: withLifecycleMutation,
   createManagedSession: (record, input) => getWorkbench().createManagedSession(record, input),
 });
+const worktreeArchiveIpc = registerWorktreeArchiveIpc({
+  ipcMain, recordForEvent, getWorkbench, withNativeWorktreeLeases,
+  missionUses: (id) => missionIpc.usesWorktree(id),
+  terminalUses: (id) => terminalIpc.usesWorktree(id),
+  notify: () => {
+    for (const record of windows.values()) {
+      if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config)) {
+        record.window.webContents.send("workbench:archive-changed");
+      }
+    }
+  },
+  warn: worktreeLifecycleDiagnostic,
+});
 const disposeBrowserPreview = registerBrowserPreviewIpc({
   ipcMain, recordForEvent, getStateDirectory: workspaceStateDirectory,
   getArtifactScope: async (record) => (await artifactBinding(record)).scope,
@@ -2514,6 +2550,7 @@ const terminalIpc = registerTerminalIpc({
     stateDir: workspaceStateDirectory(),
     sessionDatabase: sessionDatabasePath(),
     helperPath: resolveSandboxHelper(),
+    onReleased: () => worktreeArchiveIpc.wake(),
     notify(event) {
       const scope = event.type === "output" ? event : event.tab;
       for (const record of windows.values()) {
@@ -2584,12 +2621,17 @@ const missionIpc = registerMissionIpc({
     workspace: getWorkbench().workspace,
     readSelectedState: (record) => getWorkbench().readState(record),
     resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
-    notify: invalidateWorkbenchTasks,
+    notify: notifyMissionChanged,
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
     worker: backgroundWorkerOptions(),
   }),
 });
+
+function notifyMissionChanged() {
+  invalidateWorkbenchTasks();
+  worktreeArchiveIpc.wake();
+}
 
 const automationIpc = registerAutomationIpc({
   ipcMain,
@@ -2599,7 +2641,7 @@ const automationIpc = registerAutomationIpc({
     const workbench = getWorkbench();
     const runner = createNativeAutomationRunner({
       schedulerOptions: {
-        databasePath: missionDatabasePath(), onChange: invalidateWorkbenchTasks, canDispatch: () => !appShutdownStarted,
+        databasePath: missionDatabasePath(), onChange: notifyMissionChanged, canDispatch: () => !appShutdownStarted,
       },
       worker: backgroundWorkerOptions(),
       workspace: workbench.workspace,
@@ -2756,6 +2798,7 @@ app.whenReady().then(async () => {
   } else {
     createWindow(overrides);
   }
+  worktreeArchiveIpc.wake();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -2784,7 +2827,8 @@ app.on("before-quit", (event) => {
     if (settling) stops.push(settling);
   }
 
-  backendShutdownPromise = Promise.allSettled(stops).then(() => {
+  backendShutdownPromise = Promise.allSettled(stops).then(async () => {
+    await worktreeArchiveIpc.dispose();
     disposeReview();
     workbenchRuntime?.store.close();
     allowQuitAfterBackendStop = true;

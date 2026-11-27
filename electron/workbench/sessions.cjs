@@ -236,8 +236,8 @@ class SessionCatalog {
     return matches[0];
   }
 
-  async readFork(source, entryId) {
-    if (entryId !== null && (typeof entryId !== "string" || !entryId || entryId.length > 160)) throw new Error("会话节点 ID 无效");
+  async readFork(source, entryId, { latest = false } = {}) {
+    if (!latest && entryId !== null && (typeof entryId !== "string" || !entryId || entryId.length > 160)) throw new Error("会话节点 ID 无效");
     const { file } = await this.canonicalFile(source.path);
     const pi = await this.loadPi();
     const entries = pi.parseSessionEntries(await fsp.readFile(file, "utf8"));
@@ -248,16 +248,18 @@ class SessionCatalog {
     // Migrate an in-memory copy only. SessionManager.open would rewrite a
     // legacy source file as part of opening it.
     pi.migrateSessionEntries([header, ...entries]);
-    const branch = entryId === null ? [] : branchAt(entries, entryId);
-    return { branch, sourcePath: file, lastEntryId: entries.at(-1)?.id ?? null };
+    const lastEntryId = entries.at(-1)?.id ?? null;
+    const selected = latest ? lastEntryId : entryId;
+    const branch = selected === null ? [] : branchAt(entries, selected);
+    return { branch, sourcePath: file, lastEntryId };
   }
 
-  async writeFork(source, entryId, saved, worktree = undefined, { archived = false } = {}) {
+  async writeFork(source, entryId, saved, worktree = undefined, { archived = false, id } = {}) {
     const cwd = worktree?.cwd ?? source.cwd;
     if (!safeAbsolutePath(cwd) || !(await fsp.stat(cwd)).isDirectory()) throw new Error("会话工作目录不存在");
     const pi = await this.loadPi();
     const currentRoot = path.dirname(saved.sourcePath);
-    const manager = pi.SessionManager.create(cwd, currentRoot, { parentSession: saved.sourcePath });
+    const manager = pi.SessionManager.create(cwd, currentRoot, { parentSession: saved.sourcePath, id });
     return this.publishNativeSession(manager, currentRoot, saved.branch, (id) =>
       this.store.addFork(id, { parentSessionId: source.id, forkEntryId: entryId, workspaceId: worktree?.workspaceId, archived }));
   }

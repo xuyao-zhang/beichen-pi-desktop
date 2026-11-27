@@ -149,6 +149,13 @@ contextBridge.exposeInMainWorld("beichen", {
     saveHook: (input) => ipcRenderer.invoke("workbench:rules-hook-save", input),
     setHookEnabled: (input) => ipcRenderer.invoke("workbench:rules-hook-enable", input),
   },
+  worktreeArchives: {
+    list: () => ipcRenderer.invoke("workbench:archive-list"),
+    plan: (input) => ipcRenderer.invoke("workbench:archive-plan", input),
+    save: (input) => ipcRenderer.invoke("workbench:archive-save", input),
+    restore: (input) => ipcRenderer.invoke("workbench:archive-restore", input),
+    onChange: (callback) => subscribe("workbench:archive-changed", callback),
+  },
   onWorkbenchTasks: (callback) => subscribe("workbench:tasks", callback),
   listProviders: () => ipcRenderer.invoke("auth:list-providers"),
   listModels: (providerId) => ipcRenderer.invoke("auth:list-models", providerId),

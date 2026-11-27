@@ -249,6 +249,13 @@ test("auto-collection refuses unmerged code and a physically replaced but still 
   assert.equal(await fs.readFile(canary, "utf8"), "independent physical checkout");
   assert.ok((await fs.stat(path.join(saved, ".git"))).isFile());
   assert.ok((await git(f.repo, "worktree", "list", "--porcelain")).includes(replaced.branch));
+
+  await git(f.repo, "merge", "--ff-only", unmerged.branch);
+  const closedLater = await bridge.sessionClosed({ sessionId: unmerged.sessionId });
+  assert.equal(closedLater.state, "collected");
+  await assert.rejects(fs.stat(unmerged.cwd), { code: "ENOENT" });
+  assert.equal(await fs.readFile(path.join(f.repo, "result.txt"), "utf8"), "keep unmerged bytes");
+  assert.equal(await fs.readFile(canary, "utf8"), "independent physical checkout");
 });
 
 test("a real Windows native Worktree lease fences automatic removal until released", {

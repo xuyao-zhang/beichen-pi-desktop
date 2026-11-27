@@ -108,7 +108,7 @@ function withDeadline(promise, milliseconds, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function createTerminalService({ stateDir, sessionDatabase, helperPath, notify = () => {} }) {
+function createTerminalService({ stateDir, sessionDatabase, helperPath, notify = () => {}, onReleased = () => {} }) {
   if (![stateDir, sessionDatabase, helperPath].every((value) => typeof value === "string" && path.isAbsolute(value))) {
     throw new Error("Terminal requires absolute app-owned runtime and state locations");
   }
@@ -254,6 +254,7 @@ function createTerminalService({ stateDir, sessionDatabase, helperPath, notify =
         active.delete(tab.terminalId);
         completed.set(tab.terminalId, { terminalId: tab.terminalId, sequence: entry.sequence, output: entry.output, truncated: entry.truncated });
         if (completed.size > MAX_TERMINALS) completed.delete(completed.keys().next().value);
+        try { onReleased(tab.workspaceId); } catch { /* Terminal closure remains final. */ }
       });
       entry.done.catch(() => undefined);
       const ready = await withDeadline(entry.protocol.ready, 12_000, "The isolated Windows terminal did not start");
