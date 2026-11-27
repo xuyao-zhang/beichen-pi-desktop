@@ -105,7 +105,12 @@ import type {
 } from "./types";
 
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-const MarkdownRenderer = lazy(() => import("./MarkdownRenderer"));
+let loadedMarkdownRenderer: typeof import("./MarkdownRenderer").default | undefined;
+const markdownModule = import("./MarkdownRenderer").then((module) => {
+  loadedMarkdownRenderer = module.default;
+  return module;
+});
+const DeferredMarkdownRenderer = lazy(() => markdownModule);
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
@@ -1363,9 +1368,10 @@ function TokenInspector({
 }
 
 function MarkdownBody({ children }: { children: string }) {
+  const Renderer = loadedMarkdownRenderer ?? DeferredMarkdownRenderer;
   return (
     <Suspense fallback={<div className="markdown-text-preview">{children}</div>}>
-      <MarkdownRenderer>{children}</MarkdownRenderer>
+      <Renderer>{children}</Renderer>
     </Suspense>
   );
 }
@@ -2387,6 +2393,7 @@ export default function App() {
     setContextTokens(statsData?.contextUsage?.tokens ?? null);
     setContextWindow(statsData?.contextUsage?.contextWindow ?? stateData?.model?.contextWindow ?? null);
     setSessionStats(statsData || null);
+    if (stateData) setBackendStatus((status) => status.state === "starting" ? { state: "ready" } : status);
     setWorkbenchTree(tree);
     setWorkbenchRevision((value) => value + 1);
     setAutoCompactionEnabled(stateData?.autoCompactionEnabled !== false);
@@ -3428,7 +3435,8 @@ export default function App() {
               </div></>}
               {config.surface === "codex" ? (
                 <div className="mode-host">
-                  <button className={`mode-chip mode-${config.profile}`} disabled={switching}>
+                  <button className={`mode-chip mode-${config.profile}`} disabled={switching} aria-label={t("performance")}
+                    onClick={() => openSettingsTab("performance")}>
                     <span className="mode-chip-spark">✦</span>
                     <strong>{activeProfile?.label || "CODEX"}</strong>
                     <ChevronDown size={13} />
@@ -3449,7 +3457,11 @@ export default function App() {
                 <ChevronDown size={13} />
               </button>
               <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
-              <button className="icon-button theme-toggle" title={`${t("style")}: ${theme}`} onClick={cycleTheme}><Palette size={16} /></button>
+              <button className="icon-button theme-toggle"
+                title={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
+                onClick={workbench ? () => setTheme((current) => current === "cream" ? "codex" : "cream") : cycleTheme}>
+                <Palette size={16} />
+              </button>
               <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
               {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
             </div>
@@ -3648,7 +3660,7 @@ export default function App() {
           <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} cwd={config.cwd}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
-              : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.queued}
+              : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
             visible={inspectorVisible} tab={workbenchLayout.inspector ?? "overview"} side={workbenchLayout.inspectorSide}
             maximized={maxPane === "inspector"}
             onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}

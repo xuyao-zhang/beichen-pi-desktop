@@ -71,6 +71,13 @@
 .workbench-shell .titlebar-brand {
   color: var(--wb-text);
 }
+.workbench-shell .star-core {
+  color: var(--wb-accent);
+  text-shadow: none;
+}
+.workbench-shell .star-halo {
+  display: none;
+}
 .wb-header {
   display: flex;
   align-items: center;
@@ -493,6 +500,8 @@
 }
 .wb-conversation .toolbar-left,
 .wb-conversation .toolbar-right { min-width: 0; gap: 4px; }
+.wb-conversation .toolbar-left { flex: 1; }
+.wb-conversation .toolbar-right { flex: none; }
 .wb-session-title {
   max-width: 210px;
   min-width: 0;
@@ -515,6 +524,37 @@
 }
 .wb-conversation .model-chip { max-width: min(145px, 18vw); }
 .wb-conversation .mode-chip-spark { color: var(--wb-accent); }
+.wb-conversation .mode-host { position: static; flex: none; }
+.wb-conversation .performance-popover {
+  top: calc(100% - 1px);
+  left: 8px;
+  width: min(338px, calc(100% - 16px));
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 22px #21150e2a;
+  transform: translateY(-4px);
+}
+.wb-conversation .performance-popover::before {
+  inset: -9px 0 auto;
+  width: auto;
+  height: 9px;
+}
+.wb-conversation .mode-host:hover .performance-popover,
+.wb-conversation .mode-host:focus-within .performance-popover {
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0);
+}
+.wb-conversation .performance-popover .context-mode-track {
+  background: var(--wb-hover);
+  border-color: var(--wb-border);
+  box-shadow: none;
+}
+.wb-conversation .performance-popover .context-mode-fill {
+  background: var(--wb-accent);
+  box-shadow: none;
+}
 .wb-conversation .toolbar-metrics { flex: none; }
 .wb-conversation .token-rate { color: var(--wb-meta); }
 .wb-conversation .transcript-inner {
@@ -781,6 +821,12 @@
 @container (max-width: 640px) {
   .wb-conversation .toolbar-metrics { display: none; }
   .wb-conversation .toolbar-right .model-chip { max-width: 104px; }
+}
+@container (max-width: 450px) {
+  .wb-conversation .mode-chip strong { max-width: 78px; }
+  .wb-conversation .model-chip small { display: none; }
+  .wb-conversation .mode-chip,
+  .wb-conversation .model-chip { padding-inline: 6px; gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .workbench-shell { --wb-motion: 0ms; }
