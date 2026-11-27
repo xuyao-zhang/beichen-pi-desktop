@@ -21,7 +21,9 @@ async function conditionalRule(text) {
   if (!closer || closer.index > 8_192) throw new Error("Malformed rule frontmatter");
   const yaml = rest.slice(0, closer.index).replace(/\n$/, "");
   if (/^---[^ \t\n]/m.test(yaml)) throw new Error("Malformed rule frontmatter");
-  const bundledPi = pathToFileURL(path.join(__dirname, "../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js"));
+  const bundle = path.join(__dirname, "../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js");
+  const unpacked = bundle.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
+  const bundledPi = pathToFileURL(unpacked);
   piFrontmatter ??= import(bundledPi.href).then((module) => module.parseFrontmatter);
   const parse = await piFrontmatter;
   const { frontmatter } = parse(`---\n${yaml}\n---\n`);

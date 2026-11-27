@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -200,7 +201,7 @@ function loadMain({ children = [], timers } = {}) {
     process: fakeProcess,
     setTimeout: timers?.setTimeout.bind(timers) ?? setTimeout,
   });
-  const instrumentedSource = `${mainSource}\nmodule.exports.__test = { PiBackend, createInitialConfig, restartBackend, windows, closeWorkbench: () => workbenchRuntime?.store.close() };`;
+  const instrumentedSource = `${mainSource}\nmodule.exports.__test = { PiBackend, createInitialConfig, restartBackend, windows, getWorkbench, disposeWorktreeArchive: () => worktreeArchiveIpc.dispose(), closeWorkbench: () => workbenchRuntime?.store.close() };`;
   const wrapper = vm.runInContext(
     `(function (exports, require, module, __filename, __dirname) { ${instrumentedSource}\n})`,
     context,
@@ -859,4 +860,85 @@ test("renderer commands cannot restart Pi after shutdown begins", async (t) => {
   await assert.rejects(command({ sender: { id: senderId } }, { type: "get_state" }), /应用正在退出/);
   assert.equal(harness.spawned.length, 0);
   assert.equal(unexpectedChild.stdin.ended, false);
+});
+
+test("one real managed Worktree can only be archived through full Code IPC and its verified snapshot", async (t) => {
+  const sessionId = "fixture-verified-worktree-archive";
+  let state;
+  const child = rpcChild(() => state);
+  const harness = loadMain({ children: [child] });
+  t.after(async () => {
+    await harness.disposeWorktreeArchive();
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
+  });
+  const git = (...args) => execFileSync("git", ["-C", harness.documents, ...args], { windowsHide: true, stdio: "ignore" });
+  git("init", "-b", "main");
+  fs.writeFileSync(path.join(harness.documents, "source.txt"), "unchanged source\n");
+  git("add", "--all");
+  git("-c", "user.name=Archive fixture", "-c", "user.email=archive@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+  const workbench = harness.getWorkbench();
+  const checkout = await workbench.workspace.create({ cwd: harness.documents, title: "Disposable code", sessionId });
+  workbench.workspace.release(checkout.workspaceId);
+  const session = await workbench.catalog.writeManagedSession(checkout, { id: sessionId, title: "Disposable code" });
+  fs.writeFileSync(path.join(checkout.cwd, "source.txt"), "tracked Worktree change\n");
+  state = { sessionId, sessionFile: session.path };
+  const senderId = 454;
+  const record = { window: backendOwner([]), config: { ...backendConfig(checkout.cwd), surface: "chatgpt" } };
+  harness.windows.set(senderId, record);
+  const update = harness.handlers.get("workbench:update-session");
+  const event = { sender: { id: senderId } };
+  await assert.rejects(update(event, sessionId, { archived: true }), /完整 Agent/);
+  record.config = { ...backendConfig(checkout.cwd), routeTier: "light" };
+  await assert.rejects(update(event, sessionId, { archived: true }), /完整 Agent/);
+  assert.equal(workbench.store.session(sessionId).archived, false);
+  assert.deepEqual(await workbench.workspace.lifecycle.listWorktreeArchives({ workspaceId: checkout.workspaceId }), []);
+
+  record.config = backendConfig(checkout.cwd);
+  assert.equal((await update(event, sessionId, { archived: true })).archived, true);
+  const [receipt] = await workbench.workspace.lifecycle.listWorktreeArchives({ workspaceId: checkout.workspaceId });
+  assert.equal(receipt.sessionId, sessionId);
+  assert.deepEqual(receipt.snapshot.unstagedPaths, ["source.txt"]);
+  assert.equal(fs.readFileSync(path.join(harness.documents, "source.txt"), "utf8"), "unchanged source\n");
+});
+
+test("Stop aborts native governance preflight before a prompt can reach the Pi transport", async (t) => {
+  const pending = Promise.withResolvers();
+  const sent = [];
+  const child = fakeChild({ write(value, callback) {
+    callback(null);
+    const command = JSON.parse(value);
+    sent.push(command.type);
+    if (command.type === "get_commands") pending.resolve(command);
+    else if (command.type === "get_state") reply(command, { sessionId: "fixture-native-stop-lease" });
+    else if (command.type === "clear_queue") reply(command, { steering: [], followUp: [] });
+    else reply(command, null);
+    return true;
+  } });
+  function reply(command, data) {
+    queueMicrotask(() => child.stdout.emit("data", `${JSON.stringify({
+      type: "response", id: command.id, command: command.type, success: true, data,
+    })}\n`));
+  }
+  const harness = loadMain({ children: [child] });
+  t.after(async () => {
+    await harness.disposeWorktreeArchive();
+    harness.closeWorkbench();
+    fs.rmSync(harness.root, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
+  });
+  const senderId = 455;
+  harness.windows.set(senderId, { window: backendOwner([]), config: backendConfig(harness.documents) });
+  const event = { sender: { id: senderId } };
+  const submitting = harness.handlers.get("pi:command")(event, { type: "prompt", message: "Unsent local fixture" });
+  const policyRequest = await pending.promise;
+  const stop = harness.handlers.get("workbench:stop")(event);
+  reply(policyRequest, { commands: [
+    { name: "beichen-native-permission-policy", source: "extension", sourceInfo: { path: path.resolve("resources/pi-extensions/workbench-permissions.ts") } },
+    { name: "beichen-workbench-rules", source: "extension", sourceInfo: { path: path.resolve("resources/pi-extensions/workbench-rules.ts") } },
+  ] });
+  await assert.rejects(submitting, /消息发送已取消/);
+  await stop;
+  assert.ok(sent.includes("abort"));
+  assert.ok(sent.includes("get_commands"));
+  assert.ok(!sent.includes("prompt"));
 });

@@ -561,11 +561,12 @@ class WorkbenchRuntime {
     const backend = this.ensureBackend(record);
     if (payload.type === "get_state") return this.readState(record, backend);
     if (!RUN_COMMANDS.has(payload.type)) return backend.command(payload);
+    const generation = life.generation;
     life.submitting++;
     try {
       if (!life.run && (payload.type === "steer" || payload.type === "follow_up") && workspaceToolsEnabled(record.config) &&
         record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
-      return await backend.command(payload);
+      return await backend.command(payload, undefined, () => this.assertRunWrite(record, life, backend, generation));
     } finally {
       life.submitting--;
     }
@@ -598,6 +599,11 @@ class WorkbenchRuntime {
       });
     life.submissionTail = submission;
     return submission;
+  }
+
+  assertRunWrite(record, life, backend, generation) {
+    this.assertOpen(record);
+    if (generation !== life.generation || life.stop || record.backend !== backend) throw new Error("消息发送已取消");
   }
 
   async dispatchPrompt(record, payload, life, generation) {
@@ -638,7 +644,7 @@ class WorkbenchRuntime {
         this.setRunState(seeded, "queued");
       }
       const streamingBehavior = prompt.streamingBehavior ?? "steer";
-      written = backend.command({ ...prompt, streamingBehavior });
+      written = backend.command({ ...prompt, streamingBehavior }, undefined, () => this.assertRunWrite(record, life, backend, generation));
       life.writing.add(written);
       const result = await written;
       if (seeded && life.run === seeded && !seeded.started && generation === life.generation) {

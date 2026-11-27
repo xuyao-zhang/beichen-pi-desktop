@@ -43,6 +43,7 @@ const { SideChatService } = require("./side-chat/runtime.cjs");
 const { createSideChatTransport } = require("./side-chat/transport.cjs");
 const { registerTerminalIpc } = require("./terminal/terminal-ipc.cjs");
 const { createTerminalService } = require("./terminal/terminal-service.cjs");
+const { registerRulesIpc } = require("./workbench-rules/rules-ipc.cjs");
 const { registerWorkspaceIndexIpc } = require("./indexing/ipc.cjs");
 const { WorkspaceIndex } = require("./indexing/workspace-index.cjs");
 const { withWorkspaceReferences } = require("./indexing/prompt.cjs");
@@ -559,6 +560,7 @@ async function scopedLifecycleWorktrees(record) {
 
 function getWorkbench() {
   if (!workbenchRuntime) {
+    if (appShutdownStarted) throw new Error("应用正在退出");
     const store = new WorkbenchStore(sessionDatabasePath());
     workbenchRuntime = new WorkbenchRuntime({
       store,
@@ -897,12 +899,13 @@ class PiBackend {
     }
   }
 
-  async command(payload, timeoutMs) {
+  async command(payload, timeoutMs, beforeWrite) {
     if (workspaceToolsEnabled(this.config) && GOVERNED_RUN_COMMANDS.has(payload.type)) {
       const capabilities = await this.nativeWorkbenchExtensions();
       if (!capabilities.permission) throw new Error(POLICY_REQUIRED);
       if (!capabilities.rules) throw new Error(RULES_REQUIRED);
     }
+    beforeWrite?.();
     const result = await this.sendCommand(payload, timeoutMs);
     if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
       return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND && name !== RULES_COMMAND) };
@@ -915,7 +918,10 @@ class PiBackend {
   }
 
   async nativeWorkbenchExtensions() {
+    this.start();
+    const child = this.child;
     const extensions = await this.sendCommand({ type: "get_commands" }, 15_000);
+    if (child !== this.child) throw new Error("Pi 引擎在扩展检查期间已变更");
     const rules = extensions?.commands?.some(({ name, source, sourceInfo }) =>
       name === RULES_COMMAND && source === "extension" && pathsEqual(sourceInfo?.path, resolveRulesExtension()));
     return { permission: hasNativePermissionPolicy(extensions?.commands, resolvePermissionExtension()), rules: rules === true };
@@ -2303,7 +2309,7 @@ ipcMain.handle("app:bootstrap", async (event) => {
   };
 });
 
-ipcMain.handle("pi:command", (event, payload) => getWorkbench().command(recordForEvent(event), payload));
+ipcMain.handle("pi:command", async (event, payload) => getWorkbench().command(recordForEvent(event), payload));
 ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
 
 ipcMain.handle("backend:restart", async (event, patch) => {
@@ -2342,11 +2348,12 @@ ipcMain.handle("workbench:create-managed-session", (event, input) => {
   const create = () => getWorkbench().createManagedSession(record, input);
   return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "create" }, create) : create();
 });
-ipcMain.handle("workbench:update-session", (event, id, patch) => {
+ipcMain.handle("workbench:update-session", async (event, id, patch) => {
   const record = recordForEvent(event);
   const workbench = getWorkbench();
   const metadata = workbench.store.session(id);
-  if (patch?.archived === true && metadata?.workspaceId && !metadata.archived && workspaceToolsEnabled(record.config)) {
+  if (patch?.archived === true && metadata?.workspaceId && !metadata.archived) {
+    if (!workspaceToolsEnabled(record.config)) throw new Error("受管工作树归档需要完整 Agent 工作台");
     return worktreeArchiveIpc.archive(record, { sessionId: id, snapshot: { untrackedPaths: [] } }, patch).then(({ session }) => session);
   }
   return workbench.updateSession(id, patch);
@@ -2592,7 +2599,6 @@ const disposeWorkspaceIndex = registerWorkspaceIndexIpc({
   currentSession: (record) => workbenchRuntime?.life(record).session?.id,
   createIndex: getWorkspaceIndex,
 });
-const { registerRulesIpc } = require(unpackedPath(path.join(ROOT_DIR, "electron", "workbench-rules", "rules-ipc.cjs")));
 const rulesIpc = registerRulesIpc({
   ipcMain, recordForEvent, getOptions: rulesRuntimeOptions,
   async scopeForRecord(record) {
