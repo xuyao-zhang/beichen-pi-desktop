@@ -158,8 +158,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **V07 · Claude/Antigravity · I/U/V** 连续 30 次 Read、10 次 Grep 和测试产生一行可折叠聚合，计数正确且单步可展开原证据。
 - [ ] **V08 · Claude/Antigravity · U/V** 分栏、Code/Mission Control、Side Chat 和批注反馈在普通动效模式使用 `cubic-bezier(0.16, 1, 0.3, 1)`，时长 140–200ms。
 - [ ] **V09 · Claude · H/V** 记录实际渲染设备和刷新率。支持的 60Hz 与 120Hz 档实测 P95 帧时长分别在 16.7ms 与 8.34ms 内。
-- [ ] **V10 · Claude · I/U/V** 大段流式 Markdown 和推理增量呈现，持续流式输入实测 CLS 0，用户上滚后保持阅读位置。
-- [ ] **V11 · Codex · I/U/V** 超大 Diff 采用虚拟视窗，长文件初开及滚动无全量 DOM 重建，记录帧时长与挂载元素数。
+- [x] **V10 · Claude · I/U/V** 大段流式 Markdown 和推理增量呈现，持续流式输入实测 CLS 0，用户上滚后保持阅读位置。证据见 Windows 工作台实测。
+- [x] **V11 · Codex · I/U/V** 超大 Diff 采用虚拟视窗，长文件初开及滚动无全量 DOM 重建，记录帧时长与挂载元素数。证据见 Windows 大型 Git 差异实测。
 - [ ] **V12 · Claude/Codex · U/V** 核心快捷键与菜单可完全用键盘操作，焦点环、菜单关闭与 IME 输入符合实际体验。
 - [ ] **V13 · 北辰 · I** 编译、类型检查、真实集成验证和生产构建均以退出码 0 结束。
 - [ ] **V14 · 北辰 · I/U** Windows 包内执行文件与运行时版本可核对，独立设置环境能完成启动并加载真实工作台。
@@ -197,3 +197,7 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `5eaa5de` 的离线检查通过 287 项测试、两套 TypeScript 检查及生产构建。源文件夹具覆盖 Claude JSON、Codex TOML 和 Gemini 的配置形状与带认证的导入，同源重复导入保持版本一致，来源变化须重新确认。真实 Electron 在 RTX 5080 ANGLE/D3D11 下验证单独选择、授权、诊断及撤销 MCP 工具，原文件保持字节一致。启用配置后仍保持断开，诊断启动一个 stdio 进程。本次隔离样本使用 2025-11-25 协议，连接耗时 407 毫秒，发现耗时 3 毫秒，定义 75 字节。测试还完成真实 Streamable HTTP 有状态、无状态及旧版 SSE 的协商与工具调用。实际打包的 Node 24.19.0 从 `app.asar.unpacked` 加载两个 MCP 工具，验证私有绑定不在运行时环境中。实际同一 Pi 进程更换工作树后接受新作用域并拒绝旧请求。模型请求数为零。三家供应商的完整界面导入流程、技能激活和首轮性能分布仍待核实。 [导入测试](tests/ecosystem-import.test.mjs)、[协议测试](tests/mcp-gateway.test.mjs)、[原生绑定测试](tests/mcp-broker.test.mjs)、[实际桌面测试](tests/workbench-ecosystem-electron.cjs)、[包内扩展验证](tests/workbench-mcp-packaged.mjs)。
 
 变更 `08bd96f` 的离线检查通过 294 项测试、两套 TypeScript 检查及生产构建。实际 Electron 使用 RTX 5080 ANGLE/D3D11 的 Canvas 与合成，从文件列表打开 PDF 并得到 300×240 的页面像素。编号文本从第 1 行翻到第 121 行并返回。拖入的 PDF 原始字节保留，用户可明确添加或移除当前页文本，原输入草稿保持一致。同目录下真实切换 Pi 会话时，延迟的文件与附件结果被拒绝。发送前的原生请求夹具核对选中第 2 页的来源签名、准确文本和原样保留的图像块，记录中没有模型消息。Windows 解包目录内的固定哈希 Node 24.19.0 通过真实 Pi 扩展返回中文坐标 (70, 12)，并按图像能力返回原始 PNG 字节。系统剪贴板和真实模型端的完整附件验收仍待核实。 [文档与作用域测试](tests/workspace-documents.test.mjs)、[请求边界测试](tests/workbench-runtime.test.mjs)、[桌面测试](tests/workbench-documents-electron.cjs)、[包内工具测试](tests/workbench-documents-packaged.mjs)。
+
+变更 `ffd21a5` 在 Windows 的完整检查通过 301 项测试、两套 TypeScript 检查及生产构建。生产工作台从原生 Pi 读取 4,400 条消息，首屏挂载 16 条，测试上滚时最多挂载 23 条。展开旧工具记录保持阅读位置，切回原会话和缩窄窗口时偏移分别为 0.688 和 0.563 像素。延迟跳转无法作用于同键值的另一会话，从虚拟视窗中选定旧节点可打开包含 2,001 条消息的实际分支。滚轮解除跟随，可信指针按住 1.35 秒期间滚动保留新位置。隔离 Pi 子进程的输出通道回放同时增长的 Markdown（最多 10,332 字符）和推理（最多 6,730 字符），跟随和上滚阅读阶段的 CLS 均为 0。RTX 5080 ANGLE/D3D11 的离屏共享纹理在 60 和 120 Hz 档的合成 P95 分别为 16.666 和 8.333 毫秒，同次页面回调为 16.8 和 8.4 毫秒。实际显示器为 120 Hz，物理 60 Hz 桌面采样仍待完成。模型请求为零，临时源会话字节保持一致。实测位于本机 TEMP 的 `beichen-transcript-production-qa-3c261f8a554149419b55d93bf050b755/report.json`。 [生产工作台测试](tests/transcript-app-electron.cjs)。
+
+同一变更下的独立 Diff 视图使用实际 Git 的 10,000 行补丁。统一和分栏逻辑行数分别为 10,001 和 5,001 行，初始挂载 26 行，滚轮和键盘持续滚动最多挂载 54 行。RTX 5080 的离屏合成 P95 为 16.666 和 8.333 毫秒。Git 索引的哈希保持一致。实测位于本机 TEMP 的 `beichen-transcript-diff-qa-cd15db9e29b14ef494b4c028d2312032/report.json`。 [大型 Git 差异视图测试](tests/diff-renderer-electron.cjs)。
