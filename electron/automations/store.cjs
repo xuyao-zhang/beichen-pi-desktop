@@ -14,6 +14,7 @@ const MAX_LIST = 200;
 const WEBHOOK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const WATCH_VALUE = /^(?:missing|[a-f0-9]{40}|[a-f0-9]{64})$/;
 const TERMINAL = new Set(["succeeded", "failed", "cancelled", "interrupted"]);
+const PAUSE_FENCE = new Set(["job_paused", "job_changed"]);
 
 function timingHash(token) {
   return crypto.createHash("sha256").update(token).digest();
@@ -49,7 +50,7 @@ class AutomationStore {
     this.db = new DatabaseSync(databasePath);
     try {
       this.db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
-      if (this.db.prepare("PRAGMA user_version").get().user_version > 1) throw new Error("future_automation_storage");
+      if (this.db.prepare("PRAGMA user_version").get().user_version > 2) throw new Error("future_automation_storage");
       this.db.exec(
         "CREATE TABLE IF NOT EXISTS automation_jobs (" +
         "id TEXT PRIMARY KEY, project_root TEXT NOT NULL, definition TEXT NOT NULL, enabled INTEGER NOT NULL, revision INTEGER NOT NULL," +
@@ -68,9 +69,18 @@ class AutomationStore {
         "CREATE INDEX IF NOT EXISTS automation_job_receipts ON automation_receipts(job_id,received_at);" +
         "CREATE TABLE IF NOT EXISTS automation_triage (" +
         "receipt_id TEXT PRIMARY KEY REFERENCES automation_receipts(id), state TEXT NOT NULL CHECK (state IN ('pending','approved','dismissed','merged'))," +
-        "revision INTEGER NOT NULL, updated_at INTEGER NOT NULL, report TEXT NOT NULL, diff TEXT);" +
-        "PRAGMA user_version=1;",
+        "revision INTEGER NOT NULL, updated_at INTEGER NOT NULL, report TEXT NOT NULL, diff TEXT);",
       );
+      this.transaction(() => {
+        if (this.db.prepare("PRAGMA user_version").get().user_version === 2) return;
+        this.db.exec("ALTER TABLE automation_jobs ADD COLUMN activation_revision INTEGER NOT NULL DEFAULT 1;" +
+          " ALTER TABLE automation_receipts ADD COLUMN activation_revision INTEGER NOT NULL DEFAULT 0;");
+        const now = Date.now();
+        this.db.prepare("UPDATE automation_receipts SET state='cancelled',updated_at=?,finished_at=?,issue='job_changed' WHERE state='queued'")
+          .run(now, now);
+        this.db.prepare("UPDATE automation_receipts SET state='cancelling',updated_at=?,issue='job_changed' WHERE state='dispatching'").run(now);
+        this.db.exec("PRAGMA user_version=2");
+      });
     } catch (error) {
       this.db.close();
       throw error;
@@ -128,9 +138,11 @@ class AutomationStore {
     this.db.prepare("DELETE FROM automation_observations WHERE job_id=?").run(id);
   }
 
-  cancelQueued(id, now, issue) {
+  fenceUnstarted(id, now, issue) {
     this.db.prepare("UPDATE automation_receipts SET state='cancelled',updated_at=?,finished_at=?,issue=? WHERE job_id=? AND state='queued'")
       .run(now, now, issue, id);
+    this.db.prepare("UPDATE automation_receipts SET state='cancelling',updated_at=?,issue=? WHERE job_id=? AND state='dispatching'")
+      .run(now, issue, id);
   }
 
   update(id, projectRoot, revision, input, now = Date.now()) {
@@ -143,9 +155,9 @@ class AutomationStore {
       const next = JSON.stringify(config);
       if (next === row.definition) return jobRow(row);
       this.db.prepare("UPDATE automation_jobs SET definition=?,enabled=0,schedule_anchor=NULL,next_due=NULL,webhook_digest=?," +
-        "revision=revision+1,updated_at=? WHERE id=?").run(next, config.triggers.webhook && previous.triggers.webhook ? row.webhook_digest : null, now, id);
+        "revision=revision+1,activation_revision=activation_revision+1,updated_at=? WHERE id=?").run(next, config.triggers.webhook && previous.triggers.webhook ? row.webhook_digest : null, now, id);
       this.resetObservations(id);
-      this.cancelQueued(id, now, "job_changed");
+      this.fenceUnstarted(id, now, "job_changed");
       return this.job(id);
     });
   }
@@ -160,10 +172,10 @@ class AutomationStore {
       const { triggers } = JSON.parse(row.definition);
       const anchor = enabled && triggers.schedule ? now : null;
       const next = anchor === null ? null : nextOccurrence(triggers.schedule, anchor, now);
-      this.db.prepare("UPDATE automation_jobs SET enabled=?,schedule_anchor=?,next_due=?,revision=revision+1,updated_at=? WHERE id=?")
+      this.db.prepare("UPDATE automation_jobs SET enabled=?,schedule_anchor=?,next_due=?,revision=revision+1,activation_revision=activation_revision+1,updated_at=? WHERE id=?")
         .run(Number(enabled), anchor, next, now, id);
       this.resetObservations(id);
-      if (!enabled) this.cancelQueued(id, now, "job_paused");
+      if (!enabled) this.fenceUnstarted(id, now, "job_paused");
       for (const { kind, target, fingerprint } of snapshots) {
         this.db.prepare("INSERT INTO automation_observations VALUES(?,?,?,?,0)").run(id, kind, target, fingerprint);
       }
@@ -195,9 +207,9 @@ class AutomationStore {
     if (duplicate) return { duplicate: true, receipt: receiptRow(duplicate) };
     if (this.pendingCount(row.id) >= MAX_WAITING) throw new Error("automation_queue_full");
     const id = crypto.randomUUID();
-    this.db.prepare("INSERT INTO automation_receipts(id,job_id,project_root,job_title,event_key,trigger,definition,state,received_at,updated_at) " +
-      "VALUES(?,?,?,?,?,?,?,'queued',?,?)").run(id, row.id, row.project_root, JSON.parse(row.definition).title, key,
-      JSON.stringify(trigger), row.definition, now, now);
+    this.db.prepare("INSERT INTO automation_receipts(id,job_id,project_root,job_title,event_key,trigger,definition,state,received_at,updated_at,activation_revision) " +
+      "VALUES(?,?,?,?,?,?,?,'queued',?,?,?)").run(id, row.id, row.project_root, JSON.parse(row.definition).title, key,
+      JSON.stringify(trigger), row.definition, now, now, row.activation_revision);
     return { duplicate: false, receipt: this.receipt(id) };
   }
 
@@ -306,7 +318,7 @@ class AutomationStore {
     return this.transaction(() => {
       const row = this.db.prepare("SELECT r.* FROM automation_receipts r WHERE (r.lease_until IS NULL OR r.lease_until<=?) AND (" +
         "r.state IN ('dispatching','running','cancelling') OR (r.state='queued' AND EXISTS (" +
-        "SELECT 1 FROM automation_jobs j WHERE j.id=r.job_id AND j.enabled=1) AND NOT EXISTS (" +
+        "SELECT 1 FROM automation_jobs j WHERE j.id=r.job_id AND j.enabled=1 AND j.activation_revision=r.activation_revision) AND NOT EXISTS (" +
         "SELECT 1 FROM automation_receipts active WHERE active.job_id=r.job_id AND active.state IN ('dispatching','running','cancelling'))))" +
         " ORDER BY CASE WHEN r.state='cancelling' THEN 0 WHEN r.state='queued' THEN 2 ELSE 1 END,r.received_at,r.rowid LIMIT 1").get(now);
       if (!row) return undefined;
@@ -327,8 +339,32 @@ class AutomationStore {
   }
 
   canPublish(id, owner, now) {
-    return Boolean(this.db.prepare("SELECT 1 FROM automation_receipts WHERE id=? AND lease=? AND lease_until>? AND state='dispatching'")
+    return Boolean(this.db.prepare("SELECT 1 FROM automation_receipts r JOIN automation_jobs j ON j.id=r.job_id" +
+      " WHERE r.id=? AND r.lease=? AND r.lease_until>? AND r.state='dispatching' AND j.enabled=1 AND r.activation_revision=j.activation_revision")
       .get(id, owner, now));
+  }
+
+  holdPublication(id, owner, now) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (!this.canPublish(id, owner, now)) throw new Error("automation_dispatch_no_longer_authorized");
+      return (published) => this.db.exec(published ? "COMMIT" : "ROLLBACK");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  canLaunch(id) {
+    return Boolean(this.db.prepare("SELECT 1 FROM automation_receipts r JOIN automation_jobs j ON j.id=r.job_id" +
+      " WHERE r.id=? AND r.state='dispatching' AND j.enabled=1 AND r.activation_revision=j.activation_revision").get(id));
+  }
+
+  launchIfAuthorized(id, launch) {
+    return this.transaction(() => {
+      if (!this.canLaunch(id)) return { state: "cancelled", reason: "automation-authorization-revoked" };
+      return launch();
+    });
   }
 
   bind(id, owner, binding, now) {
@@ -337,8 +373,9 @@ class AutomationStore {
   }
 
   markRunning(id, owner, startedAt, now) {
-    this.db.prepare("UPDATE automation_receipts SET state='running',started_at=COALESCE(started_at,?),updated_at=?" +
-      " WHERE id=? AND lease=? AND lease_until>? AND state='dispatching'").run(startedAt, now, id, owner, now);
+    this.db.prepare("UPDATE automation_receipts SET state='running',started_at=COALESCE(started_at,?),updated_at=?,issue=NULL" +
+      " WHERE id=? AND lease=? AND lease_until>? AND (state='dispatching' OR (state='cancelling' AND issue IN ('job_paused','job_changed')))")
+      .run(startedAt, now, id, owner, now);
   }
 
   requestCancel(id, projectRoot, now = Date.now()) {
@@ -348,8 +385,10 @@ class AutomationStore {
       if (receipt.state === "queued") {
         this.db.prepare("UPDATE automation_receipts SET state='cancelled',updated_at=?,finished_at=?,issue='user_cancelled' WHERE id=?")
           .run(now, now, id);
-      } else if (receipt.state === "dispatching" || receipt.state === "running") {
-        this.db.prepare("UPDATE automation_receipts SET state='cancelling',updated_at=? WHERE id=?").run(now, id);
+      } else if (receipt.state === "dispatching" || receipt.state === "running" ||
+          (receipt.state === "cancelling" && PAUSE_FENCE.has(receipt.issue))) {
+        this.db.prepare("UPDATE automation_receipts SET state='cancelling',updated_at=?,issue='user_cancelled' WHERE id=?")
+          .run(now, id);
       }
       return this.receipt(id);
     });
@@ -401,4 +440,4 @@ class AutomationStore {
 
 }
 
-module.exports = { AutomationStore, receiptRow, TERMINAL };
+module.exports = { AutomationStore, receiptRow, TERMINAL, PAUSE_FENCE };

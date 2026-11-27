@@ -41,8 +41,36 @@ function observed(task, status) {
     } };
 }
 
+
+function fenceAdapter(scheduler, kind) {
+  const adapter = scheduler.adapters.get(kind);
+  if (!adapter) throw new Error("automation_runner_unavailable");
+  let authority;
+  scheduler.adapters.set(kind, {
+    ...adapter,
+    async prepare(task, context) {
+      if (!authority?.canLaunch(task.missionId)) {
+        scheduler.cancel(task.id);
+        throw new Error("automation_dispatch_no_longer_authorized");
+      }
+      const handle = await adapter.prepare(task, context);
+      return {
+        ...handle,
+        run(args) {
+          // The native adapter writes the prompt before its first await.
+          // Keep the check and that synchronous admission under one SQLite fence.
+          return authority.launchIfAuthorized(task.missionId, () => handle.run(args));
+        },
+      };
+    },
+  });
+  return (store) => { authority = store; };
+}
+
 function createManagedAutomationRunner({ scheduler, workspace, resolveConfiguredModel, kind = AUTOMATION_KIND,
   taskPayload = (job) => ({ text: job.instructions, selection: job.selection, role: job.role }), isWorkspaceBusy = () => false }) {
+  const bindAuthority = fenceAdapter(scheduler, kind);
+
   async function decide(job, signal) {
     const root = await canonicalProjectRoot(job.projectRoot);
     const repository = await gitRepositoryFor(root, signal);
@@ -93,9 +121,10 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
   }
 
   return {
+    bindAuthority,
     async validate(job, signal) { await decide(job, signal); },
     inspect,
-    async start(receipt, job, { signal, canPublish }) {
+    async start(receipt, job, { signal, canPublish, holdPublication }) {
       const existing = await inspect(receipt, job);
       if (existing) return existing;
       const { local, root, head } = await decide(job, signal);
@@ -105,6 +134,7 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
       let candidate = candidates[0];
       let created;
       let published = false;
+      let releasePublication;
       const assertCurrent = () => {
         signal.throwIfAborted();
         if (!canPublish()) throw new Error("automation_dispatch_no_longer_authorized");
@@ -131,14 +161,20 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
           key: TASK_KEY, title: job.title, cwd, kind, payload: taskPayload(job), timeoutMs: 45 * 60_000,
           resource: { worktreeId: candidate.workspaceId, localModel: local, memoryBytes: (local ? 4096 : 256) * MiB },
         }] }, {
-          beforePublish: assertCurrent,
+          beforePublish: () => {
+            assertCurrent();
+            releasePublication = holdPublication();
+          },
           afterPublish: () => {
             published = true;
+            releasePublication(true);
+            releasePublication = undefined;
             if (created) workspace.release(created.workspaceId);
           },
         });
         return inspect(receipt, job);
       } catch (error) {
+        releasePublication?.(false);
         if (!published && !nativeTask(receipt) && candidate) {
           try {
             await assertBackgroundGitSafe(await gitRepositoryFor(candidate.cwd));
@@ -156,6 +192,18 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
       const task = nativeTask(receipt);
       if (task) scheduler.cancel(task.id);
       return task ? inspect(receipt, job) : undefined;
+    },
+    async cancelUnstarted(receipt, job) {
+      const task = nativeTask(receipt);
+      if (!task) return undefined;
+      scheduler.store.transaction(() => {
+        const row = scheduler.store.taskRow(task.id);
+        if (row && row.started_at === null && (row.state === "queued" || row.state === "starting")) {
+          scheduler.store.cancelTask(row, Date.now(), "automation-authorization-revoked");
+        }
+      });
+      scheduler.tick();
+      return inspect(receipt, job);
     },
     async capture(receipt, job, binding, signal) {
       const task = nativeTask(receipt);

@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { AutomationStore, TERMINAL } = require("./store.cjs");
+const { AutomationStore, TERMINAL, PAUSE_FENCE } = require("./store.cjs");
 const { automationId, automationRevision } = require("./schema.cjs");
 const { createObservationMonitor, fingerprintFile } = require("./observations.cjs");
 const { canonicalProjectRoot, gitCommit, gitRepositoryFor } = require("./git.cjs");
@@ -29,6 +29,7 @@ class AutomationService {
     this.webhookPort = webhookPort;
     this.owner = crypto.randomUUID();
     this.store = new AutomationStore(databasePath);
+    this.runner.bindAuthority?.(this.store);
     this.controllers = new Map();
     this.shutdown = new AbortController();
     this.monitor = createObservationMonitor({ store: this.store, onEvent: () => this.changed(), onWake: () => this.wake(), onDiagnostics: () => this.changed() });
@@ -119,13 +120,14 @@ class AutomationService {
       observation = await this.runner.inspect(receipt, job);
       let current = this.store.receipt(receipt.id);
       if (current.state === "cancelling" && !observation) {
-        this.finish(receipt, { state: "cancelled", issue: "user_cancelled" });
+        this.finish(receipt, { state: "cancelled", issue: current.issue ?? "user_cancelled" });
         return;
       }
       if (!observation && current.state === "dispatching") {
         signal.throwIfAborted();
         observation = await this.runner.start(receipt, job, {
           signal, canPublish: () => this.store.canPublish(receipt.id, this.owner, this.clock()) && !signal.aborted,
+          holdPublication: () => this.store.holdPublication(receipt.id, this.owner, this.clock()),
         });
         this.changed();
       }
@@ -136,11 +138,14 @@ class AutomationService {
       }
       current = this.store.receipt(receipt.id);
       if (current.state === "cancelling" && !TERMINAL.has(observation.phase)) {
-        observation = await this.runner.cancel(current, job);
-        if (!observation) this.finish(receipt, { state: "cancelled", issue: "user_cancelled" });
+        observation = PAUSE_FENCE.has(current.issue)
+          ? await this.runner.cancelUnstarted(current, job)
+          : await this.runner.cancel(current, job);
+        if (!observation) this.finish(receipt, { state: "cancelled", issue: current.issue ?? "user_cancelled" });
       }
       if (!observation) return;
-      if (observation.phase === "running" && Number.isSafeInteger(observation.startedAt) && current.state === "dispatching") {
+      if (observation.phase === "running" && Number.isSafeInteger(observation.startedAt) &&
+          (current.state === "dispatching" || (current.state === "cancelling" && PAUSE_FENCE.has(current.issue)))) {
         this.store.markRunning(receipt.id, this.owner, observation.startedAt, this.clock());
         this.changed();
       }
@@ -192,7 +197,7 @@ class AutomationService {
         diagnostic = safeIssue(error, "automation_diff_unavailable");
       }
     }
-    this.finish(receipt, { state: phase, startedAt, finishedAt, issue: report.reason,
+    this.finish(receipt, { state: phase, startedAt, finishedAt, issue: phase === "cancelled" ? receipt.issue ?? report.reason : report.reason,
       report: { ...report, phase, ...(diagnostic ? { diffIssue: diagnostic } : {}) }, diff });
   }
 

@@ -70,7 +70,7 @@ function processRunner(fixture, scheduler, script, workspace = fixture.workspace
   });
 }
 
-async function runtimeFixture(t, wrapWorkspace = (workspace) => workspace) {
+async function runtimeFixture(t, wrapWorkspace = (workspace) => workspace, wrapAdapter = (adapter) => adapter) {
   const f = await fixture(t);
   const script = path.join(f.root, "verification.cjs");
   await fs.writeFile(script, [
@@ -80,7 +80,7 @@ async function runtimeFixture(t, wrapWorkspace = (workspace) => workspace) {
     '  fs.writeFileSync("evidence.txt", "scoped child ran\\n"); process.stdout.write("passed fixture"); }',
   ].join("\n"));
   const scheduler = new MissionScheduler({ databasePath: f.missions, adapters: {
-    fixture: createProcessTaskAdapter({ executables: [process.execPath] }),
+    fixture: wrapAdapter(createProcessTaskAdapter({ executables: [process.execPath] })),
   }, pollMs: 20, reserveBytes: 0, memoryBudgetBytes: 2048 * MiB, freeMemory: () => 2048 * MiB });
   const runner = processRunner(f, scheduler, script, wrapWorkspace(f.workspace));
   const service = new AutomationService({ databasePath: f.dbPath, runner, pollMs: 80 });
@@ -324,4 +324,109 @@ test("background enable checks committed executable Git attributes without invok
   assert.equal(f.service.list(f.project).jobs[0].enabled, false);
   assert.deepEqual(f.scheduler.list(), []);
   assert.deepEqual(await f.workspace.list(), []);
+});
+
+
+test("pausing during the last real Git creation fences old admission even if the job is re-enabled", { timeout: 15_000 }, async (t) => {
+  const delayed = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const f = await runtimeFixture(t, (workspace) => ({
+    ...workspace,
+    async create(input) {
+      const checkout = await workspace.create(input);
+      delayed.resolve(checkout);
+      await release.promise;
+      return checkout;
+    },
+  }));
+  const draft = f.service.create(f.project, definition());
+  const active = await f.service.setEnabled(f.project, { id: draft.id, revision: draft.revision, enabled: true });
+  const { receipt } = f.service.run(f.project, { id: draft.id, revision: active.revision, requestId: "pause-during-git" });
+  const cycle = f.service.pulse();
+  try {
+    await Promise.race([delayed.promise, cycle.then(() => assert.fail("The Git create gate was not observed"))]);
+    const paused = await f.service.setEnabled(f.project, { id: draft.id, revision: active.revision, enabled: false });
+    assert.equal(f.service.store.receipt(receipt.id).issue, "job_paused");
+    await f.service.setEnabled(f.project, { id: draft.id, revision: paused.revision, enabled: true });
+  } finally {
+    release.resolve();
+  }
+  await cycle;
+  await f.service.pulse();
+  assert.equal(f.service.store.receipt(receipt.id).state, "cancelled");
+  assert.equal(f.service.store.receipt(receipt.id).issue, "job_paused");
+  assert.deepEqual(f.scheduler.list(receipt.id), []);
+  assert.deepEqual(await f.workspace.list(), []);
+});
+
+function delayedPreparation() {
+  const prepared = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  return {
+    prepared, release,
+    wrap(adapter) {
+      return {
+        ...adapter,
+        async prepare(...args) {
+          const child = await adapter.prepare(...args);
+          prepared.resolve(child.pid);
+          await release.promise;
+          return child;
+        },
+      };
+    },
+  };
+}
+
+test("a second SQLite handle can pause a claimed native task before its supervisor launches work", { timeout: 15_000 }, async (t) => {
+  const gate = delayedPreparation();
+  const f = await runtimeFixture(t, undefined, gate.wrap);
+  const external = new AutomationStore(f.dbPath);
+  f.closers.push(() => external.close());
+  const draft = f.service.create(f.project, definition());
+  const active = await f.service.setEnabled(f.project, { id: draft.id, revision: draft.revision, enabled: true });
+  const { receipt } = f.service.run(f.project, { id: draft.id, revision: active.revision, requestId: "second-handle" });
+  try {
+    await f.service.pulse();
+    const pid = await gate.prepared.promise;
+    assert.ok(pid > 0);
+    assert.equal(f.scheduler.list(receipt.id)[0].state, "starting");
+    external.setEnabled(active.id, f.project, active.revision, false);
+  } finally {
+    gate.release.resolve();
+  }
+  const stopped = await until(() => f.scheduler.list(receipt.id).find((task) => task.state === "cancelled"));
+  assert.equal(stopped.startedAt, undefined);
+  assert.ok(!f.scheduler.events({ taskId: stopped.id }).some(({ kind }) => kind === "started"));
+  await assert.rejects(fs.stat(path.join(stopped.cwd, "evidence.txt")), { code: "ENOENT" });
+  await f.service.pulse();
+  assert.equal(external.receipt(receipt.id).state, "cancelled");
+  assert.equal(external.receipt(receipt.id).issue, "job_paused");
+});
+
+test("pausing preserves a truly started child even before the automation receipt observed it", { timeout: 15_000 }, async (t) => {
+  const gate = delayedPreparation();
+  const f = await runtimeFixture(t, undefined, gate.wrap);
+  const draft = f.service.create(f.project, definition({}, "wait"));
+  const active = await f.service.setEnabled(f.project, { id: draft.id, revision: draft.revision, enabled: true });
+  const { receipt } = f.service.run(f.project, { id: draft.id, revision: active.revision, requestId: "already-started" });
+  try {
+    await f.service.pulse();
+    await gate.prepared.promise;
+  } finally {
+    gate.release.resolve();
+  }
+  const started = await until(() => f.scheduler.list(receipt.id).find((task) => task.state === "running"));
+  assert.equal(f.service.store.receipt(receipt.id).state, "dispatching");
+  await f.service.setEnabled(f.project, { id: draft.id, revision: active.revision, enabled: false });
+  await f.service.pulse();
+  assert.equal(f.service.store.receipt(receipt.id).state, "running");
+  assert.equal(f.scheduler.list(receipt.id)[0].state, "running");
+  assert.equal(await fs.readFile(path.join(started.cwd, "status.txt"), "utf8"), "started child\n");
+  f.service.cancel(f.project, { receiptId: receipt.id });
+  await f.service.pulse();
+  await until(() => f.scheduler.list(receipt.id).find((task) => task.state === "cancelled"));
+  await f.service.pulse();
+  assert.equal(f.service.store.receipt(receipt.id).state, "cancelled");
+  assert.equal(f.service.store.receipt(receipt.id).issue, "user_cancelled");
 });
