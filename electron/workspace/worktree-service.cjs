@@ -11,6 +11,7 @@ const { isInside, pathKey, realDirectory, statIfPresent } = require("./workspace
 const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot } = require("./worktree-snapshot.cjs");
 const { createLocalPreviewService } = require("./worktree-local-preview.cjs");
 const { createMergeService } = require("./worktree-merge.cjs");
+const { createArchiveGc, initializeArchiveGc } = require("./archive-gc.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -105,8 +106,9 @@ function publicRecord(row) {
   };
 }
 
-const RECORDS = `SELECT w.*, s.workspace_id AS snapshot_workspace_id, s.coverage_json
-  FROM worktrees w LEFT JOIN worktree_snapshots s ON s.workspace_id = w.workspace_id`;
+const RECORDS = `SELECT w.*, s.workspace_id AS snapshot_workspace_id, s.coverage_json, i.identity_json
+  FROM worktrees w LEFT JOIN worktree_snapshots s ON s.workspace_id = w.workspace_id
+  LEFT JOIN worktree_identities i ON i.workspace_id = w.workspace_id`;
 
 function getRecord(db, workspaceId) {
   if (typeof workspaceId !== "string" || !WORKSPACE_ID.test(workspaceId)) throw new Error("Invalid workspace ID");
@@ -117,6 +119,7 @@ function getRecord(db, workspaceId) {
 
 function deleteRecord(db, workspaceId) {
   db.prepare("DELETE FROM worktree_snapshots WHERE workspace_id = ?").run(workspaceId);
+  db.prepare("DELETE FROM worktree_identities WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
 }
 
@@ -159,6 +162,65 @@ async function linkedWorktree(record) {
   return (await gitWorktrees(record)).find(({ cwd }) => pathKey(cwd) === wanted);
 }
 
+async function directoryIdentity(directory) {
+  const info = await fs.lstat(directory, { bigint: true });
+  if (!info.isDirectory() || info.isSymbolicLink() || !info.ino ||
+    pathKey(await realDirectory(directory)) !== pathKey(directory)) throw new Error("The Git directory identity cannot be verified");
+  return info.dev + ":" + info.ino;
+}
+
+async function linkedGitDirectory(cwd, common) {
+  const result = await git(cwd, ["rev-parse", "--absolute-git-dir"]);
+  const directory = await realDirectory(gitLine(result.stdout));
+  if (!isInside(path.join(common, "worktrees"), directory)) throw new Error("The managed Git registration was replaced");
+  return directory;
+}
+
+async function captureIdentity(repository, cwd) {
+  const gitDirectory = await linkedGitDirectory(cwd, repository.common);
+  const [root, admin, origin, common] = await Promise.all([
+    directoryIdentity(cwd), directoryIdentity(gitDirectory), directoryIdentity(repository.root), directoryIdentity(repository.common),
+  ]);
+  return { root, gitDirectory, admin, origin, common };
+}
+
+function registrationProof(record, identity = record.identity_json && JSON.parse(record.identity_json)) {
+  if (!identity) throw new Error("The Worktree predates verified registration identities");
+  return {
+    workspaceId: record.workspace_id, cwd: record.cwd, repository: record.repository, common: record.common_dir,
+    branchRef: record.branch_ref, targetRef: record.target_ref, baseCommit: record.base_commit,
+    identity,
+  };
+}
+
+async function verifyOriginal(proof) {
+  const actual = await repositoryAt(proof.repository);
+  if (pathKey(actual.root) !== pathKey(proof.repository) || pathKey(actual.common) !== pathKey(proof.common) ||
+    await directoryIdentity(actual.root) !== proof.identity.origin || await directoryIdentity(actual.common) !== proof.identity.common) {
+    throw new Error("The original Git checkout or common directory was replaced");
+  }
+  return actual;
+}
+
+async function verifyRegistration(state, record, { allowLegacy = false } = {}) {
+  if (allowLegacy && !record.identity_json) {
+    const actual = await repositoryAt(record.repository);
+    const linked = await linkedWorktree(record);
+    if (pathKey(actual.root) !== pathKey(record.repository) || pathKey(actual.common) !== pathKey(record.common_dir) ||
+      linked?.branch !== record.branch_ref || !await verifyManagedPath(state, record)) {
+      throw new Error("The legacy Worktree registration cannot be verified");
+    }
+    return registrationProof(record, await captureIdentity(actual, record.cwd));
+  }
+  const proof = registrationProof(record);
+  const repository = await verifyOriginal(proof);
+  if (!await verifyManagedPath(state, record)) return proof;
+  if (JSON.stringify(await captureIdentity(repository, record.cwd)) !== record.identity_json) {
+    throw new Error("The managed Worktree Git identity changed");
+  }
+  return proof;
+}
+
 async function verifyManagedPath(state, record) {
   const wanted = path.join(state.worktrees, record.workspace_id);
   if (!isInside(state.worktrees, wanted) || pathKey(wanted) !== pathKey(record.cwd)) {
@@ -167,6 +229,9 @@ async function verifyManagedPath(state, record) {
   const info = await statIfPresent(wanted);
   if (!info) return false;
   if (info.isSymbolicLink() || !info.isDirectory() || pathKey(await realDirectory(wanted)) !== pathKey(wanted)) {
+    throw new Error("Worktree directory was replaced");
+  }
+  if (record.identity_json && await directoryIdentity(wanted) !== JSON.parse(record.identity_json).root) {
     throw new Error("Worktree directory was replaced");
   }
   return true;
@@ -258,6 +323,10 @@ function createWorktreeService({ stateDir } = {}) {
           workspace_id TEXT PRIMARY KEY,
           coverage_json TEXT
         );
+        CREATE TABLE IF NOT EXISTS worktree_identities (
+          workspace_id TEXT PRIMARY KEY,
+          identity_json TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS worktree_previews (
           preview_id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,
@@ -305,6 +374,7 @@ function createWorktreeService({ stateDir } = {}) {
         CREATE UNIQUE INDEX IF NOT EXISTS worktree_current_merge ON worktree_merges(workspace_id)
           WHERE phase IN ('preparing', 'conflicts', 'ready');
       `));
+      await writeRegistry(() => initializeArchiveGc(db));
       return await callback(db, state);
     } finally {
       db.close();
@@ -322,6 +392,11 @@ function createWorktreeService({ stateDir } = {}) {
     const target = await git(repository.root, ["symbolic-ref", "--quiet", "HEAD"], [1]);
     const targetRef = target.code === 0 ? gitLine(target.stdout) : null;
     const plan = selection && await captureSnapshot(git, repository.root, selection, head, targetRef);
+    return publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId,
+      verifySource: plan ? () => validateSnapshotSource(git, repository.root, plan) : undefined });
+  }
+
+  async function publishWorktree({ repository, head, targetRef, plan, title, sessionId, entryId, verifySource }) {
     const label = typeof title === "string" ? title.trim() || "Worktree" : "Worktree";
     const workspaceId = randomUUID();
     const branch = `agent/task-${slugFor(label)}-${workspaceId.slice(0, 8)}`;
@@ -344,11 +419,13 @@ function createWorktreeService({ stateDir } = {}) {
       try {
         await git(repository.root, ["worktree", "add", "--no-track", "-b", branch, "--", targetPath, head]);
         added = true;
+        const identity = await captureIdentity(repository, targetPath);
+        await writeRegistry(() => db.prepare("INSERT INTO worktree_identities VALUES (?, ?)").run(workspaceId, JSON.stringify(identity)));
         if (plan) {
           const record = getRecord(db, workspaceId);
           const actual = await actualStatus(state, record);
           if (!actual.clean || actual.locked || actual.head !== head) throw new Error("New managed Worktree changed before the snapshot could be installed");
-          await validateSnapshotSource(git, repository.root, plan);
+          await verifySource?.();
           await applySnapshot(git, targetPath, storage, plan);
         }
         await registryTransaction(db, () => {
@@ -393,11 +470,14 @@ function createWorktreeService({ stateDir } = {}) {
     });
   }
 
-  async function remove({ workspaceId }) {
+  async function remove({ workspaceId, expected }) {
     return withRegistry(async (db, state) => {
       await writeRegistry(() => db.exec("BEGIN IMMEDIATE"));
       try {
         const record = getRecord(db, workspaceId);
+        if (expected && JSON.stringify(await verifyRegistration(state, record)) !== JSON.stringify(expected.registration)) {
+          throw new Error("The Worktree registration changed before collection");
+        }
         if (db.prepare("SELECT 1 FROM worktree_previews WHERE workspace_id = ? AND phase <> 'returned'").get(workspaceId)) {
           throw new Error("Return the active local preview before removing this managed Worktree");
         }
@@ -406,6 +486,7 @@ function createWorktreeService({ stateDir } = {}) {
         }
         const actual = await actualStatus(state, record, db);
         const currentHead = await branchHead(record, record.branch_ref);
+        if (expected && currentHead && currentHead !== expected.head) throw new Error("The Worktree branch changed before collection");
         if (actual.exists || actual.registered) {
           if (!actual.exists || !actual.registered || !actual.branchMatches || actual.locked || !actual.clean || !actual.merged ||
             actual.head !== currentHead) {
@@ -425,7 +506,7 @@ function createWorktreeService({ stateDir } = {}) {
           if (!await mergedIntoOriginal(record, currentHead, db)) throw new Error("Worktree branch still has unmerged commits");
           await git(record.repository, ["update-ref", "-d", record.branch_ref, currentHead]);
         }
-      deleteRecord(db, workspaceId);
+        deleteRecord(db, workspaceId);
         await writeRegistry(() => db.exec("COMMIT"));
         return { workspaceId, removed: true, branchRemoved: Boolean(currentHead) };
       } catch (error) {
@@ -437,9 +518,14 @@ function createWorktreeService({ stateDir } = {}) {
 
   const localPreview = createLocalPreviewService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, createWorktree: create });
   const integration = createMergeService({ withRegistry, registryTransaction, git, getRecord, actualStatus, repositoryAt, gitWorktrees });
+  const archiveGc = createArchiveGc({
+    withRegistry, registryTransaction, git, getRecord, actualStatus, registrationProof, verifyOriginal,
+    verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration,
+  });
   return Object.freeze({
     ...localPreview,
     ...integration,
+    ...archiveGc,
     create, list, status, remove,
     async inspectSnapshot({ cwd }) {
       return inspectSnapshot(git, (await repositoryAt(cwd)).root);
