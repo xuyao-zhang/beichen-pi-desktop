@@ -80,6 +80,17 @@ async function localFixture(t) {
   return { root, project, sessions, store, openStore, catalog, checkpoints, rpc };
 }
 
+test("binding a verified managed workspace is durable, idempotent and preserves session metadata", async (t) => {
+  const f = await localFixture(t);
+  const sessionId = "settled-mission-session";
+  const existing = f.store.updateSession(sessionId, { title: "Saved Mission session", pinned: true, color: "clay" });
+  const bound = f.store.bindManagedSession(sessionId, "workspace-one");
+  assert.deepEqual(bound, { ...existing, workspaceId: "workspace-one" });
+  assert.deepEqual(f.store.bindManagedSession(sessionId, "workspace-one"), bound);
+  assert.throws(() => f.store.bindManagedSession(sessionId, "workspace-two"), /其他受控工作树/);
+  assert.deepEqual(f.openStore().session(sessionId), bound);
+});
+
 function prepareHistory(fixture) {
   const manager = SessionManager.create(fixture.project, fixture.sessions);
   const modelId = manager.appendModelChange("workbench-fixture", "fixture-model");

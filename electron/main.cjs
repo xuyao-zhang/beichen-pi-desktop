@@ -305,9 +305,13 @@ function sessionRoots() {
   const configured = [process.env.PI_CODING_AGENT_SESSION_DIR, settings.sessionDir]
     .filter((value) => typeof value === "string" && value.trim())
     .map((value) => value.startsWith("~/") || value.startsWith("~\\") ? path.join(os.homedir(), value.slice(2)) : path.resolve(value));
-  // An active Mission worker remains the sole editor of its native Pi session.
-  const missionRoots = appShutdownStarted ? [] : missionIpc.listTasks()
-    .filter((task) => task.sessionId && !task.resourcesHeld && TERMINAL_MISSION_STATES.has(task.missionState))
+  // Mission sessions enter the normal catalog after an authorized terminal open.
+  const tasks = appShutdownStarted ? [] : missionIpc.listTasks();
+  const leasedWorktrees = new Set(tasks.filter((task) => task.resourcesHeld || !TERMINAL_MISSION_STATES.has(task.missionState))
+    .map((task) => task.resource.worktreeId));
+  const metadata = tasks.length ? workbenchRuntime.store.sessions() : undefined;
+  const missionRoots = tasks.filter((task) => task.sessionId && task.resource.worktreeId && TERMINAL_MISSION_STATES.has(task.missionState) &&
+    !leasedWorktrees.has(task.resource.worktreeId) && metadata?.get(task.sessionId)?.workspaceId === task.resource.worktreeId)
     .map(missionSessionDirectory);
   return [base, ...configured, ...missionRoots];
 }
@@ -350,16 +354,30 @@ async function openWorkbenchTask(record, id) {
     if (!workspaceToolsEnabled(record.config) || !pathsEqual(callerCwd, record.config.cwd)) {
       throw new Error("当前计划的项目目录已变更");
     }
+    const verifyReleased = () => {
+      workbench.assertOpen(record);
+      if (missionIpc.usesWorktree(mission.workspaceId)) throw new Error("此工作树仍由计划任务使用");
+      if (workbench.removingWorktrees.has(mission.workspaceId)) throw new Error("此计划的工作树正在清理");
+    };
+    verifyReleased();
+    const directory = missionSessionDirectory({ id });
+    const workerCatalog = new SessionCatalog({ getRoots: () => [directory], store: workbench.store });
     const [session, checkout] = await Promise.all([
-      workbench.catalog.find(mission.sessionId),
+      workerCatalog.find(mission.sessionId),
       workbench.worktreeStatus(mission.workspaceId),
     ]);
-    if (!isPathInside(missionSessionDirectory({ id }), session.path) ||
+    if (!isPathInside(directory, session.path) ||
       !checkout.exists || !checkout.registered || !checkout.branchMatches || !pathsEqual(session.cwd, mission.cwd) ||
       (!pathsEqual(checkout.cwd, mission.cwd) && !isPathInside(checkout.cwd, mission.cwd))) {
       throw new Error("计划会话的工作树已移除或变更");
     }
-    const owner = workbench.ownerFor(session);
+    verifyReleased();
+    workbench.store.bindManagedSession(session.id, mission.workspaceId);
+    const bound = await workbench.catalog.details(session.path);
+    if (bound.id !== session.id || bound.workspaceId !== mission.workspaceId || !pathsEqual(bound.cwd, mission.cwd)) {
+      throw new Error("计划会话已变更");
+    }
+    const owner = workbench.ownerFor(bound);
     if (owner) {
       workbench.assertOpen(owner);
       if (owner.window.isMinimized()) owner.window.restore();
@@ -369,13 +387,12 @@ async function openWorkbenchTask(record, id) {
     const life = workbench.life(record);
     const backend = ensureBackend(record);
     const state = await workbench.readState(record, backend);
-    workbench.assertOpen(record);
-    if (workbench.removingWorktrees.has(mission.workspaceId)) throw new Error("此计划的工作树正在清理");
+    verifyReleased();
     if (life.submitting || isActiveTask(life.run?.task.state) ||
       state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) {
-      workbench.openForkWindow(record, session);
+      workbench.openForkWindow(record, bound);
     } else {
-      await workbench.select(record, { ...session, workspaceId: mission.workspaceId }, backend);
+      await workbench.select(record, bound, backend);
     }
   });
 }

@@ -104,6 +104,11 @@ class WorkbenchStore {
     this.selectSessions = this.db.prepare("SELECT * FROM session_metadata");
     this.saveFork = this.db.prepare("INSERT INTO session_metadata (id, parent_id, fork_entry_id, workspace_id, archived) VALUES (?, ?, ?, ?, ?)");
     this.saveManagedSession = this.db.prepare("INSERT INTO session_metadata (id, workspace_id, title) VALUES (?, ?, ?)");
+    this.bindSessionWorkspace = this.db.prepare(`
+      INSERT INTO session_metadata (id, workspace_id) VALUES (?, ?)
+      ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id
+      WHERE session_metadata.workspace_id IS NULL OR session_metadata.workspace_id = excluded.workspace_id
+    `);
     this.saveTask = this.db.prepare(`
       INSERT INTO tasks (id, title, cwd, updated_at, state, session_id, active_tool, owner_id, owner_pid)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -151,6 +156,13 @@ class WorkbenchStore {
 
   addManagedSession(id, { workspaceId, title }) {
     this.saveManagedSession.run(id, workspaceId, normalizeSessionTitle(title));
+  }
+
+  bindManagedSession(id, workspaceId) {
+    if (!this.bindSessionWorkspace.run(id, workspaceId).changes) {
+      throw new Error("会话已绑定其他受控工作树");
+    }
+    return this.session(id);
   }
 
   putTask(task) {
