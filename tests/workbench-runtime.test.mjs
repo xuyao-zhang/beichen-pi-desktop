@@ -386,6 +386,41 @@ test("Stop prevents a pending desktop preflight from launching a later turn", as
   assert.deepEqual(runtime.listTasks(), []);
 });
 
+test("selected workspace references are fenced by the native session and Stop before any prompt write", async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const verifying = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const calls = [];
+  const backend = {
+    async command({ type }) {
+      calls.push(type);
+      if (type === "get_state") return { sessionId: source.id, sessionFile: source.file };
+      if (type === "clear_queue") return { steering: [], followUp: [] };
+      assert(["abort", "abort_bash"].includes(type), "No prompt may reach the native transport");
+      return undefined;
+    },
+  };
+  const { runtime, records } = createRuntime(fixture, [backend], {
+    async prepareWorkspaceReferences(_record, message) {
+      verifying.resolve();
+      await release.promise;
+      return message;
+    },
+  });
+  const [record] = records;
+  const prompt = { type: "prompt", message: "Selected source", workspaceReferences: {
+    sessionId: "stale-session", targets: [{ kind: "file", path: "source.ts" }],
+  } };
+  await assert.rejects(runtime.command(record, prompt), /index_scope_unavailable/);
+  const active = runtime.command(record, { ...prompt, workspaceReferences: { ...prompt.workspaceReferences, sessionId: source.id } });
+  await verifying.promise;
+  await runtime.stop(record);
+  release.resolve();
+  await assert.rejects(active, /消息发送已取消/);
+  assert(!calls.includes("prompt"));
+});
+
 test("Rewind can restore code only or fork the first null entry to a genuinely empty Pi session", { timeout: 20_000 }, async (t) => {
   const f = await localFixture(t);
   const source = prepareHistory(f);

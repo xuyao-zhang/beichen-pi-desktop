@@ -75,6 +75,10 @@ import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
 import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
+import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
+import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
+import { workspaceIndexTitle, workspaceReferenceError } from "./workspaceIndexApi";
+import type { IndexHit } from "../electron/indexing/contracts";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { WorkbenchBrowser } from "./WorkbenchBrowser";
@@ -133,6 +137,9 @@ const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then
   ({ default: WorkbenchTerminalPanel })));
 const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ AutomationPanel }) =>
   ({ default: AutomationPanel })));
+const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
+  ({ default: WorkbenchIndexPanel })));
+const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
@@ -2251,6 +2258,7 @@ export default function App() {
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
   const [sourceRequest, setSourceRequest] = useState<WorkspaceSourceRequest>();
+  const [indexBranch, setIndexBranch] = useState<{ scope: string; hit: Extract<IndexHit, { kind: "branch" }> }>();
   const [sideChatContext, setSideChatContext] = useState<{ scope: string; question?: string }>();
   const [terminalFocusRequest, setTerminalFocusRequest] = useState(0);
   const openedStartupReview = useRef(false);
@@ -2289,7 +2297,12 @@ export default function App() {
   const [isCompacting, setIsCompacting] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [routeRestoring, setRouteRestoring] = useState(false);
-  const [input, setInput] = useState("");
+  const [composerDraft, setComposerDraft] = useState<WorkbenchMentionDraft>({ text: "", references: [] });
+  const input = composerDraft.text;
+  const indexScopeRef = useRef("");
+  const setInput = useCallback((next: string | ((input: string) => string)) => {
+    setComposerDraft((current) => reconcileReferences(current, typeof next === "function" ? next(current.text) : next, indexScopeRef.current));
+  }, []);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting", message: "正在启动" });
@@ -2335,6 +2348,17 @@ export default function App() {
   const t = useCallback<Translate>((key) => UI[locale][key], [locale]);
   const workbench = config?.surface === "codex";
   const fullCode = workbench && config?.routeTier === "full";
+  const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
+  const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
+  indexScopeRef.current = indexScope;
+  useEffect(() => {
+    setComposerDraft((current) => current.references.every((reference) => reference.scopeKey === indexScope) ? current :
+      { ...current, references: [] });
+    setIndexBranch((current) => current?.scope === indexScope ? current : undefined);
+  }, [indexScope]);
+  const mentions = useWorkbenchMentions({ scopeKey: indexScope, draft: composerDraft, textareaRef: composerRef,
+    search: workspaceIndex?.search ?? emptyIndexSearch, onDraftChange: setComposerDraft,
+    disabled: !workspaceIndex || !sessionStats?.sessionId || switching || stopping || rewinding || routeRestoring });
   const permissionScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.permissionMode]);
   const permissionStatus = fullCode && permissions?.scope === permissionScope ? permissions.status : null;
   const canCreateManaged = fullCode && Boolean(window.beichen.createManagedWorkbenchSession) && managedSessionScope === config?.cwd;
@@ -2940,12 +2964,13 @@ export default function App() {
     }) && !await restoreRouteRef.current()) return;
 
     const outgoingAttachments = attachments;
+    const selectedRefs = workspaceIndex ? verifiedReferences(composerDraft, indexScope) : [];
     const useLightRoute = shouldUseLightRoute({
       surface: configRef.current?.surface || "codex",
       currentRoute: configRef.current?.routeTier || "full",
       message,
       messageCount: messages.length,
-      hasAttachments: outgoingAttachments.length > 0,
+      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0,
       isStreaming,
     });
     let lightRouteActive = false;
@@ -2978,6 +3003,9 @@ export default function App() {
       await command({
         type: "prompt",
         message: message || "请查看附件",
+        ...(selectedRefs.length ? { workspaceReferences: {
+          sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => target),
+        } } : {}),
         ...(outgoingAttachments.length
           ? {
               images: outgoingAttachments.map((attachment) => ({
@@ -2990,17 +3018,20 @@ export default function App() {
         ...(isStreaming ? { streamingBehavior: steering ? "steer" : "followUp" } : {}),
       });
     } catch (error) {
-      setToast(error instanceof Error ? error.message : "消息发送失败");
+      setToast(selectedRefs.length ? workspaceReferenceError(locale, error) : error instanceof Error ? error.message : "消息发送失败");
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
-        setInput((draft) => draft || message);
-        if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
+        if (!selectedRefs.length || indexScopeRef.current === indexScope) {
+          setComposerDraft((draft) => draft.text ? draft : composerDraft);
+          if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
+        }
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree]);
+  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (workspaceIndex && mentions.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
@@ -3285,7 +3316,7 @@ export default function App() {
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
-    (preferredInspectorTab === "terminal" && !terminalApi)
+    (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
@@ -3342,6 +3373,33 @@ export default function App() {
   const openInspectorTab = (tab: InspectorTab) => {
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
+  };
+  const openIndexSource = (location: { path: string; line?: number; column?: number; length?: number; directory?: boolean; expectedText?: string }) => {
+    if (!config?.cwd || !reviewFilesAvailable) return;
+    setSourceRequest({ cwd: config.cwd, source: { path: location.path, line: location.line },
+      column: location.column, length: location.length, directory: location.directory, expectedText: location.expectedText });
+    openInspectorTab("files");
+  };
+  const openIndexTarget = async (target: IndexHit, scope: string) => {
+    if (!workspaceIndex || indexScopeRef.current !== scope) return;
+    try {
+      const [current] = await workspaceIndex.resolveReferences({ targets: [target] });
+      if (!current || indexScopeRef.current !== scope) return;
+      if (current.kind === "branch") {
+        setIndexBranch({ scope, hit: current });
+        openInspectorTab("index");
+      } else if (current.kind === "session") {
+        const sessions = await window.beichen.listWorkbenchSessions?.();
+        const session = sessions?.find((row) => row.id === current.sessionId);
+        if (session && indexScopeRef.current === scope) await selectSession(session);
+      } else if (current.kind === "symbol") {
+        openIndexSource({ ...current, length: current.label.length, expectedText: current.label });
+      } else {
+        openIndexSource({ path: current.path, directory: current.kind === "directory" });
+      }
+    } catch (error) {
+      if (indexScopeRef.current === scope) setToast(workspaceReferenceError(locale, error));
+    }
   };
   const focusTerminal = () => {
     setWorkbenchView("code");
@@ -3453,6 +3511,7 @@ export default function App() {
     ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
+    ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
@@ -3557,6 +3616,13 @@ export default function App() {
       tab: "changes" as const, label: review.changes,
       panel: <WorkbenchDiff cwd={config.cwd} active={inspectorVisible && inspectorTab === "changes"} busy={busy}
         revision={workbenchRevision} text={review} onChanged={refreshWorkbenchViews} onReview={insertReviewText} />,
+    }] : []),
+    ...(workspaceIndex ? [{
+      tab: "index" as const, label: workspaceIndexTitle(locale),
+      panel: inspectorVisible && inspectorTab === "index" ? <Suspense fallback={null}>
+        <DeferredIndexPanel key={indexScope} api={workspaceIndex} locale={locale}
+          branch={indexBranch?.scope === indexScope ? indexBranch.hit : undefined} onOpen={openIndexSource} />
+      </Suspense> : null,
     }] : []),
     ...(rewindAvailable ? [{
       tab: "rewind" as const, label: rewind.title,
@@ -3877,7 +3943,7 @@ export default function App() {
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} onRespond={respondToExtension} /> : null}
-            <div className={`composer ${isStreaming ? "streaming" : ""}`}
+            <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
                 event.preventDefault();
@@ -3902,8 +3968,14 @@ export default function App() {
               <textarea
                 ref={composerRef}
                 aria-label={workbench ? wb.focusComposer : t("ask")}
+                {...(workspaceIndex ? mentions.aria : {})}
                 value={input}
-                onChange={(event) => setInput(event.target.value)}
+                onChange={(event) => workspaceIndex ? mentions.input(event.currentTarget) : setInput(event.currentTarget.value)}
+                onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
+                onFocus={workspaceIndex ? (event) => mentions.focus(event.currentTarget) : undefined}
+                onBlur={workspaceIndex ? mentions.blur : undefined}
+                onCompositionStart={workspaceIndex ? mentions.compositionStart : undefined}
+                onCompositionEnd={workspaceIndex ? (event) => mentions.compositionEnd(event.currentTarget) : undefined}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
@@ -3913,6 +3985,10 @@ export default function App() {
                 placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
+              {workspaceIndex ? <>
+                <WorkbenchMentions controller={mentions} locale={locale} />
+                <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
+              </> : null}
               <div className="composer-actions">
                 <div className="composer-left">
                   <input

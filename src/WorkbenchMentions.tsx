@@ -125,9 +125,9 @@ export function useWorkbenchMentions(options: MentionOptions) {
     } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && view?.hits.length) {
       const delta = event.key === "ArrowDown" ? 1 : -1;
       setResult({ ...view, selected: (view.selected + delta + view.hits.length) % view.hits.length });
-    } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
-        view?.hits.length && choose(view.selected)) {
-      // Selection updated the actual draft and restores the textarea caret.
+    } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const selected = view && choose(view.selected);
+      if (!selected && event.key !== "Enter") return false;
     } else {
       return false;
     }

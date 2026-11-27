@@ -26,6 +26,7 @@ import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from
 import type { AutomationPanelActions } from "./AutomationPanel";
 import type { SideChatApi } from "./SideChatPane";
 import type { TerminalApi } from "./terminalTypes";
+import type { WorkspaceIndexApi } from "./workspaceIndexApi";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
@@ -57,6 +58,7 @@ declare global {
       automations?: AutomationPanelActions;
       sideChat?: SideChatApi;
       terminal?: TerminalApi;
+      workspaceIndex?: WorkspaceIndexApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
       cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;

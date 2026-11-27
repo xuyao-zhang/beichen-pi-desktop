@@ -40,7 +40,7 @@ function taskTitle(input) {
 class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {},
-    withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {} }) {
+    withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -55,6 +55,7 @@ class WorkbenchRuntime {
     this.onSessionChanged = onSessionChanged;
     this.withNativeMutation = withNativeMutation;
     this.beforeMutatingRun = beforeMutatingRun;
+    this.prepareWorkspaceReferences = prepareWorkspaceReferences;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -600,23 +601,38 @@ class WorkbenchRuntime {
     let seeded;
     let written;
     try {
+      const { workspaceReferences, ...prompt } = payload;
+      let state;
       if (!life.run) {
         if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
-        const state = await this.readState(record, backend);
-        this.assertOpen(record);
-        if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
-        if (!life.run && validSessionId(state?.sessionId)) {
-          const previous = this.store.session(state.sessionId);
-          seeded = {
-            task: { id: state.sessionId, sessionId: state.sessionId, title: previous.title || taskTitle(payload.message), cwd: record.config.cwd },
-            tools: new Map(), waiting: new Set(), started: false, cancelled: false, stopReason: undefined,
-          };
-          life.run = seeded;
-          this.setRunState(seeded, "queued");
-        }
+        state = await this.readState(record, backend);
       }
-      const streamingBehavior = payload.streamingBehavior ?? "steer";
-      written = backend.command({ ...payload, streamingBehavior });
+      if (workspaceReferences !== undefined) {
+        const cwd = record.config.cwd;
+        state ??= await this.readState(record, backend);
+        const sessionId = state?.sessionId;
+        const assertReferenceScope = () => {
+          if (!this.prepareWorkspaceReferences || !workspaceToolsEnabled(record.config) || !validSessionId(sessionId) ||
+            workspaceReferences?.sessionId !== sessionId || life.session?.id !== sessionId || record.backend !== backend ||
+            !pathsEqual(cwd, record.config.cwd)) throw new Error("index_scope_unavailable");
+        };
+        assertReferenceScope();
+        prompt.message = await this.prepareWorkspaceReferences(record, prompt.message, workspaceReferences.targets);
+        assertReferenceScope();
+      }
+      this.assertOpen(record);
+      if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+      if (!life.run && validSessionId(state?.sessionId)) {
+        const previous = this.store.session(state.sessionId);
+        seeded = {
+          task: { id: state.sessionId, sessionId: state.sessionId, title: previous.title || taskTitle(payload.message), cwd: record.config.cwd },
+          tools: new Map(), waiting: new Set(), started: false, cancelled: false, stopReason: undefined,
+        };
+        life.run = seeded;
+        this.setRunState(seeded, "queued");
+      }
+      const streamingBehavior = prompt.streamingBehavior ?? "steer";
+      written = backend.command({ ...prompt, streamingBehavior });
       life.writing.add(written);
       const result = await written;
       if (seeded && life.run === seeded && !seeded.started && generation === life.generation) {

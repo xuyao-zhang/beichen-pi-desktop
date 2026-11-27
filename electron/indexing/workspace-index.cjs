@@ -42,6 +42,22 @@ function sessionCandidates(items, root) {
   });
 }
 
+function referenceIdentity(item) {
+  switch (item?.kind) {
+    case "file":
+    case "directory":
+      return JSON.stringify([item.kind, pathKey(indexPath(item.path) ?? "")]);
+    case "symbol":
+      return JSON.stringify([item.kind, pathKey(indexPath(item.path) ?? ""), item.label, item.line, item.column]);
+    case "branch":
+      return JSON.stringify([item.kind, item.ref, item.commit]);
+    case "session":
+      return JSON.stringify([item.kind, item.sessionId]);
+    default:
+      throw new Error("index_reference_invalid");
+  }
+}
+
 function searchInput(input) {
   const query = input?.query ?? "";
   const kinds = input?.kinds ?? KINDS;
@@ -259,6 +275,30 @@ class ProjectIndex {
     return { hits, generation: this.generation, truncated: this.stats.truncated || (allowed.has("symbol") && this.symbolsTruncated) };
   }
 
+  async resolveReferences(input, sessions) {
+    const targets = input?.targets;
+    if (!Array.isArray(targets) || targets.length === 0 || targets.length > 48) throw new Error("index_reference_invalid");
+    const wanted = targets.map(referenceIdentity);
+    if (this.pending.size || this.fullRequested) await this.flush();
+    const gitReferences = targets.some((item) => item.kind === "branch")
+      ? (await branches(this.root, this.repository, this.controller.signal)).map(({ name, ref, commit }) =>
+        toItem({ kind: "branch", label: name, ref, commit }, ref)) : [];
+    const candidates = [...this.candidates(), ...gitReferences, ...sessionCandidates(sessions, this.root)];
+    const available = new Map(candidates.map(({ item }) => [referenceIdentity(item), item]));
+    return Promise.all(wanted.map(async (identity) => {
+      const current = available.get(identity);
+      if (!current) throw new Error("index_reference_changed");
+      if (current.path) {
+        const inspected = await inspectPath(this.root, current.path, current.kind === "directory");
+        if (!inspected || inspected.stat.isDirectory() !== (current.kind === "directory") ||
+          (current.kind === "symbol" && this.files.get(inspected.key)?.stamp !== inspected.stamp)) {
+          throw new Error("index_reference_changed");
+        }
+      }
+      return current;
+    }));
+  }
+
   async loadSemantic(file) {
     const generation = this.generation;
     const key = path.posix.dirname(file);
@@ -382,6 +422,7 @@ class WorkspaceIndex {
     return index.status(await this.rg(index.root));
   }
   async search(cwd, input, sessions) { return (await this.project(cwd)).search(input, sessions); }
+  async resolveReferences(cwd, input, sessions) { return (await this.project(cwd)).resolveReferences(input, sessions); }
   async definitions(cwd, input) { return (await this.project(cwd)).locations(input, "definitions"); }
   async references(cwd, input) { return (await this.project(cwd)).locations(input, "references"); }
   async text(cwd, input) {

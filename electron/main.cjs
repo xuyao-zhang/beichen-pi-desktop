@@ -41,6 +41,9 @@ const { SideChatService } = require("./side-chat/runtime.cjs");
 const { createSideChatTransport } = require("./side-chat/transport.cjs");
 const { registerTerminalIpc } = require("./terminal/terminal-ipc.cjs");
 const { createTerminalService } = require("./terminal/terminal-service.cjs");
+const { registerWorkspaceIndexIpc } = require("./indexing/ipc.cjs");
+const { WorkspaceIndex } = require("./indexing/workspace-index.cjs");
+const { withWorkspaceReferences } = require("./indexing/prompt.cjs");
 const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -69,6 +72,8 @@ let modelRuntimePromise;
 let workbenchRuntime;
 let powerShellHost;
 let appShutdownStarted = false;
+let indexSessionMetadata;
+let workspaceIndex;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
 const TERMINAL_MISSION_STATES = new Set(["completed", "failed", "cancelled", "blocked", "interrupted"]);
@@ -372,9 +377,68 @@ function sessionRoots() {
 }
 
 function invalidateWorkbenchTasks() {
+  indexSessionMetadata = undefined;
   for (const record of windows.values()) {
     if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
   }
+}
+
+function resolveInstalledRipgrep() {
+  const windows = process.platform === "win32";
+  const locations = windows ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramW6432]
+    : ["/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+  const installed = locations.flatMap((location) => {
+    if (!location || !path.isAbsolute(location)) return [];
+    try { return [fs.realpathSync.native(location)]; }
+    catch { return []; }
+  });
+  const program = windows ? "rg.exe" : "rg";
+  for (const directory of (process.env.PATH || "").split(path.delimiter)) {
+    const folder = directory.replace(/^"|"$/g, "");
+    if (!path.isAbsolute(folder) || !installed.some((root) => pathsEqual(root, folder) || isPathInside(root, folder))) continue;
+    try {
+      const file = fs.realpathSync.native(path.join(folder, program));
+      if (installed.some((root) => isPathInside(root, file)) && fs.statSync(file).isFile()) return file;
+    } catch {
+      // Try the next installed directory.
+    }
+  }
+  return undefined;
+}
+
+async function indexProjectSessions(record, { root, fresh }) {
+  const workbench = getWorkbench();
+  const own = workbench.life(record).session?.id;
+  if (fresh || !indexSessionMetadata || indexSessionMetadata.expires <= Date.now()) {
+    indexSessionMetadata = { expires: Date.now() + 1000, list: workbench.catalog.list({ includeArchived: true }) };
+  }
+  const rows = await indexSessionMetadata.list;
+  const counts = new Map();
+  for (const row of rows) counts.set(row.id, (counts.get(row.id) ?? 0) + 1);
+  return rows.filter((row) => row.id !== own && counts.get(row.id) === 1 && !row.archived && pathsEqual(row.cwd, root))
+    .map(({ id, cwd, title, updatedAt }) => ({ id, cwd, title, updatedAt }));
+}
+
+function getWorkspaceIndex() {
+  return workspaceIndex ??= new WorkspaceIndex({
+    databasePath: path.join(app.getPath("userData"), "workbench", "workspace-index.sqlite"),
+    resolveRipgrep: resolveInstalledRipgrep,
+    notify(root) {
+      for (const record of windows.values()) {
+        if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) && pathsEqual(root, record.config.cwd)) {
+          record.window.webContents.send("indexing:changed");
+        }
+      }
+    },
+  });
+}
+
+async function prepareWorkspaceReferences(record, message, targets) {
+  const root = record.config.cwd;
+  const sessions = Array.isArray(targets) && targets.some((item) => item?.kind === "session")
+    ? await indexProjectSessions(record, { root, fresh: true }) : [];
+  const selected = await getWorkspaceIndex().resolveReferences(root, { targets }, sessions);
+  return withWorkspaceReferences(message, selected);
 }
 
 function invalidateWorkbenchArtifacts(records = windows.values()) {
@@ -483,6 +547,7 @@ function getWorkbench() {
       onSessionChanged: closeSideChatForRecord,
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
+      prepareWorkspaceReferences,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -2458,6 +2523,13 @@ const terminalIpc = registerTerminalIpc({
     }));
   },
 });
+const disposeWorkspaceIndex = registerWorkspaceIndexIpc({
+  ipcMain,
+  recordForEvent,
+  sessionReferences: indexProjectSessions,
+  currentSession: (record) => workbenchRuntime?.life(record).session?.id,
+  createIndex: getWorkspaceIndex,
+});
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
@@ -2657,7 +2729,7 @@ app.on("before-quit", (event) => {
   disposeBrowserPreview();
 
   const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
-    disposeArtifacts(), disposeWorkspaceLifecycle()];
+    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close())];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

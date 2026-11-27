@@ -2,7 +2,7 @@
 
 const { canonicalRoot } = require("./inventory.cjs");
 
-function registerWorkspaceIndexIpc({ ipcMain, recordForEvent, createIndex, sessionReferences = () => [] }) {
+function registerWorkspaceIndexIpc({ ipcMain, recordForEvent, createIndex, sessionReferences = () => [], currentSession = () => undefined }) {
   let index;
   const pending = new Set();
   const bind = () => index ??= createIndex();
@@ -14,6 +14,11 @@ function registerWorkspaceIndexIpc({ ipcMain, recordForEvent, createIndex, sessi
       const sessions = wantsSessions ? await sessionReferences(record, { root, query: typeof input?.query === "string" ? input.query.slice(0, 150) : "" }) : [];
       return bind().search(root, input, sessions);
     },
+    "indexing:resolve-references": async (root, input, record) => {
+      const wantsSessions = Array.isArray(input?.targets) && input.targets.some((item) => item?.kind === "session");
+      const sessions = wantsSessions ? await sessionReferences(record, { root, fresh: true }) : [];
+      return bind().resolveReferences(root, input, sessions);
+    },
     "indexing:definitions": (root, input) => bind().definitions(root, input),
     "indexing:references": (root, input) => bind().references(root, input),
     "indexing:text": (root, input) => bind().text(root, input),
@@ -24,10 +29,20 @@ function registerWorkspaceIndexIpc({ ipcMain, recordForEvent, createIndex, sessi
         const record = recordForEvent(event);
         if (!record || record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" ||
             record.config.routeTier !== "full") throw new Error("index_scope_unavailable");
-        const cwd = record.config.cwd;
+        const { cwd } = record.config;
+        const sessionId = currentSession(record);
+        const backend = record.backend;
+        const assertScope = () => {
+          if (record.closed || record.window?.isDestroyed?.() || record.config.cwd !== cwd || record.backend !== backend ||
+            currentSession(record) !== sessionId || record.config.surface !== "codex" || record.config.routeTier !== "full") {
+            throw new Error("index_scope_unavailable");
+          }
+        };
         const root = await canonicalRoot(cwd);
-        if (record.closed || record.config.cwd !== cwd) throw new Error("index_scope_unavailable");
-        return operation(root, input, record);
+        assertScope();
+        const result = await operation(root, input, record);
+        assertScope();
+        return result;
       })();
       pending.add(action);
       try {

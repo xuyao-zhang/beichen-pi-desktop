@@ -6,8 +6,10 @@ import type { ReviewCopy } from "./reviewCopy";
 import type { WorkspaceFileList, WorkspaceTextFile } from "./reviewTypes";
 import type { SourceLink } from "../electron/artifacts/contracts";
 
-interface OpenDocument { base: WorkspaceTextFile; draft: string }
-export type WorkspaceSourceRequest = { cwd: string; source: SourceLink };
+interface OpenDocument { base: WorkspaceTextFile; draft: string; sourceRequest?: WorkspaceSourceRequest }
+export type WorkspaceSourceRequest = {
+  cwd: string; source: SourceLink; directory?: boolean; column?: number; length?: number; expectedText?: string;
+};
 
 const normalize = (text: string) => text.replace(/\r\n|\r/g, "\n");
 const failureText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -46,17 +48,26 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
     if (!active || saving || sourceRequest?.cwd !== cwd || openedSource.current === sourceRequest) return;
     const target = sourceRequest.source.path;
     setErrors(null);
+    if (sourceRequest.directory) {
+      openedSource.current = sourceRequest;
+      setPaths((current) => ({ ...current, [root]: "" }));
+      setFolders((current) => ({ ...current, [root]: target }));
+      return;
+    }
     setPaths((current) => ({ ...current, [root]: target }));
     setFolders((current) => ({ ...current, [root]: target.split("/").slice(0, -1).join("/") }));
   }, [active, cwd, root, saving, sourceRequest]);
 
   useEffect(() => {
     if (!active || !document || !editor.current || sourceRequest?.cwd !== cwd || sourceRequest.source.path !== selected ||
-      openedSource.current === sourceRequest) return;
+      sourceRequest.directory || openedSource.current === sourceRequest) return;
+    const exact = sourceRequest.column !== undefined;
+    if (exact && !dirty && document.sourceRequest !== sourceRequest) return;
     openedSource.current = sourceRequest;
     const field = editor.current;
     const { line, endLine } = sourceRequest.source;
     field.focus();
+    if (exact && dirty) { setErrors({ key: documentKey, message: text.unsavedSourceRange }); return; }
     if (!line) return;
     const lines = document.draft.split("\n");
     const finalLine = endLine ?? line;
@@ -64,13 +75,21 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
       setErrors({ key: documentKey, message: text.unavailableSourceLine });
       return;
     }
-    const start = lines.slice(0, line - 1).reduce((length, value) => length + value.length + 1, 0);
-    const count = lines.slice(line - 1, finalLine).join("\n").length;
+    const offset = Math.max(0, (sourceRequest.column ?? 1) - 1);
+    if (offset > lines[line - 1].length) { setErrors({ key: documentKey, message: text.unavailableSourceLine }); return; }
+    const start = lines.slice(0, line - 1).reduce((length, value) => length + value.length + 1, 0) + offset;
+    const available = lines.slice(line - 1, finalLine).join("\n").length - offset;
+    const count = sourceRequest.length ?? available;
+    if (count > available || (sourceRequest.expectedText !== undefined &&
+      document.draft.slice(start, start + count) !== sourceRequest.expectedText)) {
+      setErrors({ key: documentKey, message: text.unavailableSourceLine });
+      return;
+    }
     field.setSelectionRange(start, start + count);
     const lineHeight = Number.parseFloat(getComputedStyle(field).lineHeight) || 18;
     field.scrollTop = Math.max(0, (line - 3) * lineHeight);
     setSelection(count > 0);
-  }, [active, cwd, document, documentKey, selected, sourceRequest, text.unavailableSourceLine]);
+  }, [active, cwd, dirty, document, documentKey, selected, sourceRequest, text.unavailableSourceLine, text.unsavedSourceRange]);
 
   useEffect(() => {
     const list = window.beichen.listWorkbenchFiles;
@@ -86,12 +105,13 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
     const read = window.beichen.readWorkbenchFile;
     if (!active || !selected || !read || dirty) return;
     let live = true;
+    const linked = sourceRequest?.cwd === cwd && sourceRequest.source.path === selected ? sourceRequest : undefined;
     void read({ path: selected }).then((base) => {
       if (live) setDocuments((current) => current[documentKey] && isDirty(current[documentKey])
-        ? current : { ...current, [documentKey]: { base, draft: normalize(base.text) } });
+        ? current : { ...current, [documentKey]: { base, draft: normalize(base.text), sourceRequest: linked } });
     }, (error) => { if (live) setErrors({ key: documentKey, message: failureText(error) }); });
     return () => { live = false; };
-  }, [active, dirty, documentKey, revision, selected, tick]);
+  }, [active, cwd, dirty, documentKey, revision, selected, sourceRequest, tick]);
 
   const refreshDocument = () => {
     setErrors(null);

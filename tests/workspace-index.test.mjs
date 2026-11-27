@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { WorkspaceIndex } from "../electron/indexing/workspace-index.cjs";
 import { registerWorkspaceIndexIpc } from "../electron/indexing/ipc.cjs";
+import { withWorkspaceReferences } from "../electron/indexing/prompt.cjs";
 
 const execute = promisify(execFile);
 
@@ -163,6 +164,61 @@ test("only matching-root session metadata can enter a sender's suggestion index"
     await assert.rejects(handlers.get("indexing:search")({ sender: 2 }, {}), /index_scope_unavailable/);
     const { hits } = await handlers.get("indexing:search")({ sender: 1 }, { query: "ref", kinds: ["session"], cwd: f.outside });
     assert.deepEqual(hits, [{ kind: "session", sessionId: "scope-allowed", label: "Allowed reference", updatedAt: 42 }]);
+  } finally {
+    await dispose();
+  }
+});
+
+test("selected references resolve against live indexed identities and carry only project metadata", async (t) => {
+  const f = await fixture(t);
+  await write(f.project, "src/source.ts", "export function alpha() {}\n");
+  await git(f.project, "add", "--", "src");
+  await git(f.project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "index");
+  await git(f.project, "branch", "test-alpha");
+  const index = f.index();
+  const sessions = [
+    { cwd: f.project, id: "allowed", title: "Alpha notebook", privateBody: "never send source chat", path: "private file" },
+    { cwd: f.outside, id: "foreign", title: "Alpha foreign" },
+  ];
+  const { hits } = await index.search(f.project, { query: "alpha", kinds: ["symbol", "branch", "session"] }, sessions);
+  const { hits: files } = await index.search(f.project, { query: "source", kinds: ["file"] });
+  const selected = [...hits, ...files];
+  assert.equal(selected.length, 4);
+  const verified = await index.resolveReferences(f.project, { targets: selected }, sessions);
+  assert.deepEqual(verified, selected);
+  const payload = withWorkspaceReferences("Inspect selected project sources", verified);
+  assert(!/never send source chat|private file|Alpha foreign/.test(payload));
+  assert.deepEqual(JSON.parse(payload.split("\n").at(-1)).find(({ kind }) => kind === "session"),
+    { kind: "session", title: "Alpha notebook", sessionId: "allowed" });
+  await assert.rejects(index.resolveReferences(f.project, { targets: [{ kind: "session", sessionId: "foreign" }] }, sessions), /index_reference_changed/);
+  await assert.rejects(index.resolveReferences(f.project, { targets: [{ kind: "file", path: "../outside/private.ts" }] }), /index_reference_changed/);
+  const symbol = hits.find(({ kind }) => kind === "symbol");
+  await assert.rejects(index.resolveReferences(f.project, { targets: [{ ...symbol, line: 17 }] }), /index_reference_changed/);
+  await git(f.project, "branch", "-D", "test-alpha");
+  await assert.rejects(index.resolveReferences(f.project, { targets: [hits.find(({ kind }) => kind === "branch")] }), /index_reference_changed/);
+  await fs.unlink(path.join(f.project, "src", "source.ts"));
+  await assert.rejects(index.resolveReferences(f.project, { targets: files }), /index_reference_changed/);
+});
+
+test("an in-flight index result cannot cross a Pi session switch in the same project", async (t) => {
+  const f = await fixture(t, false);
+  const handlers = new Map();
+  const ready = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const record = { config: { surface: "codex", routeTier: "full", cwd: f.project }, sessionId: "first" };
+  const dispose = registerWorkspaceIndexIpc({
+    ipcMain: { handle: (key, fn) => handlers.set(key, fn), removeHandler: (key) => handlers.delete(key) },
+    recordForEvent: () => record,
+    currentSession: (current) => current.sessionId,
+    createIndex: () => f.index(),
+    sessionReferences: async () => { ready.resolve(); await resume.promise; return []; },
+  });
+  try {
+    const searching = handlers.get("indexing:search")({}, { kinds: ["session"] });
+    await ready.promise;
+    record.sessionId = "second";
+    resume.resolve();
+    await assert.rejects(searching, /index_scope_unavailable/);
   } finally {
     await dispose();
   }
