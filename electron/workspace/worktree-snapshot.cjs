@@ -67,9 +67,12 @@ function parseStatus(status) {
   return { baseCommit, branch, tracked, untracked };
 }
 
-async function readIndex(git, root) {
+async function indexPath(git, root) {
   const result = await git(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
-  const index = path.resolve(oneLine(result.stdout));
+  return path.resolve(oneLine(result.stdout));
+}
+
+async function readGitIndex(index, { readBytes = false } = {}) {
   const info = await fs.lstat(index, { bigint: true }).catch((error) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
@@ -82,19 +85,25 @@ async function readIndex(git, root) {
   try {
     const opened = await handle.stat({ bigint: true });
     if (stamp(opened) !== stamp(info)) throw new Error(SOURCE_CHANGED);
+    if (readBytes && opened.size > BigInt(MAX_FILE_BYTES)) throw new Error("The Git index exceeds the backup byte limit");
     const hash = createHash("sha256");
-    for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+    const chunks = [];
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      hash.update(chunk);
+      if (readBytes) chunks.push(chunk);
+    }
     if (stamp(await handle.stat({ bigint: true })) !== stamp(opened)) throw new Error(SOURCE_CHANGED);
-    return hash.digest("hex");
+    return { sha: hash.digest("hex"), ...(readBytes ? { bytes: Buffer.concat(chunks) } : {}) };
   } finally {
     await handle.close();
   }
 }
 
 async function probeSource(git, root) {
-  const index = await readIndex(git, root);
+  const file = await indexPath(git, root);
+  const index = (await readGitIndex(file))?.sha ?? null;
   const { stdout } = await git(root, STATUS_OPTIONS);
-  if (await readIndex(git, root) !== index) throw new Error(SOURCE_CHANGED);
+  if (((await readGitIndex(file))?.sha ?? null) !== index) throw new Error(SOURCE_CHANGED);
   return { index, status: stdout };
 }
 
@@ -145,7 +154,8 @@ function describe(parsed) {
 }
 
 async function inspectSnapshot(git, root) {
-  return describe(parseStatus((await probeSource(git, root)).status));
+  const observed = await probeSource(git, root);
+  return describe(parseStatus(observed.status));
 }
 
 async function captureSnapshot(git, root, selection, baseCommit, targetRef) {
@@ -179,6 +189,7 @@ async function captureSnapshot(git, root, selection, baseCommit, targetRef) {
   const untrackedPaths = [...selection].map((key) => parsed.untracked.get(key)).sort();
   return {
     source, files: [...files.values()], tracked: parsed.tracked,
+    omittedUntrackedPaths: advertised.untrackedPaths.filter((name) => !selection.has(pathKey(name))),
     coverage: {
       ...advertised, untrackedPaths, omittedUntrackedCount: parsed.untracked.size - untrackedPaths.length,
       workingBytes,
@@ -227,4 +238,7 @@ async function applySnapshot(git, cwd, stateDir, plan) {
   }
 }
 
-module.exports = { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot };
+module.exports = {
+  snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSource, applySnapshot,
+  indexPath, readGitIndex, readImage, MAX_FILE_BYTES, MAX_SNAPSHOT_BYTES,
+};

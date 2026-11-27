@@ -21,7 +21,7 @@ const CONTEXT_ENV = [
   "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
 ];
 
-async function git(directory, args, validExitCodes = [], input = undefined) {
+async function git(directory, args, validExitCodes = [], input = undefined, encoding = "utf8") {
   const env = {
     ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never", LC_ALL: "C",
     GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_LFS_SKIP_SMUDGE: "1",
@@ -30,7 +30,7 @@ async function git(directory, args, validExitCodes = [], input = undefined) {
   const hooksPath = process.platform === "win32" ? "NUL" : "/dev/null";
   try {
     const processResult = run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, ...args], {
-      env, windowsHide: true, maxBuffer: 32 * 1024 * 1024, encoding: "utf8",
+      env, windowsHide: true, maxBuffer: 32 * 1024 * 1024, encoding,
     });
     if (input !== undefined) {
       processResult.child.stdin.on("error", () => {});
@@ -40,7 +40,7 @@ async function git(directory, args, validExitCodes = [], input = undefined) {
     return { stdout, code: 0 };
   } catch (error) {
     if (validExitCodes.includes(error.code)) return { stdout: error.stdout, code: error.code };
-    const diagnostic = error.stderr?.trim();
+    const diagnostic = error.stderr?.toString().trim();
     throw new Error(diagnostic || `Git ${args[0]} failed`, { cause: error });
   }
 }
@@ -271,6 +271,17 @@ function createWorktreeService({ stateDir } = {}) {
           created_at TEXT NOT NULL
         );
         CREATE UNIQUE INDEX IF NOT EXISTS worktree_preview_source ON worktree_previews(source_key) WHERE phase <> 'returned';
+        CREATE TABLE IF NOT EXISTS worktree_preview_backups (
+          preview_id TEXT PRIMARY KEY,
+          manifest TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS worktree_preview_data (
+          preview_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          name TEXT NOT NULL,
+          data BLOB NOT NULL,
+          PRIMARY KEY (preview_id, kind, name)
+        );
         CREATE TABLE IF NOT EXISTS worktree_merges (
           merge_id TEXT PRIMARY KEY,
           workspace_id TEXT NOT NULL,

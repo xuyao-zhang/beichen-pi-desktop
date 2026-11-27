@@ -289,6 +289,83 @@ test("local preview checks out the task in the actual source checkout and return
   assert.deepEqual(await reopened.listLocalPreviews(), []);
 });
 
+test("an opt-in dirty local preview restores the exact Git index and dirty bytes from its durable verified backup", { timeout: 30000 }, async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Local trial" });
+  const originalHead = await git(repository, "rev-parse", "HEAD");
+  const previewHead = await commitText(task.cwd, "source.txt", "task checkout\n", "task preview");
+  const sourceFile = path.join(repository, "source.txt");
+  const picked = path.join(repository, "picked.txt");
+  const left = path.join(repository, "left-untracked.txt");
+  const staged = Buffer.from([0, 10, 13, 255, 0, 3]);
+  const working = Buffer.from([0, 128, 13, 10, 0, 4]);
+  await fs.writeFile(sourceFile, staged);
+  await git(repository, "add", "--", "source.txt");
+  await fs.writeFile(sourceFile, working);
+  await fs.writeFile(picked, "exact selected untracked bytes\r\n");
+  await fs.writeFile(left, "leave this location alone\n");
+  const sourceIndex = await git(repository, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const indexBytes = await fs.readFile(sourceIndex);
+  const status = await git(repository, "status", "--porcelain=v2", "--untracked-files=all");
+  const prior = await service.beginLocalPreview({ workspaceId: task.workspaceId, snapshot: { untrackedPaths: ["picked.txt"] } });
+  assert.equal(prior.position, "preview");
+  assert.equal(prior.hasDirtyBackup, true);
+  assert.equal(prior.unselectedUntrackedCount, 1);
+  assert.equal(await git(repository, "rev-parse", "HEAD"), previewHead);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), "task checkout\n");
+  await assert.rejects(fs.lstat(picked), { code: "ENOENT" });
+  assert.equal(await fs.readFile(left, "utf8"), "leave this location alone\n");
+  assert.equal(await git(task.cwd, "symbolic-ref", "--short", "HEAD"), task.branch);
+
+  const resumed = createWorktreeService({ stateDir });
+  const previewEdit = "save this independently created preview edit";
+  await fs.writeFile(sourceFile, previewEdit);
+  await assert.rejects(resumed.returnLocalPreview({ previewId: prior.previewId }), /Save your changes/);
+  assert.equal(await fs.readFile(sourceFile, "utf8"), previewEdit);
+  assert.equal(await git(repository, "rev-parse", "HEAD"), previewHead);
+  assert.equal((await resumed.localPreviewStatus({ previewId: prior.previewId })).hasDirtyBackup, true);
+  const savedEdit = path.join(stateDir, "user-saved-preview-edit.txt");
+  await fs.copyFile(sourceFile, savedEdit);
+  await fs.writeFile(sourceFile, "task checkout\n");
+
+  const returned = await resumed.returnLocalPreview({ previewId: prior.previewId });
+  assert.equal(returned.phase, "returned");
+  assert.equal(returned.position, "original");
+  assert.equal(await git(repository, "symbolic-ref", "HEAD"), "refs/heads/primary");
+  assert.equal(await git(repository, "rev-parse", "HEAD"), originalHead);
+  assert.deepEqual(await fs.readFile(sourceIndex), indexBytes);
+  assert.deepEqual(await fs.readFile(sourceFile), working);
+  assert.equal(await fs.readFile(picked, "utf8"), "exact selected untracked bytes\r\n");
+  assert.equal(await fs.readFile(left, "utf8"), "leave this location alone\n");
+  assert.equal(await fs.readFile(savedEdit, "utf8"), previewEdit);
+  assert.equal(await git(repository, "status", "--porcelain=v2", "--untracked-files=all"), status);
+  assert.deepEqual(await resumed.listLocalPreviews(), []);
+});
+
+test("a refused native checkout restores the parked original without touching the conflicting ignored file", { timeout: 25000 }, async (t) => {
+  const { repository, stateDir, service } = await fixture(t);
+  const task = await service.create({ cwd: repository, title: "Ignored file conflict" });
+  const local = path.join(repository, "private-cache", "local.cfg");
+  const target = path.join(task.cwd, "private-cache", "local.cfg");
+  await Promise.all([fs.mkdir(path.dirname(local)), fs.mkdir(path.dirname(target))]);
+  await fs.writeFile(local, "independent ignored bytes");
+  await fs.writeFile(target, "task fixture data");
+  await git(task.cwd, "add", "-f", "--", "private-cache/local.cfg");
+  await git(task.cwd, "commit", "-m", "tracked path collides with ignored file");
+  const original = path.join(repository, "source.txt");
+  await fs.writeFile(original, "source index image\n");
+  await git(repository, "add", "--", "source.txt");
+  await fs.writeFile(original, "source working image\r\n");
+  const index = await git(repository, "rev-parse", "--path-format=absolute", "--git-path", "index");
+  const indexBytes = await fs.readFile(index);
+  await assert.rejects(service.beginLocalPreview({ workspaceId: task.workspaceId, snapshot: {} }), /would be overwritten/);
+  assert.equal(await git(repository, "symbolic-ref", "HEAD"), "refs/heads/primary");
+  assert.equal(await fs.readFile(original, "utf8"), "source working image\r\n");
+  assert.deepEqual(await fs.readFile(index), indexBytes);
+  assert.equal(await fs.readFile(local, "utf8"), "independent ignored bytes");
+  assert.deepEqual(await createWorktreeService({ stateDir }).listLocalPreviews(), []);
+});
+
 async function commitText(cwd, file, text, message) {
   await fs.writeFile(path.join(cwd, file), text);
   await git(cwd, "add", "--", file);
