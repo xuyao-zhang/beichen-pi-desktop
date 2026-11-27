@@ -18,7 +18,7 @@ const { isPathInside, pathsEqual } = require("./runtime-utils.cjs");
 const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
-const { WorkbenchStore } = require("./workbench/store.cjs");
+const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
@@ -27,6 +27,7 @@ const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolic
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
+const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -56,6 +57,7 @@ let powerShellHost;
 let appShutdownStarted = false;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
+const TERMINAL_MISSION_STATES = new Set(["completed", "failed", "cancelled", "blocked", "interrupted"]);
 const CONTEXT_SCOPE_COMMANDS = new Set(["new_session", "switch_session", "set_model", "cycle_model", "fork", "clone"]);
 const GOVERNED_RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact"]);
 const DIAGNOSTIC_TAIL_LINES = 24;
@@ -293,13 +295,27 @@ function getModelRuntime() {
   return modelRuntimePromise;
 }
 
+function missionSessionDirectory(task) {
+  return path.join(app.getPath("userData"), "workbench", "mission-sessions", task.id);
+}
+
 function sessionRoots() {
   const base = path.join(PI_AGENT_DIR, "sessions");
   const settings = readJson(path.join(PI_AGENT_DIR, "settings.json"), {});
   const configured = [process.env.PI_CODING_AGENT_SESSION_DIR, settings.sessionDir]
     .filter((value) => typeof value === "string" && value.trim())
     .map((value) => value.startsWith("~/") || value.startsWith("~\\") ? path.join(os.homedir(), value.slice(2)) : path.resolve(value));
-  return [base, ...configured];
+  // An active Mission worker remains the sole editor of its native Pi session.
+  const missionRoots = appShutdownStarted ? [] : missionIpc.listTasks()
+    .filter((task) => task.sessionId && !task.resourcesHeld && TERMINAL_MISSION_STATES.has(task.missionState))
+    .map(missionSessionDirectory);
+  return [base, ...configured, ...missionRoots];
+}
+
+function invalidateWorkbenchTasks() {
+  for (const record of windows.values()) {
+    if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
+  }
 }
 
 function getWorkbench() {
@@ -315,16 +331,53 @@ function getWorkbench() {
       ensureBackend,
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
-      invalidateTasks: () => {
-        for (const record of windows.values()) {
-          if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
-        }
-      },
+      invalidateTasks: invalidateWorkbenchTasks,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
   }
   return workbenchRuntime;
+}
+
+async function openWorkbenchTask(record, id) {
+  const workbench = getWorkbench();
+  workbench.assertOpen(record);
+  const callerCwd = record.config.cwd;
+  const mission = await missionIpc.taskSession(record, id);
+  if (!mission) return workbench.openTask(record, id);
+
+  return workbench.replace(record, async () => {
+    if (!workspaceToolsEnabled(record.config) || !pathsEqual(callerCwd, record.config.cwd)) {
+      throw new Error("当前计划的项目目录已变更");
+    }
+    const [session, checkout] = await Promise.all([
+      workbench.catalog.find(mission.sessionId),
+      workbench.worktreeStatus(mission.workspaceId),
+    ]);
+    if (!isPathInside(missionSessionDirectory({ id }), session.path) ||
+      !checkout.exists || !checkout.registered || !checkout.branchMatches || !pathsEqual(session.cwd, mission.cwd) ||
+      (!pathsEqual(checkout.cwd, mission.cwd) && !isPathInside(checkout.cwd, mission.cwd))) {
+      throw new Error("计划会话的工作树已移除或变更");
+    }
+    const owner = workbench.ownerFor(session);
+    if (owner) {
+      workbench.assertOpen(owner);
+      if (owner.window.isMinimized()) owner.window.restore();
+      owner.window.focus();
+      return;
+    }
+    const life = workbench.life(record);
+    const backend = ensureBackend(record);
+    const state = await workbench.readState(record, backend);
+    workbench.assertOpen(record);
+    if (workbench.removingWorktrees.has(mission.workspaceId)) throw new Error("此计划的工作树正在清理");
+    if (life.submitting || isActiveTask(life.run?.task.state) ||
+      state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) {
+      workbench.openForkWindow(record, session);
+    } else {
+      await workbench.select(record, { ...session, workspaceId: mission.workspaceId }, backend);
+    }
+  });
 }
 
 function makeBackend(record, config) {
@@ -1948,9 +2001,11 @@ ipcMain.handle("workbench:update-session", (event, id, patch) => {
 });
 ipcMain.handle("workbench:list-tasks", (event) => {
   recordForEvent(event);
-  return getWorkbench().listTasks();
+  const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool }) =>
+    ({ id, title, cwd, updatedAt, state, missionState, activeTool }));
+  return [...getWorkbench().listTasks(), ...missions];
 });
-ipcMain.handle("workbench:open-task", (event, id) => getWorkbench().openTask(recordForEvent(event), id));
+ipcMain.handle("workbench:open-task", (event, id) => openWorkbenchTask(recordForEvent(event), id));
 ipcMain.handle("workbench:stop", (event) => getWorkbench().stop(recordForEvent(event)));
 ipcMain.handle("workbench:permissions", async (event) => {
   const record = recordForEvent(event);
@@ -1991,7 +2046,9 @@ ipcMain.handle("workbench:worktree-status", (event, workspaceId) => {
 });
 ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
   recordForEvent(event);
-  return getWorkbench().removeWorktree(workspaceId);
+  const isLeased = () => missionIpc.usesWorktree(workspaceId);
+  if (isLeased()) throw new Error("此工作树仍由计划任务使用");
+  return getWorkbench().removeWorktree(workspaceId, isLeased);
 });
 ipcMain.handle("workbench:checkpoints", (event) => getWorkbench().listCheckpoints(recordForEvent(event)));
 ipcMain.handle("workbench:checkpoint-preview", (event, id) => getWorkbench().previewCheckpoint(recordForEvent(event), id));
@@ -2008,6 +2065,33 @@ const disposeReview = registerReviewIpc({
 });
 const disposeBrowserPreview = registerBrowserPreviewIpc({
   ipcMain, recordForEvent, getStateDirectory: workspaceStateDirectory,
+});
+const missionIpc = registerMissionIpc({
+  ipcMain,
+  recordForEvent,
+  createService: () => createMissionService({
+    databasePath: path.join(app.getPath("userData"), "workbench", "missions.sqlite"),
+    workspace: getWorkbench().workspace,
+    readSelectedState: (record) => getWorkbench().readState(record),
+    resolveConfiguredModel: async (_record, selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
+    notify: invalidateWorkbenchTasks,
+    isShuttingDown: () => appShutdownStarted,
+    worker: {
+      resolveNodeRuntime,
+      resolvePiCli,
+      resolveScopeExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mission-scope.ts")),
+      resolveWorkspaceExtension,
+      workspaceStateDirectory,
+      sessionDirectory: missionSessionDirectory,
+      offline: process.env.PI_OFFLINE === "1",
+      childEnvironment: () => {
+        applyCustomApiEnvironment();
+        const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
+        delete env.ELECTRON_RUN_AS_NODE;
+        return env;
+      },
+    },
+  }),
 });
 
 ipcMain.handle("auth:list-providers", () => listProviders());
@@ -2099,6 +2183,11 @@ app.whenReady().then(async () => {
       // Startup should continue even if diagnostics cannot be written.
     }
   }
+  try {
+    missionIpc.start();
+  } catch (error) {
+    process.stderr.write(`Mission scheduler startup failed: ${error.message}\n`);
+  }
   const smokeModelArg = process.argv.find((arg) => arg.startsWith("--smoke-model="));
   const autoRouteSmoke = process.argv.includes("--smoke-auto-route");
   const captureSessionArg = process.argv.find((arg) => arg.startsWith("--capture-session="));
@@ -2149,7 +2238,7 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops];
+  const stops = [...pendingBackendStops, missionIpc.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
