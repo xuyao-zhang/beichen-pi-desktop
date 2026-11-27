@@ -110,6 +110,7 @@ function createWebToolsConfiguration({ stateDirectory, assertScope, safeStorage 
 
     async save(scope, input, current) {
       object(input, ["revision", "policy"]);
+      object(input.policy, ["fetch", "search"]);
       if (!Number.isSafeInteger(input.revision) || input.revision < 0) throw new Error("web_settings_invalid");
       const policy = persistedPolicy(input.policy);
       const normalized = normalizePolicy(policy);

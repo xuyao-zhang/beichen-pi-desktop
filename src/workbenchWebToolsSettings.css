@@ -1,0 +1,40 @@
+.wb-web-settings {
+  display: grid;
+  gap: var(--wb-space);
+  padding: var(--wb-space);
+  color: var(--wb-text);
+  font-size: var(--wb-size);
+}
+
+.wb-web-settings :is(form, fieldset, label, .wb-web-settings-grant) {
+  display: grid;
+  min-inline-size: 0;
+  gap: 6px;
+}
+
+.wb-web-settings fieldset {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+}
+
+.wb-web-settings label,
+.wb-web-settings p { color: var(--wb-meta); }
+.wb-web-settings .wb-error { color: var(--wb-fail); }
+.wb-web-settings p { margin: 0; overflow-wrap: anywhere; }
+.wb-web-settings .wb-web-settings-check { display: flex; align-items: center; gap: 6px; }
+.wb-web-settings .wb-web-settings-grant + .wb-web-settings-grant { padding-block-start: 6px; border-block-start: 1px solid var(--wb-border); }
+
+.wb-web-settings :is(input:not([type="checkbox"]), select, button) {
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.wb-web-settings button { justify-self: start; text-align: start; }
+.wb-web-settings :is(button, select):disabled { color: var(--wb-meta); }
