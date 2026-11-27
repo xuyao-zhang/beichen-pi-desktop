@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/opopile/beichen-pi-desktop/actions/workflows/ci.yml"><img src="https://github.com/opopile/beichen-pi-desktop/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/xuyao-zhang/beichen-pi-desktop/actions/workflows/ci.yml"><img src="https://github.com/xuyao-zhang/beichen-pi-desktop/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE">MIT License</a> ·
-  <a href="https://github.com/opopile/beichen-pi-desktop/releases/latest">Download</a> ·
+  <a href="https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest">Download</a> ·
   <a href="docs/北辰Pi使用说明.md">中文说明</a> ·
   <a href="docs/USER_GUIDE_EN.md">English Guide</a>
 </p>
@@ -140,8 +140,8 @@ Full reasoning and tool use → Final result → Turn ends → Quantum digest / 
 
 ## 下载与开始 / Download and start
 
-1. 从 [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest) 下载安装版或便携版。<br />
-   *Download the installer or portable build from [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest).*
+1. 从 [GitHub Releases](https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest) 下载安装版或便携版。<br />
+   *Download the installer or portable build from [GitHub Releases](https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest).*
 2. 在 Release 页面核对 SHA-256。当前 EXE 没有商业代码签名，Windows 可能显示 SmartScreen；不要因此关闭杀毒软件。<br />
    *Verify SHA-256 on the Release page. The current EXEs do not have a commercial code-signing certificate, so Windows may show SmartScreen; do not disable antivirus software to bypass it.*
 3. 启动 Ollama、LM Studio、vLLM 或准备云服务凭据，然后进入“设置 → 模型与接入”。<br />
