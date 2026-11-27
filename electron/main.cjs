@@ -23,6 +23,8 @@ const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require(
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
 const { runNativeBranchSummary } = require("./workbench/summary.cjs");
+const { normalizePermissionMode, requirePermissionMode } = require("./workbench/permissions.cjs");
+const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -47,6 +49,7 @@ const pendingAuthPrompts = new Map();
 const pendingBackendStops = new Set();
 let modelRuntimePromise;
 let workbenchRuntime;
+let powerShellHost;
 let appShutdownStarted = false;
 const activeCustomApiEnvNames = new Set();
 const SECURITY_NOTICE_VERSION = 1;
@@ -248,6 +251,26 @@ function resolveWorkspaceExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-tools.ts"));
 }
 
+function resolvePermissionExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-permissions.ts"));
+}
+
+function resolveSandboxHelper() {
+  return app.isPackaged ? path.join(process.resourcesPath, "native", "beichen-windows-sandbox.exe")
+    : path.join(ROOT_DIR, "output", "native", "beichen-windows-sandbox.exe");
+}
+
+function sessionDatabasePath() {
+  return path.join(app.getPath("userData"), "workbench", "state.sqlite");
+}
+
+function getPowerShellHost() {
+  powerShellHost ||= createPowerShellHost({
+    stateDir: workspaceStateDirectory(), sessionDatabase: sessionDatabasePath(), helperPath: resolveSandboxHelper(),
+  });
+  return powerShellHost;
+}
+
 function workspaceStateDirectory() {
   return path.join(app.getPath("userData"), "workbench", "workspace");
 }
@@ -277,13 +300,14 @@ function sessionRoots() {
 
 function getWorkbench() {
   if (!workbenchRuntime) {
-    const store = new WorkbenchStore(path.join(app.getPath("userData"), "workbench", "state.sqlite"));
+    const store = new WorkbenchStore(sessionDatabasePath());
     workbenchRuntime = new WorkbenchRuntime({
       store,
       catalog: new SessionCatalog({ getRoots: sessionRoots, store }),
       workspace: createWorkspaceBridge(workspaceStateDirectory()),
       checkpoints: new WorkspaceCheckpoints({ stateDir: workspaceStateDirectory() }),
       runBranchSummary: async (request) => runNativeBranchSummary({ ...request, agentDir: PI_AGENT_DIR, modelRuntime: await getModelRuntime() }),
+      rawShellBlocked: true,
       ensureBackend,
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
@@ -350,7 +374,9 @@ class PiBackend {
       const tools = ["read", "powershell", "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch");
+      args.push("--no-extensions");
       args.push("--tools", tools.join(","));
+      if (workspaceToolsEnabled(this.config)) args.push("--extension", resolvePermissionExtension());
       args.push("--extension", resolveContextExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
     }
@@ -381,6 +407,9 @@ class PiBackend {
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
       BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceToolsEnabled(this.config) ? workspaceStateDirectory() : "",
+      BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
+      BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
+      BEICHEN_WORKBENCH_PERMISSION_MODE: normalizePermissionMode(this.config.permissionMode),
       FORCE_COLOR: "0",
     };
     if (!app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
@@ -682,6 +711,7 @@ function createInitialConfig(overrides = {}) {
     provider: overrides.provider || stored.provider || piDefaults.provider,
     modelId: overrides.modelId || stored.modelId || piDefaults.modelId,
     thinkingLevel: overrides.thinkingLevel || stored.thinkingLevel || getProfile(profile).recommendedThinking,
+    permissionMode: normalizePermissionMode(overrides.permissionMode ?? stored.permissionMode),
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     sessionPath: overrides.sessionPath,
@@ -1503,15 +1533,16 @@ function ensureBackend(record) {
 }
 
 async function performBackendRestart(record, patch) {
-  const contextPatch = {
+  const preferencePatch = {
     ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
     ...(Object.hasOwn(patch, "contextTargetTokens") ? { contextTargetTokens: normalizeContextTarget(patch.contextTargetTokens) } : {}),
+    ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: requirePermissionMode(patch.permissionMode) } : {}),
   };
-  const contextKeys = Object.keys(contextPatch);
-  const contextOnly = contextKeys.length > 0 && contextKeys.length === Object.keys(patch).length;
+  const preferenceKeys = Object.keys(preferencePatch);
+  const preferencesOnly = preferenceKeys.length > 0 && preferenceKeys.length === Object.keys(patch).length;
   patch = {
     ...patch,
-    ...contextPatch,
+    ...preferencePatch,
     ...(patch.profile ? { profile: visibleProfileId(patch.profile) } : {}),
   };
   let sessionPath = record.config.sessionPath;
@@ -1525,12 +1556,13 @@ async function performBackendRestart(record, patch) {
     } catch {
       // Resume the previously known session when state retrieval is unavailable.
     }
-    if (contextKeys.length && (state?.isStreaming || state?.isCompacting)) {
+    if (preferenceKeys.length && (state?.isStreaming || state?.isCompacting || state?.pendingMessageCount)) {
+      if (Object.hasOwn(preferencePatch, "permissionMode")) throw new Error("当前任务未结束，暂时无法更改权限模式");
       throw new Error("正在运行或压缩上下文，暂时无法更改上下文设置");
     }
     if (!cwdChanged) sessionPath = state?.sessionFile || sessionPath;
     thinkingLevel = patch.thinkingLevel || state?.thinkingLevel || thinkingLevel;
-    if (contextOnly) model = state?.model;
+    if (preferencesOnly) model = state?.model;
   }
 
   if (record.backend) await record.backend.stop();
@@ -1553,7 +1585,7 @@ async function performBackendRestart(record, patch) {
       ...current,
       defaults: {
         ...(current.defaults || {}),
-        ...(contextOnly ? {} : {
+        ...(preferencesOnly ? {} : {
           cwd: nextConfig.cwd,
           surface: nextConfig.surface,
           profile: nextConfig.profile,
@@ -1561,7 +1593,7 @@ async function performBackendRestart(record, patch) {
           modelId: nextConfig.modelId,
           thinkingLevel: nextConfig.thinkingLevel,
         }),
-        ...contextPatch,
+        ...preferencePatch,
       },
     }));
   } catch (error) {
@@ -1898,6 +1930,21 @@ ipcMain.handle("workbench:list-tasks", (event) => {
 });
 ipcMain.handle("workbench:open-task", (event, id) => getWorkbench().openTask(recordForEvent(event), id));
 ipcMain.handle("workbench:stop", (event) => getWorkbench().stop(recordForEvent(event)));
+ipcMain.handle("workbench:permissions", async (event) => {
+  const record = recordForEvent(event);
+  const mode = normalizePermissionMode(record.config.permissionMode);
+  if (!workspaceToolsEnabled(record.config)) {
+    return { mode, managedWorktree: false, shell: { available: false, reason: "原生 PowerShell 仅在受控 Agent 工作台中提供。" } };
+  }
+  const state = await getWorkbench().readState(record);
+  const native = await getPowerShellHost().inspect({ sessionId: state?.sessionId, cwd: record.config.cwd });
+  if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。" } };
+  return { ...native, mode };
+});
+ipcMain.handle("workbench:permissions-mode", (event, mode) => {
+  const record = recordForEvent(event);
+  return restartBackend(record, { permissionMode: requirePermissionMode(mode) });
+});
 ipcMain.handle("workbench:capabilities", async (event) => {
   const record = recordForEvent(event);
   const workbench = getWorkbench();
@@ -1905,7 +1952,7 @@ ipcMain.handle("workbench:capabilities", async (event) => {
     workbench.workspace.capabilities(record.config),
     workbench.checkpointSummaryAvailable(record).catch(() => false),
   ]);
-  return { ...workspace, checkpointSummary };
+  return { ...workspace, applyPatch: workspace.applyPatch && normalizePermissionMode(record.config.permissionMode) !== "plan", checkpointSummary };
 });
 ipcMain.handle("workbench:worktrees", (event) => {
   recordForEvent(event);

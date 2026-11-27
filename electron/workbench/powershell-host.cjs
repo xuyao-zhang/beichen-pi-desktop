@@ -1,0 +1,84 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { createSandboxRunner } = require("../sandbox/windows-sandbox.cjs");
+const { createWorktreeService } = require("../workspace/worktree-service.cjs");
+const { isInside, pathKey, realDirectory, statIfPresent } = require("../workspace/workspace-paths.cjs");
+
+const SESSION_ID = /^[a-z\d](?:[a-z\d._-]{0,126}[a-z\d])?$/i;
+const MAX_SCRIPT_BYTES = 12_000; // The UTF-16 base64 command must fit CreateProcessW.
+
+function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
+  const registry = createWorktreeService({ stateDir });
+  const runner = createSandboxRunner({
+    stateDir: path.join(stateDir, "native-isolation"),
+    helperPath,
+    managedWorktrees: { root: path.join(stateDir, "git-worktrees"), status: registry.status },
+  });
+  const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+
+  async function sessionWorkspace(sessionId, cwd) {
+    if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) throw new Error("当前会话身份无法核验");
+    const info = await statIfPresent(sessionDatabase);
+    if (!info?.isFile() || info.isSymbolicLink()) throw new Error("当前会话尚未绑定受控 Git 工作树。请从会话创建工作树分叉。");
+    const database = new DatabaseSync(sessionDatabase, { readOnly: true });
+    let workspaceId;
+    try {
+      workspaceId = database.prepare("SELECT workspace_id FROM session_metadata WHERE id = ?").get(sessionId)?.workspace_id;
+    } finally {
+      database.close();
+    }
+    if (!workspaceId) throw new Error("当前会话尚未绑定受控 Git 工作树。请从会话创建工作树分叉。");
+    const worktree = await registry.status({ workspaceId });
+    if (!worktree.exists || !worktree.registered || !worktree.branchMatches) throw new Error("当前会话的工作树登记已失效");
+    const [root, directory] = await Promise.all([realDirectory(worktree.cwd), realDirectory(cwd)]);
+    if (pathKey(root) !== pathKey(directory) && !isInside(root, directory)) throw new Error("当前会话目录与受控工作树不一致");
+    return { workspaceId, relativeCwd: path.relative(root, directory) };
+  }
+
+  async function inspect({ sessionId, cwd }) {
+    if (process.platform !== "win32" || process.arch !== "x64") {
+      return { managedWorktree: false, shell: { available: false, reason: "当前宿主缺少 Windows x64 原生隔离运行时。" } };
+    }
+    let scope;
+    try {
+      scope = await sessionWorkspace(sessionId, cwd);
+      const capabilities = await runner.getCapabilities();
+      const installed = await fs.stat(executable);
+      if (!installed.isFile() || !capabilities.available) {
+        return { managedWorktree: true, shell: { available: false, reason: capabilities.reason || "Windows PowerShell 不可用。" } };
+      }
+      return { managedWorktree: true, shell: { available: true } };
+    } catch (error) {
+      return { managedWorktree: Boolean(scope), shell: { available: false, reason: error.message } };
+    }
+  }
+
+  async function run({ sessionId, cwd, command, signal }) {
+    if (typeof command !== "string" || !command.trim() || command.includes("\0") ||
+      Buffer.byteLength(command, "utf16le") > MAX_SCRIPT_BYTES) throw new Error("PowerShell 命令无效或超过 Windows 启动长度");
+    signal?.throwIfAborted();
+    const scope = await sessionWorkspace(sessionId, cwd);
+    const capabilities = await runner.getCapabilities();
+    if (!capabilities.available) {
+      throw new Error(`无法启动原生隔离。请重新构建 Windows 隔离组件：${capabilities.reason}`);
+    }
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      "$ProgressPreference = 'SilentlyContinue'",
+      "New-PSDrive -Name Beichen -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) -Scope Global | Out-Null",
+      "Set-Location Beichen:",
+      command,
+    ].join("\n");
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    return runner.runManaged({
+      ...scope, executable, args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], signal,
+    }).result;
+  }
+
+  return { inspect, run };
+}
+
+module.exports = { createPowerShellHost };

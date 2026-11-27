@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("beichen", {
   listWorkbenchTasks: () => ipcRenderer.invoke("workbench:list-tasks"),
   openWorkbenchTask: (id) => ipcRenderer.invoke("workbench:open-task", id),
   stopWorkbenchRun: () => ipcRenderer.invoke("workbench:stop"),
+  getWorkbenchPermissions: () => ipcRenderer.invoke("workbench:permissions"),
+  setWorkbenchPermissionMode: (mode) => ipcRenderer.invoke("workbench:permissions-mode", mode),
   getWorkbenchCapabilities: () => ipcRenderer.invoke("workbench:capabilities"),
   listWorkbenchWorktrees: () => ipcRenderer.invoke("workbench:worktrees"),
   getWorkbenchWorktreeStatus: (workspaceId) => ipcRenderer.invoke("workbench:worktree-status", workspaceId),

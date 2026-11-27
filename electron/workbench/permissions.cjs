@@ -1,0 +1,129 @@
+"use strict";
+
+const path = require("node:path");
+const fs = require("node:fs/promises");
+const { parsePatch } = require("../workspace/patch-format.cjs");
+const { inspectWorkspacePath, isInside, pathKey, realDirectory } = require("../workspace/workspace-paths.cjs");
+
+const MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
+const EDITS = new Set(["write", "edit", "apply_patch"]);
+const SCANS = new Set(["grep", "find", "ls"]);
+const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
+
+function normalizePermissionMode(mode) {
+  return MODES.has(mode) ? mode : "auto";
+}
+
+function requirePermissionMode(mode) {
+  if (!MODES.has(mode)) throw new Error("权限模式无效");
+  return mode;
+}
+
+function permissionFor(mode, tool, input) {
+  const selected = normalizePermissionMode(mode);
+  const shell = tool === "powershell";
+  const writable = EDITS.has(tool);
+  if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result") return "deny";
+  if (selected === "plan" && (shell || writable)) return "deny";
+  if (selected === "manual" || (selected === "accept-edits" && shell)) return "confirm";
+  // The kernel is the boundary. This classifier only decides whether the
+  // user should review an isolated action with a broader possible effect.
+  const command = typeof input?.command === "string" ? input.command.trim() : "";
+  if (selected === "auto" && shell &&
+    !/^(?:Get-Location|Get-ChildItem|Get-Item|Get-Content|Resolve-Path)(?: [^;&|<>$`\r\n{}()]*)?$/i.test(command)) {
+    return "confirm";
+  }
+  return "allow";
+}
+
+function relativeToWorkspace(root, value) {
+  if (typeof value !== "string" || !value || value.includes("\0")) throw new Error("工具路径无效");
+  const target = path.resolve(root, value);
+  if (pathKey(root) === pathKey(target)) return ".";
+  if (!isInside(root, target)) throw new Error("工具路径超出当前工作区");
+  // Reject traversal syntax, streams, and reserved components before the
+  // normalized absolute path is handed to the underlying Pi tool.
+  if (value.replaceAll("\\", "/").split("/").includes("..")) throw new Error("工具路径包含父目录跳转");
+  return path.relative(root, target);
+}
+
+async function guardedPath(root, value, tool) {
+  const relative = relativeToWorkspace(root, value);
+  if (relative === ".") {
+    if (SCANS.has(tool)) return root;
+    throw new Error("文件工具需要指定工作区内的文件");
+  }
+  const target = await inspectWorkspacePath(root, relative, tool === "find" || tool === "ls" ? "directory" :
+    tool === "grep" ? "any" : "file");
+  if (tool !== "write" && !target.info) throw new Error("工具路径不存在");
+  if (target.info?.isFile() && target.info.nlink > 1) throw new Error("工具不能访问多重硬链接文件");
+  return target.absolute;
+}
+
+async function findInWorkspace(pattern, cwd, options, signal) {
+  if (typeof pattern !== "string" || !pattern || path.isAbsolute(pattern) || path.win32.isAbsolute(pattern)) {
+    throw new Error("需要工作区内的 Glob 模式");
+  }
+  const root = await realDirectory(cwd);
+  const match = pattern.replaceAll("\\", "/");
+  const byPath = match.includes("/");
+  const limit = Math.max(1, Math.min(1000, Math.trunc(options.limit) || 1000));
+  const found = [];
+  const pending = [{ parent: root, relative: "" }];
+  while (pending.length && found.length < limit) {
+    signal?.throwIfAborted();
+    const directory = pending.pop();
+    if (directory.relative) {
+      const info = await inspectWorkspacePath(root, directory.relative, "directory");
+      if (!info.info) continue;
+    }
+    const entries = await fs.readdir(directory.parent, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || [".git", "node_modules"].includes(entry.name.toLowerCase())) continue;
+      const relative = directory.relative ? `${directory.relative}/${entry.name}` : entry.name;
+      const absolute = path.join(directory.parent, entry.name);
+      const info = await fs.lstat(absolute).catch((error) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (!info || info.isSymbolicLink()) continue;
+      if (info.isDirectory()) pending.push({ parent: absolute, relative });
+      if (info.isFile() && info.nlink === 1 && path.posix.matchesGlob(byPath ? relative : entry.name, match)) {
+        found.push(relative);
+        if (found.length >= limit) break;
+      }
+    }
+  }
+  return found.sort();
+}
+
+async function prepareTool(tool, input, cwd) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("工具参数无效");
+  if (tool === "powershell") {
+    if (typeof input.command !== "string" || !input.command.trim() || input.command.includes("\0")) {
+      throw new Error("PowerShell 命令无效");
+    }
+    return input.command;
+  }
+  if (tool === "beichen_recall_tool_result") return tool;
+  const root = await realDirectory(cwd);
+  if (tool === "apply_patch") {
+    const operations = parsePatch(input.patch);
+    for (const operation of operations) {
+      for (const file of [operation.file, operation.destination]) {
+        if (file) {
+          const target = await inspectWorkspacePath(root, file);
+          if (target.info?.nlink > 1) throw new Error("补丁工具不能修改多重硬链接文件");
+        }
+      }
+    }
+    return operations.map(({ file, destination }) => destination ? `${file} → ${destination}` : file).join(", ");
+  }
+  const key = Object.hasOwn(input, "file_path") && !Object.hasOwn(input, "path") ? "file_path" : "path";
+  const requested = input[key] ?? (SCANS.has(tool) ? "." : undefined);
+  const target = await guardedPath(root, requested, tool);
+  input[key] = target;
+  return path.relative(root, target) || ".";
+}
+
+module.exports = { normalizePermissionMode, requirePermissionMode, permissionFor, prepareTool, findInWorkspace, RAW_SHELL_BLOCK };

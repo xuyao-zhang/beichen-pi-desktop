@@ -61,10 +61,17 @@ async function inspectWorkspacePath(root, input, kind = "file") {
     } else if (info.isSymbolicLink() || !info.isDirectory()) {
       throw new Error(`Unsafe parent for workspace path: ${input}`);
     }
+    if (info && process.platform === "win32" && pathKey(await fs.realpath(current)) !== pathKey(current)) {
+      throw new Error(`Unsafe Windows directory alias: ${input}`);
+    }
   }
   const info = await statIfPresent(absolute);
-  const rightKind = info && (kind === "directory" ? info.isDirectory() : info.isFile());
+  const rightKind = info && (kind === "any" ? (info.isFile() || info.isDirectory()) :
+    kind === "directory" ? info.isDirectory() : info.isFile());
   if (info && (info.isSymbolicLink() || !rightKind)) throw new Error(`Unsafe workspace ${kind}: ${input}`);
+  if (info && process.platform === "win32" && pathKey(await fs.realpath(absolute)) !== pathKey(absolute)) {
+    throw new Error(`Unsafe Windows file alias: ${input}`);
+  }
   return { relative, absolute, info, missingDirectories };
 }
 

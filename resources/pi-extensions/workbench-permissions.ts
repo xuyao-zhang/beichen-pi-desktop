@@ -1,0 +1,141 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { createFindToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+type Policy = {
+  normalizePermissionMode(value: unknown): string;
+  permissionFor(mode: string, tool: string, input: unknown): "allow" | "confirm" | "deny";
+  prepareTool(tool: string, input: unknown, cwd: string): Promise<string>;
+  findInWorkspace(pattern: string, directory: string, options: { limit: number }, signal?: AbortSignal): Promise<string[]>;
+};
+type ShellResult = {
+  exitCode: number;
+  cancelled: boolean;
+  appContainer: boolean;
+  jobAssigned: boolean;
+  stdout: string;
+  stderr: string;
+  stdoutBytes: number;
+  stderrBytes: number;
+  truncated: boolean;
+};
+type ShellHost = {
+  inspect(input: { sessionId: string; cwd: string }): Promise<{ shell: { available: boolean; reason?: string } }>;
+  run(input: { sessionId: string; cwd: string; command: string; signal?: AbortSignal }): Promise<ShellResult>;
+};
+
+function scope(ctx: ExtensionContext) {
+  return { sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd };
+}
+
+export default function workbenchPermissions(pi: ExtensionAPI) {
+  const stateDir = process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE;
+  const sessionDatabase = process.env.BEICHEN_WORKBENCH_SESSION_DATABASE;
+  const helperPath = process.env.BEICHEN_WORKBENCH_SANDBOX_HELPER;
+  if (![stateDir, sessionDatabase, helperPath].every((value) => typeof value === "string" && path.isAbsolute(value))) {
+    throw new Error("受控工作台启动配置无效");
+  }
+  const require = createRequire(import.meta.url);
+  const { normalizePermissionMode, permissionFor, prepareTool, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
+  const { createPowerShellHost } = require("../../electron/workbench/powershell-host.cjs") as {
+    createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string }): ShellHost;
+  };
+  const mode = normalizePermissionMode(process.env.BEICHEN_WORKBENCH_PERMISSION_MODE);
+  const host = createPowerShellHost({ stateDir: stateDir!, sessionDatabase: sessionDatabase!, helperPath: helperPath! });
+  const admitted = new Map<string, { sessionId: string; command: string }>();
+  let requestedShell = false;
+
+  // Keep Pi's parameter validation, result formatting and display controls.
+  const find = createFindToolDefinition(process.cwd());
+  pi.registerTool({
+    ...find,
+    description: "Find regular files by glob within the current workspace. Directory links, Git metadata and node_modules are excluded.",
+    promptSnippet: "Find workspace files by glob",
+    async execute(id, params, signal, onUpdate, ctx) {
+      const scoped = createFindToolDefinition(ctx.cwd, {
+        operations: {
+          exists: async (location) => {
+            const input = { path: location };
+            await prepareTool("find", input, ctx.cwd);
+            return true;
+          },
+          glob: (pattern, location, options) => findInWorkspace(pattern, location, options, signal),
+        },
+      });
+      return scoped.execute(id, params, signal, onUpdate, ctx);
+    },
+  });
+
+  pi.registerTool({
+    name: "powershell",
+    label: "Isolated PowerShell",
+    description: "Run PowerShell inside the current session's app-managed Git Worktree with Windows AppContainer isolation. Shared Git metadata and outside workspace files are unavailable. stdout, stderr and the exit code are returned.",
+    promptSnippet: "Run PowerShell in the managed Worktree sandbox",
+    executionMode: "sequential",
+    parameters: {
+      type: "object",
+      properties: { command: { type: "string", minLength: 1, maxLength: 6_000 } },
+      required: ["command"],
+      additionalProperties: false,
+    },
+    async execute(id, { command }, signal, _onUpdate, ctx) {
+      const permit = admitted.get(id);
+      admitted.delete(id);
+      const current = scope(ctx);
+      if (!permit || ctx.mode !== "rpc" || permit.sessionId !== current.sessionId || permit.command !== command) {
+        throw new Error("PowerShell 操作没有当前会话的一次性授权");
+      }
+      signal?.throwIfAborted();
+      const result = await host.run({ ...current, command, signal });
+      const standard = [result.stdout, result.stderr].filter(Boolean).join("\n");
+      const text = result.cancelled ? "受控 PowerShell 已停止" : `受控 PowerShell 退出码 ${result.exitCode}`;
+      return {
+        content: [{ type: "text", text: [text, standard, result.truncated ? "输出超过保留上限。" : ""].filter(Boolean).join("\n") }],
+        details: {
+          exitCode: result.exitCode, cancelled: result.cancelled, kernelIsolation: result.appContainer && result.jobAssigned,
+          stdoutBytes: result.stdoutBytes, stderrBytes: result.stderrBytes, truncated: result.truncated,
+        },
+      };
+    },
+  });
+
+  pi.on("session_start", async (_event, ctx) => {
+    admitted.clear();
+    const active = pi.getActiveTools();
+    requestedShell ||= active.includes("powershell");
+    if (mode === "plan") {
+      pi.setActiveTools(active.filter((name) => permissionFor(mode, name, undefined) !== "deny"));
+    } else if (requestedShell) {
+      const { shell } = await host.inspect(scope(ctx));
+      if (!shell.available && active.includes("powershell")) {
+        pi.setActiveTools(active.filter((name) => name !== "powershell"));
+      } else if (shell.available && !active.includes("powershell")) {
+        pi.setActiveTools([...active, "powershell"]);
+      }
+    }
+  });
+  pi.on("agent_end", () => { admitted.clear(); });
+
+  pi.on("tool_call", async (event, ctx) => {
+    admitted.delete(event.toolCallId);
+    const decision = permissionFor(mode, event.toolName, event.input);
+    if (ctx.mode !== "rpc" || decision === "deny") return { block: true, reason: "当前权限模式不允许此工具操作。" };
+    try {
+      const summary = await prepareTool(event.toolName, event.input, ctx.cwd);
+      if (event.toolName === "powershell") {
+        const availability = await host.inspect(scope(ctx));
+        if (!availability.shell.available) return { block: true, reason: availability.shell.reason || "原生隔离不可用。" };
+      }
+      if (decision === "confirm") {
+        const confirmed = ctx.hasUI && await ctx.ui.confirm(`工作台权限 · ${event.toolName}`,
+          `允许这一次操作？\n\n${summary}`, { signal: ctx.signal });
+        if (!confirmed) return { block: true, reason: "操作未获得本次授权。" };
+      }
+      ctx.signal?.throwIfAborted();
+      if (event.toolName === "powershell") admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary });
+    } catch (error) {
+      return { block: true, reason: error instanceof Error ? error.message : String(error) };
+    }
+  });
+}

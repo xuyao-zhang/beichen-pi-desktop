@@ -1,6 +1,7 @@
 "use strict";
 
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
+const { RAW_SHELL_BLOCK } = require("./permissions.cjs");
 const { isActiveTask } = require("./store.cjs");
 const { sessionNodes, validSessionId } = require("./sessions.cjs");
 const { summaryBoundary, verifySummaryEntry } = require("./summary.cjs");
@@ -27,7 +28,7 @@ function taskTitle(input) {
 }
 
 class WorkbenchRuntime {
-  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary, isShuttingDown = () => false }) {
+  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary, rawShellBlocked = false, isShuttingDown = () => false }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -37,6 +38,7 @@ class WorkbenchRuntime {
     this.workspace = workspace;
     this.checkpoints = checkpoints;
     this.runBranchSummary = runBranchSummary;
+    this.rawShellBlocked = rawShellBlocked;
     this.isShuttingDown = isShuttingDown;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
@@ -445,6 +447,7 @@ class WorkbenchRuntime {
 
   async command(record, payload) {
     if (!payload || typeof payload.type !== "string") throw new Error("Pi 命令无效");
+    if (this.rawShellBlocked && payload.type === "bash") throw new Error(RAW_SHELL_BLOCK);
     if (payload.type === "switch_session") return this.switchPath(record, payload.sessionPath);
     if (payload.type === "abort") return this.stop(record);
     if (REPLACEMENT_COMMANDS.has(payload.type)) {
