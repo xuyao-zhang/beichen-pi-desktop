@@ -16,6 +16,7 @@ internal static class Program
 {
     private static readonly Regex Id = new Regex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
     private static readonly Regex WorkspaceName = new Regex("^sandbox-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+    private static readonly Regex WorktreeId = new Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.CultureInvariant);
     private const int MissingProfile = unchecked((int)0x80070002);
     private const string ProfilePrefix = "Beichen.Workbench.Sandbox.";
 
@@ -170,6 +171,14 @@ internal static class Program
         return parent.FullName;
     }
 
+    private static string ManagedRoot(string path)
+    {
+        var candidate = new DirectoryInfo(path);
+        if (!WorktreeId.IsMatch(candidate.Name) || candidate.Parent == null || candidate.Parent.Name != "git-worktrees")
+            throw new ArgumentException("Invalid app-managed Git worktree path");
+        return ValidDirectory(path, candidate.Name);
+    }
+
     private static string ValidExecutable(string input, string workspace, string windows)
     {
         if (!Path.IsPathRooted(input) || input.StartsWith("\\\\") || input.IndexOf(':', 2) >= 0)
@@ -277,7 +286,7 @@ internal static class Program
         }
     }
 
-    private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string temporary,
+    private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
         string windows, IntPtr sid, Pipes pipes)
     {
         IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
@@ -319,7 +328,7 @@ internal static class Program
             string command = Quote(executable) + (args.Length == 0 ? "" : " " + String.Join(" ", args.Select(Quote)));
             uint flags = Win32.CreateSuspended | Win32.ExtendedStartupInfoPresent | Win32.CreateUnicodeEnvironment | Win32.CreateNoWindow;
             Win32.Check(Win32.CreateProcessW(executable, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero,
-                true, flags, environment, workspace, ref startup, out child), "Create restricted process");
+                true, flags, environment, cwd, ref startup, out child), "Create restricted process");
             return child;
         }
         finally
@@ -330,7 +339,7 @@ internal static class Program
         }
     }
 
-    private static uint Execute(string executable, string[] args, string workspace, string temporary,
+    private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
         string windows, IntPtr sid, RunControl control, Dictionary<string, object> result)
     {
         Win32.ProcessInfo child = new Win32.ProcessInfo();
@@ -346,7 +355,7 @@ internal static class Program
                 ref limits, Marshal.SizeOf(typeof(Win32.ExtendedJobLimits))), "Set kill-on-close job");
             using (var pipes = new Pipes())
             {
-                child = Spawn(executable, args, workspace, temporary, windows, sid, pipes);
+                child = Spawn(executable, args, workspace, cwd, temporary, windows, sid, pipes);
                 Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
                 VerifyToken(child.Process, sid);
                 result["appContainer"] = true;
@@ -396,15 +405,20 @@ internal static class Program
         return status == MissingProfile ? 0 : status;
     }
 
-    private static int Recover(string runId, string[] args)
+    private static int Recover(string runId, string[] args, bool managed)
     {
         try
         {
-            if (args.Length == 4)
+            if (args.Length >= 4)
             {
                 string workspace = ValidDirectory(args[2], "workspace");
                 string temporary = ValidDirectory(args[3], "temporary");
-                OwnedParent(workspace, temporary);
+                string parent = OwnedParent(workspace, temporary);
+                if (managed)
+                {
+                    workspace = ManagedRoot(args[4]);
+                    ManagedLabelLease.Recover(workspace, Path.Combine(parent, "integrity-" + runId + ".json"));
+                }
                 IntPtr sid;
                 Marshal.ThrowExceptionForHR(Win32.DeriveAppContainerSidFromAppContainerName(ProfilePrefix + runId, out sid));
                 try
@@ -432,20 +446,34 @@ internal static class Program
     public static int Main(string[] args)
     {
         if ((args.Length == 2 || args.Length == 4) && args[0] == "cleanup" && Id.IsMatch(args[1]))
-            return Recover(args[1], args);
+            return Recover(args[1], args, false);
+        if (args.Length == 5 && args[0] == "cleanup-managed" && Id.IsMatch(args[1]))
+            return Recover(args[1], args, true);
+        if (args.Length == 2 && args[0] == "inspect-managed")
+        {
+            try { Console.WriteLine(ManagedLabelLease.Inspect(ManagedRoot(args[1]))); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
+        }
+        bool managed = args.Length >= 9 && args[0] == "run-managed";
         uint ownerPid;
-        if (args.Length < 7 || args[0] != "run" || !Id.IsMatch(args[1]) ||
+        if (args.Length < 7 || (args[0] != "run" && !managed) || !Id.IsMatch(args[1]) ||
             !UInt32.TryParse(args[2], out ownerPid) || ownerPid == 0) return 2;
         string runId = args[1];
-        string workspace, temporary, pathToReport, executable;
+        string workspace, cwd, temporary, pathToReport, integrity, executable;
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         try
         {
             workspace = ValidDirectory(args[3], "workspace");
             temporary = ValidDirectory(args[4], "temporary");
-            pathToReport = Path.Combine(OwnedParent(workspace, temporary), "report-" + runId + ".json");
+            string parent = OwnedParent(workspace, temporary);
+            pathToReport = Path.Combine(parent, "report-" + runId + ".json");
+            integrity = Path.Combine(parent, "integrity-" + runId + ".json");
             if (!String.Equals(pathToReport, Path.GetFullPath(args[5]), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Invalid sandbox report location");
+            if (managed) workspace = ManagedRoot(args[7]);
+            cwd = managed ? ValidDirectory(args[8], new DirectoryInfo(args[8]).Name) : workspace;
+            if (!String.Equals(workspace, cwd, StringComparison.OrdinalIgnoreCase) && !Inside(workspace, cwd))
+                throw new ArgumentException("Sandbox working directory is outside its worktree root");
             executable = ValidExecutable(args[6], workspace, windows);
         }
         catch (Exception error)
@@ -460,6 +488,7 @@ internal static class Program
         IntPtr sid = IntPtr.Zero;
         IntPtr owner = IntPtr.Zero;
         Task ownerMonitor = null;
+        ManagedLabelLease labelLease = null;
         bool registered = false;
         var granted = new List<string>();
         try
@@ -468,6 +497,7 @@ internal static class Program
             Win32.Check(owner != IntPtr.Zero, "Open application lifetime handle");
             if (Win32.WaitForSingleObject(owner, 0) != Win32.WaitTimeout) throw new InvalidOperationException("The application process has exited");
             ownerMonitor = Task.Run(() => control.WatchOwner(owner));
+            if (managed) labelLease = ManagedLabelLease.Open(workspace, integrity);
             string profile = ProfilePrefix + runId;
             Marshal.ThrowExceptionForHR(Win32.CreateAppContainerProfile(profile, "Beichen disposable sandbox",
                 "Local restricted task lifetime", IntPtr.Zero, 0, out sid));
@@ -477,9 +507,11 @@ internal static class Program
             {
                 SetAccess(directory, identifier, true);
                 granted.Add(directory);
-                SetLowIntegrity(directory);
+                if (labelLease != null && directory == workspace) labelLease.GrantLowIntegrity();
+                else SetLowIntegrity(directory);
             }
-            outcome["exitCode"] = Execute(executable, args.Skip(7).ToArray(), workspace, temporary, windows, sid, control, outcome);
+            outcome["exitCode"] = Execute(executable, args.Skip(managed ? 9 : 7).ToArray(),
+                workspace, cwd, temporary, windows, sid, control, outcome);
         }
         catch (Exception error)
         {
@@ -499,6 +531,16 @@ internal static class Program
                     aclCleanup = false;
                     outcome["error"] = "Remove AppContainer directory grant: " + error.GetBaseException().Message;
                 }
+            }
+            if (labelLease != null)
+            {
+                try { labelLease.Undo(); }
+                catch (Exception error)
+                {
+                    aclCleanup = false;
+                    outcome["error"] = "Restore managed integrity: " + error.GetBaseException().Message;
+                }
+                finally { labelLease.Dispose(); }
             }
             if (sid != IntPtr.Zero) Win32.FreeSid(sid);
             int profileCleanup = registered ? Cleanup(runId) : 0;

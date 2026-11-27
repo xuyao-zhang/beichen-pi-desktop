@@ -10,14 +10,17 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sandboxModule from "../electron/sandbox/windows-sandbox.cjs";
+import worktreeModule from "../electron/workspace/worktree-service.cjs";
 
 const { createSandboxRunner } = sandboxModule;
+const { createWorktreeService } = worktreeModule;
 const exec = promisify(execFile);
 const isWindows = process.platform === "win32" && process.arch === "x64";
 const windows = process.env.SystemRoot || "C:\\Windows";
 const powershell = path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const build = fileURLToPath(new URL("../tools/build-windows-sandbox.ps1", import.meta.url));
 const modulePath = fileURLToPath(new URL("../electron/sandbox/windows-sandbox.cjs", import.meta.url));
+const worktreeModulePath = fileURLToPath(new URL("../electron/workspace/worktree-service.cjs", import.meta.url));
 
 function powershellArgs(script) {
   return ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
@@ -251,4 +254,141 @@ test("abrupt application exit kills the sandbox and a new runner recovers the na
   }).result;
   assert.equal(next.exitCode, 0);
   assert.deepEqual((await fs.readdir(parent)).sort(), ["temporary", "workspace"]);
+});
+
+async function managedFixture(t) {
+  const { scratch, config } = await host(t);
+  const source = path.join(scratch, "original checkout");
+  const gitState = path.join(scratch, "worktree store");
+  await fs.mkdir(path.join(source, "module"), { recursive: true });
+  const git = (...args) => exec("git", ["-C", source, ...args], {
+    windowsHide: true, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_TERMINAL_PROMPT: "0" },
+  });
+  await git("init", "-b", "main");
+  await git("config", "user.name", "Sandbox Fixture");
+  await git("config", "user.email", "sandbox-fixture@example.invalid");
+  await git("config", "commit.gpgsign", "false");
+  await git("config", "core.autocrlf", "false");
+  await fs.writeFile(path.join(source, "module", "data.txt"), "committed source\n");
+  await git("add", "module/data.txt");
+  await git("commit", "-m", "fixture");
+  await fs.writeFile(path.join(source, "module", "data.txt"), "original user's dirty data\n");
+  const service = createWorktreeService({ stateDir: gitState });
+  const worktree = await service.create({ cwd: source, title: "Sandbox branch" });
+  const root = path.join(gitState, "git-worktrees");
+  const runner = createSandboxRunner({ ...config, managedWorktrees: { root, status: service.status } });
+  async function integrity() {
+    const { stdout } = await exec(config.helperPath, ["inspect-managed", worktree.cwd], { windowsHide: true });
+    return stdout.trim();
+  }
+  async function dacl() {
+    const sourceScript = [
+      "$kind = [Security.AccessControl.AccessControlSections]::Access",
+      "$state = [IO.Directory]::GetAccessControl(" + pathLiteral(worktree.cwd) + ",$kind).GetSecurityDescriptorSddlForm($kind)",
+      "$hash = [Security.Cryptography.SHA256]::Create()",
+      "[Convert]::ToBase64String($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($state)))",
+    ].join("\n");
+    const { stdout } = await exec(powershell, powershellArgs(sourceScript), { windowsHide: true });
+    return stdout.trim();
+  }
+  return { config, gitState, root, service, worktree, source, runner, integrity, dacl };
+}
+
+test("managed execution is physically bound to the registered Git Worktree and restores normal ACLs", {
+  skip: !isWindows, timeout: 30_000,
+}, async (t) => {
+  const fixture = await managedFixture(t);
+  const { runner, worktree, source } = fixture;
+  const labelBefore = await fixture.integrity();
+  const daclBefore = await fixture.dacl();
+  const script = [
+    "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'",
+    "$cwd = [Environment]::CurrentDirectory",
+    "if (![String]::Equals($cwd, " + pathLiteral(path.join(worktree.cwd, "module")) + ", [StringComparison]::OrdinalIgnoreCase)) { exit 9 }",
+    "[IO.File]::WriteAllText([IO.Path]::Combine($cwd,'data.txt'),'isolated app worktree')",
+    "try { [IO.File]::WriteAllText(" + pathLiteral(path.join(source, "module", "data.txt")) + ",'outside'); exit 19 } catch [UnauthorizedAccessException] { Write-Output 'original denied' }",
+    "exit 0",
+  ].join("\n");
+  const native = await runner.runManaged({
+    workspaceId: worktree.workspaceId, relativeCwd: "module", executable: powershell, args: powershellArgs(script),
+  }).result;
+  assert.equal(native.exitCode, 0, native.stderr);
+  assert.match(native.stdout, /original denied/);
+  assert.equal(native.appContainer, true);
+  assert.equal(await fixture.integrity(), labelBefore);
+  assert.equal(await fixture.dacl(), daclBefore);
+  assert.equal(await fs.readFile(path.join(worktree.cwd, "module", "data.txt"), "utf8"), "isolated app worktree");
+  assert.equal(await fs.readFile(path.join(source, "module", "data.txt"), "utf8"), "original user's dirty data\n");
+  assert.equal((await fixture.service.status({ workspaceId: worktree.workspaceId })).unstaged, 1);
+  await assert.rejects(runner.runManaged({ workspaceId: worktree.workspaceId, relativeCwd: "..", executable: powershell }).result, /Unsafe workspace path/);
+  await assert.rejects(runner.runManaged({
+    workspaceId: "11111111-1111-1111-1111-111111111111", executable: powershell,
+  }).result, /Managed worktree was not found/);
+});
+
+test("a crashed managed command leaves a scoped journal that restores the registered root", {
+  skip: !isWindows, timeout: 30_000,
+}, async (t) => {
+  const fixture = await managedFixture(t);
+  const { config, root, gitState, runner, worktree } = fixture;
+  const labelBefore = await fixture.integrity();
+  const daclBefore = await fixture.dacl();
+  const marker = path.join(worktree.cwd, "running.pid");
+  const request = {
+    workspaceId: worktree.workspaceId, executable: powershell,
+    args: powershellArgs("[IO.File]::WriteAllText(" + pathLiteral(marker) + ", $PID.ToString()); Start-Sleep -Seconds 25"),
+  };
+  const callerCode = [
+    "const {createSandboxRunner} = require(process.argv[1]);",
+    "const {createWorktreeService} = require(process.argv[2]);",
+    "const [config, root, stateDir, request] = JSON.parse(process.argv[3]);",
+    "const status = createWorktreeService({stateDir}).status;",
+    "createSandboxRunner({...config, managedWorktrees:{root, status}}).runManaged(request).result.catch((error) => { console.error(error); process.exitCode = 1; });",
+  ].join("\n");
+  const caller = spawn(process.execPath, [
+    "-e", callerCode, modulePath, worktreeModulePath, JSON.stringify([config, root, gitState, request]),
+  ], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+  const exited = once(caller, "exit");
+  let stderr = "";
+  caller.stderr.on("data", (chunk) => { stderr += chunk; });
+  try {
+    let receipt;
+    let pid;
+    const owned = path.join(config.stateDir, "sandbox-workspaces");
+    await waitUntil(async () => {
+      if (caller.exitCode !== null) throw new Error(stderr || "Managed command exited early");
+      const text = await fs.readFile(marker, "utf8").catch((error) => {
+        if (error.code === "ENOENT") return "";
+        throw error;
+      });
+      pid = Number(text);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || !pidIsAlive(pid)) return false;
+      const capsules = await fs.readdir(owned);
+      for (const capsuleName of capsules) {
+        const capsule = path.join(owned, capsuleName);
+        const name = (await fs.readdir(capsule)).find((file) => /^run-[a-f0-9]{32}\.json$/.test(file));
+        if (!name) continue;
+        const parsed = JSON.parse(await fs.readFile(path.join(capsule, name), "utf8"));
+        if (parsed.worktreeId === worktree.workspaceId && parsed.helperPid) receipt = parsed;
+      }
+      return Boolean(receipt);
+    }, "a real managed AppContainer");
+    assert.match(await fixture.integrity(), /;;;LW\)$/);
+    assert.notEqual(await fixture.dacl(), daclBefore);
+    await assert.rejects(runner.runManaged({
+      workspaceId: worktree.workspaceId, executable: powershell, args: powershellArgs("exit 0"),
+    }).result, /already has a running sandbox command/);
+    caller.kill("SIGKILL");
+    await exited;
+    await waitUntil(() => !pidIsAlive(pid) && !pidIsAlive(receipt.helperPid), "managed job and helper exits");
+    assert.equal((await runner.getCapabilities()).available, true);
+    assert.equal(await fixture.integrity(), labelBefore);
+    assert.equal(await fixture.dacl(), daclBefore);
+    assert.deepEqual(await fs.readdir(owned), []);
+  } finally {
+    if (caller.exitCode === null && !caller.killed) caller.kill("SIGKILL");
+    await exited;
+    const recovery = createSandboxRunner({ ...config, managedWorktrees: { root, status: fixture.service.status } });
+    await recovery.getCapabilities();
+  }
 });

@@ -4,10 +4,12 @@ const { spawn, execFile } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 const { promisify } = require("node:util");
-const { isInside, pathKey, statIfPresent } = require("../workspace/workspace-paths.cjs");
+const { isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
 const NATIVE_ID = /^[a-f0-9]{32}$/;
+const WORKTREE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const RECEIPT = /^run-([a-f0-9]{32})\.json$/;
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
 const exec = promisify(execFile);
@@ -70,12 +72,17 @@ function capture(stream) {
   return () => ({ text: Buffer.concat(chunks, retained).toString("utf8"), bytes: received, truncated: received > retained });
 }
 
-function createSandboxRunner({ stateDir, helperPath } = {}) {
+function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   if (typeof stateDir !== "string" || !stateDir || typeof helperPath !== "string" || !helperPath) {
     throw new Error("App-owned sandbox storage and the native helper path are required");
   }
   const storage = path.resolve(stateDir);
   const helper = path.resolve(helperPath);
+  const worktreeRoot = managedWorktrees && typeof managedWorktrees.root === "string" && path.isAbsolute(managedWorktrees.root)
+    ? path.resolve(managedWorktrees.root) : undefined;
+  if (managedWorktrees && (!worktreeRoot || path.basename(worktreeRoot) !== "git-worktrees" || typeof managedWorktrees.status !== "function")) {
+    throw new Error("An app-owned Worktree root and authoritative status resolver are required");
+  }
   const active = new Map();
   const occupied = new Set();
   let capabilities;
@@ -121,11 +128,69 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     return { workspaceId, cwd: result.cwd, temporaryDir: result.temporaryDir };
   }
 
-  function recoverRun(workspace, id) {
-    return exec(helper, ["cleanup", id, workspace.cwd, workspace.temporaryDir], { windowsHide: true, timeout: 15_000 });
+  async function registeredWorktree(workspaceId, relativeCwd = "") {
+    if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
+      throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
+    }
+    await verifiedDirectory(worktreeRoot);
+    const root = path.join(worktreeRoot, workspaceId);
+    const status = await managedWorktrees.status({ workspaceId });
+    if (status?.workspaceId !== workspaceId || !status.exists || !status.registered || !status.branchMatches ||
+      typeof status.cwd !== "string" || pathKey(path.resolve(status.cwd)) !== pathKey(root)) {
+      throw new Error("The selected Worktree is not registered at its app-owned location");
+    }
+    await verifiedDirectory(root);
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" };
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"]) {
+      delete env[key];
+    }
+    const check = await exec("git", ["-C", root, "rev-parse", "--show-toplevel"], { env, windowsHide: true, timeout: 5_000 });
+    const gitRoot = await fs.realpath(check.stdout.replace(/\r?\n$/, ""));
+    if (pathKey(gitRoot) !== pathKey(root)) throw new Error("Git returned a different Worktree root");
+    const cwd = relativeCwd === "" ? root : path.resolve(root, relativePath(relativeCwd));
+    if (cwd !== root && !isInside(root, cwd)) throw new Error("The sandbox working directory is outside its Worktree");
+    await verifiedDirectory(cwd);
+    return { workspaceId, root, cwd };
   }
 
-  async function recoverWorkspace(workspace, skipBusy = false) {
+  function recoverRun(workspace, id, binding) {
+    const command = [binding ? "cleanup-managed" : "cleanup", id, workspace.cwd, workspace.temporaryDir];
+    if (binding) command.push(binding.root);
+    return exec(helper, command, { windowsHide: true, timeout: 15_000 });
+  }
+
+  async function withManagedLease(workspaceId, operation, skipBusy = false) {
+    if (typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) throw new Error("Invalid managed Worktree ID");
+    await rootDirectory();
+    const directory = path.join(storage, "sandbox-managed-leases");
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    await verifiedDirectory(directory);
+    const leasePath = path.join(directory, `${workspaceId}.sqlite`);
+    const info = await statIfPresent(leasePath);
+    if (info && (!info.isFile() || info.isSymbolicLink())) throw new Error("Invalid managed Worktree lease");
+    const lease = new DatabaseSync(leasePath);
+    let acquired = false;
+    try {
+      try {
+        lease.exec("BEGIN IMMEDIATE");
+        acquired = true;
+      } catch (error) {
+        if (error.errcode !== 5) throw error;
+        if (skipBusy) return false;
+        throw new Error("The managed Worktree already has a running sandbox command");
+      }
+      return await operation();
+    } finally {
+      try {
+        if (acquired) lease.exec("ROLLBACK");
+      } finally {
+        lease.close();
+      }
+    }
+  }
+
+  async function recoverWorkspace(workspace, skipBusy = false, onlyManagedId) {
+    let recoveredManaged = false;
     for (const name of await fs.readdir(workspace.parent)) {
       const match = RECEIPT.exec(name);
       if (!match) continue;
@@ -136,6 +201,7 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
       if (record?.id !== match[1] || !Number.isSafeInteger(record.ownerPid) || record.ownerPid < 1) {
         throw new Error("Invalid AppContainer cleanup receipt");
       }
+      if (onlyManagedId && record.worktreeId !== onlyManagedId) continue;
       if (alive(record.helperPid) || (!record.helperPid && alive(record.ownerPid))) {
         if (skipBusy) continue;
         throw new Error("The sandbox work area already has a running command");
@@ -146,12 +212,23 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
         if (skipBusy) continue;
         throw new Error("Recovering an interrupted sandbox launch");
       }
-      await recoverRun(workspace, record.id);
-      await fs.unlink(receipt);
-      for (const entry of [`${receipt}.next`, path.join(workspace.parent, `report-${record.id}.json`)]) {
-        await fs.unlink(entry).catch((error) => { if (error.code !== "ENOENT") throw error; });
-      }
+      const recover = async () => {
+        if (!await statIfPresent(receipt)) return false;
+        const binding = record.worktreeId ? await registeredWorktree(record.worktreeId) : undefined;
+        await recoverRun(workspace, record.id, binding);
+        await fs.unlink(receipt);
+        for (const entry of [`${receipt}.next`, path.join(workspace.parent, `report-${record.id}.json`),
+          path.join(workspace.parent, `integrity-${record.id}.json.next`)]) {
+          await fs.unlink(entry).catch((error) => { if (error.code !== "ENOENT") throw error; });
+        }
+        return Boolean(binding);
+      };
+      const cleaned = record.worktreeId && !onlyManagedId
+        ? await withManagedLease(record.worktreeId, recover, skipBusy)
+        : await recover();
+      if (cleaned) recoveredManaged = true;
     }
+    return recoveredManaged;
   }
 
   function cancel(runId) {
@@ -162,10 +239,10 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     return true;
   }
 
-  async function launch(workspaceId, executable, args, runId, operation) {
+  async function launch(workspaceId, executable, args, runId, operation, binding) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
-    await verifyTree(workspace.cwd);
+    await verifyTree(binding?.root || workspace.cwd);
     await verifyTree(workspace.temporaryDir);
     if (operation.cancelled) return {
       runId, cancelled: true, exitCode: null, appContainer: false, jobAssigned: false,
@@ -175,8 +252,11 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     const receipt = path.join(workspace.parent, `run-${runId}.json`);
     const nextReceipt = `${receipt}.next`;
     const reportPath = path.join(workspace.parent, `report-${runId}.json`);
-    await writeReceipt(receipt, { id: runId, ownerPid: process.pid });
-    const child = spawn(helper, ["run", runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable, ...args], {
+    const receiptData = { id: runId, ownerPid: process.pid, ...(binding ? { worktreeId: binding.workspaceId } : {}) };
+    await writeReceipt(receipt, receiptData);
+    const command = [binding ? "run-managed" : "run", runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
+    if (binding) command.push(binding.root, binding.cwd);
+    const child = spawn(helper, [...command, ...args], {
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
     operation.child = child;
@@ -192,7 +272,7 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     let receiptError;
     if (child.pid) {
       try {
-        await writeReceipt(nextReceipt, { id: runId, ownerPid: process.pid, helperPid: child.pid });
+        await writeReceipt(nextReceipt, { ...receiptData, helperPid: child.pid });
         await fs.rename(nextReceipt, receipt);
       } catch (error) {
         receiptError = error;
@@ -209,13 +289,13 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     if (!reportInfo?.isFile() || reportInfo.isSymbolicLink()) {
       if (exit.error && child.pid === undefined) await fs.unlink(receipt);
       else {
-        await recoverRun(workspace, runId);
+        await recoverRun(workspace, runId, binding);
         await fs.unlink(receipt);
       }
       throw new Error(errorOutput.text.trim() || exit.error?.message || "The native sandbox did not produce a verified result");
     }
     const report = JSON.parse(await fs.readFile(reportPath, "utf8"));
-    if (report.profileCleanup === 0) {
+    if (report.profileCleanup === 0 && (!binding || report.aclCleanup === true)) {
       await fs.unlink(receipt);
       await fs.unlink(reportPath);
     }
@@ -232,39 +312,72 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     };
   }
 
-  function run({ workspaceId, executable, args = [], signal } = {}) {
+  function start(key, executable, args, signal, startWork) {
     if (typeof executable !== "string" || !path.isAbsolute(executable) || executable.includes("\0") ||
       !Array.isArray(args) || args.some((value) => typeof value !== "string" || value.includes("\0"))) {
       throw new Error("A valid absolute executable and argument array are required");
     }
-    if (typeof workspaceId !== "string" || !NATIVE_ID.test(workspaceId)) throw new Error("Invalid sandbox workspace ID");
     if (signal != null && (typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
       throw new TypeError("Expected an AbortSignal");
     }
-    if (occupied.has(workspaceId)) throw new Error("The sandbox work area already has a running command");
+    if (occupied.has(key)) throw new Error("The sandbox work area already has a running command");
     const runId = newId();
     const operation = { cancelled: false, child: undefined };
     active.set(runId, operation);
-    occupied.add(workspaceId);
+    occupied.add(key);
     const abort = () => cancel(runId);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    const result = launch(workspaceId, executable, args, runId, operation).finally(() => {
+    const result = startWork(runId, operation).finally(() => {
       signal?.removeEventListener("abort", abort);
       active.delete(runId);
-      occupied.delete(workspaceId);
+      occupied.delete(key);
     });
     return { runId, result, cancel: abort };
+  }
+
+  function run({ workspaceId, executable, args = [], signal } = {}) {
+    if (typeof workspaceId !== "string" || !NATIVE_ID.test(workspaceId)) throw new Error("Invalid sandbox workspace ID");
+    return start(workspaceId, executable, args, signal, (runId, operation) => launch(workspaceId, executable, args, runId, operation));
+  }
+
+  async function cleanOwnedWorkspace(workspace) {
+    const owned = await workspaceFor(workspace.workspaceId);
+    const receipts = (await fs.readdir(owned.parent)).filter((name) => RECEIPT.test(name));
+    if (!receipts.length) await fs.rm(owned.parent, { recursive: true, force: true });
+  }
+
+  async function recoverOwnedWorkspaces(onlyManagedId) {
+    const root = await rootDirectory();
+    for (const entry of await fs.readdir(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^sandbox-[a-f0-9]{32}$/.test(entry.name)) continue;
+      const workspace = await workspaceFor(entry.name.slice("sandbox-".length), root);
+      if (await recoverWorkspace(workspace, !onlyManagedId, onlyManagedId)) await cleanOwnedWorkspace(workspace);
+    }
+  }
+
+  function runManaged({ workspaceId, relativeCwd = "", executable, args = [], signal } = {}) {
+    if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
+      throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
+    }
+    return start(`worktree:${workspaceId}`, executable, args, signal, async (runId, operation) => {
+      return withManagedLease(workspaceId, async () => {
+        const binding = await registeredWorktree(workspaceId, relativeCwd);
+        await recoverOwnedWorkspaces(workspaceId);
+        const capsule = await createWorkspace();
+        try {
+          return await launch(capsule.workspaceId, executable, args, runId, operation, binding);
+        } finally {
+          await cleanOwnedWorkspace(capsule);
+        }
+      });
+    });
   }
 
   async function probe() {
     let workspace;
     try {
-      const root = await rootDirectory();
-      for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !/^sandbox-[a-f0-9]{32}$/.test(entry.name)) continue;
-        await recoverWorkspace(await workspaceFor(entry.name.slice("sandbox-".length), root), true);
-      }
+      await recoverOwnedWorkspaces();
       workspace = await createWorkspace();
       const command = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
       const result = await run({ workspaceId: workspace.workspaceId, executable: command, args: ["/d", "/c", "exit", "0"] }).result;
@@ -275,9 +388,7 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     } finally {
       if (workspace) {
         try {
-          const owned = await workspaceFor(workspace.workspaceId);
-          const receipts = (await fs.readdir(owned.parent)).filter((name) => RECEIPT.test(name));
-          if (!receipts.length) await fs.rm(owned.parent, { recursive: true, force: true });
+          await cleanOwnedWorkspace(workspace);
         } catch {
           // An incomplete probe can retain an app-owned recovery receipt.
         }
@@ -293,7 +404,7 @@ function createSandboxRunner({ stateDir, helperPath } = {}) {
     return capabilities;
   }
 
-  return Object.freeze({ getCapabilities, createWorkspace, run, cancel });
+  return Object.freeze({ getCapabilities, createWorkspace, run, runManaged, cancel });
 }
 
 module.exports = { createSandboxRunner };

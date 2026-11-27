@@ -21,6 +21,7 @@ internal static class Win32
     internal const uint CancelExitCode = 1223;
     internal const uint Synchronize = 0x00100000;
     internal const uint WaitTimeout = 258;
+    internal const uint LabelSecurityInformation = 0x00000010;
     internal static readonly IntPtr HandleListAttribute = new IntPtr(0x00020002);
     internal static readonly IntPtr SecurityCapabilitiesAttribute = new IntPtr(0x00020009);
 
@@ -88,6 +89,21 @@ internal static class Win32
         internal IoCounters Io;
         internal UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct FileIdentity
+    {
+        internal uint Attributes;
+        internal System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        internal uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern SafeFileHandle CreateFile(string path, uint rights, uint share,
+        IntPtr attributes, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileIdentity identity);
 
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)]
     internal static extern int CreateAppContainerProfile(string name, string displayName, string description,
@@ -173,6 +189,18 @@ internal static class Win32
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
     internal static extern uint SetNamedSecurityInfo(string name, int kind, int information,
         IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+
+    [DllImport("advapi32.dll")]
+    internal static extern uint GetSecurityInfo(SafeFileHandle handle, int kind, uint information,
+        out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr descriptor);
+
+    [DllImport("advapi32.dll")]
+    internal static extern uint SetSecurityInfo(SafeFileHandle handle, int kind, uint information,
+        IntPtr owner, IntPtr group, IntPtr dacl, IntPtr sacl);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool ConvertSecurityDescriptorToStringSecurityDescriptor(IntPtr descriptor, uint revision,
+        uint information, out IntPtr text, out uint length);
 
     [DllImport("kernel32.dll")]
     internal static extern IntPtr LocalFree(IntPtr memory);
