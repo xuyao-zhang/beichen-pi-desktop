@@ -1,0 +1,91 @@
+.wb-git-publish {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  color: var(--wb-text);
+  font-size: var(--wb-size);
+}
+
+.wb-git-publish header, .wb-git-publish nav, .wb-git-publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 7px;
+  min-width: 0;
+}
+
+.wb-git-publish header { justify-content: space-between; }
+.wb-git-publish :is(h2,h3,h4,p,dl,dd) { margin: 0; }
+.wb-git-publish h2 { font-size: 15px; }
+.wb-git-publish :is(h3,h4) { font-size: 13px; }
+.wb-git-publish :is(h3,p,pre,code,small) { overflow-wrap: anywhere; }
+.wb-git-publish small, .wb-git-publish dt, .wb-git-publish [data-state] { color: var(--wb-meta); }
+.wb-git-publish .wb-git-publish-error { color: var(--wb-fail); }
+
+.wb-git-publish :is(form,label,.wb-git-publish-record,.wb-git-publish-checks) {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wb-git-publish form { justify-items: start; }
+.wb-git-publish form > label { width: 100%; }
+.wb-git-publish label { gap: 3px; }
+.wb-git-publish label.wb-git-publish-checkbox { display: flex; align-items: center; gap: 5px; }
+.wb-git-publish :is(select,textarea,input:not([type="checkbox"])) {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 7px;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.wb-git-publish textarea { resize: vertical; }
+.wb-git-publish button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 27px;
+  padding: 4px 7px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.wb-git-publish button:hover { background: var(--wb-hover); }
+.wb-git-publish button:disabled { cursor: default; opacity: .56; }
+.wb-git-publish button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
+.wb-git-publish button[aria-pressed="true"] { background: var(--wb-hover); border-color: var(--wb-accent); }
+.wb-git-publish button.wb-git-publish-primary { color: var(--wb-accent-ink); background: var(--wb-accent); }
+.wb-git-publish button.wb-git-publish-icon { border-color: transparent; background: transparent; }
+.wb-git-publish button.wb-git-publish-icon:hover { background: var(--wb-hover); }
+.wb-git-publish svg { flex: none; }
+
+.wb-git-publish-record { padding: 9px; border: 1px solid var(--wb-border); border-radius: 6px; }
+.wb-git-publish-record dl > div { display: grid; grid-template-columns: minmax(73px, 1fr) minmax(0, 2.5fr); gap: 4px; min-width: 0; padding: 2px 0; }
+.wb-git-publish-record summary { cursor: pointer; }
+.wb-git-publish-record :is(pre,code) { font: 11px var(--wb-mono); }
+.wb-git-publish-record pre { margin: 0; padding: 6px; border-radius: 4px; background: var(--wb-canvas); white-space: pre-wrap; }
+.wb-git-publish-record dd { user-select: all; }
+.wb-git-publish :is([data-state="uncertain"], [data-state="applying"], [data-check-state="waiting"], [data-check-state="pending"]) { color: var(--wb-wait); }
+.wb-git-publish :is([data-state="failed"], [data-check-state="failure"], [data-check-state="error"], [data-check-state="timed_out"]) { color: var(--wb-fail); }
+.wb-git-publish :is([data-state="applied"], [data-check-state="success"]) { color: var(--wb-good); }
+.wb-git-publish :is(.wb-git-publish-file-list,.wb-git-publish-checks ul) { list-style: none; display: grid; gap: 4px; padding: 0; margin: 5px 0 0; }
+.wb-git-publish-file-list { max-height: 220px; overflow: auto; }
+.wb-git-publish-checks section { display: grid; gap: 4px; }
+.wb-git-publish-checks li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.wb-git-publish-link { display: grid; gap: 3px; min-width: 0; }

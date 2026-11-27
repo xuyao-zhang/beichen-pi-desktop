@@ -191,6 +191,10 @@ class GitCommitService {
     return publicCommit(await this.reconcile(scope, this.store.get(scope, id, "commit")));
   }
 
+  async history(input) {
+    return this.store.history(await this.scope(input));
+  }
+
   async confirm(input, { id, fingerprint: digest }) {
     const scope = await this.scope(input);
     const initial = this.store.get(scope, id, "commit");

@@ -409,6 +409,10 @@ test("optional commit message review freezes actual staged evidence and boots th
   assert.equal(proposal.truncated, false);
   assert.equal(proposal.receipt, undefined);
   assert(!JSON.stringify(proposal).includes(endpoint));
+  const unstarted = await service.preview(f.scope, { selection });
+  assert.equal((await service.cancel(f.scope, unstarted)).status, "cancelled");
+  assert.equal((await service.confirm(f.scope, unstarted)).status, "cancelled");
+  assert((await f.service.history(f.scope)).some(({ id, status }) => id === unstarted.id && status === "cancelled"));
   const scratch = path.join(f.stateDir, "reviewer-inspection");
   await fs.mkdir(scratch);
   const session = await openNativeMessageReviewer({ directory: scratch, modelRuntime: runtime,

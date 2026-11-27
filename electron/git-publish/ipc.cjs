@@ -7,6 +7,7 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
   let closed = false;
   const actions = {
     "git-publish:remotes": (scope) => push.remotes(scope),
+    "git-publish:history": (scope) => commit.history(scope),
     "git-publish:preview-commit": (scope, input) => commit.preview(scope, input),
     "git-publish:confirm-commit": (scope, input) => commit.confirm(scope, input),
     "git-publish:commit-details": (scope, input) => commit.details(scope, input),

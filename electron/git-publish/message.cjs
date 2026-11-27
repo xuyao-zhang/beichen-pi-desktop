@@ -168,8 +168,8 @@ class GitMessageService {
 
   async cancel(input, { id }) {
     const scope = await this.commit.scope(input);
-    const row = this.store.get(scope, id, "message");
     scope.assertCurrent?.();
+    const row = this.store.cancelMessagePreview(scope, id);
     this.running.get(id)?.abort();
     return publicMessage(row);
   }

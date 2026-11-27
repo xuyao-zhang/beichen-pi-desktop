@@ -1,4 +1,9 @@
 export type PublicationStatus = "preview" | "applying" | "applied" | "failed" | "uncertain" | "cancelled";
+export type PublicationKind = "commit" | "push" | "pull-request" | "checks" | "message";
+export interface PublicationHistory {
+  id: string; kind: PublicationKind; status: PublicationStatus; createdAt: number;
+  subject?: string; ref?: string;
+}
 export interface PublicationApproval { id: string; fingerprint: string }
 export interface PublicationRecord extends PublicationApproval {
   status: PublicationStatus;

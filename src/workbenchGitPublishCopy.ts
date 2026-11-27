@@ -1,0 +1,102 @@
+import type { PublicationKind, PublicationStatus } from "../electron/git-publish/contracts";
+
+const en = {
+  title: "Git publication", history: "Publication history", chooseHistory: "Reopen a preview or receipt", refresh: "Refresh history",
+  kinds: { commit: "Commit", push: "Push", "pull-request": "Pull request", checks: "Checks", message: "Message draft" } satisfies Record<PublicationKind, string>,
+  states: { preview: "Awaiting confirmation", applying: "In progress", applied: "Recorded", failed: "Failed",
+    uncertain: "Outcome uncertain", cancelled: "Cancelled" } satisfies Record<PublicationStatus, string>,
+  message: "Commit message", messageHint: "Subject and optional body", previewMessage: "Preview message draft",
+  generateMessage: "Generate with selected model", cancelMessage: "Cancel generation", useMessage: "Use editable draft",
+  previewCommit: "Review staged commit", confirmCommit: "Create commit", stagedFiles: "Staged files",
+  remote: "Configured remote", pickRemote: "Choose a configured remote", unavailable: "Unavailable", dest: "Destination",
+  currentBranch: "Current branch", refTarget: "Destination branch", commitRef: "Commit branch", expectedSha: "Commit SHA",
+  tree: "Staged tree", parent: "Parent commit", firstCommit: "Initial commit", author: "Author",
+  previewPush: "Preview push", confirmPush: "Push approved commit",
+  pushOutcomes: { created: "Branch created", "fast-forward": "Fast-forwarded", "up-to-date": "Already up to date" },
+  head: "Source branch", base: "Base branch", branchHint: "Branch name", prTitle: "Pull request title", prBody: "Description",
+  draftPr: "Draft pull request", previewPr: "Preview pull request", confirmPr: "Create pull request", discussion: "Comments",
+  statusLink: "Commit status", prHeadWarning: "GitHub reported a different source commit.", prBaseWarning: "The base branch advanced during creation.",
+  chooseChecks: "Checks for", fromRemote: "Current commit on a configured remote", fromPr: "Previously created pull request",
+  pickPr: "Choose a recorded pull request", previewChecks: "Preview check refresh", confirmChecks: "Fetch checks", checkRun: "Check runs",
+  legacy: "Commit statuses", observed: "Observed", countShown: (shown: number, total: number) => shown + " of " + total + " shown",
+  noChecks: "No checks recorded for this commit.", refreshNeeded: "Review the updated form to create a new preview.",
+  bounded: "The model will receive the changed-file list and a bounded Diff excerpt.", evidenceBytes: "Bytes of staged evidence",
+  unknown: "The last operation has an uncertain outcome.",
+  errors: {
+    index_or_checkout_changed: "The staged tree or branch changed. Review the current changes again.",
+    remote_or_commit_changed: "The commit, configured target or authorization changed. Create a new preview.",
+    no_staged_changes: "Stage the files or hunks you want to include.",
+    git_operation_in_progress: "Git has an operation or index lock in progress.",
+    repository_root_required: "Open the Git repository root to use publication.",
+    repository_unavailable: "Git publication requires a Git checkout.",
+    commit_hooks_configured: "This checkout has active Git commit hooks.",
+    signing_required: "This checkout requires signed commits.",
+    github_operation_not_configured: "This project lacks GitHub authorization for that operation.",
+    github_access_denied: "GitHub denied this operation.",
+    github_head_changed: "The remote source branch points to a different commit.",
+    github_network_unavailable: "GitHub did not return a usable response.",
+    push_rejected: "The remote rejected the update.",
+    remote_protocol_unsupported: "This remote’s transport is unavailable here.",
+    remote_embedded_credentials: "The remote URL contains embedded credentials.",
+    approval_expired: "The preview expired. Review the current details again.",
+    reviewer_cancelled: "Message generation stopped.",
+    reviewer_timeout: "Message generation timed out.",
+    scope_unavailable: "Choose the original Code session.",
+  },
+  error: "Git publication could not complete this action.",
+};
+
+const zh: typeof en = {
+  title: "Git 发布", history: "发布记录", chooseHistory: "重新打开预览或回执", refresh: "刷新记录",
+  kinds: { commit: "提交", push: "推送", "pull-request": "拉取请求", checks: "检查", message: "提交说明草稿" },
+  states: { preview: "等待确认", applying: "进行中", applied: "已记录", failed: "失败", uncertain: "结果待核验", cancelled: "已取消" },
+  message: "提交说明", messageHint: "标题与可选正文", previewMessage: "预览提交说明草稿",
+  generateMessage: "使用所选模型生成", cancelMessage: "取消生成", useMessage: "使用并编辑草稿",
+  previewCommit: "核对暂存提交", confirmCommit: "创建提交", stagedFiles: "暂存文件",
+  remote: "已配置的远程仓库", pickRemote: "选择远程仓库", unavailable: "不可用", dest: "目标",
+  currentBranch: "当前分支", refTarget: "目标分支", commitRef: "提交分支", expectedSha: "提交 SHA",
+  tree: "暂存树", parent: "父提交", firstCommit: "初始提交", author: "作者",
+  previewPush: "预览推送", confirmPush: "推送已核对的提交",
+  pushOutcomes: { created: "已创建分支", "fast-forward": "已快进", "up-to-date": "已是最新" },
+  head: "来源分支", base: "基准分支", branchHint: "分支名称", prTitle: "拉取请求标题", prBody: "说明",
+  draftPr: "草稿拉取请求", previewPr: "预览拉取请求", confirmPr: "创建拉取请求", discussion: "评论",
+  statusLink: "提交状态", prHeadWarning: "GitHub 返回了不同的来源提交。", prBaseWarning: "创建期间基准分支已前进。",
+  chooseChecks: "检查来源", fromRemote: "已配置远程仓库的当前提交", fromPr: "已创建的拉取请求",
+  pickPr: "选择有回执的拉取请求", previewChecks: "预览检查刷新", confirmChecks: "读取检查", checkRun: "检查运行",
+  legacy: "提交状态", observed: "获取时间", countShown: (shown, total) => "已显示 " + shown + " / " + total,
+  noChecks: "此提交暂无检查记录。", refreshNeeded: "请为已修改的内容生成新预览。",
+  bounded: "模型将收到变更文件列表及限定长度的差异片段。", evidenceBytes: "暂存证据字节数",
+  unknown: "上一次操作的结果仍待核验。",
+  errors: {
+    index_or_checkout_changed: "暂存树或分支已变化，请重新核对当前变更。",
+    remote_or_commit_changed: "提交、目标或授权已变化，请重新预览。",
+    no_staged_changes: "请暂存要包含的文件或差异块。",
+    git_operation_in_progress: "Git 正在执行操作或锁定暂存区。",
+    repository_root_required: "请打开 Git 仓库根目录来发布。",
+    repository_unavailable: "发布需要有效的 Git 工作区。",
+    commit_hooks_configured: "此工作区配置了启用的 Git 提交钩子。",
+    signing_required: "此工作区要求提交签名。",
+    github_operation_not_configured: "该项目尚未配置此项 GitHub 授权。",
+    github_access_denied: "GitHub 拒绝了这项操作。",
+    github_head_changed: "远程来源分支已指向其他提交。",
+    github_network_unavailable: "未收到可核验的 GitHub 响应。",
+    push_rejected: "远程仓库拒绝更新。",
+    remote_protocol_unsupported: "当前无法使用此远程传输协议。",
+    remote_embedded_credentials: "远程 URL 包含嵌入式凭据。",
+    approval_expired: "预览已过期，请重新核对当前内容。",
+    reviewer_cancelled: "已停止生成提交说明。",
+    reviewer_timeout: "生成提交说明超时。",
+    scope_unavailable: "请选择原 Code 会话。",
+  },
+  error: "未能完成这项 Git 发布操作。",
+};
+
+export const gitPublishCopy = (locale: "zh" | "en") => locale === "zh" ? zh : en;
+export type GitPublishCopy = typeof en;
+
+export function publicationIssue(copy: GitPublishCopy, error: unknown) {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const keys = message.match(/git_publish_[a-z_]+/g)?.map((item) => item.slice("git_publish_".length));
+  const key = keys?.reverse().find((item) => Object.hasOwn(copy.errors, item));
+  return key ? copy.errors[key as keyof typeof copy.errors] : copy.error;
+}

@@ -76,6 +76,17 @@ class GitPublicationStore {
     return record(row);
   }
 
+  history(scope) {
+    return this.db.prepare(`SELECT * FROM git_publications WHERE cwd=? AND session_id=?
+      AND (status<>'preview' OR expires_at>=?) ORDER BY created_at DESC,id LIMIT 48`)
+      .all(pathKey(scope.cwd), scope.sessionId, Date.now()).map((row) => {
+        const { id, kind, status, createdAt, proposal } = record(row);
+        const subject = proposal.title ?? proposal.message?.split("\n", 1)[0];
+        const ref = proposal.destinationRef ?? proposal.headRef ?? proposal.ref;
+        return { id, kind, status, createdAt, ...(subject ? { subject } : {}), ...(ref ? { ref } : {}) };
+      });
+  }
+
   claim(scope, id, kind, expectedFingerprint) {
     return this.transaction(() => {
       const previous = this.get(scope, id, kind);
@@ -84,6 +95,15 @@ class GitPublicationStore {
       if (previous.expiresAt < Date.now()) throw issue("approval_expired");
       this.db.prepare("UPDATE git_publications SET status='applying',owner_pid=? WHERE id=?").run(process.pid, id);
       return { entry: this.get(scope, id, kind), claimed: true };
+    });
+  }
+
+  cancelMessagePreview(scope, id) {
+    return this.transaction(() => {
+      const prior = this.get(scope, id, "message");
+      if (prior.status !== "preview") return prior;
+      this.db.prepare("UPDATE git_publications SET status='cancelled',issue='git_publish_reviewer_cancelled' WHERE id=?").run(id);
+      return this.get(scope, id, "message");
     });
   }
 
