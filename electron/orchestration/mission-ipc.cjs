@@ -1,0 +1,247 @@
+"use strict";
+
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
+const { MissionScheduler, validateGraph } = require("./mission-scheduler.cjs");
+const { createPiTaskAdapter } = require("./pi-adapter.cjs");
+const { createMissionTransportFactory, validSelection } = require("./mission-transport.cjs");
+
+const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
+const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
+const ROLE = new Set(["planner", "executor", "reviewer"]);
+const MiB = 1024 * 1024;
+
+function text(value, max, field) {
+  if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Invalid Mission ${field}`);
+  return value.trim();
+}
+
+function id(value, field) {
+  if (typeof value !== "string" || !ID.test(value)) throw new Error(`Invalid Mission ${field}`);
+  return value;
+}
+
+function taskDraft(task) {
+  if (!ROLE.has(task?.role)) throw new Error("Invalid Mission task role");
+  const taskKey = id(task.key, "task key");
+  const instruction = text(task.text, 32_000, "task text");
+  if (instruction.startsWith("/")) throw new Error("Mission tasks accept instructions, not slash commands");
+  const dependency = task.dependsOn ?? [];
+  if (!Array.isArray(dependency) || dependency.length > 50) throw new Error("Invalid Mission task dependencies");
+  if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
+  return {
+    key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
+    workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
+    ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
+  };
+}
+
+function isLocal(baseUrl) {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase().replace(/\.$/, "");
+    return host === "localhost" || host === "[::1]" || /^\[f[cd]/.test(host)
+      || /^(?:127|10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d/.test(host);
+  } catch { return false; }
+}
+
+function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
+  autoDispatch = true, schedulerOptions = {} }) {
+  async function validateCheckout(workspaceId, cwd) {
+    const status = await workspace.status({ workspaceId });
+    const realCwd = await fs.realpath(cwd);
+    if (!status.exists || !status.registered || !status.branchMatches || (!pathsEqual(status.cwd, realCwd) && !isPathInside(status.cwd, realCwd))) {
+      throw new Error("The managed Mission checkout no longer matches its registry");
+    }
+    return status;
+  }
+  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout });
+  const pi = createPiTaskAdapter({ open: transportFactory });
+  const adapter = {
+    validate(input) {
+      if (!ROLE.has(input?.role) || !validSelection(input?.selection)) throw new Error("Invalid persisted Mission worker configuration");
+      return { ...pi.validate(input), role: input.role, selection: input.selection };
+    },
+    prepare: pi.prepare,
+  };
+  const scheduler = new MissionScheduler({ ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify });
+  if (autoDispatch) scheduler.start();
+
+  async function authorizedCwd(record) {
+    if (record.closed || record.window?.isDestroyed?.() || record.config?.surface !== "codex" || record.config.routeTier !== "full") {
+      throw new Error("Missions require the full Code workbench");
+    }
+    return fs.realpath(record.config.cwd);
+  }
+
+  function assemble(plan) {
+    const observed = new Map(scheduler.list(plan.id).map((task) => [task.key, task]));
+    return { ...plan, tasks: plan.tasks.map((task) => ({ ...task, task: observed.get(task.key) ?? null })) };
+  }
+
+  function storedPlan(missionId) {
+    return scheduler.store.plans().find((item) => item.id === missionId);
+  }
+
+  async function scopedPlan(record, missionId) {
+    const cwd = await authorizedCwd(record);
+    const plan = storedPlan(id(missionId, "ID"));
+    if (!plan || !pathsEqual(plan.cwd, cwd)) throw new Error("Mission does not belong to this project");
+    return plan;
+  }
+
+  async function selectModels(record, tasks) {
+    const state = tasks.some((task) => !task.model) ? await readSelectedState(record) : undefined;
+    const selections = new Map();
+    for (const task of tasks) {
+      const configured = task.model ? await resolveConfiguredModel(record, task.model) : state?.model;
+      const selection = task.model ?? { provider: configured?.provider, modelId: configured?.id, thinkingLevel: state?.thinkingLevel };
+      if (!validSelection(selection) || configured?.provider !== selection.provider || configured?.id !== selection.modelId) {
+        throw new Error("Choose an available configured model before starting this Mission");
+      }
+      if ((selection.thinkingLevel !== "off" && configured.reasoning === false)
+        || configured.thinkingLevelMap?.[selection.thinkingLevel] === null) throw new Error("The configured model does not support the chosen thinking level");
+      const local = isLocal(configured.baseUrl);
+      selections.set(task.key, { selection, localModel: local });
+    }
+    return selections;
+  }
+
+  async function prepareWorktree(plan, workspaceKey, known, fresh) {
+    const matches = known.filter((entry) => entry.sessionId === plan.id && entry.entryId === workspaceKey);
+    if (matches.length > 1) throw new Error("Duplicate Mission checkout registry entries");
+    if (!matches.length) {
+      const created = await workspace.create({ cwd: plan.cwd, title: `${plan.title} ${workspaceKey}`, sessionId: plan.id, entryId: workspaceKey });
+      fresh.push(created);
+      return created;
+    }
+    const previous = matches[0];
+    if (!pathsEqual(previous.repository, plan.cwd) && !isPathInside(previous.repository, plan.cwd)) throw new Error("Mission checkout no longer belongs to the original project");
+    const cwd = await fs.realpath(path.join(previous.cwd, path.relative(previous.repository, plan.cwd)));
+    await validateCheckout(previous.workspaceId, cwd);
+    return { ...previous, cwd };
+  }
+
+  return {
+    async list(record) {
+      const cwd = await authorizedCwd(record);
+      return scheduler.store.plans().filter((plan) => pathsEqual(plan.cwd, cwd)).map(assemble);
+    },
+    async create(record, input) {
+      const cwd = await authorizedCwd(record);
+      if (!Array.isArray(input?.tasks) || !input.tasks.length || input.tasks.length > 50) throw new Error("A Mission needs 1–50 explicit tasks");
+      const tasks = input.tasks.map(taskDraft);
+      validateGraph(tasks);
+      const plan = { id: randomUUID(), cwd, title: text(input.title, 120, "title"), tasks, state: "draft", createdAt: Date.now() };
+      scheduler.store.addPlan(plan);
+      notify();
+      return assemble(plan);
+    },
+    async start(record, missionId) {
+      const plan = await scopedPlan(record, missionId);
+      if (plan.state === "cancelled") throw new Error("Mission plan is cancelled");
+      if (plan.state === "active" || scheduler.list(plan.id).length) {
+        scheduler.store.claimPlan(plan.id);
+        return assemble(storedPlan(plan.id));
+      }
+      const selections = await selectModels(record, plan.tasks);
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      if (!scheduler.store.claimPlan(plan.id)) return assemble(storedPlan(plan.id));
+      notify();
+      const fresh = [];
+      try {
+        const known = await workspace.list();
+        const worktrees = new Map();
+        for (const key of new Set(plan.tasks.map((task) => task.workspaceKey))) {
+          if (storedPlan(plan.id).state === "cancelled") throw new Error("Mission preparation was cancelled");
+          worktrees.set(key, await prepareWorktree(plan, key, known, fresh));
+        }
+        for (const item of fresh) workspace.release(item.workspaceId);
+        await scheduler.enqueue({ id: plan.id, title: plan.title, tasks: plan.tasks.map((task) => {
+          const worker = worktrees.get(task.workspaceKey);
+          const { selection, localModel } = selections.get(task.key);
+          return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
+            resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
+            payload: { role: task.role, text: task.text, selection } };
+        }) });
+        scheduler.store.setPlanState(plan.id, "active");
+        return assemble(storedPlan(plan.id));
+      } catch (error) {
+        // Queue publication is a durable boundary. A later metadata write
+        // failure must never remove a checkout that a queued job can use.
+        if (scheduler.list(plan.id).length) throw error;
+        const cleanup = await Promise.allSettled(fresh.map((item) => workspace.abandon({ workspaceId: item.workspaceId })));
+        for (const item of fresh) workspace.release(item.workspaceId);
+        scheduler.store.setPlanState(plan.id, "draft");
+        if (cleanup.some((result) => result.status === "rejected")) throw new Error("Mission start failed; an unused managed checkout has been retained for recovery", { cause: error });
+        throw error;
+      } finally { notify(); }
+    },
+    async cancel(record, missionId) {
+      const plan = await scopedPlan(record, missionId);
+      scheduler.store.setPlanState(plan.id, "cancelled");
+      for (const task of scheduler.list(plan.id)) if (ACTIVE.has(task.state)) scheduler.cancel(task.id);
+      notify();
+      return assemble(storedPlan(plan.id));
+    },
+    async cancelTask(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      return scheduler.cancel(task.id);
+    },
+    async approvals(record, missionId) {
+      await scopedPlan(record, missionId);
+      return scheduler.approvals(missionId);
+    },
+    async reply(record, input) {
+      const task = scheduler.list().find((item) => item.id === id(input?.taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      return scheduler.replyApproval(task.id, input.requestId, input);
+    },
+    async taskSession(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) return undefined;
+      await scopedPlan(record, task.missionId);
+      if (ACTIVE.has(task.state) || task.resourcesHeld) throw new Error("Wait for the Mission worker to finish before opening its session");
+      if (!task.sessionId) throw new Error("This Mission task did not save a Pi session");
+      return { sessionId: task.sessionId, cwd: task.cwd };
+    },
+    listTasks() {
+      return scheduler.list().map((task) => ({ ...task, missionState: task.state,
+        state: task.state === "starting" ? "queued" : task.state === "cancelling" ? "running"
+          : task.state === "blocked" || task.state === "interrupted" ? "failed" : task.state }));
+    },
+    usesWorktree(workspaceId) {
+      return scheduler.list().some((task) => task.resource.worktreeId === workspaceId && (ACTIVE.has(task.state) || task.resourcesHeld));
+    },
+    close: () => scheduler.close(),
+  };
+}
+
+function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
+  let service;
+  const runtime = () => service ??= createService();
+  const routes = {
+    "workbench:mission-list": "list", "workbench:mission-create": "create", "workbench:mission-start": "start",
+    "workbench:mission-cancel": "cancel", "workbench:mission-cancel-task": "cancelTask", "workbench:mission-approvals": "approvals",
+    "workbench:mission-approval-reply": "reply",
+  };
+  for (const [channel, method] of Object.entries(routes)) {
+    ipcMain.handle(channel, (event, input) => runtime()[method](recordForEvent(event), input));
+  }
+  return {
+    start: () => { runtime(); },
+    listTasks: () => service?.listTasks() ?? [],
+    taskSession: (record, id) => service?.taskSession(record, id),
+    usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
+    async dispose() {
+      for (const channel of Object.keys(routes)) ipcMain.removeHandler(channel);
+      await service?.close();
+    },
+  };
+}
+
+module.exports = { createMissionService, registerMissionIpc };

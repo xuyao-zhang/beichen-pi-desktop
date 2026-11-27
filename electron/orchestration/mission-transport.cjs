@@ -1,0 +1,161 @@
+"use strict";
+
+const { spawn } = require("node:child_process");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
+const ROLES = new Set(["planner", "executor", "reviewer"]);
+const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
+const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const ROLE_PROMPTS = {
+  planner: "Read this checkout and the project instructions. Produce a practical implementation plan with risks and verification steps. The checkout is read-only for this role.",
+  executor: "Work only in the selected managed checkout. Follow the project instructions and apply validated file changes with apply_patch. Report the changes and the checks that were actually possible.",
+  reviewer: "Review the managed checkout against the request. Report concrete findings, file references and any verification that remains. The checkout is read-only for this role.",
+};
+
+function validSelection(value) {
+  return typeof value?.provider === "string" && TOKEN.test(value.provider)
+    && typeof value.modelId === "string" && value.modelId.length > 0 && value.modelId.length <= 240 && !value.modelId.startsWith("-")
+    && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
+}
+
+function workerParams({ role, selection, scopeExtension, workspaceExtension, offline }) {
+  if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
+  const tools = ["read", "grep", "find", "ls"];
+  const args = ["--mode", "rpc", "--approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
+    "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role]];
+  if (role === "executor") {
+    if (!path.isAbsolute(workspaceExtension || "")) throw new Error("Executor needs the transactional workspace extension");
+    tools.push("apply_patch");
+    args.push("--extension", workspaceExtension);
+  }
+  args.push("--extension", scopeExtension, "--tools", tools.join(","));
+  if (offline) args.push("--offline");
+  return args;
+}
+
+function piRpcTransport(child) {
+  const awaiting = new Map();
+  const listeners = new Set();
+  let buffer = "";
+  let sequence = 0;
+  let terminated = false;
+  let stopPromise;
+  let settle;
+  const exit = new Promise((resolve) => { settle = resolve; });
+  function finish(error) {
+    if (terminated) return;
+    terminated = true;
+    for (const { reject, timer } of awaiting.values()) {
+      clearTimeout(timer);
+      reject(error);
+    }
+    awaiting.clear();
+    for (const listener of listeners) listener({ type: "worker_exit" });
+    settle();
+  }
+  child.stdout.setEncoding("utf8");
+  child.stderr.resume();
+  child.stdin.on("error", () => {});
+  child.once("error", finish);
+  child.once("close", () => finish(new Error("Pi Mission worker exited")));
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let lf;
+    while ((lf = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, lf);
+      buffer = buffer.slice(lf + 1);
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      if (event.type === "response") {
+        const pending = awaiting.get(event.id);
+        if (!pending) continue;
+        clearTimeout(pending.timer);
+        awaiting.delete(event.id);
+        if (event.success) pending.resolve(event.data);
+        else pending.reject(new Error(event.error || "Pi worker command failed"));
+      } else {
+        for (const listener of listeners) listener(event);
+      }
+    }
+    if (buffer.length > 16 * 1024 * 1024) child.kill();
+  });
+
+  function send(payload, callback) {
+    try { child.stdin.write(`${JSON.stringify(payload)}\n`, callback); } catch (error) { callback(error); }
+  }
+
+  return {
+    pid: child.pid,
+    command(payload, timeout = 15_000) {
+      if (terminated) return Promise.reject(new Error("Pi worker is closed"));
+      const id = `mission-${++sequence}`;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          awaiting.delete(id);
+          reject(new Error("Pi worker RPC timeout"));
+        }, timeout);
+        awaiting.set(id, { resolve, reject, timer });
+        send({ ...payload, id }, (error) => {
+          if (!error || !awaiting.delete(id)) return;
+          clearTimeout(timer);
+          reject(error);
+        });
+      });
+    },
+    reply(response) {
+      return new Promise((resolve, reject) => send({ type: "extension_ui_response", ...response }, (error) => error ? reject(error) : resolve()));
+    },
+    onEvent(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    stop() {
+      return stopPromise ??= (async () => {
+        if (terminated) return;
+        child.stdin.end();
+        const kill = setTimeout(() => { if (!terminated) child.kill(); }, 1_500);
+        try { await exit; } finally { clearTimeout(kill); }
+      })();
+    },
+  };
+}
+
+function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
+  workspaceStateDirectory, sessionDirectory, childEnvironment = () => process.env, validateCheckout, offline = false }) {
+  return async (task, { signal }) => {
+    const { role, selection } = task.payload;
+    const scopeExtension = resolveScopeExtension();
+    const workspaceExtension = resolveWorkspaceExtension();
+    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, offline });
+    if (!task.resource.worktreeId) throw new Error("Mission workers require a managed checkout");
+    await validateCheckout(task.resource.worktreeId, task.cwd);
+    await fs.access(scopeExtension);
+    if (role === "executor") await fs.access(workspaceExtension);
+    signal.throwIfAborted();
+    const runtime = resolveNodeRuntime();
+    const directory = sessionDirectory?.();
+    if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
+    if (directory) args.push("--session-dir", directory);
+    const env = { ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0" };
+    if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";
+    const child = spawn(runtime, [resolvePiCli(), ...args], { cwd: task.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const transport = piRpcTransport(child);
+    const abort = () => { void transport.stop(); };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      const state = await transport.command({ type: "get_state" });
+      if (state?.model?.provider !== selection.provider || state?.model?.id !== selection.modelId || state.thinkingLevel !== selection.thinkingLevel) {
+        throw new Error("Pi did not load the configured Mission model and thinking level");
+      }
+      const registered = await transport.command({ type: "get_commands" });
+      if (!registered?.commands?.some(({ name }) => name === "beichen-mission-scope")) throw new Error("Pi Mission scope extension did not load");
+      signal.throwIfAborted();
+      return transport;
+    } catch (error) {
+      await transport.stop();
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  };
+}
+
+module.exports = { createMissionTransportFactory, validSelection, workerParams };

@@ -53,6 +53,10 @@ class MissionStore {
       if (version > 1) throw new Error("Mission database was created by a newer version");
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS mission_plans (
+          id TEXT PRIMARY KEY, title TEXT NOT NULL, cwd TEXT NOT NULL, tasks_json TEXT NOT NULL, state TEXT NOT NULL,
+          created_at INTEGER NOT NULL, owner_pid INTEGER
+        );
         CREATE TABLE IF NOT EXISTS tasks (
           seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, mission_id TEXT NOT NULL REFERENCES missions(id),
           task_key TEXT NOT NULL, title TEXT NOT NULL, cwd TEXT NOT NULL, kind TEXT NOT NULL, payload_json TEXT NOT NULL,
@@ -72,6 +76,11 @@ class MissionStore {
           kind TEXT NOT NULL, state TEXT NOT NULL, data_json TEXT
         );
         CREATE INDEX IF NOT EXISTS task_events ON events(task_id, seq);
+        CREATE TABLE IF NOT EXISTS approvals (
+          task_id TEXT NOT NULL REFERENCES tasks(id), request_id TEXT NOT NULL, request_json TEXT NOT NULL,
+          state TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+          PRIMARY KEY(task_id, request_id)
+        );
         PRAGMA user_version = 1;
       `);
     } catch (error) {
@@ -99,6 +108,12 @@ class MissionStore {
 
   enqueue(mission, tasks, now) {
     return this.transaction(() => {
+      const existing = this.db.prepare("SELECT id FROM missions WHERE id=?").get(mission.id);
+      if (existing) {
+        return { missionId: mission.id, tasks: this.db.prepare("SELECT id,task_key AS key FROM tasks WHERE mission_id=? ORDER BY seq").all(mission.id) };
+      }
+      const plan = this.db.prepare("SELECT state FROM mission_plans WHERE id=?").get(mission.id);
+      if (plan && plan.state !== "preparing") throw new Error("Mission preparation was cancelled");
       this.db.prepare("INSERT INTO missions VALUES (?,?,?)").run(mission.id, mission.title, now);
       const add = this.db.prepare(`INSERT INTO tasks (id,mission_id,task_key,title,cwd,kind,payload_json,worktree_id,affinity,memory_bytes,local_model,timeout_ms,state,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'queued',?)`);
@@ -112,6 +127,34 @@ class MissionStore {
       for (const task of tasks) for (const dependency of task.dependsOn) link.run(task.id, ids.get(dependency));
       return { missionId: mission.id, tasks: tasks.map(({ id, key }) => ({ id, key })) };
     });
+  }
+
+  addPlan(plan) {
+    this.db.prepare("INSERT INTO mission_plans VALUES (?,?,?,?,'draft',?,NULL)")
+      .run(plan.id, plan.title, plan.cwd, JSON.stringify(plan.tasks), plan.createdAt);
+  }
+
+  plans() {
+    return this.db.prepare("SELECT * FROM mission_plans ORDER BY created_at DESC").all().map((plan) => ({ id: plan.id,
+      title: plan.title, cwd: plan.cwd, tasks: JSON.parse(plan.tasks_json), state: plan.state, createdAt: plan.created_at }));
+  }
+
+  claimPlan(id) {
+    return this.transaction(() => {
+      const plan = this.db.prepare("SELECT * FROM mission_plans WHERE id=?").get(id);
+      if (!plan || plan.state === "cancelled") throw new Error("Mission plan is unavailable");
+      if (plan.state === "active" || this.db.prepare("SELECT id FROM missions WHERE id=?").get(id)) {
+        this.db.prepare("UPDATE mission_plans SET state='active',owner_pid=NULL WHERE id=?").run(id);
+        return false;
+      }
+      if (plan.state === "preparing" && processExists(plan.owner_pid)) throw new Error("Mission plan is already being prepared");
+      this.db.prepare("UPDATE mission_plans SET state='preparing',owner_pid=? WHERE id=?").run(process.pid, id);
+      return true;
+    });
+  }
+
+  setPlanState(id, state) {
+    this.db.prepare("UPDATE mission_plans SET state=?,owner_pid=NULL WHERE id=? AND state<>'cancelled'").run(state, id);
   }
 
   recover(now, leaseMs, isAlive = processExists) {
@@ -129,6 +172,7 @@ class MissionStore {
       this.db.prepare(`UPDATE tasks SET state='interrupted',reason='owner-lost',updated_at=?,finished_at=?,owner_id=NULL,owner_pid=NULL,
         worker_pid=?,active_tool=NULL WHERE id=?`).run(now, now, liveWorker ? task.worker_pid : null, task.id);
       this.event(task.id, now, "interrupted", "interrupted", { resourcesHeld: Boolean(liveWorker) });
+      this.closeApprovals(task.id, now, "interrupted");
     }
   }
 
@@ -157,6 +201,8 @@ class MissionStore {
       const availableBudget = Math.min(budgetBytes, freeBytes - reserveBytes);
       const models = holding.filter((task) => task.local_model).length;
       const waiting = this.db.prepare(`SELECT t.* FROM tasks t WHERE t.state='queued' AND NOT EXISTS (
+        SELECT 1 FROM mission_plans p WHERE p.id=t.mission_id AND p.state='cancelled'
+      ) AND NOT EXISTS (
         SELECT 1 FROM dependencies d INNER JOIN tasks p ON p.id=d.prerequisite_id WHERE d.task_id=t.id AND p.state<>'completed'
       ) ORDER BY t.seq`).all();
       const next = waiting.find((task) => adapters.has(task.kind) && (!task.local_model || models < localModelConcurrency)
@@ -199,6 +245,16 @@ class MissionStore {
         return true;
       }
       if (row.state === "starting") return false;
+      if (update.kind === "awaiting_input" && update.request) {
+        const inserted = this.db.prepare("INSERT OR IGNORE INTO approvals VALUES (?,?,?,'pending',?,?)")
+          .run(taskId, update.request.id, JSON.stringify(update.request), now, now).changes;
+        if (inserted) {
+          this.db.prepare("UPDATE tasks SET state='awaiting_input',updated_at=? WHERE id=?").run(now, taskId);
+          this.event(taskId, now, "awaiting_input", "awaiting_input", { requestId: update.request.id });
+          return true;
+        }
+        return false;
+      }
       const state = update.kind === "awaiting_input" ? "awaiting_input" : update.kind === "resumed" ? "running" : row.state;
       const activeTool = update.kind === "tool" ? update.activeTool ?? null : row.active_tool;
       if (state === row.state && activeTool === row.active_tool) return false;
@@ -233,6 +289,7 @@ class MissionStore {
         owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=?`)
         .run(state, reason, now, now, outcome.result ? JSON.stringify(outcome.result) : null, id);
       this.event(id, now, state, state, outcome.result);
+      this.closeApprovals(id, now, "closed");
       return true;
     });
   }
@@ -244,6 +301,7 @@ class MissionStore {
       this.db.prepare(`UPDATE tasks SET state='interrupted',reason='termination-unconfirmed',updated_at=?,finished_at=?,owner_id=NULL,owner_pid=NULL,
         active_tool=NULL,heartbeat=NULL WHERE id=?`).run(now, now, id);
       this.event(id, now, "interrupted", "interrupted", { resourcesHeld: Boolean(task.worker_pid) });
+      this.closeApprovals(id, now, "interrupted");
     });
   }
 
@@ -266,6 +324,43 @@ class MissionStore {
       sequence: event.seq, taskId: event.task_id, at: event.at, kind: event.kind, state: event.state,
       ...(event.data_json ? { data: JSON.parse(event.data_json) } : {}),
     }));
+  }
+
+  closeApprovals(taskId, now, state) {
+    this.db.prepare("UPDATE approvals SET state=?,updated_at=? WHERE task_id=? AND state IN ('pending','sending')").run(state, now, taskId);
+  }
+
+  approvals(missionId) {
+    return this.db.prepare(`SELECT a.* FROM approvals a JOIN tasks t ON t.id=a.task_id
+      WHERE t.mission_id=? ORDER BY a.created_at DESC`).all(missionId).map((row) => ({
+      ...JSON.parse(row.request_json), taskId: row.task_id, state: row.state, createdAt: row.created_at, updatedAt: row.updated_at,
+    }));
+  }
+
+  beginApproval(taskId, requestId, ownerId, now, validate) {
+    return this.transaction(() => {
+      const task = this.taskRow(taskId);
+      const row = this.db.prepare("SELECT * FROM approvals WHERE task_id=? AND request_id=?").get(taskId, requestId);
+      if (task?.owner_id !== ownerId || task.state !== "awaiting_input" || row?.state !== "pending") throw new Error("Mission approval is not pending for this worker");
+      const response = validate(JSON.parse(row.request_json));
+      this.db.prepare("UPDATE approvals SET state='sending',updated_at=? WHERE task_id=? AND request_id=?").run(now, taskId, requestId);
+      return response;
+    });
+  }
+
+  settleApproval(taskId, requestId, ownerId, now, sent) {
+    return this.transaction(() => {
+      const task = this.taskRow(taskId);
+      if (task?.owner_id !== ownerId || task.state !== "awaiting_input") return false;
+      const result = this.db.prepare("UPDATE approvals SET state=?,updated_at=? WHERE task_id=? AND request_id=? AND state='sending'")
+        .run(sent ? "submitted" : "pending", now, taskId, requestId);
+      if (!result.changes) return false;
+      const left = this.db.prepare("SELECT COUNT(*) AS count FROM approvals WHERE task_id=? AND state IN ('pending','sending')").get(taskId).count;
+      const state = left ? "awaiting_input" : "running";
+      this.db.prepare("UPDATE tasks SET state=?,updated_at=? WHERE id=?").run(state, now, taskId);
+      this.event(taskId, now, sent ? "approval_submitted" : "approval_retry", state, { requestId });
+      return true;
+    });
   }
 
   close() { this.db.close(); }

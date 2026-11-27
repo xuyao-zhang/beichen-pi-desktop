@@ -76,9 +76,9 @@ class MissionScheduler {
     this.lastEvent = 0;
   }
 
-  async enqueue({ title: workflowTitle, tasks }) {
+  async enqueue({ id = undefined, title: workflowTitle, tasks }) {
     if (this.closing) throw new Error("Mission scheduler is closing");
-    const mission = { id: randomUUID(), title: title(workflowTitle, "workflow title") };
+    const mission = { id: id === undefined ? randomUUID() : identifier(id, "mission ID"), title: title(workflowTitle, "workflow title") };
     if (!Array.isArray(tasks) || tasks.length < 1 || tasks.length > 256) throw new Error("A workflow needs 1–256 tasks");
     const normalized = [];
     const directories = new Map();
@@ -198,7 +198,9 @@ class MissionScheduler {
         const sessionId = typeof update.sessionId === "string" && IDENTIFIER.test(update.sessionId) ? update.sessionId : undefined;
         const activeTool = typeof update.activeTool === "string" && IDENTIFIER.test(update.activeTool) ? update.activeTool : undefined;
         const workerPid = Number.isSafeInteger(update.workerPid) && update.workerPid > 0 ? update.workerPid : undefined;
-        if (this.store.observe(task.id, this.owner.id, { kind: update.kind, sessionId, activeTool, workerPid }, Date.now())) {
+        const request = update.kind === "awaiting_input" ? approvalRequest(update.request) : undefined;
+        if (update.kind === "awaiting_input" && !request) return;
+        if (this.store.observe(task.id, this.owner.id, { kind: update.kind, sessionId, activeTool, workerPid, request }, Date.now())) {
           if (update.kind === "started") started = true;
           this.notify();
         }
@@ -232,6 +234,25 @@ class MissionScheduler {
 
   list(missionId) { return this.store.list(missionId); }
 
+  approvals(missionId) { return this.store.approvals(identifier(missionId, "mission ID")); }
+
+  async replyApproval(taskId, requestId, value) {
+    identifier(taskId, "task ID");
+    identifier(requestId, "approval ID");
+    const job = this.active.get(taskId);
+    if (typeof job?.handle?.reply !== "function") throw new Error("The Mission worker is not connected to this app instance");
+    const response = this.store.beginApproval(taskId, requestId, this.owner.id, Date.now(), (request) => approvalResponse(request, value));
+    let sent = false;
+    try {
+      await job.handle.reply(response);
+      sent = true;
+    } finally {
+      this.store.settleApproval(taskId, requestId, this.owner.id, Date.now(), sent);
+      this.notify();
+    }
+    return { submitted: true };
+  }
+
   events(query = {}) {
     return this.store.events({ taskId: query.taskId, after: integer(query.after ?? 0, 0, Number.MAX_SAFE_INTEGER, "event cursor"),
       limit: integer(query.limit ?? 200, 1, 1000, "event limit") });
@@ -254,4 +275,26 @@ class MissionScheduler {
   }
 }
 
-module.exports = { MissionScheduler };
+function approvalRequest(value) {
+  if (typeof value?.id !== "string" || !IDENTIFIER.test(value.id) || !["confirm", "select", "input", "editor"].includes(value.method)) return undefined;
+  const request = { id: value.id, method: value.method, title: String(value.title ?? "").slice(0, 512) };
+  if (typeof value.message === "string") request.message = value.message.slice(0, 8_192);
+  if (typeof value.prefill === "string") request.prefill = value.prefill.slice(0, 8_192);
+  if (value.method === "select") {
+    if (!Array.isArray(value.options) || value.options.length > 80 || value.options.some((item) => typeof item !== "string" || item.length > 512)) return undefined;
+    request.options = value.options;
+  }
+  return request;
+}
+
+function approvalResponse(request, response) {
+  if (response?.cancelled === true) return { id: request.id, cancelled: true };
+  if (request.method === "confirm" && typeof response?.confirmed === "boolean") return { id: request.id, confirmed: response.confirmed };
+  if (request.method === "select" && request.options.includes(response?.value)) return { id: request.id, value: response.value };
+  if (["input", "editor"].includes(request.method) && typeof response?.value === "string" && response.value.length <= 8_192) {
+    return { id: request.id, value: response.value };
+  }
+  throw new Error("The approval response does not match the Pi request");
+}
+
+module.exports = { MissionScheduler, validateGraph };

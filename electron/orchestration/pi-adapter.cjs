@@ -86,7 +86,7 @@ function createPiTaskAdapter({ open }) {
               case "extension_ui_request":
                 if (UI_REQUESTS.has(event.method) && typeof event.id === "string") {
                   waiting.add(event.id);
-                  report({ kind: "awaiting_input" });
+                  report({ kind: "awaiting_input", request: event });
                 }
                 break;
               case "agent_settled":
@@ -120,6 +120,11 @@ function createPiTaskAdapter({ open }) {
           signal.removeEventListener("abort", abort);
           unsubscribe();
         }
+      },
+      async reply(response) {
+        if (!waiting.has(response.id) || typeof transport.reply !== "function") throw new Error("Pi approval is unavailable");
+        await transport.reply(response);
+        waiting.delete(response.id);
       },
       stop,
     };
