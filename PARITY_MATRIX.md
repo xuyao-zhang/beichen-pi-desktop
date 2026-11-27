@@ -48,8 +48,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **T06 · Codex · I** 补丁上下文失配、目标冲突或中途写入失败后，全部涉及文件和路径恢复至调用前状态。
 - [ ] **T07 · Codex · I/H** 补丁路径越界、链接或越权目标被拒绝，工作区外的检测文件哈希一致。
 - [ ] **T08 · Claude/Codex · I** Glob 执行真实路径匹配，Grep 执行真实文本检索，并返回文件、行号和区间。
-- [ ] **T09 · Codex · I** 初开仓库建立目录树与符号索引，新增、删除和重命名只更新受影响记录，重启复用缓存。
-- [ ] **T10 · Codex · I/V** 跨文件定义与引用查询定位到正确范围，记录冷热索引耗时，热查询 P95 在 100ms 内。
+- [x] **T09 · Codex · I** 初开仓库建立目录树与符号索引，新增、删除和重命名只更新受影响记录，重启复用缓存。Windows 隔离桌面初开索引记录 484 项，耗时 405.94ms。新增与重命名各解析一个文件，删除只移除对应记录。重启耗时 151.23ms，复用 485 项，重新解析 0 项。 [索引测试](tests/workspace-index.test.mjs)。
+- [x] **T10 · Codex · I/V** TypeScript 和 JavaScript 的跨文件定义与引用在 Windows 隔离桌面定位到实际源码的 UTF-16 范围。首次查询耗时 27.9ms，40 次热查询 P95 为 2.5ms。 [索引测试](tests/workspace-index.test.mjs)。
 - [ ] **T11 · Claude · I/H/U** Windows PowerShell 与已配置的 WSL2 Bash 各自拥有持久 PTY，切换后可继续原目录与交互状态。
 - [ ] **T12 · Claude · I/P** WebSearch 按实际搜索条件返回可追溯来源，WebFetch 按地址提取正文并记录网络失败。
 - [ ] **T13 · Claude · I/U** TodoWrite 更新吸顶 Checklist，并在重新打开会话后显示已保存的步骤与状态。
@@ -140,7 +140,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **W12 · Claude · U** Cmd/Ctrl+Shift+M 最大化和还原面板，同时保留编辑、浏览或终端状态。
 - [ ] **W13 · Claude · U** Cmd/Ctrl+Shift+T 恢复最近关闭的标签页及原滚动位置。
 - [ ] **W14 · Claude/Codex · I/U** 输入舱集中显示环境、多文件夹 Project、Worktree、权限、模型、角色和思考级别，实际运行跟随选择。
-- [ ] **W15 · Claude/Codex · I/U/V** `@` 支持模糊查询文件、符号、分支和其他会话，选择后引用正确目标，记录键入到出现结果的 P95。
+- [x] **W15 · Claude/Codex · I/U/V** Windows 隔离桌面实测 `@` 模糊查询并打开文件、目录、符号、分支和同项目会话。键盘选中保留光标后文字，输入法组合期间保持草稿。会话引用仅将实际会话 ID 传入发送请求。484 项夹具的 32 次输入至候选项 DOM 可见 P95 为 135.6ms。 [光标与引用测试](tests/workbench-mentions.test.mjs)。
 - [ ] **W16 · Claude · I/U** 选取代码或回复生成内联引用，保留选区与来源，上下文随下一条消息发送。
 - [ ] **W17 · Claude · I/U** `/` 菜单按功能分组，鼠标与键盘均可执行已注册命令。
 - [ ] **W18 · Claude · I/U** 拖放、添加与粘贴图片和 PDF 都可预览及移除，发送内容匹配实际文件。
@@ -189,3 +189,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `02c4942` 的完整检查通过 222 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面打开、切换和关闭实际侧聊进程，主输入草稿及滚动位置不变，源 JSONL 原始字节保持一致。切换主会话后注销旧侧聊，历史索引中仍只有源会话。主会话 ID 不变时，改变实际 Pi 推理级别会使旧侧聊失效，重新打开得到最新级别。命令携带的文字进入侧聊草稿。模型请求数为零，主任务运行中的真实模型交互仍待核实。证据位于本机 TEMP 的 `beichen-side-chat-desktop-qa-999e14df4d894d8abcb8d24670cdfe03/report.json`。 [侧聊界面状态测试](tests/side-chat-renderer.test.mjs)。
 
 变更 `e5def80` 的完整检查通过 229 项测试、两个 TypeScript 项目和生产构建。隔离桌面用 RTX 5080 D3D11 核验 Windows ConPTY 的真实显示与输入、进程保留和退出、跨会话输出保护、宿主目录探针及工作树租约。实际终端持有租约时，编辑保存、Git 暂存、代码回退和原生 Pi 写入工具遭拒，读取与仅会话回退成功。无模型请求。WSL 入口保持未开放。证据位于本机 TEMP 的 `beichen-terminal-desktop-qa-1dcc24080a214e9d9c227aa091bb4ce2/report.json`。 [原生终端测试](tests/windows-terminal.test.mjs)。
+
+变更 `6f9e2e7` 的完整检查通过 241 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面验证了索引增量、重启复用、同项目引用、准确源码范围与保留未保存编辑。普通会话搜索可以按历史正文查找，`@` 候选项及向真实 Pi 进程准备发送的请求均未包含夹具中的历史正文探针。测试在写入请求前拦截，模型请求数为零。Windows 测量报告位于本机 TEMP 的 `beichen-index-desktop-qa-6ba32f278326499a92449ca8362223f2/cold-report.json` 和 `reopen-report.json`。 [引用安全测试](tests/workspace-index.test.mjs)、[会话目录与请求测试](tests/workbench-runtime.test.mjs)。
