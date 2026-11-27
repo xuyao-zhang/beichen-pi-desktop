@@ -6,11 +6,13 @@ const { authorizeScope } = require("../artifacts/store.cjs");
 const { BrowserRun, screenshotMetadata, MAX_SCREENSHOT_BYTES } = require("../browser/browser-run.cjs");
 const { BrowserArtifactStore } = require("../browser/browser-artifacts.cjs");
 const { validSessionId } = require("../workbench/sessions.cjs");
+const { pathKey } = require("../workspace/workspace-paths.cjs");
 const { DEFAULT_VIEWPORT, MAX_ACTIONS, RUN_MS, artifactId, inputObject, originRequest, publicStep, verifyAction, viewport } = require("./policy.cjs");
 const { ACTION_FAILURES, FORMAT, observedPath, performAction, setViewport } = require("./actions.cjs");
 const { openWorkerEndpoint } = require("./transport.cjs");
 
 const MAX_ACTIVE = 3;
+const MAX_COMPLETED = 48;
 const AUTHORITY_MS = 2500;
 const DISABLE_PEER_CONNECTIONS = [
   "for (const name of ['RTCPeerConnection','webkitRTCPeerConnection','WebTransport']) {",
@@ -43,6 +45,7 @@ class BrowserVerifier {
     this.confirmOrigin = confirmOrigin;
     this.assertScope = assertScope;
     this.runs = new Map();
+    this.completed = new Map();
     this.initializing = new Set();
     this.starting = 0;
   }
@@ -153,6 +156,12 @@ class BrowserVerifier {
     return this.performBound(entry, raw);
   }
 
+  async assertBound(runId, scope) {
+    const entry = await this.find(runId, scope);
+    await entry.authorize();
+    if (entry.retired || entry.controller.signal.aborted || entry.completion) throw new Error("verification_unavailable");
+  }
+
   async attachWorker(runId, scope, workerSessionId) {
     const entry = await this.find(runId, scope);
     await entry.authorize();
@@ -243,8 +252,11 @@ class BrowserVerifier {
         completedSteps: entry.results.filter((step) => step.passed).length, durationMs: Math.round(performance.now() - entry.startedTick),
         steps: entry.steps, results: entry.results,
       });
+      const report = reportMetadata(record);
+      this.completed.set(entry.browser.id, { scope: entry.scope, report });
+      if (this.completed.size > MAX_COMPLETED) this.completed.delete(this.completed.keys().next().value);
       this.runs.delete(entry.browser.id);
-      return reportMetadata(record);
+      return report;
     })().catch((error) => { entry.completion = undefined; throw error; });
     entry.completion = task;
     return task;
@@ -257,7 +269,14 @@ class BrowserVerifier {
   }
 
   async cancel(runId, scope) {
-    return this.complete(await this.find(runId, scope), true);
+    const id = artifactId(runId);
+    const entry = this.runs.get(id);
+    const known = entry ?? this.completed.get(id);
+    if (typeof scope?.root !== "string" || !path.isAbsolute(scope.root) || !known ||
+      !sameScope(known.scope, { key: pathKey(scope.root), sessionId: scope.sessionId, taskId: scope.taskId ?? "" })) {
+      throw new Error("verification_unavailable");
+    }
+    return entry ? this.complete(entry, true) : { ...known.report };
   }
 
   async readVerification(input, id) {

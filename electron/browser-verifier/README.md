@@ -15,3 +15,9 @@ Page snapshots contain bounded visible observations and short-lived target IDs. 
 Load the service through Electron's normal application import. Package `electron/browser-verifier/**` and the dedicated Pi extension as unpacked resources so the configured Node worker can load its pipe client. Connect the user-facing confirmation to `confirmOrigin` and use the authoritative project/session/task binding for later reads.
 
 The implementation follows the public browser evidence workflow and Electron's view isolation APIs. [Antigravity browser recordings](https://antigravity.google/docs/ide/browser-recordings), [Electron WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view).
+
+## Configured Pi role
+
+`createBrowserVerificationRole({ verifier, resolveConfiguredModel, resolveNodeRuntime, resolvePiCli, resolveRoleHost, resolveVerificationExtension, agentDirectory, childEnvironment, notify? })` owns native role lifetime. The host's model resolver returns the configured model record for the supplied provider and model ID. The physical role host is `electron/browser-verifier/role-host.mjs`.
+
+`prepare({ scope, url, viewport?, selection, instructions })` obtains the browser confirmation and boots Pi. Readiness proves a distinct in-memory native session, zero inherited messages, the configured model and thinking level, and only `browser_verify` active. The system prompt is fixed and the native loader skips project context, skills and user extensions. `start(id, scope)` is the separate host action that admits the verification task to the selected provider after checking current scope and model identity again. `status(id, scope)` reads the actual phase and `cancel(id, scope)` retires the browser and worker and writes the evidence gathered so far.

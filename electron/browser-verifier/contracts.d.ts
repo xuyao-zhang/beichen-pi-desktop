@@ -90,3 +90,32 @@ export interface VerificationWorkerEnvironment {
   BEICHEN_BROWSER_VERIFIER_SESSION: string;
   BEICHEN_BROWSER_VERIFIER_CWD: string;
 }
+
+export interface BrowserVerificationModel {
+  provider: string;
+  modelId: string;
+  thinkingLevel: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+}
+
+export interface BrowserVerificationRoleRequest {
+  scope: BrowserVerifierScope;
+  url: string;
+  viewport?: VerificationViewport;
+  selection: BrowserVerificationModel;
+  instructions: string;
+}
+
+export interface BrowserVerificationRoleStatus {
+  id: string;
+  phase: "preparing" | "prepared" | "starting" | "running" | "finished" | "failed" | "cancelled";
+  origin: string;
+  startPath: string;
+  selection: BrowserVerificationModel;
+  expiresAt: number;
+  workerSessionId?: string;
+  tools?: ["browser_verify"];
+  systemPromptBytes?: number;
+  seededMessages?: number;
+  issue?: string;
+  report?: VerificationReport;
+}

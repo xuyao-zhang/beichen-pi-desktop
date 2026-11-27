@@ -9,6 +9,7 @@ const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BaseWindow, WebContentsView, nativeImage } = require("electron");
 const { createBrowserVerifier } = require("../electron/browser-verifier/service.cjs");
+const { createBrowserVerificationRole } = require("../electron/browser-verifier/role.cjs");
 const { BrowserArtifactStore } = require("../electron/browser/browser-artifacts.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_BROWSER_VERIFIER_QA);
@@ -32,6 +33,7 @@ const foreignScope = { ...scope, sessionId: "other-verification-source" };
 const privateValue = "PRIVATE-FIXTURE-CANARY-7170";
 const enteredValue = "Public sample 7219";
 let service;
+let configuredRole;
 
 async function serve(handler, onUpgrade) {
   const server = http.createServer(handler);
@@ -274,6 +276,83 @@ async function main() {
     confirmOrigin() { return false; }, assertScope(value) { return value.root === cwd && value.sessionId === scope.sessionId && value.taskId === scope.taskId; } });
   await reopened.readVerification(scope, successful.id);
   await reopened.dispose();
+
+  const separateModel = await serve((_request, response) => { report.modelRequests++; response.writeHead(500).end(); });
+  const modelSelection = { provider: "browser-fixture-model", modelId: "fixture-browser-only", thinkingLevel: "off" };
+  fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({
+    providers: { [modelSelection.provider]: { baseUrl: separateModel + "/v1", api: "openai-completions", apiKey: "offline-fixture",
+      models: [{ id: modelSelection.modelId, name: "Fixture browser-only model", reasoning: true, contextWindow: 16_384, maxTokens: 1024 }] } },
+  }));
+  const inherited = "Fixture parent instruction deliberately excluded from the Browser role.\n".repeat(55);
+  fs.writeFileSync(path.join(cwd, "AGENTS.md"), inherited);
+  const sdk = await import("@earendil-works/pi-coding-agent");
+  const modelRuntime = await sdk.ModelRuntime.create({
+    authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json"), allowModelNetwork: false,
+  });
+  const configured = modelRuntime.getModel(modelSelection.provider, modelSelection.modelId);
+  assert.equal(configured.baseUrl, separateModel + "/v1");
+  const cli = path.resolve(__dirname, "../node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js");
+  const roleTransitions = [];
+  let changedModel = false;
+  configuredRole = createBrowserVerificationRole({
+    verifier: service,
+    resolveConfiguredModel(_binding, requested) {
+      const model = modelRuntime.getModel(requested.provider, requested.modelId);
+      return changedModel && model ? { ...model, baseUrl: separateModel + "/changed-model" } : model;
+    },
+    resolveNodeRuntime: () => process.execPath,
+    resolvePiCli: () => cli,
+    resolveRoleHost: () => path.resolve(__dirname, "../electron/browser-verifier/role-host.mjs"),
+    resolveVerificationExtension: () => path.resolve(__dirname, "../resources/pi-extensions/browser-verification.ts"),
+    agentDirectory: () => agentDir,
+    childEnvironment: () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      /^(?:path|systemroot|windir|temp|tmp|userprofile|appdata|localappdata|comspec|pathext|home|lang)$/i.test(name))), PI_OFFLINE: "1" }),
+    notify(_binding, view) { roleTransitions.push(view.phase); },
+  });
+  const draft = { scope, url: origin + "/", selection: modelSelection, instructions: "Check the visible counter and the detail route." };
+  const readyRole = await configuredRole.prepare(draft);
+  assert.equal(readyRole.phase, "prepared");
+  assert.notEqual(readyRole.workerSessionId, scope.sessionId);
+  assert.deepEqual(readyRole.selection, modelSelection);
+  assert.deepEqual(readyRole.tools, ["browser_verify"]);
+  assert.equal(readyRole.seededMessages, 0);
+  assert(readyRole.systemPromptBytes > 0 && readyRole.systemPromptBytes < 1500);
+  assert.throws(() => configuredRole.status(readyRole.id, foreignScope), /unavailable/);
+  const rolePid = configuredRole.slots.get(readyRole.id).transport.pid;
+  assert.notEqual(rolePid, process.pid);
+  const nativeState = await configuredRole.slots.get(readyRole.id).transport.command({ type: "get_state" });
+  assert.equal(nativeState.sessionFile, undefined);
+  assert.equal(nativeState.messageCount, 0);
+  await service.perform(readyRole.id, scope, { type: "snapshot" });
+  const roleCancelled = await configuredRole.cancel(readyRole.id, scope);
+  report.roleCancelSample = roleCancelled;
+  assert.equal(roleCancelled.phase, "cancelled");
+  assert.equal(roleCancelled.report.result, "cancelled");
+  assert.throws(() => process.kill(rolePid, 0), { code: "ESRCH" });
+  assert.throws(() => configuredRole.start(readyRole.id, scope), /unavailable/);
+  const stale = await configuredRole.prepare(draft);
+  changedModel = true;
+  const staleStart = await configuredRole.start(stale.id, scope);
+  assert.equal(staleStart.phase, "failed");
+  assert.equal(staleStart.issue, "browser_role_model_changed");
+  changedModel = false;
+  const revoked = await configuredRole.prepare(draft);
+  const revokedPid = configuredRole.slots.get(revoked.id).transport.pid;
+  authorityReady = false;
+  const cancellationLimit = Date.now() + 4000;
+  while (configuredRole.status(revoked.id, scope).phase !== "cancelled" && Date.now() < cancellationLimit) await delay(45);
+  const revokedResult = configuredRole.status(revoked.id, scope);
+  assert.equal(revokedResult.phase, "cancelled");
+  assert.equal(revokedResult.issue, "browser_role_scope_changed");
+  assert.equal(revokedResult.report.result, "cancelled");
+  assert.throws(() => process.kill(revokedPid, 0), { code: "ESRCH" });
+  authorityReady = true;
+  assert.equal(fs.readFileSync(path.join(cwd, "AGENTS.md"), "utf8"), inherited);
+  assert.equal(report.modelRequests, 0);
+  report.configuredRole = { workerPid: rolePid, systemPromptBytes: readyRole.systemPromptBytes,
+    seededMessages: readyRole.seededMessages, activeTools: readyRole.tools, nativeSessionFile: false,
+    selectedModel: readyRole.selection, transitions: roleTransitions, nativeProcessStopped: true, staleStartDenied: true,
+    revokedScopeStoppedWorker: true };
   assert.equal(otherOriginRequests, 0);
   report.scope = { actualWorker: workerId, workerPid: tool.pid, hostPid: process.pid,
     ownerSession: scope.sessionId, projectAndTaskBound: true, wrongNativeRoleDenied: true,
@@ -291,6 +370,7 @@ void main().catch((error) => { report.ok = false; report.error = error.stack; })
     child.stdin.end();
     if (await Promise.race([exited, delay(1500, false)]) === false) child.kill();
   }));
+  await configuredRole?.dispose();
   await service?.dispose();
   for (const server of servers) { server.closeAllConnections(); server.close(); }
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
