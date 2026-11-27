@@ -2479,6 +2479,11 @@ const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
 const worktreeArchiveIpc = registerWorktreeArchiveIpc({
   ipcMain, recordForEvent, getWorkbench, withNativeWorktreeLeases,
   missionUses: (id) => missionIpc.usesWorktree(id),
+  readBackgroundLease(id) {
+    const mission = missionIpc.readWorktreeLease(id);
+    const automation = automationIpc.readWorktreeLease(id);
+    return mission === undefined || automation === undefined ? undefined : mission || automation;
+  },
   terminalUses: (id) => terminalIpc.usesWorktree(id),
   notify: () => {
     for (const record of windows.values()) {

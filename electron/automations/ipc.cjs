@@ -43,6 +43,7 @@ function registerAutomationIpc({ ipcMain, recordForEvent, createService, isShutt
   }
   return {
     start() { runtime().start(); },
+    readWorktreeLease(workspaceId) { return service?.store.usesWorktree(workspaceId); },
     async dispose() {
       for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
       await Promise.allSettled(pending);

@@ -265,6 +265,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService }) {
     listTasks: () => service?.listTasks() ?? [],
     taskSession: (record, id) => service?.taskSession(record, id),
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
+    readWorktreeLease: (workspaceId) => service?.usesWorktree(workspaceId),
     async dispose() {
       for (const channel of Object.keys(routes)) ipcMain.removeHandler(channel);
       await Promise.allSettled(pending);

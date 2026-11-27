@@ -187,6 +187,12 @@ class AutomationStore {
     return receiptRow(this.db.prepare("SELECT * FROM automation_receipts WHERE id=?").get(automationId(id)));
   }
 
+  usesWorktree(workspaceId) {
+    return Boolean(this.db.prepare(`SELECT 1 FROM automation_receipts WHERE binding IS NOT NULL
+      AND state IN ('queued','dispatching','running','cancelling')
+      AND json_extract(binding, '$.workspaceId')=? LIMIT 1`).get(automationId(workspaceId)));
+  }
+
   receipts({ projectRoot, jobId, limit = 100 } = {}) {
     if (jobId !== undefined) automationId(jobId);
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIST) throw new Error("invalid_automation_limit");

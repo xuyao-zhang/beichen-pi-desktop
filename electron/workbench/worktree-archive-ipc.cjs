@@ -14,7 +14,8 @@ function object(input, fields) {
 }
 
 function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, withNativeWorktreeLeases,
-  missionUses, terminalUses, notify, warn = () => {} }) {
+  missionUses, readBackgroundLease, terminalUses, notify, warn = () => {} }) {
+  if (typeof readBackgroundLease !== "function") throw new Error("Worktree collection requires an authoritative background lease reader");
   let events;
   let wakeTimer;
   let sweep;
@@ -25,8 +26,12 @@ function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, wit
   function heldFor(workspaceId, cwd) {
     const workbench = getWorkbench();
     if (workbench.hasWindowInWorkspace(cwd)) return "foreground";
-    if (missionUses(workspaceId)) return "mission";
     if (terminalUses(workspaceId)) return "terminal";
+    let background;
+    try { background = readBackgroundLease(workspaceId); }
+    catch { return "authority"; }
+    if (background === undefined) return "authority";
+    if (background) return "mission";
     return undefined;
   }
 
@@ -56,7 +61,8 @@ function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, wit
             if (state?.exists && state.clean && state.merged && !state.locked) {
               const previous = await archives().listWorktreeArchives({ workspaceId });
               for (const [sessionId, metadata] of workbench.store.sessions()) {
-                if (metadata.workspaceId !== workspaceId || previous.some((row) => row.sessionId === sessionId && row.head === state.head)) continue;
+                if (metadata.workspaceId !== workspaceId || previous.some((row) => row.sessionId === sessionId && row.head === state.head &&
+                  !row.snapshot.stagedPaths.length && !row.snapshot.unstagedPaths.length && !row.snapshot.untrackedPaths.length)) continue;
                 const source = await workbench.catalog.find(sessionId);
                 await archives().archiveWorktree({ workspaceId, sessionId, sessionCwd: source.cwd });
               }
@@ -126,12 +132,13 @@ function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, wit
     return { owned, source };
   }
 
-  async function archive(record, { sessionId, snapshot }, patch = {}) {
+  async function archive(record, { sessionId, snapshot }, patch = {}, requireCurrent = false) {
     const scope = await scopeFor(record);
     const { workbench } = scope;
     const result = await workbench.replace(record, async () => {
       const { owned, source } = await resolveSource(scope, sessionId);
-      await workbench.idleState(record);
+      const state = await workbench.idleState(record);
+      if (requireCurrent && state?.sessionId !== sessionId) throw new Error("当前 Pi 会话已切换");
       if (workbench.ownerFor(source, record)) throw new Error("此会话仍在其他窗口打开");
       return workbench.withWorkspaceMutation(record, () => withNativeWorktreeLeases([owned.workspaceId], async () => {
         scope.check();
@@ -159,12 +166,14 @@ function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, wit
     plan: async (record, input) => {
       const { sessionId } = object(input, ["sessionId"]);
       const scope = await scopeFor(record);
+      if ((await scope.workbench.readState(record))?.sessionId !== sessionId) throw new Error("当前 Pi 会话已切换");
       const { owned } = await resolveSource(scope, sessionId);
       const plan = await archives().inspectSnapshot({ cwd: owned.cwd });
       scope.check();
+      if (scope.workbench.life(record).session?.id !== sessionId) throw new Error("当前 Pi 会话已切换");
       return plan;
     },
-    save: (record, input) => archive(record, object(input, ["sessionId", "snapshot"])),
+    save: (record, input) => archive(record, object(input, ["sessionId", "snapshot"]), {}, true),
     restore: async (record, input) => {
       const { archiveId } = object(input, ["archiveId"]);
       const scope = await scopeFor(record);
@@ -177,7 +186,7 @@ function registerWorktreeArchiveIpc({ ipcMain, recordForEvent, getWorkbench, wit
         const savedBranch = source ? await workbench.catalog.readFork(source, undefined, { latest: true }) : undefined;
         scope.check();
         const createId = randomUUID();
-        const restored = await archives().restoreWorktreeArchive({ archiveId, projectCwd: scope.cwd, sessionId: createId });
+        const restored = await workbench.workspace.restoreArchive({ archiveId, projectCwd: scope.cwd, sessionId: createId });
         const worktree = { ...restored.worktree, cwd: restored.selectedCwd };
         const session = await workbench.publishSession(worktree, () => {
           scope.check();

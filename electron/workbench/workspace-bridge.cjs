@@ -70,6 +70,12 @@ function createWorkspaceBridge(stateDir) {
       unpublished.delete(workspaceId);
     },
 
+    async restoreArchive(input) {
+      const restored = await service.restoreWorktreeArchive(input);
+      unpublished.add(restored.worktree.workspaceId);
+      return restored;
+    },
+
     abandon: ({ workspaceId }) => service.remove({ workspaceId }),
 
     list,

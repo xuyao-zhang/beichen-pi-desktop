@@ -11,6 +11,8 @@ import { promisify } from "node:util";
 import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
 import { createWorkspaceLifecycleEvents } from "../electron/workspace/archive-gc.cjs";
 import { createSandboxRunner } from "../electron/sandbox/windows-sandbox.cjs";
+import { WorkbenchStore } from "../electron/workbench/store.cjs";
+import { registerWorktreeArchiveIpc } from "../electron/workbench/worktree-archive-ipc.cjs";
 
 const exec = promisify(execFile);
 const isWindows = process.platform === "win32" && process.arch === "x64";
@@ -293,4 +295,48 @@ test("a real Windows native Worktree lease fences automatic removal until releas
   const deleted = await bridge.released({ workspaceId: task.workspaceId, holder: "native" });
   assert.equal(deleted.state, "collected");
   await assert.rejects(fs.lstat(task.cwd), { code: "ENOENT" });
+});
+
+test("app collection holds a real clean checkout until the authoritative background stores become readable", {
+  timeout: 20_000,
+}, async (t) => {
+  const f = await fixture(t);
+  const task = await f.checkout("Background recovery proof");
+  const nativeSession = { id: task.sessionId, cwd: path.join(task.cwd, "nested") };
+  const store = new WorkbenchStore(path.join(f.scratch, "sessions.sqlite"));
+  store.addManagedSession(nativeSession.id, { workspaceId: task.workspaceId, title: task.title });
+  let authority = "unknown";
+  const handlers = new Map();
+  const workbench = { workspace: { lifecycle: f.workspace }, store, removingWorktrees: new Set(), catalog: { find: () => nativeSession },
+    isShuttingDown: () => false, hasWindowInWorkspace: () => false, hasWorkspaceMutation: () => false,
+    withWorkspaceDirectories: (_directories, operation) => operation() };
+  const controller = registerWorktreeArchiveIpc({ ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: (name) => handlers.delete(name) },
+    recordForEvent: () => undefined, getWorkbench: () => workbench, withNativeWorktreeLeases: (_ids, operation) => operation(),
+    missionUses: () => false, terminalUses: () => false, readBackgroundLease() {
+      if (authority === "corrupt") throw new Error("The fixture's background database cannot be read yet");
+      return authority === "unknown" ? undefined : authority === "held";
+    } });
+  try {
+    await controller.foregroundClosed(nativeSession.id);
+    const receipt = async () => (await f.workspace.listWorktreeCollections({ workspaceId: task.workspaceId }))[0];
+    assert.equal((await receipt()).reason, "authority");
+    assert.ok((await fs.stat(task.cwd)).isDirectory());
+    authority = "corrupt";
+    await controller.foregroundClosed(nativeSession.id);
+    assert.equal((await receipt()).state, "held");
+    assert.ok((await fs.stat(task.cwd)).isDirectory());
+    authority = "held";
+    await controller.foregroundClosed(nativeSession.id);
+    assert.equal((await receipt()).reason, "mission");
+    authority = "released";
+    controller.wake();
+    const end = Date.now() + 8_000;
+    while ((await receipt()).state !== "collected" && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await receipt()).state, "collected");
+    assert.ok((await f.workspace.listWorktreeArchives({ cwd: f.repo })).some((archive) => archive.sessionId === nativeSession.id));
+    await assert.rejects(fs.stat(task.cwd), { code: "ENOENT" });
+  } finally {
+    await controller.dispose();
+    store.close();
+  }
 });
