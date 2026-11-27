@@ -209,6 +209,7 @@ test("reviewed source revisions, out-of-scope routes and parallel writers fail b
 test("slash intents and unauthorized senders never launch a plan", async (t) => {
   const f = await fixture(t);
   assert.deepEqual(commandIntent("/swarm Review the project"), { mode: "swarm", initialText: "Review the project" });
+  assert.deepEqual(commandIntent("/plan Check the boundaries"), { mode: "planner", initialText: "Check the boundaries" });
   assert.deepEqual(commandIntent("/run-workflow"), { mode: "authored", initialText: "" });
   assert.equal(commandIntent("/run-workflowX"), undefined);
   const handlers = new Map();
@@ -295,6 +296,7 @@ test("an explicitly started read-only Planner binds published Plan and verificat
     content: { overview: "This was not produced by the task.", checks: [{ id: "self", label: "Manual check", state: "skipped" }], recordingIds: [] } });
   await assert.rejects(f.service.linkVerification(f.record, planner.id, { taskKey: "plan", artifact: pointer(foreign) }),
     /workflow_verification_artifact_unavailable/);
+  assert.deepEqual((await f.service.verificationArtifacts(f.record, planner.id, "plan")).map((artifact) => artifact.id), [checks.id]);
   const linked = await f.service.linkVerification(f.record, planner.id, { taskKey: "plan", artifact: pointer(checks) });
   assert.deepEqual(linked.summary, { title: "Fixture verification", passed: 1, failed: 0, skipped: 0, recordings: 0 });
   await f.reopen();

@@ -13,7 +13,7 @@ function nativeDraft(body, layout) {
   };
 }
 
-function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts = false, resume = false }) {
+function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts = false, resume = false, ownsMissions = false }) {
   const store = new MissionStore(databasePath);
   return {
     plannerArtifacts: plannerArtifacts === true,
@@ -42,7 +42,10 @@ function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts
     },
     approvals(record, id) { return missions.approvals(record, id); },
     reply(record, input) { return missions.reply(record, input); },
-    close() { store.close(); },
+    async close() {
+      try { if (ownsMissions) await missions.close(); }
+      finally { store.close(); }
+    },
   };
 }
 

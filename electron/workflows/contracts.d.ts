@@ -43,8 +43,10 @@ export interface WorkflowAttempt {
   carriedSteps?: string[];
 }
 export interface WorkflowEvent { seq: number; kind: string; at: number; attemptId?: string; detail?: unknown }
-export interface WorkflowCommand { mode: "authored" | "swarm"; initialText: string }
+export interface WorkflowCommand { mode: "authored" | "swarm" | "planner"; initialText: string }
 
+
+export interface WorkflowCapabilities { plannerArtifacts: boolean; resume: boolean }
 
 export interface WorkflowPlannerInput {
   title: string;

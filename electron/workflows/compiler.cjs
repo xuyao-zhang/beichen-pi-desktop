@@ -224,9 +224,10 @@ async function compilePlanner(root, input) {
 
 function commandIntent(line) {
   if (typeof line !== "string") return undefined;
-  const match = /^\/(run-workflow|swarm)(?:\s+|$)([\s\S]*)$/i.exec(line.trim());
+  const match = /^\/(plan|run-workflow|swarm)(?:\s+|$)([\s\S]*)$/i.exec(line.trim());
   if (!match) return undefined;
-  return { mode: match[1].toLowerCase() === "swarm" ? "swarm" : "authored", initialText: textOrEmpty(match[2]) };
+  const mode = { plan: "planner", swarm: "swarm", "run-workflow": "authored" }[match[1].toLowerCase()];
+  return { mode, initialText: textOrEmpty(match[2]) };
 }
 
 function textOrEmpty(value) {

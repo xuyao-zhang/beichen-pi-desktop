@@ -121,6 +121,13 @@ class WorkflowService {
     return draft;
   }
 
+  async verificationArtifacts(record, id, taskKey) {
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    const { scope } = await this.taskArtifactScope(record, body, identifier(taskKey), false);
+    return (await this.artifacts.list(scope)).filter((artifact) => artifact.kind === "verification");
+  }
+
   async linkVerification(record, id, input) {
     const root = await authorizedRoot(record);
     const body = workflowRow(this.store.scoped(id, root));
@@ -274,7 +281,7 @@ class WorkflowService {
   close() {
     return this.closing ??= (async () => {
       await Promise.allSettled(this.starting.values());
-      this.missions.close();
+      await this.missions.close();
       this.store.close();
     })();
   }
