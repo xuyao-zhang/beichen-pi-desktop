@@ -12,6 +12,8 @@ import type {
   WorkbenchSessionPatch,
   WorkbenchSessionTree,
   WorkbenchTask,
+  WorkbenchWorktree,
+  WorkbenchWorktreeStatus,
 } from "./types";
 
 declare global {
@@ -31,12 +33,16 @@ declare global {
       listWorkbenchSessions?(options?: { query?: string; includeArchived?: boolean }): Promise<WorkbenchSession[]>;
       getWorkbenchSessionNodes?(): Promise<WorkbenchSessionTree>;
       switchWorkbenchSession?(id: string): Promise<{ cancelled: boolean; cwd?: string; sessionId?: string }>;
-      forkWorkbenchSession?(input: { entryId: string; sessionId?: string }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;
+      forkWorkbenchSession?(input: { entryId: string; sessionId?: string; useWorktree?: boolean }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;
       updateWorkbenchSession?(id: string, patch: WorkbenchSessionPatch): Promise<WorkbenchSession>;
       listWorkbenchTasks?(): Promise<WorkbenchTask[]>;
       onWorkbenchTasks?(callback: () => void): () => void;
       openWorkbenchTask?(id: string): Promise<void>;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
+      getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean }>;
+      listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
+      getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;
+      removeWorkbenchWorktree?(id: string): Promise<{ workspaceId: string; removed: boolean; branchRemoved: boolean }>;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;

@@ -216,6 +216,36 @@ export interface WorkbenchTask {
   progress?: { completed: number; total: number };
 }
 
+export interface WorkbenchWorktree {
+  workspaceId: string;
+  cwd: string;
+  repository: string;
+  branch: string;
+  targetRef: string;
+  baseCommit: string;
+  title: string;
+  sessionId: string;
+  entryId: string;
+  phase: string;
+  createdAt: string | number;
+  ownerSessionId?: string;
+}
+
+export interface WorkbenchWorktreeStatus extends WorkbenchWorktree {
+  exists: boolean;
+  registered: boolean;
+  branchMatches: boolean;
+  locked?: boolean;
+  head?: string;
+  clean: boolean;
+  merged: boolean;
+  staged?: number;
+  unstaged?: number;
+  untracked?: number;
+  ignored?: number;
+  conflicts?: number;
+}
+
 export interface PiCommandInfo {
   name: string;
   description?: string;

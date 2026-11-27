@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Activity, ArrowDownRight, PanelLeft, PanelRight } from "lucide-react";
 import { PaneWindowControls, WorkbenchIconButton } from "./WorkbenchControls";
 import { workspaceLabel } from "./uiUtils";
@@ -13,7 +13,7 @@ export interface WorkbenchTurn {
 }
 
 export function WorkbenchInspector({
-  text, locale, turns, stats, cwd, title, model, thinking, status, visible, tab, side, maximized,
+  text, locale, turns, stats, cwd, title, model, thinking, status, visible, tab, side, maximized, worktrees,
   onTab, onDock, onClose, onMaximize, onJump, onUsage,
 }: {
   text: WorkbenchText;
@@ -29,6 +29,7 @@ export function WorkbenchInspector({
   tab: InspectorTab;
   side: "start" | "end";
   maximized: boolean;
+  worktrees?: ReactNode;
   onTab: (tab: InspectorTab) => void;
   onDock: () => void;
   onClose: () => void;
@@ -49,6 +50,7 @@ export function WorkbenchInspector({
         <div className="wb-inspector-tabs" aria-label={text.inspector}>
           <button type="button" aria-pressed={tab === "overview"} onClick={() => onTab("overview")}>{text.overview}</button>
           <button type="button" aria-pressed={tab === "details"} onClick={() => onTab("details")}>{text.details}</button>
+          {worktrees ? <button type="button" aria-pressed={tab === "worktrees"} onClick={() => onTab("worktrees")}>{text.worktrees}</button> : null}
         </div>
         <div className="wb-pane-controls">
           <WorkbenchIconButton label={side === "end" ? text.dockLeft : text.dockRight}
@@ -89,6 +91,7 @@ export function WorkbenchInspector({
         </dl>
         <button className="wb-usage-link" type="button" onClick={onUsage}><Activity size={15} />{text.openUsage}</button>
       </div>
+      {worktrees ? <div className="wb-pane-scroll" hidden={tab !== "worktrees"}>{worktrees}</div> : null}
     </aside>
   );
 }

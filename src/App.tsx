@@ -72,6 +72,7 @@ import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, Workben
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
+import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
@@ -2230,6 +2231,7 @@ export default function App() {
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
+  const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
@@ -2304,6 +2306,7 @@ export default function App() {
   const workbench = config?.surface === "codex";
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
+  const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const taskData = useWorkbenchTasks(missionVisible);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
@@ -2727,14 +2730,19 @@ export default function App() {
     void restartWith(surfaceSwitchRestartPatch(surface));
   }, [isStreaming, restartWith, routeRestoring, switching]);
 
-  const forkFromNode = useCallback(async (entryId: string) => {
+  const forkFromNode = useCallback(async (entryId: string, useWorktree = false) => {
     const fork = window.beichen.forkWorkbenchSession;
     if (!fork || switching || isStreaming || isCompacting || routeRestoring) return false;
     if (!workbenchTree || workbenchTree.sessionId !== sessionStats?.sessionId || !workbenchTree.nodes.some((node) => node.id === entryId)) return false;
     setSwitching(true);
     try {
-      const result = await fork({ entryId, sessionId: workbenchTree.sessionId });
+      const result = await fork({ entryId, sessionId: workbenchTree.sessionId, ...(useWorktree ? { useWorktree } : {}) });
       if (result.cancelled) return false;
+      if (result.session?.cwd && configRef.current) {
+        const next = { ...configRef.current, cwd: result.session.cwd };
+        configRef.current = next;
+        setConfig(next);
+      }
       autoScrollRef.current = true;
       setWorkbenchView("code");
       setMaxPane(null);
@@ -2748,6 +2756,15 @@ export default function App() {
       setSwitching(false);
     }
   }, [isCompacting, isStreaming, loadEngineState, routeRestoring, sessionStats?.sessionId, switching, workbenchTree]);
+
+  const requestWorkbenchFork = useCallback(async (entryId: string, clearInput = false) => {
+    const capabilities = await window.beichen.getWorkbenchCapabilities?.().catch(() => null);
+    if (capabilities?.worktreeFork) {
+      setWorkbenchFork({ entryId, clearInput });
+    } else if (await forkFromNode(entryId) && clearInput) {
+      setInput("");
+    }
+  }, [forkFromNode]);
 
   const stopRun = useCallback(async () => {
     if (stopping) return;
@@ -2792,7 +2809,7 @@ export default function App() {
         setToast(wb.noForkPoint);
         return;
       }
-      if (entryId && await forkFromNode(entryId)) setInput("");
+      await requestWorkbenchFork(entryId, true);
       return;
     }
     if (shouldRestoreFullRouteBeforePrompt({
@@ -2860,7 +2877,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, forkFromNode, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, restartWith, routeRestoring, stopping, switching, wb.noForkPoint, workbenchTree]);
+  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, routeRestoring, stopping, switching, wb.noForkPoint, workbenchTree]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSubmitComposer({
@@ -3140,6 +3157,8 @@ export default function App() {
   const busy = switching || isStreaming || isCompacting || routeRestoring;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
+  const inspectorTab = workbenchLayout.inspector === "worktrees" && !worktreesAvailable
+    ? "overview" : workbenchLayout.inspector ?? "overview";
   const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3213,12 +3232,16 @@ export default function App() {
     { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
     { id: "navigation", label: workbenchLayout.navigation ? wb.hideNavigation : wb.showNavigation, action: toggleNavigation },
     { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
+    ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => {
+      setView("code");
+      updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "worktrees"));
+    } }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
     ...(!busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession ? [{
-      id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void forkFromNode(workbenchTree.leafId); },
+      id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); },
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
@@ -3229,7 +3252,7 @@ export default function App() {
   }));
   workbenchKeyHandler.current = (event) => {
     if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
-    if (settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen) return;
+    if (settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen || workbenchFork) return;
     const primary = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (primary && !event.shiftKey && !event.altKey && key === "k") {
@@ -3511,7 +3534,7 @@ export default function App() {
                 return (
                   <div className="wb-message" id={`wb-message-${index}`} key={key} tabIndex={-1}>
                     {id && !busy && window.beichen.forkWorkbenchSession ? (
-                      <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork} onClick={() => void forkFromNode(id)}>
+                      <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork} onClick={() => void requestWorkbenchFork(id)}>
                         <GitFork size={14} />
                       </button>
                     ) : null}
@@ -3661,8 +3684,10 @@ export default function App() {
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
-            visible={inspectorVisible} tab={workbenchLayout.inspector ?? "overview"} side={workbenchLayout.inspectorSide}
+            visible={inspectorVisible} tab={inspectorTab} side={workbenchLayout.inspectorSide}
             maximized={maxPane === "inspector"}
+            worktrees={worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
+              revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
             onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />
@@ -3680,6 +3705,13 @@ export default function App() {
             await window.beichen.updateWorkbenchSession?.(workbenchSessionEditor.id, patch);
             setWorkbenchRevision((value) => value + 1);
           }} />
+      ) : null}
+      {workbench && workbenchFork ? (
+        <WorkbenchForkDialog text={wb} close={() => setWorkbenchFork(null)} fork={async (useWorktree) => {
+          const success = await forkFromNode(workbenchFork.entryId, useWorktree);
+          if (success && workbenchFork.clearInput) setInput("");
+          return success;
+        }} />
       ) : null}
 
       <SettingsPanel

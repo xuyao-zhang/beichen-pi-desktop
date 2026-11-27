@@ -414,15 +414,53 @@
 .wb-inspector-header .wb-pane-controls { gap: 0; }
 .wb-inspector-header { cursor: grab; }
 .wb-inspector-header .wb-icon-button { width: 24px; }
-.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; }
+.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; }
 .wb-inspector-tabs button {
-  overflow: hidden;
+  flex: none;
   padding: 5px 3px;
   border-bottom: 1px solid transparent;
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.wb-worktree-list { padding: var(--wb-space); }
+.wb-worktree-heading, .wb-worktree-row { display: flex; align-items: center; gap: 8px; }
+.wb-worktree-heading { justify-content: space-between; margin-bottom: 6px; }
+.wb-worktree-heading > h3 { margin: 0; font-size: 14px; }
+.wb-worktree-item { border-top: 1px solid var(--wb-border); }
+.wb-worktree-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 4px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  text-align: start;
+}
+.wb-worktree-row:hover { color: var(--wb-text); background: var(--wb-hover); }
+.wb-worktree-row span { display: grid; min-width: 0; gap: 3px; }
+.wb-worktree-row strong, .wb-worktree-row code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-worktree-row strong { color: var(--wb-text); font-size: 12px; font-weight: 600; }
+.wb-worktree-row code, .wb-worktree-details dd { font: 11px var(--wb-mono); }
+.wb-worktree-details { padding: 4px 0 9px; }
+.wb-worktree-details dl { margin: 0; }
+.wb-worktree-details dl > div {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 6px;
+  padding: 4px;
+  font-size: 11px;
+}
+.wb-worktree-details dt { color: var(--wb-meta); }
+.wb-worktree-details dd { overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
+.wb-worktree-state, .wb-worktree-counts { color: var(--wb-meta); font-size: 11px; }
+.wb-worktree-counts { display: flex; flex-wrap: wrap; gap: 4px 9px; padding: 0; list-style: none; }
+.wb-worktree-details button + button { margin-top: 5px; }
 .wb-inspector-tabs button[aria-pressed="true"] {
   color: var(--wb-text);
   border-color: var(--wb-accent);
