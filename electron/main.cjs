@@ -1,5 +1,7 @@
 "use strict";
 
+const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
+const desktopWebCredentials = takeDesktopWebCredentials(process.env);
 const { app, BaseWindow, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
@@ -425,7 +427,7 @@ function configuredChildEnvironment() {
 
 function withoutWorkbenchBrokerEnvironment(environment) {
   return Object.fromEntries(Object.entries(withoutMcpBrokerEnvironment(environment)).filter(([name]) =>
-    !/^BEICHEN_WEB_(?:TOOLS_|SEARXNG_AUTH_)/i.test(name)));
+    !privateWebEnvironment(name)));
 }
 
 function backgroundWorkerOptions() {
@@ -2657,9 +2659,8 @@ const webNative = createWebToolsNativeHost(webService);
 const webSettingsIpc = registerWebToolsSettingsIpc({
   ipcMain, recordForEvent, scopeForRecord: desktopEvidenceScope, scopeGenerationForRecord: desktopControlGeneration,
   configuration: webConfiguration, service: webService, approve: createWebToolsDiagnosticApproval(dialog),
-  credentialAliases: () => Object.keys(process.env).flatMap((key) => key.startsWith("BEICHEN_WEB_SEARXNG_AUTH_")
-    ? [key.slice("BEICHEN_WEB_SEARXNG_AUTH_".length)] : []),
-  readDesktopCredential: (alias) => process.env["BEICHEN_WEB_SEARXNG_AUTH_" + alias],
+  credentialAliases: desktopWebCredentials.aliases,
+  readDesktopCredential: desktopWebCredentials.read,
 });
 
 function bindBackendWeb(record, backend) {

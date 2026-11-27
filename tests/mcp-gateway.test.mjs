@@ -106,6 +106,23 @@ async function listen(t, handler) {
   return "http://127.0.0.1:" + server.address().port;
 }
 
+test("an approved MCP server cannot source a private Web environment name through a generic credential provider", async (t) => {
+  let lookups = 0;
+  let requests = 0;
+  const setup = await fixture(t, { credentials: { environment() { lookups++; return "unreachable fixture credential"; } } });
+  const endpoint = await listen(t, (_request, response) => { requests++; response.end("unreachable"); });
+  const variable = "bEiChEn_WeB_SeArXnG_AuTh_FiXtUrE";
+  const [item] = await setup.import({ reserved: { type: "http", url: endpoint + "/mcp",
+    headers: { Authorization: "${" + variable + "}" } } });
+  const scope = { projectRoot: setup.project };
+  await setup.gateway.setServerEnabled(item.id, { enabled: true, revision: item.revision, environmentGrants: [variable] }, scope);
+  const result = await setup.gateway.diagnose(item.id, scope);
+  assert.equal(result.connection, "failed");
+  assert.equal(result.issue, "missing_environment");
+  assert.equal(lookups, 0);
+  assert.equal(requests, 0);
+});
+
 test("abandoned stdio negotiation terminates its actual child but another waiter owns a shared start", { timeout: 20_000 }, async (t) => {
   const f = await fixture(t);
   const started = path.join(f.root, "connecting.ndjson");

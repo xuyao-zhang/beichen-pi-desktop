@@ -9,6 +9,7 @@ const { McpGateway } = require("./mcp-gateway.cjs");
 const { AgentMcpBroker } = require("./agent-broker.cjs");
 const { ImportError } = require("./source-files.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
+const { privateWebEnvironment } = require("../private-environment.cjs");
 
 function bindDesktopMcp({ broker, record, backend, assertRecord, lifecycle, allowExternalCalls }) {
   const binding = broker.issueReady({ cwd: backend.config.cwd, liveScope: true,
@@ -52,7 +53,7 @@ async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord,
   const store = new EcosystemStore(path.join(stateDir, "ecosystem.sqlite"), vault);
   const gateway = new McpGateway({ store, credentials: {
     environment({ name }) {
-      if (!/^BEICHEN_(?:MCP_BROKER|OPERATOR|WORKBENCH|ARTIFACT)_/i.test(name)) return process.env[name];
+      if (!privateWebEnvironment(name) && !/^BEICHEN_(?:MCP_BROKER|OPERATOR|WORKBENCH|ARTIFACT)_/i.test(name)) return process.env[name];
     },
   } });
   const broker = new AgentMcpBroker({ gateway });

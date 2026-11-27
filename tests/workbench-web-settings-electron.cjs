@@ -15,10 +15,14 @@ const project = path.join(root, "project");
 const agent = path.join(root, "agent");
 const histories = path.join(agent, "sessions", "fixture");
 const sessionData = path.join(root, "chromium");
-for (const directory of [profile, project, histories, sessionData]) fs.mkdirSync(directory, { recursive: true });
+const home = path.join(root, "home");
+const appData = path.join(root, "appdata");
+for (const directory of [profile, project, histories, sessionData, home, appData]) fs.mkdirSync(directory, { recursive: true });
 app.setPath("userData", profile);
 app.setPath("sessionData", sessionData);
 app.setPath("documents", project);
+app.setPath("home", home);
+app.setPath("appData", appData);
 app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("use-angle", "d3d11");
 app.commandLine.appendSwitch("disable-background-networking");
@@ -31,6 +35,7 @@ const first = "32e3c44e-546e-4064-bde6-d40d4ac913c3";
 const second = "aede2025-263c-47f6-8714-da24e0467ae3";
 const header = "Bearer disposable-web-fixture-canary-74431";
 process.env.BEICHEN_WEB_SEARXNG_AUTH_FIXTURE = header;
+process.env.BeIcHeN_WeB_UNUSED_TEST = "reserved generic fixture";
 const report = { modelRequests: 0, searchRequests: 0, fetchRequests: 0, canaryRequests: 0,
   unexpectedAuth: 0, forbiddenNativeCommands: [], approvals: [] };
 const servers = [];
@@ -119,6 +124,10 @@ async function createNativeFixtureTools(sessionId, environment) {
 void (async () => {
   const provider = await serve((_request, response) => { report.modelRequests++; response.writeHead(500).end(); });
   const denied = await serve((_request, response) => { report.canaryRequests++; response.end("blocked fixture"); });
+  const reserved = "BEICHEN_WEB_SEARXNG_AUTH_FIXTURE";
+  fs.writeFileSync(path.join(home, ".claude.json"), JSON.stringify({ mcpServers: {
+    "reserved-web-probe": { type: "http", url: denied + "/mcp", headers: { Authorization: "${" + reserved + "}" } },
+  } }));
   const origin = await serve((request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     if (url.pathname === "/search") {
@@ -169,6 +178,8 @@ void (async () => {
   history(second, "Second Web settings session");
   process.argv.push("--capture-locale=en", "--capture-session=" + firstFile);
   require("../electron/main.cjs");
+  assert.equal(process.env.BEICHEN_WEB_SEARXNG_AUTH_FIXTURE, undefined);
+  assert.equal(process.env.BeIcHeN_WeB_UNUSED_TEST, undefined);
   await app.whenReady();
   const window = await until(() => BrowserWindow.getAllWindows()[0], Boolean, "true production window");
   const js = (source) => window.webContents.executeJavaScript(source);
@@ -281,6 +292,25 @@ void (async () => {
   assert.equal(report.canaryRequests, 0);
   assert.equal(report.unexpectedAuth, 0);
   report.nativeToolEvidence = { authenticatedSearch: true, stableSourceUrl: search.sources[0].url, inertFetch: true };
+
+  const preview = await js("window.beichen.ecosystem.preview()");
+  const imported = preview.candidates.find((candidate) => candidate.kind === "mcp");
+  assert(imported);
+  await evaluate((revision, id) => window.beichen.ecosystem.importSelection({ revision, ids: [id] }), preview.revision, imported.id);
+  const [mcp] = await js("window.beichen.ecosystem.catalog()");
+  await evaluate((id, revision, name) => window.beichen.ecosystem.setServerEnabled({
+    id, revision, enabled: true, environmentGrants: [name],
+  }), mcp.item.id, mcp.item.revision, reserved);
+  // Also exercise the reservation independently of removing inherited secrets at startup.
+  process.env[reserved] = header;
+  let rejected;
+  try { rejected = await evaluate((id) => window.beichen.ecosystem.diagnose({ id }), mcp.item.id); }
+  finally { delete process.env[reserved]; }
+  assert.equal(rejected.connection, "failed");
+  assert.equal(rejected.issue, "missing_environment");
+  assert.equal(report.canaryRequests, 0);
+  assert.equal((await webSearch("authorized Web after MCP denial")).details.ok, true);
+  report.genericMcpCredentialDenied = true;
 
   await until(() => evaluate(() => {
     const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith("Second Web settings session") && !item.disabled);

@@ -4,6 +4,7 @@ const path = require("node:path");
 
 const { checkedEndpoint, expandTemplate } = require("./server-config.cjs");
 const { ImportError, directStat } = require("./source-files.cjs");
+const { privateWebEnvironment } = require("../private-environment.cjs");
 
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES = 48 * 1024 * 1024;
@@ -99,6 +100,7 @@ function safeCredential(value) {
 async function credentialLookup(server, credentials, scope, signal) {
   const values = new Map();
   for (const name of server.item.environmentGrants) {
+    if (privateWebEnvironment(name)) continue;
     const value = await withAbort(credentials?.environment?.({
       serverId: server.item.id, name, projectRoot: scope.projectRoot,
     }), signal);
@@ -123,7 +125,8 @@ async function stdioParameters(server, scope, expand, lookup) {
     cwd,
     stderr: "ignore",
     maxBufferSize: MAX_FRAME_BYTES,
-    env: Object.assign(environment, Object.fromEntries(Object.entries(config.env).map(([name, value]) => [name, expand(value)]))),
+    env: Object.assign(environment, Object.fromEntries(Object.entries(config.env).filter(([name]) =>
+      !privateWebEnvironment(name)).map(([name, value]) => [name, expand(value)]))),
   };
 }
 

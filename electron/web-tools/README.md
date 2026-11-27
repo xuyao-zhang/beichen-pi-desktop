@@ -14,7 +14,7 @@ HTML is parsed inertly by parse5. Results carry final source URLs, retrieval tim
 
 Open **Web evidence** in the full Code inspector to save the SearXNG endpoint and approved fetch origins and paths. Saving changes updates the project policy. A connection diagnostic shows its target in a native confirmation before sending a bounded request. The window and native Pi generation must remain current through confirmation and response.
 
-A host can supply a complete Authorization value in `BEICHEN_WEB_SEARXNG_AUTH_<ALIAS>`. Link the alias to the saved provider through the native confirmation, then select the secure reference. Electron seals the credential for that project and exact origin. The renderer and Pi receive only reference or capability metadata.
+A host can supply a complete Authorization value in `BEICHEN_WEB_SEARXNG_AUTH_<ALIAS>`. Link the alias to the saved provider through the native confirmation, then select the secure reference. Electron seals the credential for that project and exact origin. Startup captures the dedicated aliases in the desktop process and reserves the whole Web environment namespace from generic tool grants and child exports. The renderer and Pi receive only reference or capability metadata.
 
 The desktop binds `bindForeground({ cwd, resolveScope })` separately to each full Code Pi child. The private channel checks the actual session and its generation before authorizing a tool call. The permission broker admits the two typed Web tools according to the user's mode. The Windows bundle unpacks the native extension, private transport and its runtime files. `attach(scope, { workerSessionId? })` supports an independently bound native worker.
 
