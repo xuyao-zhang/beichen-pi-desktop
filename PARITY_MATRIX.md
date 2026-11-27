@@ -126,10 +126,10 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 
 ## W 自动化与编码工作台
 
-- [ ] **W01 · Codex/Antigravity · I/U** 定时任务真实调度并持久化下一次触发时间，重启后继续按规则运行。
-- [ ] **W02 · Codex/Antigravity · I** 本地 Git 事件可触发独立任务，重复投递可辨识。
-- [ ] **W03 · Codex/Antigravity · I** 文件监听将符合条件的实际变更转成任务，并忽略无关路径。
-- [ ] **W04 · 北辰 · I** 启用的 Webhook 接收经验证载荷并生成任务，错误凭据或重放不重复执行。
+- [x] **W01 · Codex/Antigravity · I/U** 定时任务真实调度并持久化下一次触发时间，重启后继续按规则运行。独立 Electron 进程重启后读回相同的下次触发时间及任务版本。到期模拟时钟经实际调度器运行隔离进程，保存结果并更新下次触发时间。 [计划测试](tests/automation-store.test.mjs)。
+- [x] **W02 · Codex/Antigravity · I** 本地 Git 事件可触发独立任务，重复投递可辨识。实际 Git 提交触发一个进程任务，独立工作树的基准提交与事件一致，重复轮询保持同一条记录。 [触发器测试](tests/automation-runtime.test.mjs)。
+- [x] **W03 · Codex/Antigravity · I** 文件监听将符合条件的实际变更转成任务，并忽略无关路径。隔离项目中已启用的文件监听触发实际子进程，改动保存在独立工作树，暂停后文件变更保留在原项目且没有生成记录。 [触发器测试](tests/automation-runtime.test.mjs)。
+- [x] **W04 · 北辰 · I** 启用的 Webhook 接收经验证载荷并生成任务，错误凭据或重放不重复执行。实际环回监听核对认证及幂等键，合法请求只执行一次，未认证和冲突重放遭拒，持久化记录保留摘要。 [触发器测试](tests/automation-runtime.test.mjs)。
 - [ ] **W05 · Codex · I/H** Automation 走真实沙箱和独立 Worktree，后台完成后主会话和主工作树可继续工作。
 - [ ] **W06 · Codex/Antigravity · I/U** Triage Inbox 按任务展示 Diff 和验证报告，可审阅并通过正式 Git 服务合并。
 - [ ] **W07 · Claude · I/U** Chat 与 Overview 读取实际会话流与大纲，导航后定位到对应消息。
@@ -183,3 +183,5 @@ Windows 26200 的隔离 Electron 实验完成双语界面分叉、设置保存�
 Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v24.19.0` 的 SHA-256 与固定运行时一致，直接从 `app.asar.unpacked` 加载实际 Pi SDK 与产物扩展并完成离线发布和回读。证据位于本机 TEMP 的 `beichen-artifact-packaged-native-egWuo4/report.json`。
 
 变更 `fd2c837` 的完整检查通过 197 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面验证了原生工作树租约阻断、含未提交改动的检出与恢复、恢复工作树开窗、压缩合并审阅与手动回收。手动回收保留含本地改动的独立工作树；任务关闭后的自动回收仍待核实。主界面及 CLI 证据位于本机 TEMP 的 `beichen-lifecycle-desktop-qa-f4a51f9accff4756bc479c525e07a101/report.json` 和 `beichen-lifecycle-cli-qa-ef54aedca071449db97dc523d0e1f3fc/report.json`。
+
+变更 `217410e` 的完整检查通过 215 项测试、两个 TypeScript 项目和生产构建。RTX 5080 的隔离桌面验证了定时任务保存、暂停、启用与跨进程重启，跨项目读取和审查遭拒。待审收件箱显示实际子进程的退出码和 Git 差异，批准报告时目标分支 HEAD 保持原值。原生调度测试覆盖等待 Git 创建工作树、跨 SQLite 连接和进入实际 Pi 请求之前的暂停边界。模型验收继续单独记录。实验证据位于本机 TEMP 的 `beichen-automation-desktop-qa-9625d6e176d946449b2f1f923a019f79` 和 `beichen-automation-trigger-qa-5DOrBK/report.json`。 [自动化运行测试](tests/automation-runtime.test.mjs)、[行尾差异测试](tests/automation-triage.test.mjs)。
