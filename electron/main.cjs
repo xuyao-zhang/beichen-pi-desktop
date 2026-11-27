@@ -778,7 +778,7 @@ class PiBackend {
     } else {
       const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
-      if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "read_artifact", "publish_artifact");
+      if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "multi_edit", "read_artifact", "publish_artifact");
       if (this.mcpBinding) tools.push("mcp_list", "mcp_call");
       if (this.documents) tools.push("read_document");
       args.push("--no-extensions");

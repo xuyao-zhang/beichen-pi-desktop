@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -97,6 +98,31 @@ test("recoverable MultiEdit preserves independently changed bytes and aborts bef
   await fs.link(target, path.join(current.cwd, "link.txt"));
   await assert.rejects(applyMultiEdit({ ...current, input: { files: [editFile("link.txt", "pass", "oops")] } }), { code: "multi_edit_file" });
   assert.equal(await fs.readFile(target, "utf8"), "pass\n");
+});
+
+test("MultiEdit cancellation after both filesystem writes restores both original byte images", async (t) => {
+  const current = await fixture(t);
+  const first = path.join(current.cwd, "first.txt");
+  const second = path.join(current.cwd, "second.txt");
+  const before = [Buffer.from("\uFEFFalpha\r\n"), Buffer.from("beta\n")];
+  await Promise.all([fs.writeFile(first, before[0]), fs.writeFile(second, before[1])]);
+  const controller = new AbortController();
+  const check = controller.signal.throwIfAborted.bind(controller.signal);
+  let intermediate;
+  controller.signal.throwIfAborted = () => {
+    const images = [readFileSync(first), readFileSync(second)];
+    if (images[0].includes("changed-first") && images[1].includes("changed-second")) {
+      intermediate = images;
+      controller.abort();
+    }
+    check();
+  };
+
+  await assert.rejects(applyMultiEdit({ ...current, signal: controller.signal,
+    input: { files: [editFile("first.txt", "alpha", "changed-first"), editFile("second.txt", "beta", "changed-second")] } }),
+  { name: "AbortError" });
+  assert.deepEqual(intermediate, [Buffer.from("\uFEFFchanged-first\r\n"), Buffer.from("changed-second\n")]);
+  assert.deepEqual(await Promise.all([fs.readFile(first), fs.readFile(second)]), before);
 });
 
 test("MultiEdit shares the real Windows managed Worktree lease with native shell", {
