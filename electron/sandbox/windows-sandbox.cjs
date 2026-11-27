@@ -7,18 +7,30 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
-const { isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
+const { inspectWorkspacePath, isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
 const NATIVE_ID = /^[a-f0-9]{32}$/;
 const WORKTREE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const RECEIPT = /^run-([a-f0-9]{32})\.json$/;
 const OUTPUT_LIMIT = 8 * 1024 * 1024;
+const HOOK_EVENT_LIMIT = 80 * 1024;
+const HOOK_TEXT_LIMIT = 12 * 1024;
+const HOOK_RESULT_LIMIT = 80 * 1024;
+const HOOK_EVENT_FILE = "hook-event.json";
+const HOOK_RESULT_FILE = "hook-result.json";
 const SHARING_RETRY_MS = [10, 25, 50, 100, 200, 400];
 const SHARING_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
 const exec = promisify(execFile);
 
 function newId() {
   return randomBytes(16).toString("hex");
+}
+
+function cancelledResult(runId) {
+  return {
+    runId, cancelled: true, exitCode: null, appContainer: false, jobAssigned: false,
+    stdout: "", stderr: "", stdoutBytes: 0, stderrBytes: 0, truncated: false,
+  };
 }
 
 function alive(pid) {
@@ -88,6 +100,56 @@ function capture(stream, limit = OUTPUT_LIMIT) {
     }
   });
   return () => ({ text: Buffer.concat(chunks, retained).toString("utf8"), bytes: received, truncated: received > retained });
+}
+
+function parseHookEvent(encoded) {
+  if (typeof encoded !== "string" || Buffer.byteLength(encoded, "utf8") > HOOK_EVENT_LIMIT) throw new Error("Invalid sandbox hook event size");
+  const input = JSON.parse(encoded);
+  const common = ["schemaVersion", "event"];
+  const allowed = {
+    UserPromptSubmit: [...common, "text", "textOmitted"],
+    PreToolUse: [...common, "tool", "path"],
+    PostToolUse: [...common, "tool", "path", "isError", "text", "textOmitted"],
+    Stop: [...common, "outcome"],
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input) || input.schemaVersion !== 1 ||
+    !Object.hasOwn(allowed, input.event) || Object.keys(input).some((key) => !allowed[input.event].includes(key)) ||
+    (input.tool !== undefined && (typeof input.tool !== "string" || !/^[a-z][a-z0-9_.-]{0,63}$/i.test(input.tool))) ||
+    (input.isError !== undefined && typeof input.isError !== "boolean") ||
+    (input.outcome !== undefined && !["completed", "error"].includes(input.outcome)) ||
+    (input.textOmitted !== undefined && (input.textOmitted !== true || input.text !== undefined)) ||
+    (input.text !== undefined && (typeof input.text !== "string" || !input.text.isWellFormed() ||
+      input.text.includes("\0") || Buffer.byteLength(input.text, "utf8") > HOOK_TEXT_LIMIT))) {
+    throw new Error("Invalid sandbox hook event fields");
+  }
+  if (input.path !== undefined && (typeof input.path !== "string" || input.path.length >= 480 ||
+    relativePath(input.path) !== input.path || /(?:^|\/)\.(?:codex|claude|gemini|pi|agents)(?:\/|$)/i.test(input.path))) {
+    throw new Error("Invalid sandbox hook event path");
+  }
+  return input;
+}
+
+async function readHookResult(directory) {
+  const checked = await inspectWorkspacePath(directory, HOOK_RESULT_FILE);
+  if (!checked.info) return undefined;
+  if (checked.info.nlink !== 1 || checked.info.size > HOOK_RESULT_LIMIT) throw new Error("Sandbox hook output exceeds its allowed file bounds");
+  const handle = await fs.open(checked.absolute, "r");
+  try {
+    const stat = await handle.stat();
+    const same = (other) => stat.isFile() && other && other.dev === stat.dev && other.ino === stat.ino &&
+      other.size === stat.size && other.nlink === 1 && other.mtimeMs === stat.mtimeMs;
+    if (!same(checked.info)) throw new Error("Sandbox hook output was replaced");
+    const buffer = Buffer.alloc(stat.size + 1);
+    let size = 0;
+    while (size < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size);
+      if (!bytesRead) break;
+      size += bytesRead;
+    }
+    const current = await inspectWorkspacePath(directory, HOOK_RESULT_FILE);
+    if (size !== stat.size || !same(current.info) || !same(await handle.stat())) throw new Error("Sandbox hook output changed while reading");
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size));
+  } finally { await handle.close(); }
 }
 
 function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
@@ -257,21 +319,27 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return true;
   }
 
-  async function launch(workspaceId, executable, args, runId, operation, binding, terminal) {
+  async function launch(workspaceId, executable, args, runId, operation, binding, terminal, hookEvent) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
     await verifyTree(binding?.root || workspace.cwd);
     await verifyTree(workspace.temporaryDir);
-    if (operation.cancelled) return {
-      runId, cancelled: true, exitCode: null, appContainer: false, jobAssigned: false,
-      stdout: "", stderr: "", stdoutBytes: 0, stderrBytes: 0, truncated: false,
-    };
+    if (operation.cancelled) return cancelledResult(runId);
 
     const receipt = path.join(workspace.parent, `run-${runId}.json`);
     const nextReceipt = `${receipt}.next`;
     const reportPath = path.join(workspace.parent, `report-${runId}.json`);
     const receiptData = { id: runId, ownerPid: process.pid, ...(binding ? { worktreeId: binding.workspaceId } : {}) };
     await writeReceipt(receipt, receiptData);
+    if (hookEvent) {
+      // Recovery can identify the managed capsule before any event data exists.
+      try { await writeReceipt(path.join(workspace.temporaryDir, HOOK_EVENT_FILE), hookEvent); }
+      catch (error) { await fs.unlink(receipt); throw error; }
+      if (operation.cancelled) {
+        await fs.unlink(receipt);
+        return cancelledResult(runId);
+      }
+    }
     const mode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
     const command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
     if (binding) command.push(binding.root, binding.cwd);
@@ -330,10 +398,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
       throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
     }
+    const hookResult = hookEvent && !report.cancelled ? await readHookResult(workspace.temporaryDir) : undefined;
     return {
       runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
       appContainer: true, jobAssigned: true, capabilityCount: 0,
       ...(terminal ? { conpty: true } : {}),
+      ...(hookResult === undefined ? {} : { hookResult }),
       stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
       truncated: !terminal && (output.truncated || errorOutput.truncated),
     };
@@ -383,17 +453,19 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
-  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal } = {}, terminal) {
+  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal, hookEvent } = {}, terminal) {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
     }
+    if (terminal && hookEvent !== undefined) throw new Error("An interactive terminal does not take a sandbox hook event");
+    const envelope = hookEvent === undefined ? undefined : parseHookEvent(hookEvent);
     return start(`worktree:${workspaceId}`, executable, args, signal, async (runId, operation) => {
       return withManagedLease(workspaceId, async () => {
         const binding = await registeredWorktree(workspaceId, relativeCwd);
         await recoverOwnedWorkspaces(workspaceId);
         const capsule = await createWorkspace();
         try {
-          return await launch(capsule.workspaceId, executable, args, runId, operation, binding, terminal);
+          return await launch(capsule.workspaceId, executable, args, runId, operation, binding, terminal, envelope);
         } finally {
           await cleanOwnedWorkspace(capsule);
         }
