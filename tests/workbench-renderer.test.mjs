@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { buildDiffRows } from "../src/reviewRows.ts";
 import {
   arrangeWorkbenchSessions,
   DEFAULT_WORKBENCH_LAYOUT,
@@ -116,4 +117,24 @@ test("an early live tool event is attached when a request is present and preserv
   const tool = { id: "inspect", name: "read", status: "running" };
   assert.deepEqual(organizeWorkbenchToolRuns([], [tool]).detached, [tool]);
   assert.deepEqual(organizeWorkbenchToolRuns([user], [tool]).groups.get(user), [tool]);
+});
+
+test("split review keeps old and new line identities through uneven edits", () => {
+  const lines = [
+    { kind: "context", oldLine: 12, newLine: 20, text: "function test() {" },
+    { kind: "remove", oldLine: 13, text: "  old();" },
+    { kind: "add", newLine: 21, text: "  next();" },
+    { kind: "add", newLine: 22, text: "  more();" },
+    { kind: "context", oldLine: 14, newLine: 23, text: "}" },
+  ];
+  const hunk = { id: "hunk", header: "@@ -12,3 +20,4 @@", lines };
+  const split = buildDiffRows([hunk], true);
+  assert.equal(split[0].id, "hunk");
+  assert.equal(split[2].left.oldLine, 13);
+  assert.equal(split[2].right.newLine, 21);
+  assert.equal(split[3].left, undefined);
+  assert.equal(split[3].right.newLine, 22);
+  assert.equal(split[4].left.oldLine, 14);
+  assert.equal(split[4].right.newLine, 23);
+  assert.deepEqual(buildDiffRows([hunk], false).slice(1).map((item) => item.left), lines);
 });

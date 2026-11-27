@@ -2,7 +2,7 @@ import { textFromContent } from "./messageUtils.ts";
 import type { AgentMessage, ToolRun, WorkbenchSession, WorkbenchSessionTree } from "./types.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "overview" | "details" | "worktrees";
+export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "changes";
 export type WorkbenchView = "code" | "mission";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
@@ -32,6 +32,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
+const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "changes"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];
@@ -52,13 +53,13 @@ export function parseWorkbenchLayout(serialized: string | null): WorkbenchLayout
     if (!value) return DEFAULT_WORKBENCH_LAYOUT;
     return {
       navigation: value.navigation !== false,
-      inspector: value.inspector === null || value.inspector === "details" || value.inspector === "worktrees" ? value.inspector : "overview",
+      inspector: value.inspector === null || (value.inspector && INSPECTOR_TABS.includes(value.inspector)) ? value.inspector : "overview",
       navigationWidth: clampPaneWidth("navigation", Number(value.navigationWidth ?? NaN)),
       inspectorWidth: clampPaneWidth("inspector", Number(value.inspectorWidth ?? NaN)),
       inspectorSide: value.inspectorSide === "start" ? "start" : "end",
       density: value.density === "compact" ? "compact" : "comfortable",
       closed: Array.isArray(value.closed)
-        ? value.closed.filter((pane) => pane === "navigation" || pane === "overview" || pane === "details" || pane === "worktrees").slice(-4)
+        ? value.closed.filter((pane) => pane === "navigation" || INSPECTOR_TABS.includes(pane)).slice(-5)
         : [],
     };
   } catch {

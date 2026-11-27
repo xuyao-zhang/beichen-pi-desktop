@@ -13,7 +13,7 @@ export interface WorkbenchTurn {
 }
 
 export function WorkbenchInspector({
-  text, locale, turns, stats, cwd, title, model, thinking, status, visible, tab, side, maximized, worktrees,
+  text, locale, turns, stats, cwd, title, model, thinking, status, visible, tab, side, maximized, worktrees, review,
   onTab, onDock, onClose, onMaximize, onJump, onUsage,
 }: {
   text: WorkbenchText;
@@ -30,6 +30,7 @@ export function WorkbenchInspector({
   side: "start" | "end";
   maximized: boolean;
   worktrees?: ReactNode;
+  review: Array<{ tab: "files" | "changes"; label: string; panel: ReactNode }>;
   onTab: (tab: InspectorTab) => void;
   onDock: () => void;
   onClose: () => void;
@@ -51,6 +52,8 @@ export function WorkbenchInspector({
           <button type="button" aria-pressed={tab === "overview"} onClick={() => onTab("overview")}>{text.overview}</button>
           <button type="button" aria-pressed={tab === "details"} onClick={() => onTab("details")}>{text.details}</button>
           {worktrees ? <button type="button" aria-pressed={tab === "worktrees"} onClick={() => onTab("worktrees")}>{text.worktrees}</button> : null}
+          {review.map((entry) => <button type="button" key={entry.tab} aria-pressed={tab === entry.tab}
+            onClick={() => onTab(entry.tab)}>{entry.label}</button>)}
         </div>
         <div className="wb-pane-controls">
           <WorkbenchIconButton label={side === "end" ? text.dockLeft : text.dockRight}
@@ -92,6 +95,7 @@ export function WorkbenchInspector({
         <button className="wb-usage-link" type="button" onClick={onUsage}><Activity size={15} />{text.openUsage}</button>
       </div>
       {worktrees ? <div className="wb-pane-scroll" hidden={tab !== "worktrees"}>{worktrees}</div> : null}
+      {review.map((entry) => <div className="wb-pane-scroll wb-review-surface" key={entry.tab} hidden={tab !== entry.tab}>{entry.panel}</div>)}
     </aside>
   );
 }

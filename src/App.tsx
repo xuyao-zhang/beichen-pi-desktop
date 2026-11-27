@@ -73,9 +73,12 @@ import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigati
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
 import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
+import { WorkbenchFileEditor } from "./WorkbenchFileEditor";
+import { WorkbenchDiff } from "./WorkbenchDiff";
+import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
-import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
+import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
 import type {
   AgentMessage,
@@ -2307,6 +2310,9 @@ export default function App() {
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
+  const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
+  const reviewChangesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
+  const review = reviewText(locale);
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const taskData = useWorkbenchTasks(missionVisible);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
@@ -3157,8 +3163,10 @@ export default function App() {
   const busy = switching || isStreaming || isCompacting || routeRestoring;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
-  const inspectorTab = workbenchLayout.inspector === "worktrees" && !worktreesAvailable
-    ? "overview" : workbenchLayout.inspector ?? "overview";
+  const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
+  const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
+    (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable)
+    ? "overview" : preferredInspectorTab;
   const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3197,6 +3205,15 @@ export default function App() {
     setWorkbenchView(view);
     setMaxPane(null);
   };
+  const openInspectorTab = (tab: InspectorTab) => {
+    setView("code");
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
+  };
+  const insertReviewText = (value: string) => {
+    setInput((current) => [current.trimEnd(), value].filter(Boolean).join("\n\n"));
+    focusComposer();
+  };
+  const refreshWorkbenchViews = () => setWorkbenchRevision((value) => value + 1);
   const jumpToTurn = (id: string) => {
     setMaxPane(null);
     autoScrollRef.current = false;
@@ -3232,10 +3249,9 @@ export default function App() {
     { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
     { id: "navigation", label: workbenchLayout.navigation ? wb.hideNavigation : wb.showNavigation, action: toggleNavigation },
     { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
-    ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => {
-      setView("code");
-      updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "worktrees"));
-    } }] : []),
+    ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
+    ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
+    ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3300,6 +3316,19 @@ export default function App() {
       </div>
     );
   }
+
+  const reviewPanels = [
+    ...(reviewFilesAvailable ? [{
+      tab: "files" as const, label: review.files,
+      panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorVisible && inspectorTab === "files"} busy={busy}
+        revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText} />,
+    }] : []),
+    ...(reviewChangesAvailable ? [{
+      tab: "changes" as const, label: review.changes,
+      panel: <WorkbenchDiff cwd={config.cwd} active={inspectorVisible && inspectorTab === "changes"} busy={busy}
+        revision={workbenchRevision} text={review} onChanged={refreshWorkbenchViews} onReview={insertReviewText} />,
+    }] : []),
+  ];
 
   return (
     <div className={`app-shell theme-${theme} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
@@ -3688,6 +3717,7 @@ export default function App() {
             maximized={maxPane === "inspector"}
             worktrees={worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
               revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
+            review={reviewPanels}
             onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
             onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />

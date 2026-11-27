@@ -15,6 +15,10 @@ import type {
   WorkbenchWorktree,
   WorkbenchWorktreeStatus,
 } from "./types";
+import type {
+  WorkspaceChanges, WorkspaceDiff, WorkspaceDiffInput, WorkspaceFileList, WorkspaceIndexUpdate,
+  WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceTextFile,
+} from "./reviewTypes";
 
 declare global {
   interface Window {
@@ -43,6 +47,15 @@ declare global {
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;
       removeWorkbenchWorktree?(id: string): Promise<{ workspaceId: string; removed: boolean; branchRemoved: boolean }>;
+      listWorkbenchFiles?(options?: { path?: string; limit?: number }): Promise<WorkspaceFileList>;
+      readWorkbenchFile?(input: { path: string }): Promise<WorkspaceTextFile>;
+      saveWorkbenchFile?(input: { path: string; revision: string; text: string }): Promise<WorkspaceTextFile>;
+      listWorkbenchChanges?(): Promise<WorkspaceChanges>;
+      readWorkbenchDiff?(input: WorkspaceDiffInput): Promise<WorkspaceDiff>;
+      updateWorkbenchIndex?(input: WorkspaceIndexUpdate): Promise<WorkspaceDiff>;
+      listWorkbenchReviewComments?(input: Pick<WorkspaceDiffInput, "path" | "staged">): Promise<WorkspaceReviewComment[]>;
+      saveWorkbenchReviewComment?(input: WorkspaceReviewCommentInput): Promise<WorkspaceReviewComment>;
+      removeWorkbenchReviewComment?(input: { id: string }): Promise<boolean>;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;
