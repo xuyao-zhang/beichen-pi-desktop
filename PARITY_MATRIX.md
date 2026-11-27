@@ -33,7 +33,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [x] **S21 · Claude · I/U** 仅回退会话时，活动节点改变，当前工作树哈希保持原值。桌面从空节点恢复到一个新 Pi 分支，工作区测试文件的组合 SHA‑256 与恢复前一致。 [测试](tests/workbench-runtime.test.mjs)。
 - [x] **S22 · Claude · I/U** 仅回退代码时恢复旧文件，消息与当前会话节点保持原值。桌面恢复了文本和二进制原始字节，Pi 会话 ID、源 JSONL 哈希及活动末端节点不变。预览后另行修改文件时，恢复遭拒，新字节保留。 [测试](tests/workspace-checkpoints.test.mjs)。
 - [ ] **S23 · Claude · I/U/P** Summarize from here 从指定节点折叠后续记录，并验证任务约束和证据仍可用于下一步。
-- [ ] **S24 · Claude · I/U** 侧边入口和 `/btw` 打开独立 Side Chat，取用当前代码及会话证据。
+- [x] **S24 · Claude · I/U** 侧边入口和 `/btw` 打开独立 Side Chat，取用当前代码及会话证据。实际 Electron 经侧栏、Ctrl+K 和命令打开独立内存 Pi 会话，两个主会话分别继承 30 条和 1 条原生记录。实际只读工具检查了工作区和链接边界。 [侧聊测试](tests/side-chat.test.mjs)。
 - [ ] **S25 · Claude · I/U** Side Chat 可以在主任务运行时交互，关闭并重启后主线的历史哈希和任务状态一致。
 - [ ] **S26 · 北辰 · I/U** 现有 Pi 原生压缩、Quantum、Ghost、结构化工具回读和 Token 用量显示通过回归。
 - [ ] **S27 · Claude/Codex · I/U** `/compact` 经实际会话压缩链路写入可恢复节点，并更新上下文仪表。
@@ -185,3 +185,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `fd2c837` 的完整检查通过 197 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面验证了原生工作树租约阻断、含未提交改动的检出与恢复、恢复工作树开窗、压缩合并审阅与手动回收。手动回收保留含本地改动的独立工作树；任务关闭后的自动回收仍待核实。主界面及 CLI 证据位于本机 TEMP 的 `beichen-lifecycle-desktop-qa-f4a51f9accff4756bc479c525e07a101/report.json` 和 `beichen-lifecycle-cli-qa-ef54aedca071449db97dc523d0e1f3fc/report.json`。
 
 变更 `217410e` 的完整检查通过 215 项测试、两个 TypeScript 项目和生产构建。RTX 5080 的隔离桌面验证了定时任务保存、暂停、启用与跨进程重启，跨项目读取和审查遭拒。待审收件箱显示实际子进程的退出码和 Git 差异，批准报告时目标分支 HEAD 保持原值。原生调度测试覆盖等待 Git 创建工作树、跨 SQLite 连接和进入实际 Pi 请求之前的暂停边界。模型验收继续单独记录。实验证据位于本机 TEMP 的 `beichen-automation-desktop-qa-9625d6e176d946449b2f1f923a019f79` 和 `beichen-automation-trigger-qa-5DOrBK/report.json`。 [自动化运行测试](tests/automation-runtime.test.mjs)、[行尾差异测试](tests/automation-triage.test.mjs)。
+
+变更 `02c4942` 的完整检查通过 222 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面打开、切换和关闭实际侧聊进程，主输入草稿及滚动位置不变，源 JSONL 原始字节保持一致。切换主会话后注销旧侧聊，历史索引中仍只有源会话。主会话 ID 不变时，改变实际 Pi 推理级别会使旧侧聊失效，重新打开得到最新级别。命令携带的文字进入侧聊草稿。模型请求数为零，主任务运行中的真实模型交互仍待核实。证据位于本机 TEMP 的 `beichen-side-chat-desktop-qa-999e14df4d894d8abcb8d24670cdfe03/report.json`。 [侧聊界面状态测试](tests/side-chat-renderer.test.mjs)。
