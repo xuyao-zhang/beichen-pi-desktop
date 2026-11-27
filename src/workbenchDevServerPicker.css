@@ -1,0 +1,26 @@
+.wb-dev-server-picker {
+  display: grid;
+  gap: 6px;
+  color: var(--wb-text);
+  font-size: var(--wb-size);
+}
+
+.wb-dev-server-picker button {
+  justify-self: start;
+  padding: 5px 8px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.wb-dev-server-picker button:disabled,
+.wb-dev-server-picker small,
+.wb-dev-server-picker p { color: var(--wb-meta); }
+.wb-dev-server-picker .wb-error { color: var(--wb-fail); }
+.wb-dev-server-picker p { margin: 0; }
+.wb-dev-server-picker ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.wb-dev-server-picker li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--wb-border); }
+.wb-dev-server-picker li div { display: grid; flex: 1 1 120px; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.wb-dev-server-picker code { color: var(--wb-text); }
