@@ -594,7 +594,7 @@
   box-shadow: none;
 }
 .wb-conversation .toolbar-metrics { flex: none; }
-.wb-conversation .token-rate { color: var(--wb-meta); }
+.wb-conversation .token-rate { color: var(--wb-meta); min-inline-size: 96px; }
 .wb-conversation .transcript-inner {
   width: min(820px, calc(100% - 32px));
   padding: var(--wb-space) 0 22px;
@@ -629,7 +629,7 @@
 }
 .wb-conversation .suggestion-grid button:hover { color: var(--wb-text); background: var(--wb-hover); }
 .wb-message { position: relative; scroll-margin-top: 8px; }
-.wb-message:has(> .wb-fork-message) { padding-inline-end: 32px; }
+.wb-message-fork-slot { padding-inline-end: 32px; }
 .wb-message .message-card { margin-bottom: var(--wb-space); }
 .wb-message .message-content { color: var(--wb-text); font-size: var(--wb-size); line-height: 1.65; }
 .wb-message .message-content :is(code, pre), .wb-tool-step pre { font-family: var(--wb-mono); }
@@ -686,6 +686,12 @@
   transition-duration: 160ms;
 }
 .wb-conversation .token-dock.open { height: min(350px, 48vh); }
+.wb-conversation .live-token-rate {
+  inline-size: 14ch;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+}
 
 .wb-tool-group {
   margin: 2px 0 var(--wb-space) 28px;

@@ -11,6 +11,7 @@
 .wb-transcript-slot {
   display: flow-root;
   min-inline-size: 0;
+  min-block-size: 1px;
 }
 
 .wb-transcript-slot:focus-visible {
@@ -28,4 +29,12 @@
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
+}
+
+.wb-live-reasoning-scroll.thinking-content {
+  padding: 0;
+}
+
+.wb-live-reasoning-scroll.thinking-content > div {
+  padding: 10px 12px;
 }

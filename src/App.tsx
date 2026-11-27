@@ -72,6 +72,11 @@ import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, Workben
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
+import { createConversationRows, type ConversationRow } from "./transcript/conversationRows";
+import { useTranscriptDisclosure, type TranscriptDisclosures } from "./transcript/TranscriptDisclosure";
+import { TranscriptMarkdown } from "./transcript/TranscriptMarkdown";
+import { TranscriptReasoningViewport } from "./transcript/TranscriptReasoningViewport";
+import type { TranscriptPosition, TranscriptRow, TranscriptViewportHandle } from "./transcript/WorkbenchTranscriptViewport";
 import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
@@ -131,12 +136,11 @@ import type {
 } from "./types";
 
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-let loadedMarkdownRenderer: typeof import("./MarkdownRenderer").default | undefined;
-const markdownModule = import("./MarkdownRenderer").then((module) => {
-  loadedMarkdownRenderer = module.default;
-  return module;
-});
-const DeferredMarkdownRenderer = lazy(() => markdownModule);
+type TranscriptMemory = { position?: TranscriptPosition; disclosures: TranscriptDisclosures };
+
+const DeferredMarkdownRenderer = lazy(() => import("./MarkdownRenderer"));
+const DeferredTranscript = lazy(() => import("./transcript/WorkbenchTranscriptViewport").then(({ WorkbenchTranscriptViewport }) =>
+  ({ default: WorkbenchTranscriptViewport<ConversationRow> })));
 const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
   ({ default: WorkbenchTerminalPanel })));
 const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ AutomationPanel }) =>
@@ -1292,6 +1296,7 @@ function TokenInspector({
   const cacheHitRate = cacheBase > 0 ? (sessionTokens.cacheRead / cacheBase) * 100 : null;
   const latestCacheBase = (latestUsage?.input || 0) + (latestUsage?.cacheRead || 0);
   const latestCacheHitRate = latestCacheBase > 0 ? ((latestUsage?.cacheRead || 0) / latestCacheBase) * 100 : null;
+  const formattedRate = `${tokenRate.toFixed(1)} tok/s`;
   const sessionSegments = [
     { value: sessionTokens.input, color: "#7da7ff", label: t("inputTokens") },
     { value: sessionTokens.output, color: "#b17cff", label: t("outputTokens") },
@@ -1310,7 +1315,7 @@ function TokenInspector({
           <span>{t("contextUsed")}<strong>{formatTokenCount(contextUsed)}</strong></span>
           <span>{t("contextLimit")}<strong>{formatTokenCount(contextWindow)}</strong></span>
           <span>{t("contextRemaining")}<strong>{formatTokenCount(contextRemaining)}</strong></span>
-          <span>{t("tokenRate")}<strong>{tokenRate.toFixed(1)} tok/s</strong></span>
+          <span>{t("tokenRate")}<strong className="live-token-rate" title={formattedRate}>{formattedRate}</strong></span>
         </span>
         <ChevronDown className="token-dock-chevron" size={16} />
       </button>
@@ -1411,12 +1416,19 @@ function TokenInspector({
 }
 
 function MarkdownBody({ children }: { children: string }) {
-  const Renderer = loadedMarkdownRenderer ?? DeferredMarkdownRenderer;
   return (
     <Suspense fallback={<div className="markdown-text-preview">{children}</div>}>
-      <Renderer>{children}</Renderer>
+      <DeferredMarkdownRenderer>{children}</DeferredMarkdownRenderer>
     </Suspense>
   );
+}
+
+function BranchSummary({ label, summary }: { label: string; summary: string }) {
+  const [open, setOpen] = useTranscriptDisclosure("branch-summary");
+  return <details className="wb-branch-summary" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>{label}</summary>
+    {open ? <TranscriptMarkdown source={summary} /> : null}
+  </details>;
 }
 
 const MessageCard = memo(function MessageCard({
@@ -1426,7 +1438,7 @@ const MessageCard = memo(function MessageCard({
   profile,
   thinkingOnly = false,
   contextSettled = true,
-  groupTools = false,
+  workbench = false,
 }: {
   message: AgentMessage;
   locale: Locale;
@@ -1434,19 +1446,20 @@ const MessageCard = memo(function MessageCard({
   profile?: ProfileId;
   thinkingOnly?: boolean;
   contextSettled?: boolean;
-  groupTools?: boolean;
+  workbench?: boolean;
 }) {
   const isError = message.stopReason === "error" || Boolean(message.errorMessage);
   const text = textFromContent(message.content) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
   const thinking = thinkingFromContent(message.content);
   const toolCalls = toolCallsFromContent(message.content);
   const isUser = message.role === "user";
-  const [thinkingOpen, setThinkingOpen] = useState(true);
+  const [thinkingOpen, setThinkingOpen] = useTranscriptDisclosure("reasoning", true);
+  const reasoningLabel = locale === "zh" ? "完整思考过程" : "Full reasoning";
   const disposition = !isUser
     ? reasoningDispositionForMessage(message.content, profile, !live && contextSettled)
     : null;
 
-  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || groupTools || toolCalls.length === 0)) return null;
+  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
 
   return (
     <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}`}>
@@ -1456,9 +1469,9 @@ const MessageCard = memo(function MessageCard({
       <div className="message-content">
         {!isUser && thinking ? (
           <div className="reasoning-section">
-            <button className="thinking-toggle" onClick={() => setThinkingOpen((open) => !open)}>
+            <button type="button" className="thinking-toggle" aria-expanded={thinkingOpen} onClick={() => setThinkingOpen(!thinkingOpen)}>
               <BrainCircuit size={14} />
-              <strong>{locale === "zh" ? "完整思考过程" : "Full reasoning"}</strong>
+              <strong>{reasoningLabel}</strong>
               <span className={live ? "reasoning-live-badge" : "reasoning-complete-badge"}>
                 {live ? (locale === "zh" ? "实时" : "Live") : (locale === "zh" ? "已完成" : "Complete")}
               </span>
@@ -1466,10 +1479,11 @@ const MessageCard = memo(function MessageCard({
             </button>
             {thinkingOpen ? (
               <div className={`reasoning-context-visual ${disposition ? `has-${disposition.kind}` : ""}`}>
-                <div className="thinking-content">
+                {workbench ? <TranscriptReasoningViewport label={reasoningLabel} className="thinking-content" live={live}>
                   {thinking}
-                  {live ? <span className="thinking-stream-caret" /> : null}
-                </div>
+                </TranscriptReasoningViewport> : <div className="thinking-content">
+                  {thinking}{live ? <span className="thinking-stream-caret" /> : null}
+                </div>}
                 {disposition ? (
                   <>
                     <svg className="reasoning-brace" viewBox="0 0 28 100" preserveAspectRatio="none" aria-hidden="true">
@@ -1496,8 +1510,10 @@ const MessageCard = memo(function MessageCard({
             ) : null}
           </div>
         ) : null}
-        {!thinkingOnly && text ? <MarkdownBody>{text}</MarkdownBody> : null}
-        {!thinkingOnly && !groupTools && toolCalls.length > 0 ? (
+        {!thinkingOnly && text ? workbench
+          ? <TranscriptMarkdown source={text} streaming={live && !isUser} />
+          : <MarkdownBody>{text}</MarkdownBody> : null}
+        {!thinkingOnly && !workbench && toolCalls.length > 0 ? (
           <div className="message-tool-list">
             {toolCalls.map((tool, index) => (
               <div className="message-tool-chip" key={tool.id || `${tool.name}-${index}`}>
@@ -1507,7 +1523,7 @@ const MessageCard = memo(function MessageCard({
             ))}
           </div>
         ) : null}
-        {live && !thinkingOnly ? <span className="stream-caret" /> : null}
+        {live && !thinkingOnly && !workbench ? <span className="stream-caret" aria-hidden="true" /> : null}
       </div>
     </article>
   );
@@ -2345,6 +2361,8 @@ export default function App() {
   const [securityNoticeAccepted, setSecurityNoticeAccepted] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const transcriptViewport = useRef<TranscriptViewportHandle>(null);
+  const transcriptPositions = useRef(new Map<string, TranscriptMemory>());
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusedPaneRef = useRef<WorkbenchPane>("conversation");
   const workbenchKeyHandler = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
@@ -2538,10 +2556,9 @@ export default function App() {
     return sortThinkingLevels(levels.length ? levels : ["off"]);
   }, [availableThinkingLevels, thinkingLevel]);
 
-  const latestUsage = useMemo(() => {
-    if (liveMessage?.usage) return liveMessage.usage;
-    return [...messages].reverse().find((message) => message.role === "assistant" && message.usage)?.usage;
-  }, [liveMessage, messages]);
+  const historicalUsage = useMemo(() =>
+    [...messages].reverse().find((message) => message.role === "assistant" && message.usage)?.usage, [messages]);
+  const latestUsage = liveMessage?.usage ?? historicalUsage;
 
   const filteredSessions = useMemo(() => {
     const query = sessionSearch.trim().toLowerCase();
@@ -3090,6 +3107,7 @@ export default function App() {
     };
     const steering = isStreaming && codeSurface;
     autoScrollRef.current = true;
+    if (!steering) transcriptViewport.current?.setFollowing(true);
     if (!steering) setMessages((current) => [...current, localMessage]);
     setInput("");
     replaceAttachments([]);
@@ -3409,14 +3427,64 @@ export default function App() {
   const messageNodes = useMemo(() => matchWorkbenchSessionNodes(messages, treeInView), [messages, treeInView]);
   const workbenchTools = useMemo(() => workbench && !silentProfileActive ? organizeWorkbenchToolRuns(messages, toolRuns) : null,
     [messages, silentProfileActive, toolRuns, workbench]);
-  const workbenchTurns = useMemo(() => conversationEntries.flatMap(({ message }, index) =>
-    message.role === "user" ? [{ id: `wb-message-${index}`, label: workbenchTurnLabel(message, wb.attachmentTurn), timestamp: message.timestamp }] : [],
-  ), [conversationEntries, wb.attachmentTurn]);
+  const transcriptScope = JSON.stringify([config?.cwd, sessionStats?.sessionId]);
+  const transcriptState = useMemo<TranscriptMemory>(() => {
+    const stored = transcriptPositions.current.get(transcriptScope);
+    const state = stored ?? { disclosures: new Map() };
+    transcriptPositions.current.delete(transcriptScope);
+    transcriptPositions.current.set(transcriptScope, state);
+    if (transcriptPositions.current.size > 24) {
+      const oldest = transcriptPositions.current.keys().next().value;
+      if (oldest !== undefined) transcriptPositions.current.delete(oldest);
+    }
+    return state;
+  }, [transcriptScope]);
+  const saveTranscriptPosition = useCallback((value: TranscriptPosition) => { transcriptState.position = value; }, [transcriptState]);
+  const conversationRows = useMemo(() => createConversationRows(workbench ? conversationEntries : []), [conversationEntries, workbench]);
+  const workbenchTurns = useMemo(() => conversationRows.rows.flatMap(({ id, value }) =>
+    value.kind === "message" && value.entry.message.role === "user" ?
+      [{ id, label: workbenchTurnLabel(value.entry.message, wb.attachmentTurn), timestamp: value.entry.message.timestamp }] : [],
+  ), [conversationRows, wb.attachmentTurn]);
   const liveHasThinking = Boolean(liveMessage && thinkingFromContent(liveMessage.content));
   const showLive = Boolean(liveMessage && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
   const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
+  const canForkMessage = Boolean(window.beichen.forkWorkbenchSession);
+  const canShowFork = canForkMessage && !busy;
+  const liveRow = showLive && liveMessage ? conversationRows.live({ message: liveMessage,
+    thinkingOnly: silentProfileActive, contextSettled: false }) : undefined;
+  const detachedToolActivity = Boolean(workbenchTools?.detached.length);
+  const silentRunning = isStreaming && silentProfileActive;
+  const trailingRows = useMemo(() => {
+    const rows: TranscriptRow<ConversationRow>[] = [];
+    if (detachedToolActivity) rows.push({ id: "tool-activity", estimatedHeight: 48, value: { kind: "tool-activity" } });
+    if (silentRunning) rows.push({ id: "silent-run", estimatedHeight: 42, value: { kind: "silent-run" } });
+    return rows;
+  }, [detachedToolActivity, silentRunning]);
+  const silentWorking = t("silentWorking");
+  const renderTranscriptRow = useCallback(({ value }: TranscriptRow<ConversationRow>) => {
+    if (value.kind === "tool-activity") {
+      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} /> : null;
+    }
+    if (value.kind === "silent-run") return <div className={`silent-run silent-${contextProfile}`} aria-label={silentWorking}>
+      <span className="silent-orbit"><i /><i /><i /></span>
+    </div>;
+    const { entry, live } = value;
+    const { message } = entry;
+    if (message.role === "branchSummary" && typeof message.summary === "string") {
+      return <BranchSummary label={rewind.summaryLabel} summary={message.summary} />;
+    }
+    const id = canShowFork && !live ? messageNodes.get(message) : undefined;
+    const runs = workbenchTools?.groups.get(message);
+    return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`}>
+      {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
+        onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
+      <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
+        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench />
+      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
+    </div>;
+  }, [canForkMessage, canShowFork, contextProfile, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
@@ -3585,15 +3653,10 @@ export default function App() {
       setToast(error instanceof Error ? error.message : "插件响应失败");
     }
   };
-  const jumpToTurn = (id: string) => {
+  const jumpToTurn = useCallback((id: string) => {
     setMaxPane(null);
-    autoScrollRef.current = false;
-    window.requestAnimationFrame(() => {
-      const message = document.getElementById(id);
-      message?.focus({ preventScroll: true });
-      message?.scrollIntoView({ block: "start", behavior: "instant" });
-    });
-  };
+    window.requestAnimationFrame(() => transcriptViewport.current?.reveal(id, { focus: true }));
+  }, []);
   const openCommandCenter = () => {
     setCommandQuery("");
     setCommandCenterOpen(true);
@@ -4031,15 +4094,8 @@ export default function App() {
             </div>
           </div>
 
-          <div
-            className="transcript"
-            ref={transcriptRef}
-            onScroll={(event) => {
-              autoScrollRef.current = isNearScrollBottom(event.currentTarget);
-            }}
-          >
-            <div className="transcript-inner">
-              {empty ? (
+          {(() => {
+            const welcome = empty ? (
                 <div className="empty-state">
                   <div className="empty-logo"><img src={logoUrl} alt="北辰 Pi" /><span /></div>
                   <h1>{config.surface === "chatgpt" ? t("chatEmpty") : t("codexEmpty")}</h1>
@@ -4061,54 +4117,25 @@ export default function App() {
                     ))}
                   </div>
                 </div>
-              ) : null}
-
-              {conversationEntries.map((entry, index) => {
-                const id = messageNodes.get(entry.message);
-                const key = id ?? `${entry.message.timestamp || 0}-${index}-${entry.message.role}`;
-                if (entry.message.role === "branchSummary" && typeof entry.message.summary === "string") {
-                  return <details className="wb-branch-summary" key={key}>
-                    <summary>{rewind.summaryLabel}</summary>
-                    <MarkdownBody>{entry.message.summary}</MarkdownBody>
-                  </details>;
-                }
-                const card = (
-                  <MessageCard key={key} message={entry.message} locale={locale} profile={contextProfile}
-                    thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} groupTools={workbench} />
-                );
-                if (!workbench) return card;
-                const runs = workbenchTools?.groups.get(entry.message);
-                return (
-                  <div className="wb-message" id={`wb-message-${index}`} key={key} tabIndex={-1}>
-                    {id && !busy && window.beichen.forkWorkbenchSession ? (
-                      <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork} onClick={() => void requestWorkbenchFork(id)}>
-                        <GitFork size={14} />
-                      </button>
-                    ) : null}
-                    {card}
-                    {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
-                  </div>
-                );
-              })}
-              {showLive && liveMessage ? (
-                <MessageCard
-                  message={liveMessage}
-                  locale={locale}
-                  live
-                  profile={contextProfile}
-                  thinkingOnly={silentProfileActive}
-                  groupTools={workbench}
-                />
-              ) : null}
-              {workbench ? (workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} /> : null)
-                : !silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
-              {isStreaming && silentProfileActive ? (
-                <div className={`silent-run silent-${config.profile}`} aria-label={t("silentWorking")}>
-                  <span className="silent-orbit"><i /><i /><i /></span>
-                </div>
-              ) : null}
-            </div>
-          </div>
+            ) : null;
+            if (workbench) return <Suspense fallback={<div className="transcript" aria-busy="true" />}>
+              <DeferredTranscript key={transcriptScope} rows={conversationRows.rows} live={liveRow} trailing={trailingRows}
+                renderRow={renderTranscriptRow} className="transcript" contentClassName="transcript-inner" empty={welcome}
+                label={locale === "zh" ? "会话记录" : "Transcript"} apiRef={transcriptViewport}
+                initialPosition={transcriptState.position} disclosures={transcriptState.disclosures} onPositionChange={saveTranscriptPosition} />
+            </Suspense>;
+            return <div className="transcript" ref={transcriptRef}
+              onScroll={(event) => { autoScrollRef.current = isNearScrollBottom(event.currentTarget); }}>
+              <div className="transcript-inner">
+                {welcome}
+                {conversationEntries.map(({ message, thinkingOnly, contextSettled }, index) =>
+                  <MessageCard key={`${message.timestamp || 0}-${index}-${message.role}`} message={message} locale={locale}
+                    thinkingOnly={thinkingOnly} contextSettled={contextSettled} />)}
+                {showLive && liveMessage ? <MessageCard message={liveMessage} locale={locale} live /> : null}
+                {!silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
+              </div>
+            </div>;
+          })()}
 
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}

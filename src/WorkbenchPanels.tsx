@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, ArrowDownRight, PanelLeft, PanelRight } from "lucide-react";
 import { PaneWindowControls, WorkbenchIconButton } from "./WorkbenchControls";
 import { workspaceLabel } from "./uiUtils";
@@ -12,6 +12,22 @@ export interface WorkbenchTurn {
   label: string;
   timestamp?: number;
 }
+
+const WorkbenchTurns = memo(function WorkbenchTurns({ turns, locale, onJump }: {
+  turns: WorkbenchTurn[];
+  locale: Locale;
+  onJump: (id: string) => void;
+}) {
+  const clock = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
+  return <ol>
+    {turns.map((turn) => <li key={turn.id}>
+      <button type="button" onClick={() => onJump(turn.id)}>
+        <span>{turn.label}</span>
+        {turn.timestamp && Number.isFinite(turn.timestamp) ? <time>{clock.format(turn.timestamp)}</time> : null}
+      </button>
+    </li>)}
+  </ol>;
+});
 
 export function WorkbenchInspector({
   text, locale, turns, stats, cwd, title, model, thinking, status, visible, tab, side, maximized, worktrees, review,
@@ -40,7 +56,6 @@ export function WorkbenchInspector({
   onUsage: () => void;
 }) {
   const numbers = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en");
-  const clock = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
   const tabs = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const rail = tabs.current;
@@ -76,18 +91,7 @@ export function WorkbenchInspector({
       </div>
       <div className="wb-pane-scroll wb-overview" hidden={tab !== "overview"}>
         <h3 title={title}>{title}</h3>
-        {turns.length ? (
-          <ol>
-            {turns.map((turn) => (
-              <li key={turn.id}>
-                <button type="button" onClick={() => onJump(turn.id)}>
-                  <span>{turn.label}</span>
-                  {turn.timestamp && Number.isFinite(turn.timestamp) ? <time>{clock.format(turn.timestamp)}</time> : null}
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : <p className="wb-empty">{text.noTurns}</p>}
+        {turns.length ? <WorkbenchTurns turns={turns} locale={locale} onJump={onJump} /> : <p className="wb-empty">{text.noTurns}</p>}
       </div>
       <div className="wb-pane-scroll wb-session-details" hidden={tab !== "details"}>
         <h3 title={title}>{title}</h3>

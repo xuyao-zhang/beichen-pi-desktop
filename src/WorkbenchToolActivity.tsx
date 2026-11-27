@@ -3,6 +3,7 @@ import { ChevronRight, SquareTerminal } from "lucide-react";
 import { textFromContent } from "./messageUtils";
 import type { ToolRun } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
+import { useTranscriptDisclosure } from "./transcript/TranscriptDisclosure";
 
 const EXPLORATION = new Set(["read", "grep", "find", "ls", "glob"]);
 const COMMANDS = new Set(["bash", "powershell", "shell", "terminal"]);
@@ -23,14 +24,14 @@ function outputText(value: unknown) {
 }
 
 function ToolStep({ run, text }: { run: ToolRun; text: WorkbenchText }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useTranscriptDisclosure(`tool:${run.id}`);
   const [copied, setCopied] = useState(false);
   const output = open ? outputText(run.result ?? run.partial ?? run.args) : "";
   const label = run.status === "unreported" ? text.requested : run.status === "error" ? text.failed
     : run.status === "done" ? text.completed : text.running;
 
   return (
-    <details className="wb-tool-step" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="wb-tool-step" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary data-status={run.status}>
         <ChevronRight size={13} /><code>{run.name}</code><span>{label}</span>
       </summary>
@@ -49,7 +50,7 @@ function ToolStep({ run, text }: { run: ToolRun; text: WorkbenchText }) {
 }
 
 export function WorkbenchToolActivity({ runs, text }: { runs: ToolRun[]; text: WorkbenchText }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useTranscriptDisclosure("activity");
   if (!runs.length) return null;
   const tally = { explore: 0, commandRuns: 0, editRuns: 0, otherRuns: 0 };
   let startedAt = Infinity;
@@ -67,7 +68,7 @@ export function WorkbenchToolActivity({ runs, text }: { runs: ToolRun[]; text: W
   }
   const outcome = failed ? "error" : active ? "running" : "idle";
   return (
-    <details className="wb-tool-group" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="wb-tool-group" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary aria-label={text.toolWork} data-status={outcome}>
         <i /><SquareTerminal size={15} />
         <span className="wb-tool-counts">

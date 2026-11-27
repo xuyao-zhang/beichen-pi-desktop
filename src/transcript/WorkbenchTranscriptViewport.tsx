@@ -1,9 +1,12 @@
 import {
-  createContext, memo, useCallback, useContext, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState,
+  memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState,
   type ReactNode, type Ref,
 } from "react";
 import { TranscriptLayout, type TranscriptAnchor, type TranscriptRowSize } from "./transcriptLayout";
+import { TranscriptDisclosureRow, type TranscriptDisclosures } from "./TranscriptDisclosure";
 import "./workbenchTranscript.css";
+
+export { useTranscriptDisclosure } from "./TranscriptDisclosure";
 
 export interface TranscriptRow<T> extends TranscriptRowSize {
   value: T;
@@ -24,9 +27,13 @@ export interface TranscriptViewportHandle {
 interface TranscriptViewportProps<T> {
   rows: readonly TranscriptRow<T>[];
   live?: TranscriptRow<T>;
+  trailing?: readonly TranscriptRow<T>[];
   renderRow(row: TranscriptRow<T>): ReactNode;
   apiRef?: Ref<TranscriptViewportHandle>;
+  disclosures?: TranscriptDisclosures;
+  empty?: ReactNode;
   initialPosition?: TranscriptPosition;
+  onPositionChange?(value: TranscriptPosition): void;
   onFollowChange?(value: boolean): void;
   className?: string;
   contentClassName?: string;
@@ -34,28 +41,11 @@ interface TranscriptViewportProps<T> {
   overscan?: number;
 }
 
-type Disclosures = Map<string, Map<string, boolean>>;
-const DisclosureRow = createContext<{ id: string; store: Disclosures } | undefined>(undefined);
-
-export function useTranscriptDisclosure(key: string, initiallyOpen = false) {
-  const row = useContext(DisclosureRow);
-  const [open, setOpen] = useState(() => row?.store.get(row.id)?.get(key) ?? initiallyOpen);
-  const update = useCallback((value: boolean) => {
-    if (row) {
-      let entries = row.store.get(row.id);
-      if (!entries) { entries = new Map(); row.store.set(row.id, entries); }
-      entries.set(key, value);
-    }
-    setOpen(value);
-  }, [key, row]);
-  return [open, update] as const;
-}
-
 interface MeasuredRowProps<T> {
   row: TranscriptRow<T>;
   index: number;
   count: number;
-  disclosures: Disclosures;
+  disclosures: TranscriptDisclosures;
   bind(id: string, element: HTMLDivElement | null): void;
   renderRow(row: TranscriptRow<T>): ReactNode;
 }
@@ -65,13 +55,14 @@ function MeasuredTranscriptRow<T>({ row, index, count, disclosures, bind, render
   const bindElement = useCallback((node: HTMLDivElement | null) => bind(row.id, node), [bind, row.id]);
   return <div className="wb-transcript-slot" ref={bindElement} data-transcript-row={row.id}
     role="listitem" aria-posinset={index + 1} aria-setsize={count} tabIndex={-1}>
-    <DisclosureRow.Provider value={context}>{renderRow(row)}</DisclosureRow.Provider>
+    <TranscriptDisclosureRow.Provider value={context}>{renderRow(row)}</TranscriptDisclosureRow.Provider>
   </div>;
 }
 
 const MeasuredRow = memo(MeasuredTranscriptRow) as typeof MeasuredTranscriptRow;
 const FOLLOW_DISTANCE = 24;
 const DEFAULT_FRAME = { height: 600, width: 0, inset: 0 };
+const EMPTY_TRAILING_ROWS: readonly never[] = [];
 
 function insetOf(port: HTMLElement, list: HTMLElement) {
   return list.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop - port.clientTop;
@@ -102,13 +93,15 @@ function visibleAnchor(port: HTMLElement, layout: TranscriptLayout, rows: Readon
 }
 
 export function WorkbenchTranscriptViewport<T>({
-  rows, live, renderRow, apiRef, initialPosition, onFollowChange, className, contentClassName, label, overscan = 640,
+  rows, live, trailing = EMPTY_TRAILING_ROWS, renderRow, apiRef, disclosures, empty, initialPosition, onPositionChange,
+  onFollowChange, className, contentClassName, label, overscan = 640,
 }: TranscriptViewportProps<T>) {
   const port = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const rowElements = useRef(new Map<string, HTMLDivElement>());
   const rowSizes = useRef(new Map<string, number>());
-  const disclosures = useRef<Disclosures>(new Map());
+  const ownDisclosures = useRef<TranscriptDisclosures>(new Map());
+  const visibleDisclosures = disclosures ?? ownDisclosures.current;
   const observer = useRef<ResizeObserver | undefined>(undefined);
   const expectedScroll = useRef<number | undefined>(undefined);
   const lastScroll = useRef(0);
@@ -121,8 +114,10 @@ export function WorkbenchTranscriptViewport<T>({
   const [measurements, didMeasure] = useReducer((count: number) => count + 1, 0);
   const liveId = live?.id;
   const liveEstimate = live?.estimatedHeight;
-  const layout = useMemo(() => new TranscriptLayout(liveId === undefined ? rows :
-    [...rows, { id: liveId, estimatedHeight: liveEstimate ?? 80 }], rowSizes.current), [rows, liveId, liveEstimate, frame.width]);
+  const layout = useMemo(() => {
+    const tail = liveId === undefined ? trailing : [{ id: liveId, estimatedHeight: liveEstimate ?? 80 }, ...trailing];
+    return new TranscriptLayout(tail.length ? [...rows, ...tail] : rows, rowSizes.current);
+  }, [rows, liveId, liveEstimate, trailing, frame.width]);
   const currentLayout = useRef(layout);
   const currentPosition = useRef(position);
   const localTop = position.following ? Math.max(0, layout.totalHeight - frame.height) : layout.offset(position.anchor);
@@ -161,6 +156,7 @@ export function WorkbenchTranscriptViewport<T>({
     const prior = currentPosition.current;
     currentPosition.current = next;
     setPosition(next);
+    onPositionChange?.(next);
     if (prior.following !== next.following) onFollowChange?.(next.following);
   };
 
@@ -192,7 +188,7 @@ export function WorkbenchTranscriptViewport<T>({
     currentPosition.current = position;
     currentFrame.current = frame;
     correctScroll();
-    const target = pendingFocus.current && rowElements.current.get(pendingFocus.current);
+    const target = port.current?.clientHeight && pendingFocus.current && rowElements.current.get(pendingFocus.current);
     if (target) {
       pendingFocus.current = undefined;
       target.focus({ preventScroll: true });
@@ -241,7 +237,7 @@ export function WorkbenchTranscriptViewport<T>({
 
   useLayoutEffect(() => {
     for (const id of rowSizes.current.keys()) if (layout.index(id) < 0) rowSizes.current.delete(id);
-    for (const id of disclosures.current.keys()) if (layout.index(id) < 0) disclosures.current.delete(id);
+    for (const id of ownDisclosures.current.keys()) if (layout.index(id) < 0) ownDisclosures.current.delete(id);
   }, [layout]);
 
   const slots = [];
@@ -251,12 +247,13 @@ export function WorkbenchTranscriptViewport<T>({
   if (pinned >= range.end) indices.push(pinned);
   let cursor = 0;
   for (const index of indices) {
-    const row = rows[index] ?? live;
+    const tailIndex = index - rows.length;
+    const row = rows[index] ?? (live && tailIndex === 0 ? live : trailing[tailIndex - (live ? 1 : 0)]);
     if (!row) continue;
     const top = layout.top(index);
     if (top > cursor) slots.push(<div key={"gap:" + row.id} aria-hidden="true" style={{ height: top - cursor }} />);
     slots.push(<MeasuredRow key={"row:" + row.id} row={row} index={index} count={layout.ids.length}
-      disclosures={disclosures.current} bind={bind} renderRow={renderRow} />);
+      disclosures={visibleDisclosures} bind={bind} renderRow={renderRow} />);
     cursor = top + layout.height(index);
   }
   if (layout.totalHeight > cursor) slots.push(<div key="end-gap" aria-hidden="true" style={{ height: layout.totalHeight - cursor }} />);
@@ -279,8 +276,23 @@ export function WorkbenchTranscriptViewport<T>({
     }}
     onWheelCapture={(event) => { if (event.deltaY) interactiveUntil.current = performance.now() + 275; }}
     onKeyDownCapture={(event) => {
-      if ((event.target as HTMLElement).closest("input, textarea, [contenteditable]")) return;
-      if (["ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " "].includes(event.key)) {
+      const target = event.target as HTMLElement;
+      if (target.closest("input, textarea, [contenteditable]")) return;
+      if (target === event.currentTarget || target.hasAttribute("data-transcript-row")) {
+        if (event.key === "End") {
+          event.preventDefault();
+          interactiveUntil.current = 0;
+          changePosition({ following: true });
+          return;
+        }
+        if (event.key === "Home") {
+          event.preventDefault();
+          interactiveUntil.current = 0;
+          changePosition({ following: false, anchor: layout.anchor(-frame.inset) });
+          return;
+        }
+      }
+      if (["ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", "Tab", " "].includes(event.key)) {
         interactiveUntil.current = performance.now() + 275;
       }
     }}
@@ -297,6 +309,9 @@ export function WorkbenchTranscriptViewport<T>({
     onBlurCapture={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
     }}>
-    <div className={contentClassName}><div className="wb-transcript-rows" role="list" ref={list}>{slots}</div></div>
+    <div className={contentClassName}>
+      {empty}
+      <div className="wb-transcript-rows" role="list" ref={list}>{slots}</div>
+    </div>
   </div>;
 }
