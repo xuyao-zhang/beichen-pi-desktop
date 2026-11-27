@@ -139,6 +139,8 @@ const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ A
   ({ default: AutomationPanel })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
   ({ default: WorkbenchIndexPanel })));
+const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
+  ({ default: WorkbenchRulesPanel })));
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -2349,6 +2351,10 @@ export default function App() {
   const workbench = config?.surface === "codex";
   const fullCode = workbench && config?.routeTier === "full";
   const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
+  const workbenchRules = fullCode && sessionStats?.sessionId ? window.beichen.rules : undefined;
+  const rulesTitle = locale === "zh" ? "规则" : "Rules";
+  const rulesScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId,
+    config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
   const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
   indexScopeRef.current = indexScope;
   useEffect(() => {
@@ -3316,7 +3322,8 @@ export default function App() {
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
-    (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex)
+    (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
+    (preferredInspectorTab === "rules" && !workbenchRules)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
@@ -3512,6 +3519,7 @@ export default function App() {
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
+    ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
@@ -3622,6 +3630,12 @@ export default function App() {
       panel: inspectorVisible && inspectorTab === "index" ? <Suspense fallback={null}>
         <DeferredIndexPanel key={indexScope} api={workspaceIndex} locale={locale}
           branch={indexBranch?.scope === indexScope ? indexBranch.hit : undefined} onOpen={openIndexSource} />
+      </Suspense> : null,
+    }] : []),
+    ...(workbenchRules ? [{
+      tab: "rules" as const, label: rulesTitle,
+      panel: inspectorVisible && inspectorTab === "rules" ? <Suspense fallback={null}>
+        <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
       </Suspense> : null,
     }] : []),
     ...(rewindAvailable ? [{

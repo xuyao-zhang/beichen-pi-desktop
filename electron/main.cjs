@@ -7,6 +7,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { PROFILES, buildSystemPrompt, getProfile } = require("./prompts.cjs");
 const { PiStderrReader, allowsContextReports, normalizeContextPolicy, normalizeContextTarget } = require("./context-report.cjs");
 const {
@@ -79,6 +80,8 @@ const SECURITY_NOTICE_VERSION = 1;
 const TERMINAL_MISSION_STATES = new Set(["completed", "failed", "cancelled", "blocked", "interrupted"]);
 const CONTEXT_SCOPE_COMMANDS = new Set(["new_session", "switch_session", "set_model", "cycle_model", "fork", "clone"]);
 const GOVERNED_RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact"]);
+const RULES_COMMAND = "beichen-workbench-rules";
+const RULES_REQUIRED = "Pi 项目规则扩展未验证。请重新启动北辰或检查安装。";
 const DIAGNOSTIC_TAIL_LINES = 24;
 
 function openExternalSafely(rawUrl, sender) {
@@ -280,6 +283,10 @@ function resolvePermissionExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-permissions.ts"));
 }
 
+function resolveRulesExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-rules.ts"));
+}
+
 function resolveArtifactExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "artifacts.ts"));
 }
@@ -314,6 +321,11 @@ function getPowerShellHost() {
 
 function workspaceStateDirectory() {
   return path.join(app.getPath("userData"), "workbench", "workspace");
+}
+
+function rulesRuntimeOptions() {
+  return { stateDir: path.join(app.getPath("userData"), "workbench", "rules"), workspaceStateDir: workspaceStateDirectory(),
+    sessionDatabase: sessionDatabasePath(), helperPath: resolveSandboxHelper() };
 }
 
 function resolveNodeRuntime() {
@@ -548,6 +560,9 @@ function getWorkbench() {
       onSessionChanged: closeSideChatForRecord,
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
+      onStopRequested(record, session) {
+        if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
+      },
       prepareWorkspaceReferences,
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
@@ -681,7 +696,7 @@ class PiBackend {
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "read_artifact", "publish_artifact");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
-      if (workspaceToolsEnabled(this.config)) args.push("--extension", resolvePermissionExtension());
+      if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
       args.push("--extension", resolveContextExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
@@ -713,6 +728,7 @@ class PiBackend {
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
       BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceToolsEnabled(this.config) ? workspaceStateDirectory() : "",
+      BEICHEN_WORKBENCH_RULES_STATE: workspaceToolsEnabled(this.config) ? rulesRuntimeOptions().stateDir : "",
       BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
       BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
       BEICHEN_WORKBENCH_PERMISSION_MODE: normalizePermissionMode(this.config.permissionMode),
@@ -865,18 +881,26 @@ class PiBackend {
 
   async command(payload, timeoutMs) {
     if (workspaceToolsEnabled(this.config) && GOVERNED_RUN_COMMANDS.has(payload.type)) {
-      if (!await this.nativePermissionPolicyAvailable()) throw new Error(POLICY_REQUIRED);
+      const capabilities = await this.nativeWorkbenchExtensions();
+      if (!capabilities.permission) throw new Error(POLICY_REQUIRED);
+      if (!capabilities.rules) throw new Error(RULES_REQUIRED);
     }
     const result = await this.sendCommand(payload, timeoutMs);
     if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
-      return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND) };
+      return { ...result, commands: result.commands.filter(({ name }) => name !== POLICY_COMMAND && name !== RULES_COMMAND) };
     }
     return result;
   }
 
   async nativePermissionPolicyAvailable() {
-    const policy = await this.sendCommand({ type: "get_commands" }, 15_000);
-    return hasNativePermissionPolicy(policy?.commands, resolvePermissionExtension());
+    return (await this.nativeWorkbenchExtensions()).permission;
+  }
+
+  async nativeWorkbenchExtensions() {
+    const extensions = await this.sendCommand({ type: "get_commands" }, 15_000);
+    const rules = extensions?.commands?.some(({ name, source, sourceInfo }) =>
+      name === RULES_COMMAND && source === "extension" && pathsEqual(sourceInfo?.path, resolveRulesExtension()));
+    return { permission: hasNativePermissionPolicy(extensions?.commands, resolvePermissionExtension()), rules: rules === true };
   }
 
   sendCommand(payload, timeoutMs) {
@@ -2531,6 +2555,27 @@ const disposeWorkspaceIndex = registerWorkspaceIndexIpc({
   currentSession: (record) => workbenchRuntime?.life(record).session?.id,
   createIndex: getWorkspaceIndex,
 });
+const { registerRulesIpc } = require(unpackedPath(path.join(ROOT_DIR, "electron", "workbench-rules", "rules-ipc.cjs")));
+const rulesIpc = registerRulesIpc({
+  ipcMain, recordForEvent, getOptions: rulesRuntimeOptions,
+  async scopeForRecord(record) {
+    const workbench = getWorkbench();
+    const cwd = record.config.cwd;
+    const backend = ensureBackend(record);
+    const [state, { getWorkbenchRuleBytes }] = await Promise.all([
+      workbench.readState(record, backend), import(pathToFileURL(resolveRulesExtension()).href),
+    ]);
+    if (record.backend !== backend || record.backendRestartPromise || !pathsEqual(cwd, record.config.cwd)) {
+      throw new Error("规则会话已变更");
+    }
+    return { cwd, sessionId: state?.sessionId, maxContextBytes: getWorkbenchRuleBytes(
+      allowsContextReports(record.config) ? normalizeContextPolicy(record.config.contextPolicy) : "off",
+      String(normalizeContextTarget(record.config.contextTargetTokens)), state?.model) };
+  },
+  runMutation(record, operation) {
+    return getWorkbench().replace(record, operation);
+  },
+});
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
@@ -2728,6 +2773,7 @@ app.on("before-quit", (event) => {
   if (backendShutdownPromise) return;
   appShutdownStarted = true;
   disposeBrowserPreview();
+  rulesIpc.dispose();
 
   const stops = [...pendingBackendStops, missionIpc.dispose(), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close())];

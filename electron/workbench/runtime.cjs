@@ -40,7 +40,8 @@ function taskTitle(input) {
 class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {},
-    withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences }) {
+    withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
+    onStopRequested = () => {} }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -56,6 +57,7 @@ class WorkbenchRuntime {
     this.withNativeMutation = withNativeMutation;
     this.beforeMutatingRun = beforeMutatingRun;
     this.prepareWorkspaceReferences = prepareWorkspaceReferences;
+    this.onStopRequested = onStopRequested;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -661,6 +663,7 @@ class WorkbenchRuntime {
       let drafts;
       let timer;
       try {
+        this.onStopRequested(record, life.session);
         drafts = await backend.command({ type: "clear_queue" }, RPC_CONTROL_TIMEOUT);
         this.assertOpen(record);
         for (const id of life.run?.waiting ?? []) {

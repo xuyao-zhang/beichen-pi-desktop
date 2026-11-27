@@ -63,6 +63,7 @@
       "electron/workbench/patch-host.cjs",
       "electron/workbench/permissions.cjs",
       "electron/workbench/powershell-host.cjs",
+      "electron/workbench-rules/**",
       "electron/sandbox/**",
       "electron/artifacts/**",
       "electron/browser/browser-artifacts.cjs",

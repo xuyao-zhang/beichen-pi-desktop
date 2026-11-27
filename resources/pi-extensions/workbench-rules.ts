@@ -4,6 +4,12 @@ import type { ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-
 import { getContextBudget } from "./context-budget.ts";
 
 const COMMAND = "beichen-workbench-rules";
+const RULES_LIMIT = 32 * 1024;
+
+export function getWorkbenchRuleBytes(policy: string | undefined, target: string | undefined, model?: Parameters<typeof getContextBudget>[2]) {
+  const budget = getContextBudget(policy, target, model);
+  return budget ? Math.max(1_024, Math.min(RULES_LIMIT, Math.floor(budget.targetTokens * 0.75))) : RULES_LIMIT;
+}
 
 type NativeScope = { sessionId: string; cwd: string };
 type HookInput = NativeScope & {
@@ -72,11 +78,10 @@ export default function workbenchRules(pi: ExtensionAPI) {
     throw new Error("The Workbench rules extension requires app-owned runtime locations");
   }
   const require = createRequire(import.meta.url);
-  const { createRulesService, MAX_CONTEXT_BYTES } = require("../../electron/workbench-rules/rules-service.cjs") as {
+  const { createRulesService } = require("../../electron/workbench-rules/rules-service.cjs") as {
     createRulesService(input: { stateDir: string }): {
       discover(input: { cwd: string; targetPaths: string[]; maxContextBytes: number; tolerateUnsafeTargets: boolean }): Promise<RuleSnapshot>;
     };
-    MAX_CONTEXT_BYTES: number;
   };
   const { createRuleSessionStore, withResolvedRules } = require("../../electron/workbench-rules/rule-session.cjs") as {
     createRuleSessionStore(input: string): {
@@ -108,9 +113,8 @@ export default function workbenchRules(pi: ExtensionAPI) {
     if (ctx.mode !== "rpc") return;
     const scope = nativeScope(ctx);
     try {
-      const budget = getContextBudget(process.env.BEICHEN_CONTEXT_POLICY, process.env.BEICHEN_CONTEXT_TARGET_TOKENS, ctx.model);
       // Allocate at most a quarter of the same UTF-8-based request estimate to project rules.
-      const maxContextBytes = budget ? Math.max(1_024, Math.min(MAX_CONTEXT_BYTES, Math.floor(budget.targetTokens * 0.75))) : MAX_CONTEXT_BYTES;
+      const maxContextBytes = getWorkbenchRuleBytes(process.env.BEICHEN_CONTEXT_POLICY, process.env.BEICHEN_CONTEXT_TARGET_TOKENS, ctx.model);
       const result = await rules.discover({ cwd: scope.cwd, targetPaths: sessions.current(scope).targets, maxContextBytes, tolerateUnsafeTargets: true });
       const receipt = withResolvedRules(event.systemPrompt, event.systemPromptOptions.contextFiles ?? [], result);
       sessions.recordRules(scope, result, receipt);
