@@ -253,7 +253,7 @@ internal static class Program
         Directory.SetAccessControl(location, security);
     }
 
-    private static void VerifyToken(IntPtr process, IntPtr expectedSid)
+    private static int VerifyToken(IntPtr process, Win32.SecurityCapabilities expected)
     {
         IntPtr token;
         Win32.Check(Win32.OpenProcessToken(process, Win32.TokenQuery, out token), "Open restricted child token");
@@ -271,7 +271,7 @@ internal static class Program
             info = Marshal.AllocHGlobal(size);
             Win32.Check(Win32.GetTokenInformation(token, Win32.TokenAppContainerSid, info, size, out size), "Query AppContainer SID");
             IntPtr actualSid = Marshal.ReadIntPtr(info);
-            if (actualSid == IntPtr.Zero || !Win32.EqualSid(actualSid, expectedSid))
+            if (actualSid == IntPtr.Zero || !Win32.EqualSid(actualSid, expected.AppContainerSid))
                 throw new InvalidOperationException("Child received an unexpected AppContainer SID");
             Marshal.FreeHGlobal(info);
             info = IntPtr.Zero;
@@ -280,7 +280,18 @@ internal static class Program
             info = Marshal.AllocHGlobal(size);
             Win32.Check(Win32.GetTokenInformation(token, Win32.TokenCapabilities, info, size, out size),
                 "Query effective AppContainer capabilities");
-            if (Marshal.ReadInt32(info) != 0) throw new InvalidOperationException("Child received unexpected capabilities");
+            int count = Marshal.ReadInt32(info);
+            if (count != expected.CapabilityCount) throw new InvalidOperationException("Child received unexpected capabilities");
+            if (count == 1)
+            {
+                if (size < Marshal.SizeOf(typeof(Win32.TokenGroups))) throw new InvalidOperationException("Child capability entry is unavailable");
+                var actual = ((Win32.TokenGroups)Marshal.PtrToStructure(info, typeof(Win32.TokenGroups))).First;
+                var approved = (Win32.SidAndAttributes)Marshal.PtrToStructure(expected.Capabilities, typeof(Win32.SidAndAttributes));
+                if (actual.Sid == IntPtr.Zero || !Win32.EqualSid(actual.Sid, approved.Sid) ||
+                    (actual.Attributes & (Win32.GroupEnabled | Win32.GroupDenyOnly)) != Win32.GroupEnabled)
+                    throw new InvalidOperationException("Child did not receive the single enabled Internet client capability");
+            }
+            return count;
         }
         finally
         {
@@ -290,7 +301,7 @@ internal static class Program
     }
 
     private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, IntPtr sid, Pipes pipes, PseudoTerminal terminal = null)
+        string windows, Win32.SecurityCapabilities security, Pipes pipes, PseudoTerminal terminal = null)
     {
         IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
         bool initialized = false;
@@ -303,9 +314,9 @@ internal static class Program
             initialized = true;
             int capSize = Marshal.SizeOf(typeof(Win32.SecurityCapabilities));
             cap = Marshal.AllocHGlobal(capSize);
-            Marshal.StructureToPtr(new Win32.SecurityCapabilities { AppContainerSid = sid }, cap, false);
+            Marshal.StructureToPtr(security, cap, false);
             Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.SecurityCapabilitiesAttribute,
-                cap, new IntPtr(capSize), IntPtr.Zero, IntPtr.Zero), "Set AppContainer without capabilities");
+                cap, new IntPtr(capSize), IntPtr.Zero, IntPtr.Zero), "Set AppContainer security capabilities");
 
             var startup = new Win32.StartupInfoEx
             {
@@ -375,13 +386,15 @@ internal static class Program
         }
     }
 
-    private static void VerifyChild(IntPtr job, Win32.ProcessInfo child, IntPtr sid, Dictionary<string, object> result)
+    private static void VerifyChild(IntPtr job, Win32.ProcessInfo child, Win32.SecurityCapabilities security, Dictionary<string, object> result)
     {
         Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
-        VerifyToken(child.Process, sid);
+        int count = VerifyToken(child.Process, security);
         result["appContainer"] = true;
         result["jobAssigned"] = true;
-        result["capabilityCount"] = 0;
+        result["capabilityCount"] = count;
+        result["network"] = count == 1 ? "internet-client" : "blocked";
+        result["networkCapabilitySid"] = count == 1 ? Win32.InternetClientSid : null;
         result["childPid"] = child.Pid;
     }
 
@@ -397,7 +410,7 @@ internal static class Program
     }
 
     private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result)
+        string windows, Win32.SecurityCapabilities security, RunControl control, Dictionary<string, object> result)
     {
         Win32.ProcessInfo child = new Win32.ProcessInfo();
         IntPtr job = CreateSandboxJob();
@@ -405,8 +418,8 @@ internal static class Program
         {
             using (var pipes = new Pipes())
             {
-                child = Spawn(executable, args, workspace, cwd, temporary, windows, sid, pipes);
-                VerifyChild(job, child, sid, result);
+                child = Spawn(executable, args, workspace, cwd, temporary, windows, security, pipes);
+                VerifyChild(job, child, security, result);
                 pipes.CloseChildEnds();
 
                 using (var stdout = new FileStream(pipes.OutputRead, FileAccess.Read))
@@ -439,7 +452,7 @@ internal static class Program
     }
 
     private static uint ExecuteTerminal(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, IntPtr sid, RunControl control, Dictionary<string, object> result, int columns, int rows)
+        string windows, Win32.SecurityCapabilities security, RunControl control, Dictionary<string, object> result, int columns, int rows)
     {
         var child = new Win32.ProcessInfo();
         IntPtr job = CreateSandboxJob();
@@ -448,8 +461,8 @@ internal static class Program
         try
         {
             terminal = new PseudoTerminal(columns, rows);
-            child = Spawn(executable, args, workspace, cwd, temporary, windows, sid, null, terminal);
-            VerifyChild(job, child, sid, result);
+            child = Spawn(executable, args, workspace, cwd, temporary, windows, security, null, terminal);
+            VerifyChild(job, child, security, result);
             terminal.StartPumps(out output);
             Task.Run(() => control.WatchInput(terminal));
             if (control.Attach(job))
@@ -543,9 +556,10 @@ internal static class Program
             catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
         }
         bool terminalMode = args.Length >= 11 && args[0] == "run-managed-terminal";
-        bool managed = terminalMode || (args.Length >= 9 && args[0] == "run-managed");
+        bool managed = terminalMode || (args.Length >= 9 && (args[0] == "run-managed" || args[0] == "run-managed-internet-client"));
+        bool internetClient = args.Length >= 7 && (args[0] == "run-internet-client" || args[0] == "run-managed-internet-client");
         uint ownerPid;
-        if (args.Length < 7 || (args[0] != "run" && !managed) || !Id.IsMatch(args[1]) ||
+        if (args.Length < 7 || (args[0] != "run" && args[0] != "run-internet-client" && !managed) || !Id.IsMatch(args[1]) ||
             !UInt32.TryParse(args[2], out ownerPid) || ownerPid == 0) return 2;
         string runId = args[1];
         int columns = 0, rows = 0;
@@ -578,6 +592,8 @@ internal static class Program
         if (!terminalMode) Task.Run(() => control.WatchInput());
         var outcome = new Dictionary<string, object> { {"appContainer", false}, {"jobAssigned", false}, {"cancelled", false} };
         IntPtr sid = IntPtr.Zero;
+        IntPtr capabilitySid = IntPtr.Zero;
+        var security = new Win32.SecurityCapabilities();
         IntPtr owner = IntPtr.Zero;
         Task ownerMonitor = null;
         ManagedLabelLease labelLease = null;
@@ -591,8 +607,16 @@ internal static class Program
             ownerMonitor = Task.Run(() => control.WatchOwner(owner));
             if (managed) labelLease = ManagedLabelLease.Open(workspace, integrity);
             string profile = ProfilePrefix + runId;
+            if (internetClient)
+            {
+                Win32.Check(Win32.ConvertStringSidToSid(Win32.InternetClientSid, out capabilitySid), "Resolve Internet client capability SID");
+                security.Capabilities = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Win32.SidAndAttributes)));
+                Marshal.StructureToPtr(new Win32.SidAndAttributes { Sid = capabilitySid, Attributes = Win32.GroupEnabled }, security.Capabilities, false);
+                security.CapabilityCount = 1;
+            }
             Marshal.ThrowExceptionForHR(Win32.CreateAppContainerProfile(profile, "Beichen disposable sandbox",
-                "Local restricted task lifetime", IntPtr.Zero, 0, out sid));
+                "Local restricted task lifetime", security.Capabilities, security.CapabilityCount, out sid));
+            security.AppContainerSid = sid;
             registered = true;
             var identifier = new SecurityIdentifier(sid);
             foreach (string directory in new[] { workspace, temporary })
@@ -603,8 +627,8 @@ internal static class Program
                 else SetLowIntegrity(directory);
             }
             outcome["exitCode"] = terminalMode
-                ? ExecuteTerminal(executable, args.Skip(11).ToArray(), workspace, cwd, temporary, windows, sid, control, outcome, columns, rows)
-                : Execute(executable, args.Skip(managed ? 9 : 7).ToArray(), workspace, cwd, temporary, windows, sid, control, outcome);
+                ? ExecuteTerminal(executable, args.Skip(11).ToArray(), workspace, cwd, temporary, windows, security, control, outcome, columns, rows)
+                : Execute(executable, args.Skip(managed ? 9 : 7).ToArray(), workspace, cwd, temporary, windows, security, control, outcome);
         }
         catch (Exception error)
         {
@@ -636,6 +660,8 @@ internal static class Program
                 finally { labelLease.Dispose(); }
             }
             if (sid != IntPtr.Zero) Win32.FreeSid(sid);
+            if (security.Capabilities != IntPtr.Zero) Marshal.FreeHGlobal(security.Capabilities);
+            if (capabilitySid != IntPtr.Zero) Win32.LocalFree(capabilitySid);
             int profileCleanup = registered ? Cleanup(runId) : 0;
             outcome["profileCleanup"] = profileCleanup;
             outcome["aclCleanup"] = aclCleanup;

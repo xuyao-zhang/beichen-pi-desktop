@@ -18,6 +18,9 @@ internal static class Win32
     internal const int TokenIsAppContainer = 29;
     internal const int TokenCapabilities = 30;
     internal const int TokenAppContainerSid = 31;
+    internal const uint GroupEnabled = 0x00000004;
+    internal const uint GroupDenyOnly = 0x00000010;
+    internal const string InternetClientSid = "S-1-15-3-1";
     internal const uint CancelExitCode = 1223;
     internal const uint Synchronize = 0x00100000;
     internal const uint WaitTimeout = 258;
@@ -42,6 +45,20 @@ internal static class Win32
     {
         internal IntPtr AppContainerSid, Capabilities;
         internal uint CapabilityCount, Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SidAndAttributes
+    {
+        internal IntPtr Sid;
+        internal uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TokenGroups
+    {
+        internal uint Count;
+        internal SidAndAttributes First;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -153,6 +170,9 @@ internal static class Win32
 
     [DllImport("advapi32.dll")]
     internal static extern bool EqualSid(IntPtr first, IntPtr second);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool ConvertStringSidToSid(string text, out IntPtr sid);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern IntPtr CreateJobObject(IntPtr attributes, string name);
