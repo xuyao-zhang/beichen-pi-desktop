@@ -1,0 +1,33 @@
+import type { Locale } from "./types";
+
+const strings = {
+  en: {
+    title: "Artifacts", empty: "No artifacts saved for this session.", refresh: "Refresh",
+    plan: "Plan", architecture: "Architecture", interactive: "Interactive", verification: "Verification",
+    overview: "Overview", revision: "Revision", dependencies: "Depends on", source: "Open source",
+    checks: "Verification steps", ask: "Add comment", selected: "Comment on selected lines", section: "Comment on section",
+    selectionLimit: "Select up to 40 lines with visible text in a single section.",
+    comments: "Comments", open: "Open", resolved: "Resolved", previous: "Earlier revision",
+    commentText: "Comment", save: "Save comment", close: "Close", resolve: "Resolve comment", resolution: "Resolution note",
+    queue: "Queue selected feedback", feedback: "Feedback", deliver: "Send to running Pi",
+    queued: "Queued", dispatching: "Sending", delivered: "Received by Pi", unconfirmed: "Delivery unconfirmed",
+    passed: "Passed", failed: "Failed", skipped: "Skipped", inspect: "Inspect recording",
+    lines: "Lines", textSelection: "Selected lines", noValue: "—", loading: "Loading artifact…",
+  },
+  zh: {
+    title: "交付物", empty: "此会话没有已保存的交付物。", refresh: "刷新",
+    plan: "实施计划", architecture: "架构", interactive: "交互视图", verification: "验收",
+    overview: "概览", revision: "版本", dependencies: "依赖", source: "查看源码",
+    checks: "验收步骤", ask: "添加批注", selected: "批注所选行", section: "批注此节",
+    selectionLimit: "请在同一节选择不超过 40 行的可见文本。",
+    comments: "批注", open: "待处理", resolved: "已解决", previous: "较早的版本",
+    commentText: "批注", save: "保存批注", close: "关闭", resolve: "解决批注", resolution: "处理说明",
+    queue: "将所选批注加入反馈队列", feedback: "反馈", deliver: "发送给正在运行的 Pi",
+    queued: "排队中", dispatching: "正在发送", delivered: "Pi 已接收", unconfirmed: "交付未确认",
+    passed: "通过", failed: "失败", skipped: "已跳过", inspect: "检查录制",
+    lines: "行", textSelection: "所选行", noValue: "—", loading: "正在读取交付物…",
+  },
+} satisfies Record<Locale, Record<string, string>>;
+
+export const artifactText = (locale: Locale) => strings[locale];
+export type ArtifactText = ReturnType<typeof artifactText>;

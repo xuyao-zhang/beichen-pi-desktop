@@ -23,6 +23,9 @@ import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, Workb
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import type {
+  ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
+} from "../electron/artifacts/contracts";
 
 declare global {
   interface Window {
@@ -92,6 +95,16 @@ declare global {
       readWorkbenchBrowserArtifact?(input: { artifactId: string }): Promise<BrowserArtifactDetails>;
       closeWorkbenchPreview?(): Promise<boolean>;
       onWorkbenchPreviewChanged?(callback: () => void): () => void;
+      listWorkbenchArtifacts?(): Promise<ArtifactMetadata[]>;
+      readWorkbenchArtifact?(input: { id: string; revision?: number }): Promise<ArtifactRecord>;
+      evaluateWorkbenchArtifact?(input: { id: string; revision: number; contentHash: string; controls: Record<string, Cell> }): Promise<EvaluatedArtifact>;
+      listWorkbenchArtifactComments?(input: { artifactId: string; revision?: number }): Promise<ArtifactComment[]>;
+      addWorkbenchArtifactComment?(input: { artifactId: string; revision: number; contentHash: string; anchor: ArtifactAnchor; body: string }): Promise<ArtifactComment>;
+      resolveWorkbenchArtifactComment?(input: { artifactId: string; id: string; revision: number; contentHash: string; expectedVersion: number; resolution: string }): Promise<ArtifactComment>;
+      listWorkbenchArtifactFeedback?(artifactId: string): Promise<ArtifactFeedback[]>;
+      queueWorkbenchArtifactFeedback?(input: { artifactId: string; revision: number; contentHash: string; commentIds: string[] }): Promise<ArtifactFeedback>;
+      deliverWorkbenchArtifactFeedback?(requestId: string): Promise<ArtifactFeedback>;
+      onWorkbenchArtifactsChanged?(callback: () => void): () => void;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;
