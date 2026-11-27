@@ -81,6 +81,8 @@ import { WorkbenchBrowser } from "./WorkbenchBrowser";
 import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
 import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
+import { AutomationPanel } from "./AutomationPanel";
+import { automationCopy } from "./automationPanelCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
@@ -2332,6 +2334,8 @@ export default function App() {
   const lifecycleApi = canCreateManaged ? window.beichen.workspaceLifecycle : undefined;
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
+  const automationApi = fullCode ? window.beichen.automations : undefined;
+  const automationLabel = automationApi ? automationCopy(locale).heading : undefined;
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
@@ -2352,6 +2356,8 @@ export default function App() {
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "rewind"));
   }, [updateWorkbenchLayout]);
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
+  const automationVisible = Boolean(automationApi && workbenchView === "automation");
+  const secondaryViewVisible = missionVisible || automationVisible;
   const taskData = useWorkbenchTasks(missionVisible);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
@@ -3242,14 +3248,14 @@ export default function App() {
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
-  const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
+  const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable)
     ? "overview" : preferredInspectorTab;
-  const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
+  const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? workbenchTurns[0]?.label ?? wb.newSession;
@@ -3412,6 +3418,7 @@ export default function App() {
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
+    ...(automationLabel ? [{ id: "automation", label: automationLabel, action: () => setView("automation") }] : []),
     ...(!busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession ? [{
       id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); },
     }] : []),
@@ -3452,7 +3459,7 @@ export default function App() {
     } else if (primary && !event.shiftKey && !event.altKey && key === "n" && !busy) {
       event.preventDefault();
       void newSession();
-    } else if (primary && event.shiftKey && !event.altKey && key === "m" && !missionVisible) {
+    } else if (primary && event.shiftKey && !event.altKey && key === "m" && !secondaryViewVisible) {
       event.preventDefault();
       toggleMaxPane(focusedPaneRef.current);
     } else if (primary && event.shiftKey && !event.altKey && key === "t") {
@@ -3564,7 +3571,8 @@ export default function App() {
       </header>
 
       {workbench ? (
-        <WorkbenchHeader text={wb} view={missionVisible ? "mission" : "code"} missionAvailable={missionAvailable}
+        <WorkbenchHeader text={wb} view={automationVisible ? "automation" : missionVisible ? "mission" : "code"}
+          missionAvailable={missionAvailable} automationLabel={automationLabel}
           navigation={navigationVisible} inspector={inspectorVisible} compact={workbenchLayout.density === "compact"}
           primaryKey={primaryKey} canSwitchSurface={!busy} onView={setView} onChat={() => switchSurface("chatgpt")}
           onNavigation={toggleNavigation} onInspector={toggleInspector} onCommands={openCommandCenter}
@@ -3667,6 +3675,13 @@ export default function App() {
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /> : undefined}
             />
+          </main>
+        ) : null}
+        {automationVisible && automationApi && (!maxPane || maxPane === "conversation") ? (
+          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+            <AutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
+              allowedThinkingLevels={thinkingOptions}
+              currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} />
           </main>
         ) : null}
 

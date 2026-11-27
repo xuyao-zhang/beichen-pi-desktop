@@ -56,12 +56,13 @@ export function WorkbenchIconButton({
 }
 
 export function WorkbenchHeader({
-  text, view, missionAvailable, navigation, inspector, compact, primaryKey, canSwitchSurface, onView, onChat,
+  text, view, missionAvailable, automationLabel, navigation, inspector, compact, primaryKey, canSwitchSurface, onView, onChat,
   onNavigation, onInspector, onDensity, onCommands,
 }: {
   text: WorkbenchText;
   view: WorkbenchView;
   missionAvailable: boolean;
+  automationLabel?: string;
   navigation: boolean;
   inspector: boolean;
   compact: boolean;
@@ -85,6 +86,9 @@ export function WorkbenchHeader({
           {missionAvailable ? (
             <button type="button" aria-pressed={view === "mission"} onClick={() => onView("mission")}>{text.mission}</button>
           ) : null}
+          {automationLabel ? <button type="button" aria-pressed={view === "automation"} onClick={() => onView("automation")}>
+            {automationLabel}
+          </button> : null}
           <button type="button" disabled={!canSwitchSurface} onClick={onChat}>{text.chat}</button>
         </div>
       </div>

@@ -23,6 +23,7 @@ import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, Workb
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
+import type { AutomationPanelActions } from "./AutomationPanel";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
@@ -51,6 +52,7 @@ declare global {
       onWorkbenchTasks?(callback: () => void): () => void;
       openWorkbenchTask?(id: string): Promise<void>;
       listWorkbenchMissions?(): Promise<WorkbenchMission[]>;
+      automations?: AutomationPanelActions;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
       cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
