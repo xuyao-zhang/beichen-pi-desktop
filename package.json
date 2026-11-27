@@ -57,6 +57,8 @@
     "asarUnpack": [
       "node_modules/@earendil-works/**",
       "node_modules/jiti/**",
+      "electron/workbench/patch-host.cjs",
+      "electron/workspace/**",
       "resources/pi-extensions/**"
     ],
     "directories": {

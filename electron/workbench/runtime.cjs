@@ -1,6 +1,6 @@
 "use strict";
 
-const { pathsEqual } = require("../runtime-utils.cjs");
+const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { isActiveTask } = require("./store.cjs");
 const { sessionNodes, validSessionId } = require("./sessions.cjs");
 
@@ -31,6 +31,7 @@ class WorkbenchRuntime {
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
+    this.removingWorktrees = new Set();
   }
 
   life(record) {
@@ -94,12 +95,14 @@ class WorkbenchRuntime {
   }
 
   async select(record, session, backend = this.ensureBackend(record)) {
+    if (this.removingWorktrees.has(session.workspaceId)) throw new Error("此会话的工作树正在清理");
     const life = this.life(record);
     if (life.session?.id === session.id && pathsEqual(life.session.path, session.path)) {
       return { cancelled: false, cwd: session.cwd, sessionId: session.id };
     }
     await this.idleState(record, backend);
     this.assertOpen(record);
+    if (this.removingWorktrees.has(session.workspaceId)) throw new Error("此会话的工作树正在清理");
     const owner = this.ownerFor(session, record);
     if (owner) throw new Error("此会话已在另一个窗口打开");
     this.claims.set(session.id, record);
@@ -155,6 +158,41 @@ class WorkbenchRuntime {
     return this.catalog.details(session.path);
   }
 
+  async persistFork(source, input, assertAvailable) {
+    const saved = await this.catalog.readFork(source, input.entryId);
+    assertAvailable();
+    let worktree;
+    if (input.useWorktree) {
+      if (!this.workspace) throw new Error("此版本未配置工作树分支服务");
+      worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId });
+    }
+    let created;
+    try {
+      assertAvailable();
+      created = await this.catalog.writeFork(source, input.entryId, saved, worktree);
+    } catch (error) {
+      if (worktree?.workspaceId) {
+        try {
+          await this.workspace.abandon({ workspaceId: worktree.workspaceId });
+        } catch (cleanup) {
+          throw new AggregateError([error, cleanup], `无法保存分支会话。保留工作树 ${worktree.workspaceId} 供检查。`);
+        }
+      }
+      throw error;
+    } finally {
+      if (worktree?.workspaceId) this.workspace.release(worktree.workspaceId);
+    }
+    const session = await this.catalog.details(created.path);
+    this.invalidateTasks();
+    return session;
+  }
+
+  async forkById(input) {
+    return this.persistFork(await this.catalog.find(input.sessionId), input, () => {
+      if (this.isShuttingDown()) throw new Error("应用正在退出");
+    });
+  }
+
   fork(record, input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("分支参数无效");
     if (input.useWorktree !== undefined && typeof input.useWorktree !== "boolean") throw new Error("工作树选项无效");
@@ -167,23 +205,7 @@ class WorkbenchRuntime {
       const source = !catalogSession.cwd && catalogSession.id === state?.sessionId
         ? { ...catalogSession, cwd: record.config.cwd }
         : catalogSession;
-      const saved = await this.catalog.readFork(source, input.entryId);
-      this.assertOpen(record);
-      let worktree;
-      if (input.useWorktree) {
-        if (!this.workspace) throw new Error("此版本未配置工作树分支服务");
-        worktree = await this.workspace.create({ cwd: source.cwd, title: source.title, sessionId: source.id, entryId: input.entryId });
-      }
-      let created;
-      try {
-        this.assertOpen(record);
-        created = await this.catalog.writeFork(source, input.entryId, saved, worktree);
-      } catch (error) {
-        if (worktree?.workspaceId) await this.workspace.remove({ workspaceId: worktree.workspaceId }).catch((cleanup) => { error.cleanupError = cleanup; });
-        throw error;
-      }
-      const session = await this.catalog.details(created.path);
-      this.invalidateTasks();
+      const session = await this.persistFork(source, input, () => this.assertOpen(record));
       if (record.closed) return { cancelled: true, session };
       const life = this.life(record);
       if (life.submitting || isActiveTask(life.run?.task.state) || isBusy(await this.readState(record, backend))) {
@@ -197,6 +219,39 @@ class WorkbenchRuntime {
 
   listTasks() {
     return this.store.tasks().map((task) => ({ ...task, title: this.store.session(task.sessionId).title || task.title }));
+  }
+
+  worktreeOwners() {
+    return new Map([...this.store.sessions()].filter(([, meta]) => meta.workspaceId).map(([sessionId, meta]) => [meta.workspaceId, sessionId]));
+  }
+
+  async listWorktrees() {
+    const records = await this.workspace.list();
+    const owners = this.worktreeOwners();
+    return records.map((record) => ({ ...record, ownerSessionId: owners.get(record.workspaceId) }));
+  }
+
+  async worktreeStatus(workspaceId) {
+    const record = await this.workspace.status({ workspaceId });
+    return { ...record, ownerSessionId: this.worktreeOwners().get(workspaceId) };
+  }
+
+  async removeWorktree(workspaceId) {
+    if (this.removingWorktrees.has(workspaceId)) throw new Error("此工作树正在清理");
+    this.removingWorktrees.add(workspaceId);
+    try {
+      const worktree = await this.worktreeStatus(workspaceId);
+      const windows = [...this.getWindows(), ...this.closingOwners];
+      if ((worktree.ownerSessionId && this.ownerFor({ id: worktree.ownerSessionId })) || windows.some((record) =>
+        pathsEqual(worktree.cwd, record.config.cwd) || isPathInside(worktree.cwd, record.config.cwd))) {
+        throw new Error("请先关闭正在使用此工作树的会话窗口");
+      }
+      const result = await this.workspace.remove({ workspaceId });
+      this.invalidateTasks();
+      return result;
+    } finally {
+      this.removingWorktrees.delete(workspaceId);
+    }
   }
 
   async openTask(record, id) {

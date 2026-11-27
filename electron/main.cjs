@@ -19,6 +19,7 @@ const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { WorkbenchStore } = require("./workbench/store.cjs");
+const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -240,6 +241,14 @@ function resolveContextExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "context-modes.ts"));
 }
 
+function resolveWorkspaceExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-tools.ts"));
+}
+
+function workspaceStateDirectory() {
+  return path.join(app.getPath("userData"), "workbench", "workspace");
+}
+
 function resolveNodeRuntime() {
   return app.isPackaged ? path.join(process.resourcesPath, "runtime", "node.exe") : process.execPath;
 }
@@ -269,6 +278,7 @@ function getWorkbench() {
     workbenchRuntime = new WorkbenchRuntime({
       store,
       catalog: new SessionCatalog({ getRoots: sessionRoots, store }),
+      workspace: createWorkspaceBridge(workspaceStateDirectory()),
       ensureBackend,
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
@@ -277,7 +287,7 @@ function getWorkbench() {
           if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
         }
       },
-      openForkWindow: (record, session) => createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path }),
+      openForkWindow: (record, session) => createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection: true }),
     });
   }
   return workbenchRuntime;
@@ -318,9 +328,11 @@ class PiBackend {
     const lightRoute = this.config.routeTier === "light";
     const args = ["--mode", "rpc", "--approve"];
 
-    if (this.config.provider) args.push("--provider", this.config.provider);
-    if (this.config.modelId) args.push("--model", this.config.modelId);
-    args.push("--thinking", this.config.thinkingLevel || profile.recommendedThinking);
+    if (!this.config.sessionPath || !this.config.inheritSessionSelection) {
+      if (this.config.provider) args.push("--provider", this.config.provider);
+      if (this.config.modelId) args.push("--model", this.config.modelId);
+      args.push("--thinking", this.config.thinkingLevel || profile.recommendedThinking);
+    }
     if (this.config.sessionPath) args.push("--session", this.config.sessionPath);
 
     args.push("--system-prompt", buildSystemPrompt(this.config.surface, this.config.profile, this.config.routeTier));
@@ -332,8 +344,10 @@ class PiBackend {
     } else {
       const tools = ["read", "powershell", "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
+      if (workspaceToolsEnabled(this.config)) tools.push("apply_patch");
       args.push("--tools", tools.join(","));
       args.push("--extension", resolveContextExtension());
+      if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
     }
 
     return args;
@@ -361,6 +375,7 @@ class PiBackend {
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
+      BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceToolsEnabled(this.config) ? workspaceStateDirectory() : "",
       FORCE_COLOR: "0",
     };
     if (!app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
@@ -665,6 +680,7 @@ function createInitialConfig(overrides = {}) {
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     sessionPath: overrides.sessionPath,
+    inheritSessionSelection: Boolean(overrides.inheritSessionSelection),
   };
 }
 
@@ -1520,6 +1536,7 @@ async function performBackendRestart(record, patch) {
     ...(model?.provider && model?.id ? { provider: model.provider, modelId: model.id } : {}),
     ...patch,
     thinkingLevel,
+    inheritSessionSelection: false,
     sessionPath: cwdChanged
       ? undefined
       : Object.prototype.hasOwnProperty.call(patch, "sessionPath") ? patch.sessionPath : sessionPath,
@@ -1861,7 +1878,11 @@ ipcMain.handle("workbench:sessions", (event, options) => {
 });
 ipcMain.handle("workbench:session-nodes", (event) => getWorkbench().nodes(recordForEvent(event)));
 ipcMain.handle("workbench:switch-session", (event, id) => getWorkbench().switchSession(recordForEvent(event), id));
-ipcMain.handle("workbench:fork-session", (event, input) => getWorkbench().fork(recordForEvent(event), input));
+ipcMain.handle("workbench:fork-session", (event, input) => {
+  const record = recordForEvent(event);
+  if (input?.useWorktree && !workspaceToolsEnabled(record.config)) throw new Error("工作树分叉仅用于完整 Agent 路由");
+  return getWorkbench().fork(record, input);
+});
 ipcMain.handle("workbench:update-session", (event, id, patch) => {
   recordForEvent(event);
   return getWorkbench().updateSession(id, patch);
@@ -1872,6 +1893,19 @@ ipcMain.handle("workbench:list-tasks", (event) => {
 });
 ipcMain.handle("workbench:open-task", (event, id) => getWorkbench().openTask(recordForEvent(event), id));
 ipcMain.handle("workbench:stop", (event) => getWorkbench().stop(recordForEvent(event)));
+ipcMain.handle("workbench:capabilities", (event) => getWorkbench().workspace.capabilities(recordForEvent(event).config));
+ipcMain.handle("workbench:worktrees", (event) => {
+  recordForEvent(event);
+  return getWorkbench().listWorktrees();
+});
+ipcMain.handle("workbench:worktree-status", (event, workspaceId) => {
+  recordForEvent(event);
+  return getWorkbench().worktreeStatus(workspaceId);
+});
+ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
+  recordForEvent(event);
+  return getWorkbench().removeWorktree(workspaceId);
+});
 
 ipcMain.handle("auth:list-providers", () => listProviders());
 ipcMain.handle("auth:list-models", (_event, providerId) => modelsForProvider(providerId));
@@ -1942,7 +1976,15 @@ ipcMain.handle("window:toggle-maximize", (event) => {
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  let forkArgs;
+  try {
+    forkArgs = parseForkArgs(process.argv);
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    app.exit(2);
+    return;
+  }
   try {
     const settings = readJson(appSettingsPath(), {});
     syncCustomModelsFile(settings);
@@ -1964,7 +2006,16 @@ app.whenReady().then(() => {
     cwd: captureCwdArg?.slice("--capture-cwd=".length),
     profile: captureProfileArg?.slice("--capture-profile=".length),
   };
-  if (smokeModelArg) {
+  if (forkArgs) {
+    try {
+      const branch = await getWorkbench().forkById(forkArgs);
+      createWindow({ surface: "codex", routeTier: "full", cwd: branch.cwd, sessionPath: branch.path, inheritSessionSelection: true });
+    } catch (error) {
+      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      app.exit(1);
+      return;
+    }
+  } else if (smokeModelArg) {
     const modelSpec = smokeModelArg.slice("--smoke-model=".length);
     const separator = modelSpec.indexOf("/");
     createWindow({

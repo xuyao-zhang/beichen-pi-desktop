@@ -412,7 +412,7 @@ test("context controls default to Auto for legacy settings and normalize invalid
   assert.equal(invalid.contextTargetTokens, 0);
 });
 
-test("only full Codex enables structural context and its recall tool", (t) => {
+test("full Codex advertises patching independently of structural context", (t) => {
   const cases = [
     { config: {}, policy: "auto", target: "0", enabled: true },
     { config: { contextPolicy: "on", contextTargetTokens: 4096 }, policy: "on", target: "4096", enabled: true },
@@ -434,12 +434,32 @@ test("only full Codex enables structural context and its recall tool", (t) => {
     assert.equal(env.BEICHEN_CONTEXT_MODE, "ghost");
     assert.equal(args[args.indexOf("--thinking") + 1], "medium");
     assert.equal(tools.includes("beichen_recall_tool_result"), scenario.enabled);
+    const fullAgent = config.surface === "codex" && config.routeTier === "full";
+    assert.equal(tools.includes("apply_patch"), fullAgent);
+    assert.equal(args.some((argument) => argument.endsWith("workbench-tools.ts")), fullAgent);
+    assert.equal(env.BEICHEN_WORKBENCH_WORKSPACE_STATE, fullAgent ? path.join(harness.root, "UserData", "workbench", "workspace") : "");
     assert.equal(args.includes("--extension"), config.surface === "codex" && config.routeTier === "full");
     child.stdout.emit("data", '{"type":"agent_start"}\n');
     child.stderr.emit("data", contextFrame(contextReport(1)));
     assert.equal(reportsFrom(events).some(Boolean), scenario.enabled);
     assert.deepEqual([...backend.stderrTail], []);
   }
+});
+
+test("independent fork launch leaves native model and thinking selection to Pi", (t) => {
+  const harness = loadMain();
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const config = {
+    ...backendConfig(harness.documents),
+    provider: "app-default-provider",
+    modelId: "app-default-model",
+    sessionPath: path.join(harness.agentDir, "saved-fork.jsonl"),
+    inheritSessionSelection: true,
+  };
+  const backend = new harness.PiBackend(backendOwner([]), config);
+  const args = backend.buildArgs();
+  assert.deepEqual([...args.slice(args.indexOf("--session"), args.indexOf("--session") + 2)], ["--session", config.sessionPath]);
+  assert.ok(["--model", "--provider", "--thinking"].every((name) => !args.includes(name)));
 });
 
 test("context preference changes preserve the effective model, session and other windows", async (t) => {
