@@ -40,7 +40,7 @@ function windowsOutput(buffer) {
   return buffer.toString("utf8");
 }
 
-function startProcess({ executable, args = [], cwd, env = cleanEnvironment(), input, signal, group = false,
+function startProcess({ executable, args = [], cwd, env = cleanEnvironment(), input, signal, group = false, gracefulPipe = false,
   timeoutMs = 5_000, limit = 256 * 1024 }) {
   if (!path.isAbsolute(executable ?? "") || !Array.isArray(args) || args.some((value) => typeof value !== "string" || value.includes("\0")) ||
     !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30 * 60_000) throw fault("environment_process_invalid");
@@ -66,8 +66,9 @@ function startProcess({ executable, args = [], cwd, env = cleanEnvironment(), in
   function stop(cause = "cancelled") {
     if (finished || reason) return;
     reason = cause;
-    kill("SIGTERM");
-    escalate = setTimeout(() => kill("SIGKILL"), 300);
+    if (gracefulPipe) child.stdin.end("cancel\n");
+    else kill("SIGTERM");
+    escalate = setTimeout(() => kill("SIGKILL"), gracefulPipe ? 1_500 : 300);
     escalate.unref();
   }
 
@@ -85,7 +86,8 @@ function startProcess({ executable, args = [], cwd, env = cleanEnvironment(), in
   }
   child.on("error", () => { launchError = true; });
   child.stdin.on("error", () => undefined);
-  child.stdin.end(input);
+  if (!gracefulPipe) child.stdin.end(input);
+  else if (input !== undefined) child.stdin.write(input);
   const result = new Promise((resolve) => child.once("close", (code) => {
     finished = true;
     clearTimeout(escalate);

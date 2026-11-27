@@ -11,6 +11,8 @@ import { createExecutionEnvironmentService } from "../electron/environments/envi
 import { createEnvironmentHost, wslDistributions } from "../electron/environments/host.cjs";
 import { createLocalEnvironment, bwrapArgs, seatbeltProfile } from "../electron/environments/local.cjs";
 import { createSshEnvironment, localForward } from "../electron/environments/ssh.cjs";
+import { createWslEnvironment, guestArgs } from "../electron/environments/wsl.cjs";
+import { createContainerEnvironment, approvedContainer, dockerCreateArgs } from "../electron/environments/container.cjs";
 import { startProcess, windowsOutput } from "../electron/environments/process.cjs";
 import { WorkbenchStore } from "../electron/workbench/store.cjs";
 import { createWorktreeService } from "../electron/workspace/worktree-service.cjs";
@@ -57,6 +59,40 @@ test("portable command assembly narrows mounts, keeps loopback-only forwarding a
   assert.doesNotMatch(policy, /allow network|allow process\*/);
   assert.equal(localForward({ localPort: 40100, remotePort: 3170 }), "127.0.0.1:40100:127.0.0.1:3170");
   assert.throws(() => localForward({ localPort: "0.0.0.0:3170", remotePort: 3170 }), /environment_ssh_forward_invalid/);
+});
+
+test("WSL and Docker deny unavailable runtimes and reserve only pinned, confined command layouts", async (t) => {
+  const root = await fixture(t);
+  const host = createEnvironmentHost();
+  const detected = await host.inspect();
+  assert.deepEqual(guestArgs("Qualified distro", ["/bin/sh", "-c", "pwd"]), ["--distribution", "Qualified distro", "--exec", "/bin/sh", "-c", "pwd"]);
+  assert.throws(() => guestArgs("--exec", ["/bin/sh"]), /environment_wsl_distribution_invalid/);
+  assert.throws(() => guestArgs("A distro", ["bash"]), /environment_wsl_distribution_invalid/);
+  const wsl = createWslEnvironment({ host, stateDir: root });
+  await assert.rejects(wsl.verify({ distribution: "Impossible fixture distro that is unregistered" }), /environment_wsl2_distribution_unavailable/);
+  if (detected.container.state === "missing") {
+    const container = createContainerEnvironment({ host, stateDir: root });
+    await assert.rejects(container.verify({ profileId: "not-installed" }), /environment_container_client_unavailable/);
+  }
+  const workspace = path.join(root, "work spaces");
+  const scratch = path.join(root, "scratch");
+  const runId = "e".repeat(32);
+  const imageId = "sha256:" + "a".repeat(64);
+  const profile = { imageId, uid: 1000, gid: 1000 };
+  const args = dockerCreateArgs({ runId, profile, workspace, scratch, relativeCwd: "nested\\component", script: "pwd" });
+  assert.equal(args[args.indexOf("--network") + 1], "none");
+  assert.equal(args[args.indexOf("--pull") + 1], "never");
+  assert.equal(args[args.indexOf("--workdir") + 1], "/work/nested/component");
+  assert.ok(args.includes(imageId) && args.includes("--read-only") && args.includes("--cap-drop"));
+  assert.throws(() => dockerCreateArgs({ runId, profile: { imageId: "latest" }, workspace, scratch, relativeCwd: "", script: "pwd" }), /invalid/);
+  assert.throws(() => dockerCreateArgs({ runId, profile: { ...profile, uid: 0 }, workspace, scratch, relativeCwd: "", script: "pwd" }), /invalid/);
+  const trusted = { runId, imageId, workspace, scratch, uid: 1000, gid: 1000 };
+  const observation = { Name: `/beichen-env-${runId}`, Image: imageId, State: { Running: false }, Config: { User: "1000:1000", Labels: { "com.beichen.environment.run": runId } },
+    HostConfig: { ReadonlyRootfs: true, NetworkMode: "none", Privileged: false, RestartPolicy: { Name: "no" }, CapDrop: ["ALL"], SecurityOpt: ["no-new-privileges=true"] },
+    Mounts: [{ Destination: "/work", Source: workspace, Type: "bind", RW: true }, { Destination: "/scratch", Source: scratch, Type: "bind", RW: true }] };
+  assert.equal(approvedContainer(observation, trusted), true);
+  assert.equal(approvedContainer({ ...observation, HostConfig: { ...observation.HostConfig, NetworkMode: "host" } }, trusted), false);
+  assert.equal(approvedContainer({ ...observation, Mounts: [...observation.Mounts, { Destination: "/foreign" }] }, trusted), false);
 });
 
 test("an actual stock OpenSSH client verifies a private strict config without connection or identity changes", async (t) => {

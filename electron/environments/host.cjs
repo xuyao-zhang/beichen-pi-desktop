@@ -48,26 +48,31 @@ function createEnvironmentHost() {
     return { file, observed: true, output: windowsOutput(Buffer.concat([result.stdout, result.stderr])) };
   };
 
+  async function inspectWsl() {
+    if (process.platform !== "win32") return MISSING("windows-required");
+    const wsl = await inspectCommand("wsl", ["--list", "--verbose"]);
+    const distributions = wsl?.observed ? wslDistributions(wsl.output) : [];
+    return distributions.length ? DETECTED({ distributions }) : MISSING(wsl ? "no-wsl-distributions-observed" : "wsl-launcher-not-installed");
+  }
+
   async function inspect() {
     const [ssh, docker, podman, wsl] = await Promise.all([
       inspectCommand("ssh", ["-V"]), inspectCommand("docker", ["--version"]), inspectCommand("podman", ["--version"]),
-      process.platform === "win32" ? inspectCommand("wsl", ["--list", "--verbose"]) : undefined,
+      inspectWsl(),
     ]);
-    const distributions = wsl?.observed ? wslDistributions(wsl.output) : [];
     const clients = [
       ["docker", docker, /\bDocker version ([\da-z.+-]+)\b/i], ["podman", podman, /\bpodman version ([\da-z.+-]+)\b/i],
     ].filter(([, found]) => found?.observed).map(([engine, found, pattern]) => ({ engine, version: pattern.exec(found.output)?.[1] }));
     return {
       host: { platform: process.platform, arch: process.arch, release: os.release() },
-      wsl: process.platform !== "win32" ? MISSING("windows-required") :
-        distributions.length ? DETECTED({ distributions }) : MISSING(wsl ? "no-wsl-distributions-observed" : "wsl-launcher-not-installed"),
+      wsl,
       container: clients.length ? DETECTED({ clients }) : MISSING("local-container-client-not-installed"),
       ssh: ssh?.observed ? DETECTED({ version: /\b(OpenSSH[\w.]+(?:_for_Windows)?_[\w.]+)\b/.exec(ssh.output)?.[1] ??
         /\b(OpenSSH_[\w.]+)\b/.exec(ssh.output)?.[1], reason: "trusted-host-and-remote-probe-required" }) : MISSING("openssh-client-not-installed"),
     };
   }
 
-  return { inspect, executable };
+  return { inspect, inspectWsl, executable };
 }
 
 module.exports = { createEnvironmentHost, wslDistributions };
