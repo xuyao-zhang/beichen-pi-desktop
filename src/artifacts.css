@@ -85,3 +85,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.wb-artifact-map { min-width: 0; }
+.wb-artifact-map > label { display: flex; justify-content: flex-end; align-items: center; gap: 6px; color: var(--wb-meta); font-size: 11px; }
+.wb-artifact-map-scroll { max-height: 340px; overflow: auto; margin-top: 5px; border: 1px solid var(--wb-border); border-radius: 5px; }
+.wb-artifact-map-size { position: relative; overflow: clip; }
+.wb-artifact-map-stage { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
+.wb-artifact-map-stage svg { display: block; }
+.wb-artifact-map-stage svg > path { fill: none; stroke: var(--wb-meta); stroke-width: 1.25; opacity: 0.55; }
+.wb-artifact-map-stage svg > path[data-related=true] { stroke: var(--wb-accent); opacity: 1; }
+.wb-artifact-map-stage > button { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-artifact-map-stage > button[aria-pressed=true] { color: var(--wb-accent); border-color: var(--wb-accent); font-weight: 620; }

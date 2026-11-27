@@ -24,7 +24,7 @@ function viewportLabel(viewport: PreviewViewport) {
   return `${viewport.width} × ${viewport.height}`;
 }
 
-function describeStep(step: BrowserRecordedStep) {
+export function describeBrowserStep(step: BrowserRecordedStep) {
   switch (step.type) {
     case "click":
     case "input": return step.selector;
@@ -82,10 +82,11 @@ function usePreviewBounds(host: React.RefObject<HTMLDivElement | null>, id: stri
   }, [host, id, visible]);
 }
 
-export function WorkbenchBrowser({ active, covered, cwd, locale }: {
+export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
   active: boolean;
   covered: boolean;
   cwd: string;
+  sessionId?: string;
   locale: Locale;
 }) {
   const text = browserText(locale);
@@ -131,7 +132,7 @@ export function WorkbenchBrowser({ active, covered, cwd, locale }: {
     follow();
     void refreshArtifacts().catch((failure: Error) => setError(failure.message));
     return () => { unsubscribe?.(); };
-  }, [active, cwd, refresh, refreshArtifacts]);
+  }, [active, cwd, sessionId, refresh, refreshArtifacts]);
 
   usePreviewBounds(host, state?.id, active && !covered);
 
@@ -255,7 +256,7 @@ export function WorkbenchBrowser({ active, covered, cwd, locale }: {
               </div>
               {inspected?.artifact.id === artifact.id ? <ol className="wb-preview-trail">
                 {inspected.steps.map((step, index) => (
-                  <li key={index}><span>{text.action[step.type]}</span><code>{describeStep(step)}</code></li>
+                  <li key={index}><span>{text.action[step.type]}</span><code>{describeBrowserStep(step)}</code></li>
                 ))}
                 {inspected.results.map((step) => (
                   <li key={step.index}><span>{text.action[step.type as keyof typeof text.action] || step.type} · {step.passed ? text.passed : text.failed}</span>

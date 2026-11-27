@@ -4,14 +4,16 @@ import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { workbenchLayoutKey } from "./workbenchState";
 import type { ReviewCopy } from "./reviewCopy";
 import type { WorkspaceFileList, WorkspaceTextFile } from "./reviewTypes";
+import type { SourceLink } from "../electron/artifacts/contracts";
 
 interface OpenDocument { base: WorkspaceTextFile; draft: string }
+export type WorkspaceSourceRequest = { cwd: string; source: SourceLink };
 
 const normalize = (text: string) => text.replace(/\r\n|\r/g, "\n");
 const failureText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const isDirty = (document: OpenDocument) => document.draft !== normalize(document.base.text);
 
-export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved, onQuote }: {
+export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved, onQuote, sourceRequest }: {
   cwd: string;
   active: boolean;
   busy: boolean;
@@ -19,6 +21,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   text: ReviewCopy;
   onSaved: () => void;
   onQuote: (text: string) => void;
+  sourceRequest?: WorkspaceSourceRequest;
 }) {
   const root = workbenchLayoutKey(cwd);
   const [folders, setFolders] = useState<Record<string, string>>({});
@@ -31,12 +34,43 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   const [reload, setReload] = useState(false);
   const [selection, setSelection] = useState(false);
   const editor = useRef<HTMLTextAreaElement>(null);
+  const openedSource = useRef<WorkspaceSourceRequest>(undefined);
   const directory = folders[root] ?? "";
   const selected = paths[root] ?? "";
   const documentKey = JSON.stringify([root, selected]);
   const directoryKey = JSON.stringify([root, directory]);
   const document = documents[documentKey];
   const dirty = document ? isDirty(document) : false;
+
+  useEffect(() => {
+    if (!active || saving || sourceRequest?.cwd !== cwd || openedSource.current === sourceRequest) return;
+    const target = sourceRequest.source.path;
+    setErrors(null);
+    setPaths((current) => ({ ...current, [root]: target }));
+    setFolders((current) => ({ ...current, [root]: target.split("/").slice(0, -1).join("/") }));
+  }, [active, cwd, root, saving, sourceRequest]);
+
+  useEffect(() => {
+    if (!active || !document || !editor.current || sourceRequest?.cwd !== cwd || sourceRequest.source.path !== selected ||
+      openedSource.current === sourceRequest) return;
+    openedSource.current = sourceRequest;
+    const field = editor.current;
+    const { line, endLine } = sourceRequest.source;
+    field.focus();
+    if (!line) return;
+    const lines = document.draft.split("\n");
+    const finalLine = endLine ?? line;
+    if (line > lines.length || finalLine > lines.length) {
+      setErrors({ key: documentKey, message: text.unavailableSourceLine });
+      return;
+    }
+    const start = lines.slice(0, line - 1).reduce((length, value) => length + value.length + 1, 0);
+    const count = lines.slice(line - 1, finalLine).join("\n").length;
+    field.setSelectionRange(start, start + count);
+    const lineHeight = Number.parseFloat(getComputedStyle(field).lineHeight) || 18;
+    field.scrollTop = Math.max(0, (line - 3) * lineHeight);
+    setSelection(count > 0);
+  }, [active, cwd, document, documentKey, selected, sourceRequest, text.unavailableSourceLine]);
 
   useEffect(() => {
     const list = window.beichen.listWorkbenchFiles;

@@ -7,6 +7,9 @@ import { ArtifactDocument } from "./ArtifactDocument";
 import { artifactText, type ArtifactText } from "./artifactCopy";
 import { artifactFeedbackComments } from "./artifactState";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
+import { describeBrowserStep } from "./WorkbenchBrowser";
+import { browserText } from "./browserCopy";
+import type { BrowserArtifactDetails } from "./browserTypes";
 import type { Locale } from "./types";
 import "./artifacts.css";
 
@@ -82,12 +85,11 @@ function ArtifactComments({ artifact, comments, capable, text, checked, onCommen
   );
 }
 
-export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecording }: {
+export function WorkbenchArtifacts({ active, canSteer, locale, onSource }: {
   active: boolean;
   canSteer: boolean;
   locale: Locale;
   onSource?: (source: SourceLink) => void;
-  onRecording?: (id: string) => void;
 }) {
   const text = artifactText(locale);
   const [items, setItems] = useState<ArtifactMetadata[]>([]);
@@ -96,6 +98,7 @@ export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecor
   const [selection, setSelection] = useState<string[]>([]);
   const [snapshot, setSnapshot] = useState<{ artifact: ArtifactRecord; comments: ArtifactComment[]; feedback: ArtifactFeedback[] } | null>(null);
   const [draft, setDraft] = useState<NoteDraft | null>(null);
+  const [recording, setRecording] = useState<BrowserArtifactDetails | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -164,6 +167,8 @@ export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecor
   };
   const queue = window.beichen.queueWorkbenchArtifactFeedback;
   const deliver = window.beichen.deliverWorkbenchArtifactFeedback;
+  const readRecording = window.beichen.readWorkbenchBrowserArtifact;
+  const browser = browserText(locale);
   const checked = artifact && visible ? artifactFeedbackComments(artifact, selection, visible.comments) : [];
   return (
     <section className="wb-review-panel wb-artifact-panel" aria-label={text.title}>
@@ -189,7 +194,9 @@ export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecor
         </div>
         {!isLatest ? <p className="wb-artifact-muted">{text.revisionChanged}</p> : null}
         <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={text} locale={locale} current={isLatest}
-          onSource={onSource} onRecording={onRecording}
+          onSource={onSource} onRecording={readRecording ? (id) => void action(async () => {
+            setRecording(await readRecording({ artifactId: id }));
+          }) : undefined}
           onAnchor={isLatest && window.beichen.addWorkbenchArtifactComment ? (anchor) => setDraft({ artifact, anchor }) : undefined} />
         <ArtifactComments artifact={artifact} comments={visible.comments} text={text} checked={checked}
           capable={Boolean(isLatest && queue)} onComment={openVersion}
@@ -209,6 +216,14 @@ export function WorkbenchArtifacts({ active, canSteer, locale, onSource, onRecor
         </section> : null}
       </> : null}
       {draft && active ? <ArtifactNote draft={draft} text={text} close={() => setDraft(null)} submit={saveNote} /> : null}
+      {recording && active ? <WorkbenchDialog label={text.inspect} close={() => setRecording(null)}>
+        <h2>{browser.recording}</h2>
+        <p>{recording.artifact.origin} · {recording.steps.length} {browser.steps}</p>
+        <ol className="wb-preview-trail">{recording.steps.map((step, index) => <li key={index}>
+          <span>{browser.action[step.type]}</span><code>{describeBrowserStep(step)}</code>
+        </li>)}</ol>
+        <div className="wb-modal-actions"><button type="button" onClick={() => setRecording(null)}>{text.close}</button></div>
+      </WorkbenchDialog> : null}
     </section>
   );
 }

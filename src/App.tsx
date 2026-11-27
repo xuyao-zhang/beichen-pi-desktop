@@ -73,10 +73,12 @@ import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigati
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
 import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
-import { WorkbenchFileEditor } from "./WorkbenchFileEditor";
+import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { WorkbenchBrowser } from "./WorkbenchBrowser";
+import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
+import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
@@ -2240,6 +2242,7 @@ export default function App() {
   const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
+  const [sourceRequest, setSourceRequest] = useState<WorkspaceSourceRequest>();
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
   const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
@@ -2334,9 +2337,11 @@ export default function App() {
   const browserAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.getWorkbenchPreview &&
     window.beichen.openWorkbenchPreview && window.beichen.navigateWorkbenchPreview &&
     window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
+  const artifactsAvailable = fullCode && Boolean(window.beichen.listWorkbenchArtifacts && window.beichen.readWorkbenchArtifact);
   const review = reviewText(locale);
   const rewind = rewindText(locale);
   const browser = browserText(locale);
+  const artifacts = artifactText(locale);
   const showRewind = useCallback(() => {
     setWorkbenchView("code");
     setMaxPane(null);
@@ -3228,7 +3233,8 @@ export default function App() {
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
-    (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable)
+    (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
+    (preferredInspectorTab === "artifacts" && !artifactsAvailable)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3379,6 +3385,7 @@ export default function App() {
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
+    ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3467,7 +3474,8 @@ export default function App() {
     ...(reviewFilesAvailable ? [{
       tab: "files" as const, label: review.files,
       panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorVisible && inspectorTab === "files"} busy={busy}
-        revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText} />,
+        revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText}
+        sourceRequest={sourceRequest} />,
     }] : []),
     ...(reviewChangesAvailable ? [{
       tab: "changes" as const, label: review.changes,
@@ -3483,9 +3491,18 @@ export default function App() {
     }] : []),
     ...(browserAvailable ? [{
       tab: "browser" as const, label: browser.title,
-      panel: <WorkbenchBrowser cwd={config.cwd} locale={locale} active={inspectorVisible && inspectorTab === "browser"}
+      panel: <WorkbenchBrowser cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale} active={inspectorVisible && inspectorTab === "browser"}
         covered={Boolean(settingsOpen || authPrompt || extensionDialog || commandCenterOpen || workbenchFork ||
           workbenchSessionEditor || !securityNoticeAccepted)} />,
+    }] : []),
+    ...(artifactsAvailable ? [{
+      tab: "artifacts" as const, label: artifacts.title,
+      panel: <WorkbenchArtifacts key={JSON.stringify([config.cwd, sessionStats?.sessionId])} locale={locale}
+        active={inspectorVisible && inspectorTab === "artifacts"} canSteer={isStreaming && !switching}
+        onSource={reviewFilesAvailable ? (source) => {
+          setSourceRequest({ cwd: config.cwd, source });
+          openInspectorTab("files");
+        } : undefined} />,
     }] : []),
   ];
 

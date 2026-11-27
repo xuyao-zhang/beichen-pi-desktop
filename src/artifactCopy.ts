@@ -15,7 +15,7 @@ const strings = {
     lines: "Lines", textSelection: "Selected lines", noValue: "—", loading: "Loading artifact…",
     fromLine: "First line", toLine: "Last line", linkedFiles: "Source files", connections: "Connections",
     reset: "Reset controls", emptyData: "No rows match the controls.",
-    previousRevision: "Previous revision", nextRevision: "Next revision", currentRevision: "Current revision",
+    previousRevision: "Previous revision", nextRevision: "Next revision", currentRevision: "Current revision", zoom: "Diagram zoom",
     revisionChanged: "Open the current revision to add feedback.",
   },
   zh: {
@@ -32,7 +32,7 @@ const strings = {
     lines: "行", textSelection: "所选行", noValue: "—", loading: "正在读取交付物…",
     fromLine: "起始行", toLine: "结束行", linkedFiles: "相关源文件", connections: "架构连接",
     reset: "重置控件", emptyData: "没有符合当前条件的数据。",
-    previousRevision: "上一版本", nextRevision: "下一版本", currentRevision: "当前版本",
+    previousRevision: "上一版本", nextRevision: "下一版本", currentRevision: "当前版本", zoom: "图表缩放",
     revisionChanged: "请打开当前版本以添加反馈。",
   },
 } satisfies Record<Locale, Record<string, string>>;

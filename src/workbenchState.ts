@@ -2,7 +2,7 @@ import { textFromContent } from "./messageUtils.ts";
 import type { AgentMessage, ToolRun, WorkbenchSession, WorkbenchSessionTree } from "./types.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "changes" | "rewind" | "browser";
+export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "changes" | "rewind" | "browser" | "artifacts";
 export type WorkbenchView = "code" | "mission";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
@@ -32,7 +32,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
-const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "changes", "rewind", "browser"];
+const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "changes", "rewind", "browser", "artifacts"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];

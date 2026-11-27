@@ -3,6 +3,7 @@ import type {
   ArtifactAnchor, ArtifactRecord, Cell, Control, EvaluatedArtifact, SourceLink,
 } from "../electron/artifacts/contracts";
 import { artifactLineAnchor } from "./artifactState";
+import { ArtifactArchitecture } from "./ArtifactArchitecture";
 import type { ArtifactText } from "./artifactCopy";
 import type { Locale } from "./types";
 
@@ -170,6 +171,9 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
   artifact: ArtifactRecord; locale: Locale; onRecording?: (id: string) => void; current: boolean;
 }) {
   const actions = { text, onAnchor, onSource };
+  const [selectedNode, setSelectedNode] = useState("");
+  const nodeInView = artifact.kind === "architecture" ?
+    artifact.content.nodes.find(({ id }) => id === selectedNode) ?? artifact.content.nodes[0] : undefined;
   return (
     <article className="wb-artifact-document">
       {artifact.kind !== "interactive" && artifact.content.overview ? (
@@ -187,13 +191,14 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
         </section>
       )) : null}
       {artifact.kind === "architecture" ? <>
-        {artifact.content.nodes.map((node) => (
-          <section className="wb-artifact-section" key={node.id}>
-            <SectionTitle id={node.id} label={node.label} {...actions} />
-            {node.description ? <ArtifactLines body={node.description} sectionId={node.id} {...actions} /> : null}
-            {node.source ? <SourceFiles files={[node.source]} {...actions} /> : null}
+        <ArtifactArchitecture content={artifact.content} text={text} selection={nodeInView?.id ?? ""} select={setSelectedNode} />
+        {nodeInView ? (
+          <section className="wb-artifact-section" key={nodeInView.id}>
+            <SectionTitle id={nodeInView.id} label={nodeInView.label} {...actions} />
+            {nodeInView.description ? <ArtifactLines body={nodeInView.description} sectionId={nodeInView.id} {...actions} /> : null}
+            {nodeInView.source ? <SourceFiles files={[nodeInView.source]} {...actions} /> : null}
           </section>
-        ))}
+        ) : null}
         {artifact.content.edges.length ? <section className="wb-artifact-section">
           <h3>{text.connections}</h3>
           <ul className="wb-artifact-edges">{artifact.content.edges.map((edge, index) => {
@@ -213,8 +218,10 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
           {check.evidence ? <ArtifactLines body={check.evidence} sectionId={check.id} {...actions} /> : null}
           {check.source ? <SourceFiles files={[check.source]} {...actions} /> : null}
         </section>)}
-        {onRecording ? <ul className="wb-artifact-sources">{artifact.content.recordingIds.map((id) => (
-          <li key={id}><button type="button" onClick={() => onRecording(id)}>{text.inspect}<span className="sr-only"> {id}</span></button></li>
+        {onRecording ? <ul className="wb-artifact-sources">{artifact.content.recordingIds.map((id, index, recordings) => (
+          <li key={id}><button type="button" onClick={() => onRecording(id)}>
+            {text.inspect}{recordings.length > 1 ? ` ${index + 1}` : ""}
+          </button></li>
         ))}</ul> : null}
       </> : null}
     </article>
