@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0 — 2026-11-26
+
+- Shortened the fixed agent instructions and added an independent local-context policy for recognized local and explicitly enabled self-hosted endpoints, with an optional request token target.
+- Added deterministic budgeting for model-bound tool evidence and bounded recovery of exact Pi-persisted tool text on the active session branch. The budgeting step adds zero model calls.
+- Added estimated request size and tool evidence usage to the context dashboard. Selected reasoning levels, performance modes, and Pi native compaction keep their independent controls.
+- Documented the design and its research basis in [Local context design](docs/LOCAL_CONTEXT.md). Concrete Agent acceptance and model-specific quality, latency, and VRAM measurements are deferred.
+
 ## 1.8.2 — 2026-09-05
 
 - Added one-click custom API presets under Settings → Custom API (bundled: Baimeow relay serving `kimi-k3-max` via OpenAI Chat Completions at `https://api.baimeow.icu/v1`). Selecting a preset pre-fills the endpoint and model, so only the API key — stored Windows-encrypted as before — needs to be entered; presets whose endpoint and model already exist hide automatically.

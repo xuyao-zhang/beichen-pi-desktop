@@ -45,6 +45,7 @@
 | 能力 / Capability | 北辰 Pi 做了什么 / What Beichen Pi does | 工程边界 / Engineering boundary |
 | --- | --- | --- |
 | **本地优先 / Local first** | 原生接入 Ollama、LM Studio、vLLM 和 OpenAI-compatible 本地端点，也支持 OpenAI Responses、Anthropic Messages、Google Generative AI。<br />Connects to Ollama, LM Studio, vLLM, OpenAI-compatible local endpoints, OpenAI Responses, Anthropic Messages, and Google Generative AI. | 应用不替你下载、启动或量化模型；服务端能力必须真实实现所选协议。<br />The app does not download, start, or quantize models; the server must implement the selected protocol correctly. |
+| **本地上下文预算 / Local context budgets** | 精简 Agent 提示词，按请求预算收敛模型收到的工具证据，按需回读 Pi 已保存的原文片段。<br />Uses concise agent instructions, budgets tool evidence in model requests, and retrieves exact excerpts from Pi's saved results on demand. | 原始 Pi 会话照常保存，仪表中的请求体积为估算。<br />Pi continues saving its session record, and the dashboard labels request size as an estimate. |
 | **回合后思考上下文治理 / Post-turn reasoning-context control** | Quantum Collapse 在回合结束后把已完成 thinking 压成本地短摘要；Ghost Payload 在后续请求中剔除已完成 thinking。Pi 原生压缩继续工作。<br />Quantum Collapse turns completed thinking into a local digest after the turn; Ghost Payload removes completed thinking from later requests. Pi native compaction remains enabled. | 当前回合仍按所选强度完整思考和执行；已生成 reasoning token 仍按服务商规则计费。<br />The current turn still reasons and executes at the selected level; already generated reasoning tokens remain billable under provider rules. |
 | **安静但完整的执行 / Quiet, complete execution** | Ultra Max、Quantum、Ghost 隐藏进度闲聊与工具时间线，任务完成后只交付最终结果；服务商实际返回的 thinking 仍可实时查看。<br />Ultra Max, Quantum, and Ghost suppress progress chatter and tool timelines, then deliver the final result; provider-returned thinking remains visible in real time. | 静默不等于跳过验证，也不保证服务商返回隐藏的内部思维链。<br />Silence does not skip validation and cannot make a provider expose hidden chain-of-thought. |
 | **完整 Token 可观测性 / Full token observability** | 上下文占用、上限、剩余、输入、输出、推理、缓存读写、命中率、费用、token/s、消息和工具统计集中在可展开仪表中。<br />Context used/limit/remaining, input, output, reasoning, cache reads/writes, hit rate, cost, token/s, messages, and tool counts live in one expandable dashboard. | 服务商未返回的数据明确显示为 `—`，不会拿估算值冒充真实 usage。<br />Provider-missing fields are shown as `—`; estimates are never presented as authoritative usage. |
@@ -88,6 +89,16 @@ Full reasoning and tool use → Final result → Turn ends → Quantum digest / 
 `EXTREME EFFICIENCY` 的实现暂时保留，但入口已隐藏；旧配置会安全回落到 CODEX。性能模式与思考强度完全解耦，切换模式不会覆盖用户手动选择。
 
 *The `EXTREME EFFICIENCY` implementation remains in the codebase, but its entry point is hidden; legacy settings safely fall back to CODEX. Performance mode and reasoning level are independent controls, so switching modes never overwrites the user’s selection.*
+
+## 本地上下文预算 / Request budgets for local models
+
+在“设置 → 上下文”中调整“结构化整理”和“提示词 Token 目标”。默认“自动 · 本地端点”适用于识别出的回环和私有 IP 字面地址。“开启 · 所选端点”可用于其他自托管地址，“关闭”停用请求整理。留空目标会使用模型预算。策略独立于性能模式和思考强度。
+
+*Open Settings → Context to adjust Structural optimization and Prompt token target. The default Auto · Local endpoints applies to recognized loopback and private IP literals. On · Selected endpoint opts another self-hosted address in, and Off disables request budgeting. Leave the target blank to use the model-based budget. These controls are independent of performance mode and reasoning level.*
+
+预算处理只作用于临时模型请求，本地处理新增模型调用数为零。模型通过 `beichen_recall_tool_result` 可按需回读当前 Pi 会话分支中已经保存的工具文本。服务端上下文长度、KV 缓存和实际显存占用由推理后端决定。详见 [本地上下文设计与研究 / Local context design and research](docs/LOCAL_CONTEXT.md)。
+
+*Budgeting operates on transient requests and adds zero model calls of its own. The model can use `beichen_recall_tool_result` to retrieve excerpts of tool text already saved on the active Pi session branch. The inference runtime determines server context length, KV cache, and actual GPU memory use.*
 
 ## 面向本地部署的模型接入 / Model access built for local deployment
 
@@ -176,9 +187,9 @@ npm run dist
 
 *Development uses Node 24.19.0. `prepare:runtime` downloads the Windows x64 runtime from the official Node.js distribution, verifies a pinned SHA-256 and the OpenJS Authenticode signature, and keeps `node.exe` out of Git.*
 
-`npm run check` 执行 TypeScript 检查、51 项 Node 测试与 Vite 生产构建。CI 在 `main` 和 Pull Request 上执行同一套验证。
+`npm run check` 执行 TypeScript 检查、Node 测试与 Vite 生产构建。CI 在 `main` 和 Pull Request 上执行同一套验证。
 
-*`npm run check` runs TypeScript validation, 51 Node tests, and a Vite production build. CI runs the same validation on `main` and pull requests.*
+*`npm run check` runs TypeScript validation, the Node test suite, and a Vite production build. CI runs the same validation on `main` and pull requests.*
 
 ## 安全、凭据与开源 / Security, credentials, and open source
 
@@ -196,4 +207,4 @@ npm run dist
 
 ---
 
-**当前版本 / Current version:** `1.8.1` · Electron `44.0.0` · Pi `0.84.4` · Node `24.19.0`
+**当前版本 / Current version:** `1.9.0` · Electron `44.0.0` · Pi `0.84.4` · Node `24.19.0`

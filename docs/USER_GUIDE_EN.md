@@ -1,6 +1,6 @@
-# Beichen Pi 1.8.2 Complete User Guide
+# Beichen Pi 1.9.0 Complete User Guide
 
-> 中文版本：[北辰 Pi 1.8.2 完整使用说明](北辰Pi使用说明.md)
+> 中文版本：[北辰 Pi 1.9.0 完整使用说明](北辰Pi使用说明.md)
 >
 > Beichen Pi is an independent, unofficial open-source project. It is not affiliated with, sponsored by, or endorsed by any supported model provider.
 >
@@ -8,7 +8,7 @@
 
 > Supported platform: Windows 10/11 x64<br />
 > Current runtime: Electron 44 + Pi 0.84.4 RPC<br />
-> Document version: 1.8.2
+> Document version: 1.9.0
 
 ## 1. Product overview
 
@@ -23,6 +23,7 @@ Core capabilities:
 - Installer and portable builds.
 - Seven interface themes and instant Chinese/English switching.
 - Live token/s and a Codex-style context ring.
+- Independent local-context policy, model request budgeting, and tool evidence recovery.
 - Pi sessions, skills, extensions, and prompt templates.
 - Five visible Agent performance modes; the legacy Extreme implementation is currently hidden.
 - Image attachments, streamed responses, task cancellation, and structured error messages.
@@ -31,10 +32,10 @@ Beichen Pi is designed primarily for locally deployed models such as Ollama, LM 
 
 ## 2. Download editions
 
-Published builds are available from [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest):
+Building this version produces the following files in the project's `release` directory. Published builds are listed on [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest).
 
-- `Beichen-Pi-Setup-1.8.2-x64.exe`: installer.
-- `Beichen-Pi-Portable-1.8.2-x64.exe`: portable executable with the same custom model/reasoning menus, context ring, context-mode slider, real-time provider-returned thinking, and Quantum/Ghost visualization.
+- `Beichen-Pi-Setup-1.9.0-x64.exe` is the installer.
+- `Beichen-Pi-Portable-1.9.0-x64.exe` is the portable executable. It includes the same model and reasoning menus, context ring, context-mode slider, real-time provider-returned thinking, and Quantum/Ghost visualization.
 
 ### 2.1 Installer
 
@@ -542,6 +543,7 @@ The activity section shows:
 - Token/s is estimated during streaming because final provider usage has not arrived.
 - The estimate is corrected by real output usage at completion.
 - Context tokens are Pi’s current estimate for compaction decisions.
+- The local-context dashboard estimates request size and tool evidence reductions. Model templates, tokenization, tool definitions, and image input can cause differences from final usage.
 - Context and percentage can show `—` after compaction and before the next model response.
 - Subscription providers may omit monetary cost.
 - Some models omit reasoning, cache-write, or cache-read details.
@@ -600,6 +602,18 @@ Compaction aims to retain:
 - Blockers and next steps.
 
 Quantum Collapse and Ghost Payload do not replace this mechanism. They process only completed-turn thinking before the next request: Quantum creates a local digest; Ghost removes it. Current-turn thinking and the active tool loop are unaffected.
+
+### 18.1 Local-context policy
+
+Open **Settings → Context** for **Structural optimization** and **Prompt token target**. These controls work independently of performance mode, reasoning level, and Pi native compaction.
+
+- **Auto · Local endpoints** is the default and enables budgeting for recognized loopback and private IP literals.
+- **On · Selected endpoint** opts another self-hosted address in. **Off** disables request budgeting.
+- Leave **Prompt token target** blank to use the model-based budget. Enter the inference server's available context length and maximum output in the custom API configuration.
+
+As the request grows, the budgeting step can replace tool-result text with a preview and a reference. Pi keeps its session record, including tool arguments and matched results. The model can call `beichen_recall_tool_result` to retrieve a bounded exact excerpt of Pi-persisted tool text from the active session branch. Pi's existing capture limits determine the text available for recovery.
+
+Budgeting runs locally and adds zero model calls of its own. Provider templates, tokenizers, and media input affect the actual token count. The app's request budget, Pi's compaction threshold, and the inference server's KV-cache settings work independently. See [Local context design and research](LOCAL_CONTEXT.md).
 
 ## 19. Credentials, privacy, and local data
 
