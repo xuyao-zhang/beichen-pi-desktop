@@ -1,0 +1,36 @@
+import type { ArtifactMetadata } from "../electron/artifacts/contracts";
+import type {
+  Workflow, WorkflowAdoptPlanInput, WorkflowAttempt, WorkflowCapabilities, WorkflowDecision, WorkflowDraftInput,
+  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowPlannerInput, WorkflowVerification, WorkflowVerificationInput,
+} from "../electron/workflows/contracts";
+import type { MissionApproval, MissionApprovalReply, WorkbenchMission } from "./missionTypes";
+
+export interface WorkflowDetails {
+  workflow: Workflow;
+  attempts: WorkflowAttempt[];
+  events: WorkflowEvent[];
+  verification: WorkflowVerification[];
+  failures: WorkflowFailure[];
+  mission?: WorkbenchMission;
+}
+
+export interface WorkflowPanelActions {
+  list(): Promise<Workflow[]>;
+  capabilities(): Promise<WorkflowCapabilities>;
+  details(input: { id: string }): Promise<WorkflowDetails>;
+  create(input: WorkflowDraftInput): Promise<Workflow>;
+  createPlanner(input: WorkflowPlannerInput): Promise<Workflow>;
+  plannerArtifacts(input: { id: string }): Promise<ArtifactMetadata<"plan">[]>;
+  adoptPlan(input: WorkflowAdoptPlanInput): Promise<Workflow>;
+  approve(input: WorkflowDecision): Promise<Workflow>;
+  start(input: WorkflowDecision): Promise<Workflow>;
+  retry(input: WorkflowDecision): Promise<Workflow>;
+  resume(input: WorkflowDecision): Promise<Workflow>;
+  cancel(input: { id: string }): Promise<Workflow>;
+  resolveGuardrail(input: WorkflowGuardrailDecision): Promise<Workflow>;
+  approvals(input: { id: string }): Promise<MissionApproval[]>;
+  reply(input: MissionApprovalReply & { id: string }): Promise<{ submitted: true }>;
+  verificationArtifacts(input: { id: string; taskKey: string }): Promise<ArtifactMetadata<"verification">[]>;
+  linkVerification(input: WorkflowVerificationInput): Promise<WorkflowVerification>;
+  onChange?(callback: () => void): () => void;
+}
