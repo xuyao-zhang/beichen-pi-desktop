@@ -119,6 +119,10 @@ async function prevalidate(root, operations) {
     changes.push({ action: operation.action, path: file.relative });
   }
 
+  return finalizePlan(files, changes);
+}
+
+function finalizePlan(files, changes) {
   for (const { relative } of files.values()) {
     const parts = relative.split("/");
     for (let i = 1; i < parts.length; i++) {
@@ -347,7 +351,22 @@ async function renameWithRetry(root, relative, expected, source, destination) {
 
 async function replaceImage(root, relative, image, expected, temporary) {
   const file = await inspectWorkspacePath(root, relative);
-  if (!matches(await readImage(root, relative), expected)) throw new Error(`Workspace file changed: ${relative}`);
+  const current = await readImage(root, relative);
+  if (!matches(current, expected)) throw new Error(`Workspace file changed: ${relative}`);
+  if (image && current?.sha === image.sha) {
+    const handle = await fs.open(file.absolute, constants.O_RDONLY | NOFOLLOW);
+    try {
+      const stat = await handle.stat();
+      if (stat.dev !== file.info.dev || stat.ino !== file.info.ino || fileMode(stat.mode) !== current.mode || digest(await handle.readFile()) !== current.sha) {
+        throw new Error(`Workspace file changed: ${relative}`);
+      }
+      await handle.chmod(image.mode);
+    } finally {
+      await handle.close();
+    }
+    await flushDirectory(path.dirname(file.absolute));
+    return;
+  }
   if (!image) {
     if (file.info) await fs.unlink(file.absolute);
   } else {
@@ -424,29 +443,61 @@ async function applyPatch({ cwd, patch, stateDir }) {
   const operations = parsePatch(patch);
   return withWorkspaceLock(cwd, stateDir, async (root, state) => {
     await recover(root, state);
-    const plan = await prevalidate(root, operations);
-    if (!plan.files.length) return { changes: plan.changes };
-    const { pending, manifest } = await installJournal(root, state, plan);
-    try {
-      for (const [index, relative] of plan.directories.entries()) {
-        await installDirectory(root, pending, manifest, relative, index);
-      }
-      for (const [index, file] of plan.files.entries()) {
-        await mark(pending, `file-${index}`);
-        await replaceImage(root, file.relative, file.after, descriptor(file.before), temporaryPath(file.relative, manifest, index));
-      }
-      await mark(pending, "committed");
-    } catch (error) {
-      try {
-        await recover(root, state);
-      } catch (recoveryError) {
-        throw new AggregateError([error, recoveryError], `${error.message}. ${recoveryError.message}`);
-      }
-      throw error;
-    }
-    await recover(root, state);
-    return { changes: plan.changes };
+    return executePlan(root, state, await prevalidate(root, operations));
   });
 }
 
-module.exports = { applyPatch, recoverPatchTransactions };
+async function executePlan(root, state, plan, afterApply) {
+  if (!plan.files.length) {
+    await afterApply?.();
+    return { changes: plan.changes };
+  }
+  const { pending, manifest } = await installJournal(root, state, plan);
+  try {
+    for (const [index, relative] of plan.directories.entries()) {
+      await installDirectory(root, pending, manifest, relative, index);
+    }
+    for (const [index, file] of plan.files.entries()) {
+      await mark(pending, `file-${index}`);
+      await replaceImage(root, file.relative, file.after, descriptor(file.before), temporaryPath(file.relative, manifest, index));
+    }
+    await afterApply?.();
+    await mark(pending, "committed");
+  } catch (error) {
+    try {
+      await recover(root, state);
+    } catch (recoveryError) {
+      throw new AggregateError([error, recoveryError], `${error.message}. ${recoveryError.message}`);
+    }
+    throw error;
+  }
+  await recover(root, state);
+  return { changes: plan.changes };
+}
+
+// Internal, binary-capable restore path. Checkpoint data already comes from
+// the app-owned store and passes the same path/ownership and journal checks.
+async function restoreWorkspaceImages({ cwd, stateDir, files, afterApply }) {
+  return withWorkspaceLock(cwd, stateDir, async (root, state) => {
+    await recover(root, state);
+    const images = new Map();
+    const changes = [];
+    for (const { path: file, expected, target } of files) {
+      const relative = relativePath(file);
+      const key = pathKey(relative);
+      if (images.has(key) || !validDescriptor(expected)) throw new Error(`Invalid restore image: ${relative}`);
+      if (target !== null && (!Buffer.isBuffer(target?.data) || !Number.isInteger(target.mode) || target.mode < 0 || target.mode > 0o777)) {
+        throw new Error(`Invalid restore target: ${relative}`);
+      }
+      const location = await inspectWorkspacePath(root, relative);
+      const before = await readImage(root, relative);
+      if (!matches(before, expected)) throw new Error(`Workspace file changed after preview: ${relative}`);
+      const after = target === null ? undefined : { data: target.data, sha: digest(target.data), mode: fileMode(target.mode) };
+      images.set(key, { relative, before, after, missingDirectories: location.missingDirectories });
+      changes.push({ action: after ? (before ? "update" : "add") : "delete", path: relative });
+    }
+    return executePlan(root, state, finalizePlan(images, changes), afterApply);
+  });
+}
+
+module.exports = { applyPatch, recoverPatchTransactions, restoreWorkspaceImages };
