@@ -1,0 +1,317 @@
+"use strict";
+
+const { execFile } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { setTimeout: delay } = require("node:timers/promises");
+const { promisify } = require("node:util");
+const { isInside, pathKey, realDirectory, statIfPresent } = require("./workspace-paths.cjs");
+
+const run = promisify(execFile);
+const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+const WORKSPACE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const CONTEXT_ENV = [
+  "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG",
+  "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+async function git(directory, args, validExitCodes = []) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never", LC_ALL: "C" };
+  for (const key of CONTEXT_ENV) delete env[key];
+  const hooksPath = process.platform === "win32" ? "NUL" : "/dev/null";
+  try {
+    const { stdout } = await run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, ...args], {
+      env, windowsHide: true, maxBuffer: 32 * 1024 * 1024, encoding: "utf8",
+    });
+    return { stdout, code: 0 };
+  } catch (error) {
+    if (validExitCodes.includes(error.code)) return { stdout: error.stdout, code: error.code };
+    const diagnostic = error.stderr?.trim();
+    throw new Error(diagnostic || `Git ${args[0]} failed`, { cause: error });
+  }
+}
+
+function gitLine(stdout) {
+  return stdout.replace(/\r?\n$/, "");
+}
+
+async function repositoryAt(cwd) {
+  if (typeof cwd !== "string" || !cwd) throw new Error("A Git workspace directory is required");
+  const selected = await realDirectory(cwd);
+  const root = await git(selected, ["rev-parse", "--show-toplevel"]);
+  const common = await git(selected, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return { root: await realDirectory(gitLine(root.stdout)), common: await realDirectory(gitLine(common.stdout)) };
+}
+
+async function initState(stateDir) {
+  await fs.mkdir(stateDir, { recursive: true, mode: 0o700 });
+  const root = await realDirectory(stateDir);
+  const worktrees = path.join(root, "git-worktrees");
+  try {
+    await fs.mkdir(worktrees, { mode: 0o700 });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const info = await fs.lstat(worktrees);
+  if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("Invalid managed worktree location");
+
+  const dbPath = path.join(root, "git-worktrees.sqlite");
+  const dbInfo = await statIfPresent(dbPath);
+  if (dbInfo && (dbInfo.isSymbolicLink() || !dbInfo.isFile())) throw new Error("Invalid worktree registry path");
+  return { root, worktrees, dbPath };
+}
+
+async function writeRegistry(operation) {
+  const deadline = Date.now() + 4_000;
+  for (;;) {
+    try {
+      return operation();
+    } catch (error) {
+      if (error.errcode !== 5 || Date.now() >= deadline) throw error;
+      await delay(20);
+    }
+  }
+}
+
+function publicRecord(row) {
+  return {
+    workspaceId: row.workspace_id,
+    cwd: row.cwd,
+    repository: row.repository,
+    branch: row.branch_ref.replace(/^refs\/heads\//, ""),
+    targetRef: row.target_ref,
+    baseCommit: row.base_commit,
+    title: row.title,
+    sessionId: row.session_id,
+    entryId: row.entry_id,
+    phase: row.phase,
+    createdAt: row.created_at,
+  };
+}
+
+function getRecord(db, workspaceId) {
+  if (typeof workspaceId !== "string" || !WORKSPACE_ID.test(workspaceId)) throw new Error("Invalid workspace ID");
+  const row = db.prepare("SELECT * FROM worktrees WHERE workspace_id = ?").get(workspaceId);
+  if (!row) throw new Error("Managed worktree was not found");
+  return row;
+}
+
+function slugFor(title) {
+  return title.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "") || "work";
+}
+
+async function gitWorktrees(record) {
+  const { stdout } = await git(record.repository, ["worktree", "list", "--porcelain", "-z"]);
+  const worktrees = [];
+  for (const group of stdout.split("\0\0")) {
+    const fields = group.split("\0");
+    const worktree = fields.find((field) => field.startsWith("worktree "))?.slice("worktree ".length);
+    if (!worktree) continue;
+    worktrees.push({
+      cwd: path.resolve(worktree),
+      branch: fields.find((field) => field.startsWith("branch "))?.slice("branch ".length),
+      locked: fields.some((field) => field === "locked" || field.startsWith("locked ")),
+      head: fields.find((field) => field.startsWith("HEAD "))?.slice("HEAD ".length),
+    });
+  }
+  return worktrees;
+}
+
+async function linkedWorktree(record) {
+  const wanted = pathKey(path.resolve(record.cwd));
+  return (await gitWorktrees(record)).find(({ cwd }) => pathKey(cwd) === wanted);
+}
+
+async function verifyManagedPath(state, record) {
+  const wanted = path.join(state.worktrees, record.workspace_id);
+  if (!isInside(state.worktrees, wanted) || pathKey(wanted) !== pathKey(record.cwd)) {
+    throw new Error("Worktree is outside managed storage");
+  }
+  const info = await statIfPresent(wanted);
+  if (!info) return false;
+  if (info.isSymbolicLink() || !info.isDirectory() || pathKey(await realDirectory(wanted)) !== pathKey(wanted)) {
+    throw new Error("Worktree directory was replaced");
+  }
+  return true;
+}
+
+async function branchHead(record, ref) {
+  const result = await git(record.repository, ["rev-parse", "--verify", "--quiet", ref], [1]);
+  if (result.code !== 0) return undefined;
+  const head = gitLine(result.stdout);
+  if (!OBJECT_ID.test(head)) throw new Error("Git returned an invalid branch object ID");
+  return head;
+}
+
+async function mergedIntoOriginal(record, head) {
+  const target = record.target_ref ? await branchHead(record, record.target_ref) : record.base_commit;
+  if (!target || !head || !OBJECT_ID.test(head)) return false;
+  const { code } = await git(record.repository, ["merge-base", "--is-ancestor", head, target], [1]);
+  return code === 0;
+}
+
+function statusCounts(porcelain) {
+  const counts = { staged: 0, unstaged: 0, untracked: 0, ignored: 0, conflicts: 0 };
+  const records = porcelain.split("\0");
+  for (let i = 0; i < records.length; i++) {
+    const entry = records[i];
+    if (entry.startsWith("? ")) counts.untracked++;
+    if (entry.startsWith("! ")) counts.ignored++;
+    if (entry.startsWith("u ")) counts.conflicts++;
+    if (entry.startsWith("1 ") || entry.startsWith("2 ")) {
+      if (entry[2] !== ".") counts.staged++;
+      if (entry[3] !== ".") counts.unstaged++;
+      if (entry.startsWith("2 ")) i++; // porcelain v2 has a second NUL-delimited name for a rename
+    }
+  }
+  return counts;
+}
+
+async function actualStatus(state, record) {
+  const exists = await verifyManagedPath(state, record);
+  const registration = await linkedWorktree(record);
+  const branchMatches = registration?.branch === record.branch_ref;
+  if (!exists || !registration || !branchMatches) {
+    return { exists, registered: Boolean(registration), branchMatches, clean: false, merged: false };
+  }
+  const { stdout } = await git(record.cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"]);
+  const counts = statusCounts(stdout);
+  return {
+    exists, registered: true, branchMatches, locked: registration.locked,
+    head: registration.head, ...counts,
+    clean: Object.values(counts).every((count) => count === 0),
+    merged: await mergedIntoOriginal(record, registration.head),
+  };
+}
+
+function createWorktreeService({ stateDir } = {}) {
+  if (typeof stateDir !== "string" || !stateDir) throw new Error("An app-owned worktree state directory is required");
+  const storage = path.resolve(stateDir);
+
+  async function withRegistry(callback) {
+    const state = await initState(storage);
+    const db = new DatabaseSync(state.dbPath);
+    try {
+      await writeRegistry(() => db.exec(`
+        CREATE TABLE IF NOT EXISTS worktrees (
+          workspace_id TEXT PRIMARY KEY,
+          cwd TEXT NOT NULL UNIQUE,
+          repository TEXT NOT NULL,
+          common_dir TEXT NOT NULL,
+          branch_ref TEXT NOT NULL,
+          target_ref TEXT,
+          base_commit TEXT NOT NULL,
+          title TEXT NOT NULL,
+          session_id TEXT,
+          entry_id TEXT,
+          phase TEXT NOT NULL CHECK (phase IN ('creating', 'active')),
+          created_at TEXT NOT NULL
+        );
+      `));
+      return await callback(db, state);
+    } finally {
+      db.close();
+    }
+  }
+
+  async function create({ cwd, title, sessionId, entryId }) {
+    const repository = await repositoryAt(cwd);
+    if (isInside(repository.root, storage) || pathKey(repository.root) === pathKey(storage)) {
+      throw new Error("Worktree storage must be outside the source checkout");
+    }
+    const head = gitLine((await git(repository.root, ["rev-parse", "--verify", "HEAD^{commit}"])).stdout);
+    if (!OBJECT_ID.test(head)) throw new Error("Git returned an invalid checkout commit");
+    const target = await git(repository.root, ["symbolic-ref", "--quiet", "HEAD"], [1]);
+    const targetRef = target.code === 0 ? gitLine(target.stdout) : null;
+    const label = typeof title === "string" ? title.trim() || "Worktree" : "Worktree";
+    const workspaceId = randomUUID();
+    const branch = `agent/task-${slugFor(label)}-${workspaceId.slice(0, 8)}`;
+    const branchRef = `refs/heads/${branch}`;
+
+    return withRegistry(async (db, state) => {
+      if (isInside(repository.root, state.root) || pathKey(repository.root) === pathKey(state.root) ||
+        isInside(repository.common, state.root) || pathKey(repository.common) === pathKey(state.root)) {
+        throw new Error("Worktree storage must be outside the source checkout");
+      }
+      const targetPath = path.join(state.worktrees, workspaceId);
+      const created = new Date().toISOString();
+      await writeRegistry(() => db.prepare("INSERT INTO worktrees VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'creating', ?)")
+        .run(workspaceId, targetPath, repository.root, repository.common, branchRef, targetRef, head,
+          label, typeof sessionId === "string" ? sessionId : null, typeof entryId === "string" ? entryId : null, created));
+      try {
+        await git(repository.root, ["worktree", "add", "--no-track", "-b", branch, "--", targetPath, head]);
+      } catch (error) {
+        const record = getRecord(db, workspaceId);
+        if (!await linkedWorktree(record) && !await statIfPresent(targetPath) && !await branchHead(record, branchRef)) {
+          await writeRegistry(() => db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId));
+        }
+        throw error;
+      }
+      await writeRegistry(() => db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId));
+      return publicRecord(getRecord(db, workspaceId));
+    });
+  }
+
+  async function list({ cwd } = {}) {
+    const repository = cwd ? await repositoryAt(cwd) : null;
+    return withRegistry(async (db) => {
+      const rows = db.prepare("SELECT * FROM worktrees ORDER BY created_at DESC, workspace_id DESC").all();
+      return rows.filter((row) => !repository || pathKey(row.common_dir) === pathKey(repository.common)).map(publicRecord);
+    });
+  }
+
+  async function status({ workspaceId }) {
+    return withRegistry(async (db, state) => {
+      const record = getRecord(db, workspaceId);
+      const actual = await actualStatus(state, record);
+      if (record.phase === "creating" && actual.exists && actual.registered && actual.branchMatches) {
+        await writeRegistry(() => db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId));
+        record.phase = "active";
+      }
+      return { ...publicRecord(record), ...actual };
+    });
+  }
+
+  async function remove({ workspaceId }) {
+    return withRegistry(async (db, state) => {
+      await writeRegistry(() => db.exec("BEGIN IMMEDIATE"));
+      try {
+        const record = getRecord(db, workspaceId);
+        const actual = await actualStatus(state, record);
+        const currentHead = await branchHead(record, record.branch_ref);
+        if (actual.exists || actual.registered) {
+          if (!actual.exists || !actual.registered || !actual.branchMatches || actual.locked || !actual.clean || !actual.merged ||
+            actual.head !== currentHead) {
+            throw new Error("Only a clean, unlocked, merged worktree can be removed");
+          }
+          // Git independently checks its worktree's dirtiness again. This is
+          // never a force-removal and the verified path is app-managed.
+          await verifyManagedPath(state, record);
+          await git(record.repository, ["worktree", "remove", "--", record.cwd]);
+        } else if (record.phase === "creating") {
+          throw new Error("The managed worktree has not finished being created");
+        }
+        if (currentHead) {
+          if ((await gitWorktrees(record)).some(({ branch }) => branch === record.branch_ref)) {
+            throw new Error("Worktree branch is registered at a different path");
+          }
+          if (!await mergedIntoOriginal(record, currentHead)) throw new Error("Worktree branch still has unmerged commits");
+          await git(record.repository, ["update-ref", "-d", record.branch_ref, currentHead]);
+        }
+        db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
+        await writeRegistry(() => db.exec("COMMIT"));
+        return { workspaceId, removed: true, branchRemoved: Boolean(currentHead) };
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  }
+
+  return Object.freeze({ create, list, status, remove });
+}
+
+module.exports = { createWorktreeService };
