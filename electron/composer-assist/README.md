@@ -1,0 +1,21 @@
+# Composer assist
+
+The optional Pi composer extension asks the current model for one bounded follow-up in a reserved suffix of its existing final answer. The app checks the session-specific protocol marker, the completed assistant event and the exact saved active-branch reply before offering the text. Ordinary answers and malformed or foreign markers stay visible. The recognized control suffix is omitted from the displayed answer and the model-bound copy of the transcript. The native saved answer retains its original bytes. The feature makes zero extra model requests.
+
+Suggestions remain transient. An empty composer offers the verified text. Tab and Right Arrow adopt it into the draft, including when the application already has an Enter-to-send handler. Existing draft text, IME activity, and selection in the document suppress the suggestion. When the model supplies no eligible suffix, the composer offers no suggestion.
+
+Transcript quotes use the current Pi branch's saved message ID and the exact selected displayed text, including Markdown or code. The host verifies the rendered range and issues a receipt tied to the native scope, message revision, and owning window. Before the next send, the host reloads the active branch and checks each receipt. The provider packet contains the source message ID, role and exact selected text. The receipt stays private to the app and composer.
+
+## Host binding
+
+Construct `createComposerAssist({ stateDir, resolveScope, readTimeline, notify? })` with app-owned state. `resolveScope(record)` supplies the current authoritative `{ cwd, sessionId, generation, suggestionsEnabled }` from the native Code record. `suggestionsEnabled` requires the explicit preference and the expected native extension marker. `readTimeline(record, scope)` returns `{ cwd, sessionId, entries, leafId }` from the matching Pi process's actual `get_entries`, with the host's native scope check.
+
+On the eligible full Code child, load the unpacked `resources/pi-extensions/composer-suggestion.ts` and its adjacent protocol modules. Supply `service.suggestionEnvironment(enabled)` only in that child's environment. The extension command `beichen-composer-suggestion-format` provides an installation check. Its context projection also removes previously authenticated suffixes when the preference is switched off. The host's stable private key remains in its own app data and that specific child environment.
+
+Route the current child's `agent_start`, `message_start`, `message_end`, and `agent_settled` events to `service.observe(record, backend, event)`. Call `invalidate(record)` on Stop, scope changes, or worker exit. Register `registerComposerAssistIpc({ ipcMain, recordForEvent, canAccess, getService })` for `composer-assist:view` and `composer-assist:quote`. Route `composer-assist:changed` from the service's notifier only to the owning renderer.
+
+The renderer can load `useComposerAssistView(api, scopeKey)` when native scope is ready. Apply `visibleMessageText(message, projectionTag, live)` from the shared protocol before displaying a streamed or saved answer in that scope. Keep the scoped projection tag ready before the first streaming event. Place `WorkbenchComposerSuggestion` within a `wb-composer-ghost-layer` around the textarea, then forward `useComposerSuggestion`'s key and composition handlers before the standard composer handlers. Suppress the usual placeholder while a suggestion is present. Keep `onAdopt` as a draft update.
+
+Mount `WorkbenchTranscriptQuote` around the finalized rendered Markdown body using that exact native saved entry ID. The selectable wrapper should contain only the body. Its `onQuote` receives the verified receipt for the active composer. Before a send with quotes, call `service.preparePrompt(record, message, receipts, { signal })` inside the app's existing Stop and generation fence. Clear pending quote attachments on a native scope change.
+
+`node --test tests/composer-assist.test.mjs` verifies the protocol and real Pi offline RPC timeline. `electron tests/composer-assist-electron.cjs --require-RTX5080` verifies the actual keyboard, selection and bilingual renderer using isolated native saved turns. The normal packaged composer integration and model-generated proposal quality require separate acceptance.

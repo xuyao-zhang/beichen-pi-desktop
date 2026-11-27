@@ -89,8 +89,8 @@ export function withoutSuggestion(message, tag) {
   let remaining = parsed.visible.length;
   const content = [];
   for (const entry of message.content) {
-    if (entry?.type !== "text") content.push(entry);
-    else if (remaining > 0 && typeof entry.text === "string") {
+    if (entry?.type !== "text" || typeof entry.text !== "string") content.push(entry);
+    else if (remaining > 0) {
       const text = entry.text.slice(0, remaining);
       content.push(text === entry.text ? entry : { ...entry, text });
       remaining -= text.length;

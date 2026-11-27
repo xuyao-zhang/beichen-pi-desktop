@@ -1,0 +1,42 @@
+.wb-composer-ghost-layer { position: relative; min-width: 0; }
+
+.wb-composer-ghost {
+  position: absolute;
+  inset-block-start: var(--wb-ghost-top, 7px);
+  inset-inline: var(--wb-ghost-inset, 9px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  pointer-events: none;
+  color: var(--wb-meta);
+  font: inherit;
+}
+
+.wb-composer-ghost > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-composer-ghost kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--wb-border);
+  border-radius: 3px;
+  background: var(--wb-raised);
+  font: 11px var(--wb-mono);
+}
+
+.wb-quoteable-message { min-width: 0; }
+.wb-inline-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  margin-block-start: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  font: inherit;
+}
+.wb-inline-quote:hover { border-color: var(--wb-accent); }
+.wb-inline-quote:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-inline-quote:disabled { opacity: .6; }
+.wb-quote-error { color: var(--wb-fail); margin: 4px 0 0; }

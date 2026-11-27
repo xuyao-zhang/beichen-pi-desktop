@@ -12,7 +12,7 @@ function createComposerAssist({ stateDir, resolveScope, readTimeline, notify = (
   return Object.freeze({
     // The configured foreground Pi subprocess alone receives this value.
     suggestionEnvironment(enabled) {
-      return enabled === true ? { BEICHEN_COMPOSER_SUGGESTIONS: "1", BEICHEN_COMPOSER_SUGGESTION_KEY: secret } : {};
+      return { BEICHEN_COMPOSER_SUGGESTIONS: enabled === true ? "1" : "0", BEICHEN_COMPOSER_SUGGESTION_KEY: secret };
     },
     observe: suggestion.observe,
     invalidate: suggestion.invalidate,

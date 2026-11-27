@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { RpcClient, SessionManager } from "@earendil-works/pi-coding-agent";
 import { createComposerAssist } from "../electron/composer-assist/service.cjs";
+import { registerComposerAssistIpc } from "../electron/composer-assist/ipc.cjs";
 import { renderedMarkdown } from "../electron/composer-assist/quotes.cjs";
 import { tagForSession } from "../resources/pi-extensions/composer-suggestion-key.mjs";
 import { parseSuggestion, visibleMessageText, withoutSuggestion } from "../resources/pi-extensions/composer-suggestion-protocol.mjs";
@@ -55,6 +56,7 @@ test("native opt-in changes only the current system and context projections", ()
   const ctx = { mode: "rpc", model: {}, sessionManager: { getSessionId: () => "native-fixture" } };
   try {
     delete process.env.BEICHEN_COMPOSER_SUGGESTIONS;
+    delete process.env.BEICHEN_COMPOSER_SUGGESTION_KEY;
     composerExtension(registration);
     assert.equal(handlers.size, 0);
     process.env.BEICHEN_COMPOSER_SUGGESTIONS = "1";
@@ -70,6 +72,11 @@ test("native opt-in changes only the current system and context projections", ()
     assert.equal(context.messages[0].content[0].text, "Final answer.");
     assert.equal(context.messages[1], ordinary);
     assert.ok(genuine.content[0].text.includes("Could you show the diff?"));
+    process.env.BEICHEN_COMPOSER_SUGGESTIONS = "0";
+    handlers.clear();
+    composerExtension(registration);
+    assert.equal(handlers.has("before_agent_start"), false);
+    assert.equal(handlers.get("context")({ messages: [genuine] }, ctx).messages[0].content[0].text, "Final answer.");
   } finally {
     for (const [name, value] of [["BEICHEN_COMPOSER_SUGGESTIONS", previous.suggest], ["BEICHEN_COMPOSER_SUGGESTION_KEY", previous.key]]) {
       if (value === undefined) delete process.env[name];
@@ -208,4 +215,25 @@ test("active native message receipts preserve exact displayed Markdown or code s
   f.record.generation++;
   await assert.rejects(f.service.preparePrompt(f.record, "New generation", [first]), /composer_assist_quote_stale/);
   assert.deepEqual(await fs.readFile(f.manager.getSessionFile()), f.original);
+});
+
+test("renderer IPC exposes only read-only proposal status and trusted current selection receipts", async (t) => {
+  const f = await fixture(t);
+  const handlers = new Map();
+  const dispose = registerComposerAssistIpc({
+    ipcMain: { handle: (key, action) => handlers.set(key, action), removeHandler: (key) => handlers.delete(key) },
+    recordForEvent: ({ window }) => window === 1 ? f.record : undefined,
+    canAccess: (record) => record === f.record,
+    getService: () => f.service,
+  });
+  t.after(dispose);
+  assert.deepEqual([...handlers.keys()], ["composer-assist:view", "composer-assist:quote"]);
+  await assert.rejects(handlers.get("composer-assist:view")({ window: 2 }), /composer_assist_scope_unavailable/);
+  await assert.rejects(handlers.get("composer-assist:view")({ window: 1 }, { suggestion: "unauthorized text" }), /composer_assist_request_invalid/);
+  const text = "exact output";
+  const proof = await handlers.get("composer-assist:quote")({ window: 1 },
+    { entryId: f.messageId, text, offset: renderedMarkdown(f.answer).indexOf(text) });
+  assert.equal(proof.entryId, f.messageId);
+  assert.equal(proof.text, text);
+  assert.ok(proof.receipt);
 });
