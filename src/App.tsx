@@ -87,6 +87,7 @@ import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
 import { automationCopy } from "./automationPanelCopy";
 import { workflowCopy } from "./workbenchWorkflowCopy";
+import { ecosystemCopy } from "./ecosystemPanelCopy";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
@@ -142,6 +143,8 @@ const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ A
   ({ default: AutomationPanel })));
 const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then(({ WorkbenchWorkflowPanel }) =>
   ({ default: WorkbenchWorkflowPanel })));
+const DeferredEcosystemPanel = lazy(() => import("./EcosystemPanel").then(({ EcosystemPanel }) =>
+  ({ default: EcosystemPanel })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
   ({ default: WorkbenchIndexPanel })));
 const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
@@ -2265,6 +2268,7 @@ export default function App() {
   const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
   const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
+  const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
   const [maxPane, setMaxPane] = useState<WorkbenchPane | null>(null);
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
@@ -2368,6 +2372,17 @@ export default function App() {
     config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
   const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
   indexScopeRef.current = indexScope;
+  const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
+  const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
+  const ecosystem = ecosystemCopy(locale);
+  useEffect(() => {
+    if (!candidateEcosystem) return;
+    let active = true;
+    void candidateEcosystem.available().then((ready) => {
+      if (active) setEcosystemReadyScope(ready ? indexScope : undefined);
+    }, () => { if (active) setEcosystemReadyScope(undefined); });
+    return () => { active = false; };
+  }, [candidateEcosystem, indexScope, switching]);
   useEffect(() => {
     setComposerDraft((current) => current.references.every((reference) => reference.scopeKey === indexScope) ? current :
       { ...current, references: [] });
@@ -3375,7 +3390,8 @@ export default function App() {
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
-    (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "archives" && !worktreeArchiveApi)
+    (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
+    (preferredInspectorTab === "archives" && !worktreeArchiveApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
@@ -3572,6 +3588,7 @@ export default function App() {
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
+    ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, action: () => openInspectorTab("ecosystem") }] : []),
     ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, action: () => openInspectorTab("archives") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
@@ -3690,6 +3707,17 @@ export default function App() {
       tab: "rules" as const, label: rulesTitle,
       panel: inspectorVisible && inspectorTab === "rules" ? <Suspense fallback={null}>
         <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
+      </Suspense> : null,
+    }] : []),
+    ...(ecosystemApi ? [{
+      tab: "ecosystem" as const, label: ecosystem.title,
+      panel: inspectorVisible && inspectorTab === "ecosystem" ? <Suspense fallback={null}>
+        <DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
+          onOpenProject={async (selected) => {
+            if (busy) throw new Error("ecosystem_unavailable");
+            const { projectRoot } = await ecosystemApi.resolveProject(selected);
+            if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
+          }} />
       </Suspense> : null,
     }] : []),
     ...(worktreeArchiveApi && sessionStats?.sessionId ? [{

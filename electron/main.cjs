@@ -36,6 +36,8 @@ const { createWorkflowMissionAdapter } = require("./workflows/mission-adapter.cj
 const { createWorkflowWorkspaceBridge } = require("./workflows/resume.cjs");
 const { hasWorkflowAttempt } = require("./workflows/store.cjs");
 const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.cjs");
+const { startDesktopEcosystem } = require("./ecosystem/desktop.cjs");
+const { withoutMcpBrokerEnvironment } = require("./ecosystem/agent-broker.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
 const { createArtifactSteering } = require("./artifacts/steering.cjs");
@@ -312,6 +314,23 @@ function resolveArtifactExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "artifacts.ts"));
 }
 
+function resolveMcpExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mcp-tools.ts"));
+}
+
+let ecosystemRuntime;
+
+function assertEcosystemRecord(record) {
+  if (appShutdownStarted || !record || record.closed || record.window.isDestroyed() || !workspaceToolsEnabled(record.config) ||
+      record.backendRestartPromise || workbenchRuntime?.life(record).transition) throw new Error("ecosystem_unavailable");
+}
+
+function notifyEcosystemChanged() {
+  for (const record of windows.values()) {
+    if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config)) record.window.webContents.send("ecosystem:changed");
+  }
+}
+
 function resolveSideChatResource(name) {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", name));
 }
@@ -373,7 +392,7 @@ function missionSessionDirectory(task) {
 
 function configuredChildEnvironment() {
   applyCustomApiEnvironment();
-  const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR,
+  const env = { ...withoutMcpBrokerEnvironment(process.env), PI_CODING_AGENT_DIR: PI_AGENT_DIR,
     BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
     BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
   };
@@ -585,11 +604,13 @@ function getWorkbench() {
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanged(record, previous) {
         closeSideChatForRecord(record);
+        record.backend?.mcpBinding?.cancelCurrent();
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
+        record.backend?.mcpBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
       },
       prepareWorkspaceReferences,
@@ -654,6 +675,27 @@ async function openWorkbenchTask(record, id) {
   });
 }
 
+function bindBackendMcp(record, backend) {
+  if (!ecosystemRuntime || !workspaceToolsEnabled(backend.config)) return undefined;
+  const binding = ecosystemRuntime.broker.issueReady({ cwd: backend.config.cwd,
+    async verify({ cwd, sessionId, signal }) {
+      function requireCurrent() {
+        assertEcosystemRecord(record);
+        if (backend !== record.backend || backend.mcpBinding !== binding || !backend.child ||
+            !pathsEqual(cwd, record.config.cwd) || workbenchRuntime?.life(record).stop) throw new Error("mcp_broker_scope_mismatch");
+        signal.throwIfAborted();
+      }
+      requireCurrent();
+      const state = await backend.command({ type: "get_state" }, 4000);
+      requireCurrent();
+      if (state?.sessionId !== sessionId) throw new Error("mcp_broker_scope_mismatch");
+      return { cwd, sessionId, allowCatalog: true, allowCalls: state.isStreaming === true &&
+        !workbenchRuntime?.life(record).run?.cancelled && normalizePermissionMode(record.config.permissionMode) !== "plan" };
+    },
+  });
+  return binding;
+}
+
 function makeBackend(record, config) {
   return new PiBackend(record.window, config, (backend, channel, payload) => {
     workbenchRuntime?.observe(record, backend, channel, payload);
@@ -662,14 +704,16 @@ function makeBackend(record, config) {
     }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
-  });
+  }, { filterEnvironment: withoutMcpBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
+    this.filterEnvironment = filterEnvironment;
+    this.bindMcp = bindMcp;
     this.child = null;
     this.stdoutBuffer = "";
     this.stderrTail = [];
@@ -701,6 +745,11 @@ class PiBackend {
     return () => this.nativeEvents.off("pi", listener);
   }
 
+  releaseMcp() {
+    this.mcpBinding?.revoke();
+    this.mcpBinding = undefined;
+  }
+
   buildArgs() {
     const profile = getProfile(this.config.profile);
     const lightRoute = this.config.routeTier === "light";
@@ -723,12 +772,14 @@ class PiBackend {
       const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
       if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "read_artifact", "publish_artifact");
+      if (this.mcpBinding) tools.push("mcp_list", "mcp_call");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
       args.push("--extension", resolveContextExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
+      if (this.mcpBinding) args.push("--extension", resolveMcpExtension());
     }
 
     return args;
@@ -748,11 +799,15 @@ class PiBackend {
     this.contextTransitions = 0;
     this.rawContextTransitions = [];
     this.clearContextReport();
+    this.releaseMcp();
     applyCustomApiEnvironment();
     const cliPath = resolvePiCli();
     const profile = getProfile(this.config.profile);
+    try { this.mcpBinding = this.bindMcp?.(this); }
+    catch { process.stderr.write("MCP broker binding unavailable.\n"); }
     const env = {
-      ...process.env,
+      ...(this.filterEnvironment?.(process.env) ?? process.env),
+      ...this.mcpBinding?.environment,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -778,6 +833,7 @@ class PiBackend {
         stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
+      this.releaseMcp();
       this.emit("backend:status", {
         state: "error",
         message: error instanceof Error ? error.message : String(error),
@@ -801,6 +857,7 @@ class PiBackend {
       if (finalized || this.child !== child) return;
       finalized = true;
       this.child = null;
+      this.releaseMcp();
       this.clearContextReport();
       this.emit("backend:status", { state: "error", message: error.message });
       this.rejectPending(error);
@@ -825,6 +882,7 @@ class PiBackend {
       this.stderrReader.finish((line) => this.rememberDiagnostic(line));
       const details = this.stderrTail.at(-1) || `Pi 已退出（${code ?? signal ?? "unknown"}）`;
       this.child = null;
+      this.releaseMcp();
       this.clearContextReport();
       this.emit("backend:status", { state: "stopped", message: details });
       this.rejectPending(new Error(details));
@@ -1018,6 +1076,7 @@ class PiBackend {
     if (!this.child) return;
     const child = this.child;
     this.child = null;
+    this.releaseMcp();
     this.nativeEvents.emit("pi", { type: "worker_exit" });
     this.clearContextReport();
     this.rejectPending(new Error("Pi 引擎正在重启"));
@@ -2338,6 +2397,12 @@ ipcMain.handle("backend:set-thinking", async (event, level) =>
   setRuntimeThinking(recordForEvent(event), level));
 
 ipcMain.handle("custom-api:list", () => customApiEntries().map(publicCustomApi));
+ipcMain.handle("ecosystem:available", (event) => {
+  try {
+    assertEcosystemRecord(recordForEvent(event));
+    return Boolean(ecosystemRuntime);
+  } catch { return false; }
+});
 ipcMain.handle("custom-api:save", (event, input) => saveCustomApi(recordForEvent(event), input));
 ipcMain.handle("custom-api:delete", (event, providerId) => deleteCustomApi(recordForEvent(event), providerId));
 
@@ -2859,6 +2924,11 @@ app.whenReady().then(async () => {
     }
   }
   try {
+    ecosystemRuntime = await startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord: assertEcosystemRecord,
+      stateDir: path.join(app.getPath("userData"), "workbench"), home: app.getPath("home"), appData: app.getPath("appData"),
+      safeStorage, notify: notifyEcosystemChanged });
+  } catch { process.stderr.write("Ecosystem integration unavailable.\n"); }
+  try {
     missionIpc.start();
   } catch (error) {
     process.stderr.write(`Mission scheduler startup failed: ${error.message}\n`);
@@ -2921,7 +2991,7 @@ app.on("before-quit", (event) => {
   rulesIpc.dispose();
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
-    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close())];
+    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

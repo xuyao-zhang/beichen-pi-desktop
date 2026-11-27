@@ -26,7 +26,7 @@ export interface EcosystemPanelProps {
   api: EcosystemPanelActions;
   locale: Locale;
   projectRoot: string;
-  onOpenProject?: (project: { id: string; projectRoot: string }) => void | Promise<void>;
+  onOpenProject?: (project: { id: string; revision: number }) => void | Promise<void>;
 }
 
 type Dialog = { kind: "preview"; result: EcosystemPreview }
@@ -263,7 +263,7 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
       {imported.map((item) => <li key={item.id}>
         <CandidateDetails item={item} copy={copy} />
         {item.kind === "project" && onOpenProject ? <button type="button" disabled={busy}
-          onClick={() => void run(() => Promise.resolve(onOpenProject({ id: item.id, projectRoot: item.projectRoot })), undefined, false)}>
+          onClick={() => void run(() => Promise.resolve(onOpenProject({ id: item.id, revision: item.revision })), undefined, false)}>
           <FolderOpen size={14} />{copy.openProject}</button> : null}
       </li>)}
       {loaded && !imported.length ? <li className="wb-ecosystem-meta">{copy.noImported}</li> : null}

@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
+const { realpathSync, lstatSync } = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
@@ -117,14 +118,26 @@ class AgentMcpBroker {
     if (typeof verify !== "function" || this.bindings.size >= MAX_BINDINGS || this.closed) throw issue("mcp_broker_binding_unavailable");
     const root = await realDirectory(cwd);
     if (!pathsEqual(cwd, root)) throw issue("mcp_broker_scope_mismatch");
-    const endpoint = await this.start();
-    if (this.closed || this.bindings.size >= MAX_BINDINGS) throw issue("mcp_broker_binding_unavailable");
+    await this.start();
+    return this.bind(root, verify);
+  }
+
+  issueReady({ cwd, verify }) {
+    if (!path.isAbsolute(cwd || "") || typeof verify !== "function" || !this.endpoint || this.closed) throw issue("mcp_broker_binding_unavailable");
+    const root = realpathSync(cwd);
+    if (!pathsEqual(cwd, root) || !lstatSync(root).isDirectory()) throw issue("mcp_broker_scope_mismatch");
+    return this.bind(root, verify);
+  }
+
+  bind(root, verify) {
+    if (this.closed || !this.endpoint || !this.server?.listening || this.bindings.size >= MAX_BINDINGS) throw issue("mcp_broker_binding_unavailable");
     const id = crypto.randomUUID();
     const token = crypto.randomBytes(32).toString("base64url");
     const lease = { verify, root, hash: tokenHash(token), controller: new AbortController(), sequence: 0 };
     this.bindings.set(id, lease);
     return {
-      environment: Object.freeze({ [ENV.endpoint]: endpoint, [ENV.binding]: id, [ENV.token]: token }),
+      environment: Object.freeze({ [ENV.endpoint]: this.endpoint, [ENV.binding]: id, [ENV.token]: token }),
+      cancelCurrent: () => lease.activeController?.abort(issue("mcp_broker_request_cancelled")),
       revoke: () => {
         if (this.bindings.get(id) !== lease) return;
         this.bindings.delete(id);
@@ -161,7 +174,9 @@ class AgentMcpBroker {
 
   async command(request, signal) {
     const lease = this.authenticate(request);
-    const bounded = AbortSignal.any([signal, lease.controller.signal, AbortSignal.timeout(120_000)]);
+    const active = new AbortController();
+    lease.activeController = active;
+    const bounded = AbortSignal.any([signal, lease.controller.signal, active.signal, AbortSignal.timeout(120_000)]);
     try {
       const scope = await this.authorized(lease, request, bounded);
       if (request.operation === "catalog") {
@@ -178,6 +193,7 @@ class AgentMcpBroker {
       await this.authorized(lease, request, bounded);
       return result;
     } finally {
+      lease.activeController = null;
       lease.active = false;
     }
   }

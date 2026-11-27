@@ -33,10 +33,12 @@ function permissionFor(mode, tool, input) {
   const selected = normalizePermissionMode(mode);
   const shell = tool === POWERSHELL_TOOL;
   const writable = EDITS.has(tool);
+  const mcp = tool === "mcp_call" || tool === "mcp_list";
+  const connectsMcp = tool === "mcp_call" || (tool === "mcp_list" && input?.serverId !== undefined);
   if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result" &&
-    !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
-  if (selected === "plan" && (shell || writable)) return "deny";
-  if (selected === "manual" || (selected === "accept-edits" && shell)) return "confirm";
+    !mcp && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
+  if (selected === "plan" && (shell || writable || connectsMcp)) return "deny";
+  if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp))) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
   // user should review an isolated action with a broader possible effect.
   const command = typeof input?.command === "string" ? input.command.trim() : "";
@@ -118,6 +120,13 @@ async function prepareTool(tool, input, cwd) {
   }
   if (tool === "beichen_recall_tool_result") return tool;
   if (INTERNAL_ARTIFACT_TOOLS.has(tool)) return tool;
+  if (tool === "mcp_list" || tool === "mcp_call") {
+    if (tool === "mcp_list" && input.serverId === undefined) return "读取已启用的 MCP 服务目录";
+    if (typeof input.serverId !== "string" || !/^[a-f0-9]{64}$/.test(input.serverId)) throw new Error("MCP 服务标识无效");
+    if (tool === "mcp_list") return `读取 MCP 工具定义\n${input.serverId}`;
+    if (typeof input.name !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(input.name)) throw new Error("MCP 工具名称无效");
+    return `MCP 工具 ${input.name}\n${input.serverId}`;
+  }
   const root = await realDirectory(cwd);
   if (tool === "apply_patch") {
     const operations = parsePatch(input.patch);

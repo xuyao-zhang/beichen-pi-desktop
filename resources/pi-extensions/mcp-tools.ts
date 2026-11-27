@@ -123,6 +123,10 @@ function visibleResult(reply: unknown) {
 export default function managedMcp(pi: ExtensionAPI) {
   const lease = receiveBinding();
   if (!lease) return;
+  pi.registerCommand("beichen-mcp-status", {
+    description: "Inspect the bound MCP broker capability",
+    handler: async (_args, ctx) => { ctx.ui.notify("The MCP broker is available for approved tools.", "info"); },
+  });
   const server = { type: "string", pattern: "^[a-f0-9]{64}$" };
 
   pi.registerTool({

@@ -232,3 +232,31 @@ test("native Pi RPC boot registers both broker tools and removes credentials bef
     await native.stop();
   }
 });
+
+test("a ready native binding cancels its in-flight request while preserving the current child lease", async (t) => {
+  const f = await fixture(t);
+  await f.enable();
+  await f.broker.start();
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let hold = true;
+  const lease = f.broker.issueReady({ cwd: f.project, async verify() {
+    if (hold) {
+      entered.resolve();
+      await release.promise;
+    }
+    return { cwd: f.project, sessionId: "ready-session", allowCatalog: true, allowCalls: false };
+  } });
+  const request = { cwd: f.project, sessionId: "ready-session", operation: "catalog", sequence: 1 };
+  const pending = rawRequest(lease, request);
+  await entered.promise;
+  lease.cancelCurrent();
+  try {
+    assert.equal((await pending).issue, "mcp_broker_request_cancelled");
+  } finally {
+    hold = false;
+    release.resolve();
+  }
+  assert.equal((await rawRequest(lease, { ...request, sequence: 2 })).ok, true);
+  await assert.rejects(fs.stat(f.startupMarker), { code: "ENOENT" });
+});

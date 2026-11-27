@@ -26,7 +26,7 @@ function createEcosystemImporter({ store, home, appData, clock = Date.now }) {
       return { revision, candidates: [...scan.candidates.values()].map((entry) => entry.item), issues: scan.issues };
     },
 
-    async apply({ owner, projectRoots = [], revision, ids }) {
+    async apply({ owner, projectRoots = [], revision, ids, beforeCommit }) {
       const previous = previews.get(revision);
       if (!previous || previous.owner !== owner || previous.expires <= clock()) throw new ImportError("stale_preview");
       if (!Array.isArray(ids) || ids.length > MAX_SELECTION || !ids.length || new Set(ids).size !== ids.length) {
@@ -50,6 +50,7 @@ function createEcosystemImporter({ store, home, appData, clock = Date.now }) {
       });
 
       if (previews.get(revision) !== previous || previous.expires <= clock()) throw new ImportError("stale_preview");
+      beforeCommit?.();
       const imported = store.save(selection);
       previews.delete(revision);
       return { imported };
