@@ -1,0 +1,90 @@
+.wb-browser-preview {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.wb-preview-address {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: var(--wb-meta);
+}
+
+.wb-preview-address input, .wb-preview-actions select {
+  min-width: 0;
+  padding: 3px 5px;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font: 11px var(--wb-mono);
+}
+
+.wb-preview-address input { min-height: 28px; flex: 1 1 140px; }
+.wb-preview-address button[type="submit"] {
+  padding: 4px 7px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.wb-preview-actions select { min-height: 26px; }
+.wb-preview-actions button, .wb-preview-artifacts button:not(.wb-icon-button) { display: flex; align-items: center; gap: 4px; }
+.wb-preview-status { flex: none; margin: 0; color: var(--wb-meta); font-size: 11px; }
+
+.wb-preview-native {
+  position: relative;
+  flex: 1 1 170px;
+  min-height: 115px;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--wb-canvas);
+  box-shadow: inset 0 0 0 1px var(--wb-border);
+}
+
+.wb-preview-diagnostics, .wb-preview-artifacts {
+  flex: none;
+  padding-block: 4px;
+  border-top: 1px solid var(--wb-border);
+}
+.wb-preview-diagnostics summary, .wb-preview-artifacts summary { cursor: pointer; color: var(--wb-meta); }
+.wb-preview-diagnostics ul, .wb-preview-artifacts ul {
+  margin: 5px 0 0;
+  padding: 0;
+  max-height: 180px;
+  list-style: none;
+  overflow: auto;
+}
+.wb-preview-diagnostics li, .wb-preview-artifacts li {
+  display: grid;
+  gap: 4px;
+  padding: 5px;
+  border-bottom: 1px solid var(--wb-border);
+  overflow-wrap: anywhere;
+}
+.wb-preview-diagnostics li[data-severity="error"] strong { color: var(--wb-fail); }
+.wb-preview-diagnostics li[data-severity="warning"] strong { color: var(--wb-wait); }
+.wb-preview-diagnostics code, .wb-preview-artifacts time {
+  color: var(--wb-meta);
+  font-size: 10px;
+}
+.wb-preview-trail {
+  margin: 2px 0;
+  padding: 0 0 0 14px;
+  max-height: 150px;
+  overflow: auto;
+  color: var(--wb-meta);
+  font-family: var(--wb-mono);
+  font-size: 10px;
+}

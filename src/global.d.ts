@@ -20,6 +20,7 @@ import type {
   WorkspaceReviewComment, WorkspaceReviewCommentInput, WorkspaceTextFile,
 } from "./reviewTypes";
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
+import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
 
 declare global {
   interface Window {
@@ -62,6 +63,21 @@ declare global {
       restoreWorkbenchCheckpoint?(input: { id: string; mode: RewindMode; revision?: string }): Promise<WorkbenchCheckpointRestore>;
       summarizeWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointSummary>;
       cancelWorkbenchCheckpointSummary?(): Promise<boolean>;
+      getWorkbenchPreview?(): Promise<BrowserPreviewState | null>;
+      openWorkbenchPreview?(input: { url: string }): Promise<BrowserPreviewState>;
+      navigateWorkbenchPreview?(input: { url: string }): Promise<BrowserPreviewState>;
+      setWorkbenchPreviewBounds?(input: PreviewBounds): Promise<boolean>;
+      setWorkbenchPreviewViewport?(input: PreviewViewport): Promise<BrowserPreviewState>;
+      focusWorkbenchPreview?(): Promise<boolean>;
+      startWorkbenchPreviewRecording?(): Promise<BrowserPreviewState>;
+      stopWorkbenchPreviewRecording?(): Promise<BrowserVerificationArtifact>;
+      captureWorkbenchPreview?(input: { assertOnReplay?: boolean }): Promise<BrowserVerificationArtifact>;
+      replayWorkbenchPreview?(input: { artifactId: string }): Promise<BrowserVerificationArtifact>;
+      cancelWorkbenchPreviewReplay?(): Promise<boolean>;
+      listWorkbenchBrowserArtifacts?(): Promise<BrowserVerificationArtifact[]>;
+      readWorkbenchBrowserArtifact?(input: { artifactId: string }): Promise<BrowserArtifactDetails>;
+      closeWorkbenchPreview?(): Promise<boolean>;
+      onWorkbenchPreviewChanged?(callback: () => void): () => void;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
       login(providerId: string, type: "api_key" | "oauth"): Promise<{ providerId: string; type: string }>;

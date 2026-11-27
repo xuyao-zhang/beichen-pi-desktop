@@ -76,6 +76,8 @@ import { WorkbenchForkDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import { WorkbenchFileEditor } from "./WorkbenchFileEditor";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
+import { WorkbenchBrowser } from "./WorkbenchBrowser";
+import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
 import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
@@ -2319,8 +2321,12 @@ export default function App() {
   const reviewChangesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
   const rewindAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchCheckpoints &&
     window.beichen.previewWorkbenchCheckpoint && window.beichen.restoreWorkbenchCheckpoint);
+  const browserAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.getWorkbenchPreview &&
+    window.beichen.openWorkbenchPreview && window.beichen.navigateWorkbenchPreview &&
+    window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
   const review = reviewText(locale);
   const rewind = rewindText(locale);
+  const browser = browserText(locale);
   const showRewind = useCallback(() => {
     setWorkbenchView("code");
     setMaxPane(null);
@@ -3185,7 +3191,7 @@ export default function App() {
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
-    (preferredInspectorTab === "rewind" && !rewindAvailable)
+    (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !missionVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3283,6 +3289,7 @@ export default function App() {
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
+    ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3384,6 +3391,12 @@ export default function App() {
         active={inspectorVisible && inspectorTab === "rewind"} busy={busy} revision={workbenchRevision}
         onRestoring={setRewinding} onRestored={(result) => refreshAfterRewind(result.conversationRestored ? result.session : undefined)}
         onSummarized={refreshAfterRewind} />,
+    }] : []),
+    ...(browserAvailable ? [{
+      tab: "browser" as const, label: browser.title,
+      panel: <WorkbenchBrowser cwd={config.cwd} locale={locale} active={inspectorVisible && inspectorTab === "browser"}
+        covered={Boolean(settingsOpen || authPrompt || extensionDialog || commandCenterOpen || workbenchFork ||
+          workbenchSessionEditor || !securityNoticeAccepted)} />,
     }] : []),
   ];
 

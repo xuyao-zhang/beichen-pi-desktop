@@ -30,7 +30,7 @@ export function WorkbenchInspector({
   side: "start" | "end";
   maximized: boolean;
   worktrees?: ReactNode;
-  review: Array<{ tab: "files" | "changes" | "rewind"; label: string; panel: ReactNode }>;
+  review: Array<{ tab: "files" | "changes" | "rewind" | "browser"; label: string; panel: ReactNode }>;
   onTab: (tab: InspectorTab) => void;
   onDock: () => void;
   onClose: () => void;
