@@ -16,6 +16,60 @@ import { fetchInput, normalizePolicy, searchInput } from "../electron/web-tools/
 const privateToken = "native-reverse-proxy-canary-68264";
 const privateHeader = "Bearer " + privateToken;
 
+test("foreground Web capability follows the authoritative native session and bounds large UTF-8 replies", async (t) => {
+  let source;
+  let generation = 0;
+  let suspend;
+  const f = await fixture(t, { assertScope: (scope) => scope.root === source?.root && scope.sessionId === source?.sessionId });
+  source = { root: f.scope.root, sessionId: f.scope.sessionId };
+  const content = "隔离网页证据".repeat(2300);
+  const origin = await f.start((_request, response) => response.setHeader("content-type", "text/plain; charset=utf-8").end(content));
+  f.controls.policy = { fetch: [{ origin, pathPrefix: "/guide", allowLoopback: true }] };
+  const host = createWebToolsNativeHost(f.service);
+  t.after(() => host.dispose());
+  const binding = host.bindForeground({ cwd: source.root, async resolveScope() {
+    const scope = source;
+    const stamp = generation;
+    if (suspend) {
+      suspend.entered.resolve();
+      await suspend.resume.promise;
+    }
+    return { scope, isCurrent: () => generation === stamp };
+  } });
+  await binding.ready;
+  const client = connectWebTools(binding.environment);
+  assert(client.foreground);
+  const request = (sessionId) => client.invoke("fetch", { url: origin + "/guide", maxCharacters: 20_000 },
+    undefined, { cwd: source.root, sessionId });
+  assert.deepEqual(await request("different-native-session"), { ok: false, issue: "scope_changed" });
+  assert.equal(f.requests.length, 0);
+  const first = await request(source.sessionId);
+  assert.equal(first.ok, true);
+  assert(content.startsWith(first.text));
+  assert(first.truncated && Buffer.byteLength(first.text) <= 17 * 1024);
+
+  const original = source;
+  suspend = { entered: Promise.withResolvers(), resume: Promise.withResolvers() };
+  const pending = request(original.sessionId);
+  await suspend.entered.promise;
+  source = { ...source, sessionId: "another-native-session" };
+  generation++;
+  source = original;
+  generation++;
+  suspend.resume.resolve();
+  assert.deepEqual(await pending, { ok: false, issue: "scope_changed" });
+  assert.equal(f.requests.length, 1);
+  suspend = undefined;
+  source = { ...source, sessionId: "another-native-session" };
+  generation++;
+  assert.equal((await request(original.sessionId)).issue, "scope_changed");
+  assert.equal((await request(source.sessionId)).ok, true);
+  assert.equal(f.requests.length, 2);
+  binding.close();
+  assert.equal((await request(source.sessionId)).issue, "scope_changed");
+  assert.equal(f.requests.length, 2);
+});
+
 async function fixture(t, options = {}) {
   const parent = await fs.realpath(os.tmpdir());
   const temp = await fs.mkdtemp(path.join(parent, "beichen-web-tools-fixture-"));

@@ -8,8 +8,9 @@ interface Client {
   modes: Set<"search" | "fetch">;
   sessionId: string;
   cwd: string;
-  invoke(action: "search", input: WebSearchInput, signal?: AbortSignal): Promise<WebSearchResult>;
-  invoke(action: "fetch", input: WebFetchInput, signal?: AbortSignal): Promise<WebFetchResult>;
+  foreground: boolean;
+  invoke(action: "search", input: WebSearchInput, signal: AbortSignal | undefined, scope: { sessionId: string; cwd: string }): Promise<WebSearchResult>;
+  invoke(action: "fetch", input: WebFetchInput, signal: AbortSignal | undefined, scope: { sessionId: string; cwd: string }): Promise<WebFetchResult>;
 }
 
 function physical(cwd: string) {
@@ -26,8 +27,12 @@ export default function webTools(pi: ExtensionAPI) {
   if (!client) return;
 
   const authorized = (ctx: ExtensionContext, name: string) => {
-    if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(name) || ctx.sessionManager.getSessionId() !== client.sessionId ||
-      physical(ctx.cwd) !== physical(client.cwd)) throw new Error("Web evidence is unavailable in this native session.");
+    const sessionId = ctx.sessionManager.getSessionId();
+    if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(name) ||
+      (!client.foreground && sessionId !== client.sessionId) || physical(ctx.cwd) !== physical(client.cwd)) {
+      throw new Error("Web evidence is unavailable in this native session.");
+    }
+    return { sessionId, cwd: ctx.cwd };
   };
   if (client.modes.has("search")) {
     pi.registerTool({
@@ -41,8 +46,7 @@ export default function webTools(pi: ExtensionAPI) {
         language: { type: "string", maxLength: 6 },
       }, required: ["query"], additionalProperties: false },
       async execute(_id, args, signal, _update, ctx) {
-        authorized(ctx, "web_search");
-        const result = await client.invoke("search", args as WebSearchInput, signal);
+        const result = await client.invoke("search", args as WebSearchInput, signal, authorized(ctx, "web_search"));
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       },
     });
@@ -58,8 +62,7 @@ export default function webTools(pi: ExtensionAPI) {
         maxCharacters: { type: "integer", minimum: 128, maximum: 20000 },
       }, required: ["url"], additionalProperties: false },
       async execute(_id, args, signal, _update, ctx) {
-        authorized(ctx, "web_fetch");
-        const result = await client.invoke("fetch", args as WebFetchInput, signal);
+        const result = await client.invoke("fetch", args as WebFetchInput, signal, authorized(ctx, "web_fetch"));
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       },
     });

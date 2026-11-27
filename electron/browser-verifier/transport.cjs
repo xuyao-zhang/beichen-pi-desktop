@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs/promises");
+const { mkdtempSync } = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
@@ -53,17 +54,17 @@ function encode(value) {
   return wire;
 }
 
-async function openWorkerEndpoint({ sessionId, cwd, invoke, onInterrupted }) {
+function startWorkerEndpoint({ sessionId, cwd, invoke, onInterrupted }) {
   if (!workerSession(sessionId) || !path.isAbsolute(cwd) || typeof invoke !== "function" || typeof onInterrupted !== "function") {
     throw new Error("verification_worker_unavailable");
   }
   const suffix = randomBytes(16).toString("hex");
   const proof = randomBytes(32).toString("hex");
   const secret = Buffer.from(proof, "hex");
-  const socketDirectory = process.platform === "win32" ? undefined : await fs.mkdtemp(path.join(os.tmpdir(), "bvr-"));
+  const socketDirectory = process.platform === "win32" ? undefined : mkdtempSync(path.join(os.tmpdir(), "bvr-"));
   const endpoint = socketDirectory ? path.join(socketDirectory, "beichen-bvr-" + suffix + ".sock") : PIPE_PREFIX + suffix;
   if (!allowedEndpoint(endpoint)) {
-    if (socketDirectory) await fs.rmdir(socketDirectory).catch(() => {});
+    if (socketDirectory) void fs.rmdir(socketDirectory).catch(() => {});
     throw new Error("verification_worker_unavailable");
   }
   const sockets = new Set();
@@ -106,30 +107,37 @@ async function openWorkerEndpoint({ sessionId, cwd, invoke, onInterrupted }) {
     }, () => socket.destroy());
   });
   server.maxConnections = 6;
-  try {
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(endpoint, () => { server.off("error", reject); resolve(); });
-    });
-    if (socketDirectory) await fs.chmod(endpoint, 0o600);
-  } catch (error) {
-    if (server.listening) await new Promise((resolve) => server.close(resolve));
-    if (socketDirectory) await fs.rmdir(socketDirectory).catch(() => {});
-    throw error;
-  }
-
+  const ready = Promise.withResolvers();
+  ready.promise.catch(() => {});
   function close() {
     if (closed) return;
     closed = true;
+    ready.reject(new Error("verification_worker_unavailable"));
     for (const socket of sockets) socket.destroy();
     server.close(() => { if (socketDirectory) void fs.rmdir(socketDirectory).catch(() => {}); });
   }
-  server.on("error", close);
-  server.unref();
-  return { close, environment: Object.freeze({
+  const fail = (error) => { ready.reject(error); close(); };
+  server.on("error", fail);
+  try {
+    server.listen(endpoint, () => {
+      void (async () => {
+        if (socketDirectory) await fs.chmod(endpoint, 0o600);
+        if (closed) return;
+        server.unref();
+        ready.resolve();
+      })().catch(fail);
+    });
+  } catch (error) { fail(error); }
+  return { close, ready: ready.promise, environment: Object.freeze({
     BEICHEN_BROWSER_VERIFIER_PIPE: endpoint, BEICHEN_BROWSER_VERIFIER_PROOF: proof,
     BEICHEN_BROWSER_VERIFIER_SESSION: sessionId, BEICHEN_BROWSER_VERIFIER_CWD: cwd,
   }) };
+}
+
+async function openWorkerEndpoint(options) {
+  const endpoint = startWorkerEndpoint(options);
+  await endpoint.ready;
+  return endpoint;
 }
 
 function connectVerifier(environment) {
@@ -169,4 +177,4 @@ function connectVerifier(environment) {
   } };
 }
 
-module.exports = { openWorkerEndpoint, connectVerifier };
+module.exports = { startWorkerEndpoint, openWorkerEndpoint, connectVerifier };
