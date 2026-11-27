@@ -1,0 +1,53 @@
+.wb-native-terminal {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border-top: 1px solid var(--wb-border);
+  font-size: var(--wb-size, 13px);
+}
+
+.wb-terminal-header, .wb-terminal-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 9px;
+}
+
+.wb-terminal-header { flex-wrap: wrap; }
+.wb-terminal-header button, .wb-terminal-header select {
+  min-width: 0;
+  min-height: 27px;
+  padding: 2px 7px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font: inherit;
+}
+.wb-terminal-header button { display: inline-flex; align-items: center; gap: 5px; text-align: start; }
+.wb-terminal-header button:disabled { opacity: .5; }
+.wb-terminal-header button:not(:disabled):hover, .wb-terminal-header select:hover { border-color: var(--wb-strong-border); }
+.wb-terminal-header :is(button, select):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-terminal-header .wb-terminal-toggle { border-color: transparent; background: transparent; }
+.wb-terminal-header select { max-width: min(240px, 100%); }
+.wb-terminal-status { justify-content: space-between; border-top: 1px solid var(--wb-border); color: var(--wb-meta); font-size: 11px; }
+.wb-terminal-status code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--wb-mono); }
+.wb-terminal-output {
+  display: flex;
+  flex-direction: column;
+  height: clamp(135px, 24dvh, 340px);
+  min-width: 0;
+  padding: 4px 8px 7px;
+  background: var(--wb-canvas);
+  overflow: hidden;
+}
+.wb-terminal-emulator { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.wb-terminal-emulator .xterm { height: 100%; }
+.wb-terminal-emulator .xterm-viewport { background-color: transparent; overscroll-behavior: contain; }
+.wb-terminal-message, .wb-terminal-clipped { margin: 0; padding: 5px 9px; color: var(--wb-meta); overflow-wrap: anywhere; }
+.wb-terminal-clipped { padding: 1px 5px 5px; font-size: 11px; }
+.wb-terminal-error { color: var(--wb-fail); }
