@@ -41,7 +41,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 ## T 工具、索引与输入确认
 
 - [ ] **T01 · Claude · I** Read 返回稳定行号及区间，大文件可按页分段恢复完整文本。
-- [ ] **T02 · Claude · I/U** 图像读取和 PDF 按页读取返回正确内容和页面坐标，能从工作台引用。
+- [x] **T02 · Claude · I/U** 图像读取和 PDF 按页读取返回正确内容和页面坐标，能从工作台引用。
 - [ ] **T03 · Claude · I** Write 与 Edit 对真实文件生效，写入编码、换行与权限错误可验证。
 - [ ] **T04 · Claude · I** MultiEdit 确定应用多个编辑，任一上下文失配时保留写入前内容。
 - [ ] **T05 · Codex · I** 单次 `apply_patch` 可添加、修改、删除和重命名多个真实文件，返回可核对的 Diff。
@@ -195,3 +195,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `4972fa7` 的离线 `npm run check` 通过 268 项测试、两套 TypeScript 检查及生产构建。实际 Electron 在 RTX 5080 的 ANGLE/D3D11 合成下核实 `/plan`、`/swarm` 与 `/run-workflow` 打开对应草稿，普通工作流可以保存、审核并在启动前取消。隔离测试核对真实 Git 工作树和 Pi 进程记录，核实已审核目录与精确文件范围进入任务记录，阻止越界修改、重命名和绕过工作流的审批。原工作树仍有窗口、租约状态未知或最终准备阶段失去授权时，任务无法提交，后续可在授权释放后恢复原工作树。模型请求数为零。规划模型生成蓝图、原生执行结果和任务汇合的完整验收待进行。 [工作流集成测试](tests/workflow-core.test.mjs)、[实际桌面测试](tests/workbench-workflow-electron.cjs)。
 
 变更 `5eaa5de` 的离线检查通过 287 项测试、两套 TypeScript 检查及生产构建。源文件夹具覆盖 Claude JSON、Codex TOML 和 Gemini 的配置形状与带认证的导入，同源重复导入保持版本一致，来源变化须重新确认。真实 Electron 在 RTX 5080 ANGLE/D3D11 下验证单独选择、授权、诊断及撤销 MCP 工具，原文件保持字节一致。启用配置后仍保持断开，诊断启动一个 stdio 进程。本次隔离样本使用 2025-11-25 协议，连接耗时 407 毫秒，发现耗时 3 毫秒，定义 75 字节。测试还完成真实 Streamable HTTP 有状态、无状态及旧版 SSE 的协商与工具调用。实际打包的 Node 24.19.0 从 `app.asar.unpacked` 加载两个 MCP 工具，验证私有绑定不在运行时环境中。实际同一 Pi 进程更换工作树后接受新作用域并拒绝旧请求。模型请求数为零。三家供应商的完整界面导入流程、技能激活和首轮性能分布仍待核实。 [导入测试](tests/ecosystem-import.test.mjs)、[协议测试](tests/mcp-gateway.test.mjs)、[原生绑定测试](tests/mcp-broker.test.mjs)、[实际桌面测试](tests/workbench-ecosystem-electron.cjs)、[包内扩展验证](tests/workbench-mcp-packaged.mjs)。
+
+变更 `08bd96f` 的离线检查通过 294 项测试、两套 TypeScript 检查及生产构建。实际 Electron 使用 RTX 5080 ANGLE/D3D11 的 Canvas 与合成，从文件列表打开 PDF 并得到 300×240 的页面像素。编号文本从第 1 行翻到第 121 行并返回。拖入的 PDF 原始字节保留，用户可明确添加或移除当前页文本，原输入草稿保持一致。同目录下真实切换 Pi 会话时，延迟的文件与附件结果被拒绝。发送前的原生请求夹具核对选中第 2 页的来源签名、准确文本和原样保留的图像块，记录中没有模型消息。Windows 解包目录内的固定哈希 Node 24.19.0 通过真实 Pi 扩展返回中文坐标 (70, 12)，并按图像能力返回原始 PNG 字节。系统剪贴板和真实模型端的完整附件验收仍待核实。 [文档与作用域测试](tests/workspace-documents.test.mjs)、[请求边界测试](tests/workbench-runtime.test.mjs)、[桌面测试](tests/workbench-documents-electron.cjs)、[包内工具测试](tests/workbench-documents-packaged.mjs)。
