@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, GitCommitHorizontal, GitPullRequest, RefreshCw, Upload } from "lucide-react";
 import type {
-  ChecksDraft, ChecksPreview, CommitMessagePreview, CommitPreview, GitRemote, GitReviewerModel, PublicationHistory, PublicationRecord,
+  ChecksDraft, ChecksPreview, CiWorkflowDraft, CommitMessagePreview, CommitPreview, GitRemote, GitReviewerModel, PublicationHistory, PublicationRecord,
   PullRequestPreview, PushPreview,
 } from "../electron/git-publish/contracts";
 import type { Locale } from "./types";
 import type { GitPublishPanelApi } from "./workbenchGitPublishTypes";
 import { gitPublishCopy, publicationIssue, type GitPublishCopy } from "./workbenchGitPublishCopy";
+import { WorkbenchCiRepair } from "./WorkbenchCiRepair";
 import "./workbenchGitPublish.css";
 
 export interface WorkbenchGitPublishPanelProps {
@@ -14,7 +15,9 @@ export interface WorkbenchGitPublishPanelProps {
   locale: Locale;
   api: GitPublishPanelApi;
   currentModel?: GitReviewerModel;
+  repairModels?: CiWorkflowDraft["models"];
   onOpenLink?(url: string): void | Promise<void>;
+  onOpenWorkflow?(id: string): void | Promise<void>;
 }
 
 const VIEWS = ["commit", "push", "pull-request", "checks"] as const;
@@ -28,7 +31,7 @@ export function WorkbenchGitPublishPanel(props: WorkbenchGitPublishPanelProps) {
   return <ScopedPublication key={props.scopeKey} {...props} />;
 }
 
-function ScopedPublication({ locale, api, currentModel, onOpenLink }: WorkbenchGitPublishPanelProps) {
+function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink, onOpenWorkflow }: WorkbenchGitPublishPanelProps) {
   const copy = gitPublishCopy(locale);
   const [view, setView] = useState<View>("commit");
   const [history, setHistory] = useState<PublicationHistory[]>([]);
@@ -297,6 +300,9 @@ function ScopedPublication({ locale, api, currentModel, onOpenLink }: WorkbenchG
           onConfirm={() => void recordAction("confirm-checks", () => api.checks.confirm(approve(checks)), setChecks)} /> : null}
         {checks.receipt ? <ChecksReceipt copy={copy} receipt={checks.receipt} displayTime={displayTime} link={links} /> : null}
       </PublicationCard> : null}
+      {checks?.receipt && api.ci ? <WorkbenchCiRepair checks={checks} api={api.ci} locale={locale}
+        models={repairModels ?? (currentModel ? { executor: currentModel, reviewer: currentModel } : undefined)}
+        openWorkflow={onOpenWorkflow} /> : null}
     </> : null}
   </section>;
 }

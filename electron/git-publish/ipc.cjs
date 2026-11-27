@@ -30,7 +30,13 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
       "git-publish:preview-ci-repair": (scope, input) => ci.preview(scope, input),
       "git-publish:confirm-ci-repair": (scope, input) => ci.confirm(scope, input),
       "git-publish:ci-repair-details": (scope, input) => ci.details(scope, input),
+      "git-publish:ci-repair-history": (scope, input) => ci.history(scope, input),
+      "git-publish:ci-source": (scope, input) => ci.source(scope, input),
       "git-publish:create-ci-workflow": (scope, input, record) => ci.draft(scope, input, record),
+      "git-publish:ci-workflow": (scope, input, record) => ci.workflow(scope, input, record),
+      "git-publish:approve-ci-workflow": (scope, input, record) => ci.changeWorkflow(scope, input, record, "approve"),
+      "git-publish:start-ci-workflow": (scope, input, record) => ci.changeWorkflow(scope, input, record, "start"),
+      "git-publish:cancel-ci-workflow": (scope, input, record) => ci.changeWorkflow(scope, input, record, "cancel"),
     } : {}),
   };
 
@@ -54,7 +60,9 @@ function registerGitPublishIpc({ ipcMain, recordForEvent, scopeForRecord, commit
         const perform = () => action(scope, input, record);
         const result = await (channel === "git-publish:confirm-commit" && withMutation ? withMutation(record, perform) : perform());
         scope.assertCurrent();
-        if (channel.startsWith("git-publish:confirm-")) { try { notify(scope.cwd, scope.sessionId); } catch {} }
+        if (/^git-publish:(?:confirm-|create-ci-|approve-ci-|start-ci-|cancel-ci-)/.test(channel)) {
+          try { notify(scope.cwd, scope.sessionId); } catch {}
+        }
         return result;
       })();
       pending.add(operation);

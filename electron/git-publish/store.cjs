@@ -87,6 +87,16 @@ class GitPublicationStore {
       });
   }
 
+  ciHistory(scope, checksId) {
+    this.get(scope, checksId, "checks");
+    return this.db.prepare(`SELECT * FROM git_publications WHERE cwd=? AND session_id=? AND kind='ci-repair'
+      AND json_extract(proposal,'$.checksId')=? AND (status<>'preview' OR expires_at>=?) ORDER BY created_at DESC,id LIMIT 24`)
+      .all(pathKey(scope.cwd), scope.sessionId, checksId, Date.now()).map((row) => {
+        const { id, status, createdAt, proposal } = record(row);
+        return { id, status, createdAt, commit: proposal.commit, checkIds: proposal.checkIds };
+      });
+  }
+
   claim(scope, id, kind, expectedFingerprint) {
     return this.transaction(() => {
       const previous = this.get(scope, id, kind);

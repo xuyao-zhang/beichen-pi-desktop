@@ -1,5 +1,5 @@
 import type {
-  ChecksDraft, ChecksPreview, CommitMessagePreview, CommitPreview, GitRemote, GitReviewerModel, PublicationApproval,
+  ChecksDraft, ChecksPreview, CiRepairActions, CommitMessagePreview, CommitPreview, GitRemote, GitReviewerModel, PublicationApproval,
   PublicationHistory, PullRequestDraft, PullRequestPreview, PushPreview, PushProposal,
 } from "../electron/git-publish/contracts";
 
@@ -19,5 +19,6 @@ export interface GitPublishPanelApi {
   message?: PublicationActions<{ selection: GitReviewerModel }, CommitMessagePreview> & {
     cancel(input: { id: string }): Promise<CommitMessagePreview>;
   };
+  ci?: CiRepairActions;
   onChange?(callback: () => void): () => void;
 }

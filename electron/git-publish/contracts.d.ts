@@ -95,3 +95,29 @@ export interface CiEvidencePreview extends PublicationRecord, CiEvidenceSelectio
 export interface CiWorkflowDraft extends PublicationApproval {
   title?: string; focus?: string; fileScope: string[]; models: { executor: GitReviewerModel; reviewer: GitReviewerModel };
 }
+import type { WorkflowState, Workflow, WorkflowDecision } from "../workflows/contracts";
+
+export interface CiEvidenceHistory { id: string; status: PublicationStatus; createdAt: number; commit: string; checkIds: number[] }
+export interface CiSourceRequest extends PublicationApproval { checkId: number; path: string; line: number }
+export interface CiCommittedSource {
+  path: string; commit: string; line: number; lines: { line: number; text: string; truncated?: true }[];
+}
+export interface CiWorkflowObservation extends WorkflowDecision {
+  state: WorkflowState; title: string; issue?: string; attemptId?: string;
+  tasks: {
+    key: string; title: string; role: "planner" | "executor" | "reviewer"; model: GitReviewerModel; fileScope: string[];
+    nativeState?: string; nativeId?: string; workspaceId?: string;
+  }[];
+}
+export interface CiRepairActions {
+  preview(input: CiEvidenceSelection): Promise<CiEvidencePreview>;
+  confirm(input: PublicationApproval): Promise<CiEvidencePreview>;
+  details(input: { id: string }): Promise<CiEvidencePreview>;
+  history(input: { checksId: string }): Promise<CiEvidenceHistory[]>;
+  source(input: CiSourceRequest): Promise<CiCommittedSource>;
+  draft(input: CiWorkflowDraft): Promise<Workflow>;
+  workflow(input: { id: string }): Promise<CiWorkflowObservation | null>;
+  approve(input: WorkflowDecision): Promise<CiWorkflowObservation>;
+  start(input: WorkflowDecision): Promise<CiWorkflowObservation>;
+  cancel(input: WorkflowDecision): Promise<CiWorkflowObservation>;
+}

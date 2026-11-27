@@ -69,6 +69,29 @@ function evidenceOrigin(row) {
   return { kind: "ci-repair", evidenceId: row.id, evidenceHash: row.receipt.evidenceHash, checksId, checkIds, commit, sourceRef, target };
 }
 
+function workflowObservation(details) {
+  const { workflow, mission } = details;
+  return {
+    id: workflow.id, state: workflow.state, revision: workflow.revision, contentHash: workflow.contentHash, title: workflow.title,
+    ...(workflow.issue ? { issue: workflow.issue } : {}),
+    ...(workflow.activeAttemptId ? { attemptId: workflow.activeAttemptId } : {}),
+    tasks: workflow.tasks.map(({ key, title, role, model, fileScope }) => {
+      const native = mission?.tasks.find((step) => step.key === key)?.task;
+      return { key, title, role, model, fileScope, ...(native ? { nativeState: native.state,
+        nativeId: native.id, ...(native.resource?.worktreeId ? { workspaceId: native.resource.worktreeId } : {}),
+      } : {}) };
+    }),
+  };
+}
+
+function workflowIssue(error) {
+  if (error?.message === "workflow_stale_intent") return issue("ci_workflow_changed");
+  if (error?.message === "workflow_ci_scope_unavailable") return issue("scope_unavailable");
+  if (error?.message === "workflow_ci_base_changed") return issue("ci_base_changed");
+  if (/^git_publish_[a-z_]+$/.test(error?.message ?? "")) return error;
+  return issue("ci_workflow_unavailable");
+}
+
 class GitCiRepairService {
   constructor({ commit, github, getWorkflows }) {
     this.commit = commit;
@@ -110,6 +133,11 @@ class GitCiRepairService {
     return publicEvidence(row.status === "applying" ? this.store.reconcile(scope, id, null) : row);
   }
 
+  async history(input, { checksId }) {
+    const scope = await this.commit.scope(input);
+    return this.store.ciHistory(scope, checksId);
+  }
+
   async confirm(input, { id, fingerprint: digest }) {
     const scope = await this.commit.scope(input);
     const prior = this.store.get(scope, id, "ci-repair");
@@ -124,8 +152,12 @@ class GitCiRepairService {
       const groups = await Promise.all(proposal.checks.map(async (check) => {
         const cache = new Map();
         const raw = await this.github.checkAnnotations(scope, { target, commit, check, credentialRevision });
-        const annotated = await Promise.all(raw.map((item) => validatedAnnotation(this.commit.git, scope, commit, item, cache)));
-        const annotations = annotated.filter(Boolean);
+        const annotations = [];
+        for (const item of raw) {
+          scope.assertCurrent?.();
+          const annotated = await validatedAnnotation(this.commit.git, scope, commit, item, cache);
+          if (annotated) annotations.push(annotated);
+        }
         return { check, annotations, discarded: raw.length - annotations.length };
       }));
       const final = await this.approvedSource(scope, proposal);
@@ -145,6 +177,56 @@ class GitCiRepairService {
     const evidence = this.store.get(trusted, origin.evidenceId, "ci-repair");
     if (fingerprint("ci-repair", evidenceOrigin(evidence)) !== fingerprint("ci-repair", origin)) throw issue("ci_evidence_changed");
     await this.approvedSource(trusted, evidence.proposal);
+  }
+
+  async source(input, { id, fingerprint: digest, checkId, path: relative, line }) {
+    const scope = await this.commit.scope(input);
+    const row = this.store.get(scope, id, "ci-repair");
+    const { commit } = evidenceOrigin(row);
+    if (row.fingerprint !== digest) throw issue("approval_invalid");
+    const file = ciPath(relative);
+    const match = row.receipt.data.groups.find(({ check }) => check.id === checkId)?.annotations
+      .find((annotation) => annotation.path === file && annotation.startLine === line);
+    if (!match) throw issue("ci_source_unavailable");
+    const lines = await committedLines(this.commit.git, scope.cwd, commit, file);
+    if (!lines || lines[line - 1]?.slice(0, 420) !== match.quote) throw issue("ci_source_unavailable");
+    scope.assertCurrent?.();
+    const first = Math.max(0, line - 4);
+    return { path: file, commit, line, lines: lines.slice(first, line + 3).map((text, index) =>
+      ({ line: first + index + 1, text: text.slice(0, 420), ...(text.length > 420 ? { truncated: true } : {}) })) };
+  }
+
+  async observedWorkflow(scope, id, record) {
+    const origin = evidenceOrigin(this.store.get(scope, id, "ci-repair"));
+    let details;
+    try { details = await this.getWorkflows().details(record, id); }
+    catch (error) {
+      if (error?.message === "workflow_not_found") return undefined;
+      throw workflowIssue(error);
+    }
+    scope.assertCurrent?.();
+    if (fingerprint("ci-repair", details.workflow.origin) !== fingerprint("ci-repair", origin)) throw issue("ci_evidence_changed");
+    return workflowObservation(details);
+  }
+
+  async workflow(input, { id }, record) {
+    const scope = await this.commit.scope(input);
+    return await this.observedWorkflow(scope, id, record) ?? null;
+  }
+
+  async changeWorkflow(input, { id, revision, contentHash }, record, action) {
+    const scope = await this.commit.scope(input);
+    const current = await this.observedWorkflow(scope, id, record);
+    if (!current || current.revision !== revision || current.contentHash !== contentHash) throw issue("ci_workflow_changed");
+    scope.assertCurrent?.();
+    const workflows = this.getWorkflows();
+    try {
+      if (action === "approve") await workflows.approve(record, id, { revision, contentHash });
+      else if (action === "start") await workflows.start(record, id, { revision, contentHash });
+      else if (action === "cancel") await workflows.cancel(record, id);
+      else throw issue("operation_invalid");
+    } catch (error) { throw workflowIssue(error); }
+    return this.observedWorkflow(scope, id, record);
   }
 
   async draft(input, { id, fingerprint: digest, title, fileScope, models, focus }, record) {

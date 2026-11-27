@@ -6,7 +6,14 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
+const { DatabaseSync } = require("node:sqlite");
 const { app, BrowserWindow, ipcMain, safeStorage } = require("electron");
+const { createWorkspaceBridge } = require("../electron/workbench/workspace-bridge.cjs");
+const { createMissionService } = require("../electron/orchestration/mission-ipc.cjs");
+const { createMissionTransportFactory } = require("../electron/orchestration/mission-transport.cjs");
+const { createWorkflowMissionAdapter } = require("../electron/workflows/mission-adapter.cjs");
+const { WorkflowService } = require("../electron/workflows/runtime.cjs");
+const { hasWorkflowAttempt } = require("../electron/workflows/store.cjs");
 const { createGit, resolveGitExecutable } = require("../electron/git-publish/git.cjs");
 const { GitCommitService } = require("../electron/git-publish/commit.cjs");
 const { GitPushService } = require("../electron/git-publish/push.cjs");
@@ -14,6 +21,7 @@ const { GitHubPublicationService } = require("../electron/git-publish/github.cjs
 const { GitMessageService } = require("../electron/git-publish/message.cjs");
 const { GithubCredentials, protectedGithubVault } = require("../electron/git-publish/github-credentials.cjs");
 const { registerGitPublishIpc } = require("../electron/git-publish/ipc.cjs");
+const { GitCiRepairService } = require("../electron/git-publish/ci-repair.cjs");
 
 const repo = path.join(__dirname, "..");
 const fixture = path.join(__dirname, "fixtures", "git-publish-panel");
@@ -37,6 +45,8 @@ let server;
 let dispose;
 let commit;
 let credentials;
+let missions;
+let workflows;
 
 async function until(check, label) {
   const deadline = Date.now() + 14_000;
@@ -104,12 +114,22 @@ async function verify() {
     if (request.url === repoRoute + "/commits/" + approvedHead + "/status?per_page=50") {
       send(200, { sha: approvedHead, state: "pending", total_count: 0, statuses: [] }); return;
     }
+    if (request.url === repoRoute + "/check-runs/2") {
+      send(200, { id: 2, head_sha: approvedHead, name: "Windows CI", status: "completed", conclusion: "failure" }); return;
+    }
+    if (request.url === repoRoute + "/check-runs/2/annotations?per_page=16") {
+      const line = { path: "selected.txt", start_line: 1, end_line: 1, annotation_level: "failure",
+        title: "Threshold assertions", message: "Fixture failure at the committed threshold." };
+      send(200, [line, { ...line, path: ".ssh/hidden.txt" }]); return;
+    }
     send(404, {});
   });
   await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   const locator = "http://127.0.0.1:" + server.address().port;
   const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
-  const modelsPath = path.join(stateDir, "fixture-models.json");
+  const agentDir = path.join(stateDir, "agent");
+  fs.mkdirSync(agentDir);
+  const modelsPath = path.join(agentDir, "models.json");
   fs.writeFileSync(modelsPath, JSON.stringify({ providers: { "git-fixture": { api: "openai-completions",
     baseUrl: locator + "/model/v1", apiKey: "offline-fixture", models: [
       { id: "office-review", name: "Offline reviewer", reasoning: false, input: ["text"], contextWindow: 8192, maxTokens: 1024 },
@@ -120,6 +140,26 @@ async function verify() {
   const message = new GitMessageService({ commit, getModelRuntime: () => runtime });
   const push = new GitPushService({ git, store: commit.store, stateDir, allowLocalRemote: (candidate) => candidate === bare });
   const github = new GitHubPublicationService({ git, store: commit.store, credentials, apiBase: locator, allowLoopback: true });
+  const workspaceDirectory = path.join(data, "workspace");
+  const workspace = createWorkspaceBridge(workspaceDirectory);
+  const missionsPath = path.join(stateDir, "missions.sqlite");
+  const workflowsPath = path.join(stateDir, "workflows.sqlite");
+  const worker = {
+    resolveNodeRuntime: () => process.execPath,
+    resolvePiCli: () => path.join(repo, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js"),
+    resolveScopeExtension: () => path.join(repo, "resources", "pi-extensions", "mission-scope.ts"),
+    resolveWorkspaceExtension: () => path.join(repo, "resources", "pi-extensions", "workbench-tools.ts"),
+    workspaceStateDirectory: () => workspaceDirectory, offline: true,
+    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1",
+      PI_CODING_AGENT_SESSION_DIR: path.join(agentDir, "sessions") }),
+  };
+  missions = createMissionService({ databasePath: missionsPath, worker, workspace, autoDispatch: false,
+    workflowAccess: { ownsAttempt: (id) => hasWorkflowAttempt(workflowsPath, id), canUse: () => true, verify: async () => {} },
+    resolveConfiguredModel: (_record, model) => runtime.getModel(model.provider, model.modelId) });
+  const ci = new GitCiRepairService({ commit, github, getWorkflows: () => workflows });
+  let scope = { cwd, sessionId: "authoritative-session-1" };
+  workflows = new WorkflowService({ databasePath: workflowsPath, missionAdapter: createWorkflowMissionAdapter({ databasePath: missionsPath, missions }),
+    scopeForRecord: () => ({ root: scope.cwd, sessionId: scope.sessionId }), verifyCiEvidence: (input, origin) => ci.verifyWorkflowSource(input, origin) });
   const { build } = await import("vite");
   await build({ root: repo, configFile: path.join(repo, "vite.config.ts"), logLevel: "error",
     build: { outDir: output, sourcemap: false, rollupOptions: { input: path.join(fixture, "index.html") } } });
@@ -127,8 +167,7 @@ async function verify() {
     sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, preload: path.join(fixture, "preload.cjs"),
   } });
   const record = { window: owner, config: { cwd, surface: "codex", routeTier: "full" } };
-  let scope = { cwd, sessionId: "authoritative-session-1" };
-  dispose = registerGitPublishIpc({ ipcMain, commit, push, github, message,
+  dispose = registerGitPublishIpc({ ipcMain, commit, push, github, message, ci,
     recordForEvent: (event) => event.sender === owner.webContents ? record : undefined,
     scopeForRecord: () => {
       const selected = scope;
@@ -229,14 +268,66 @@ async function verify() {
   await status("Windows CI");
   assert.equal(await js("document.querySelector('[data-check-state=failure]')?.textContent"), "failure");
   await capture("verified-checks.png");
-  const count = apiCalls.length;
   const checksId = await js("window.fixtureGit.history().then((entries) => entries.find((entry) => entry.kind === 'checks')?.id)");
+  await click("Preview CI evidence");
+  await until(() => js("Boolean(" + button("Fetch approved annotations") + ")"), "CI evidence requires exact consent");
+  assert.equal(apiCalls.length, 5);
+  assert.deepEqual(await missions.list(record), []);
+  fs.writeFileSync(selectedFile, "Independent post-commit bytes\n");
+  await click("Fetch approved annotations");
+  await status("Fixture failure at the committed threshold.");
+  assert.equal(apiCalls.length, 7);
+  assert(await js("document.body.innerText.includes('One annotation had an unverifiable path or line.')"));
+  await click("selected.txt:1");
+  await until(() => js("document.querySelector('.wb-ci-source pre')?.textContent.includes('Reviewed threshold')"), "Pinned committed source");
+  assert.equal(await js("document.querySelector('.wb-ci-source pre').textContent.includes('Independent post-commit bytes')"), false);
+  await click("Create repair workflow draft");
+  await until(() => js("Boolean(document.querySelector('[data-workflow-state=draft]'))"), "Repair stays draft");
+  assert.deepEqual(await missions.list(record), []);
+  await click("Approve repair workflow");
+  await until(() => js("Boolean(" + button("Start repair workflow") + ")"), "Separate explicit Start");
+  assert.deepEqual(await missions.list(record), []);
+  await click("Start repair workflow");
+  await until(() => js("document.querySelectorAll('[data-native-state=queued]').length === 2"), "Real scoped native repair queue");
+  const ciRows = await js("window.fixtureGit.ci.history({checksId:" + JSON.stringify(checksId) + "})");
+  const [ciRow] = ciRows;
+  const observed = await ci.workflow(scope, ciRow, record);
+  assert.equal(observed.state, "active");
+  assert.equal(observed.tasks[0].nativeState, "queued");
+  await click("Open in Workflows");
+  assert.equal(await js("document.querySelector('output').textContent"), ciRow.id);
+  const detail = await workflows.details(record, ciRow.id);
+  const [native] = detail.mission.tasks;
+  const checkout = await workspace.status({ workspaceId: native.task.resource.worktreeId });
+  assert.equal(checkout.head, approvedHead);
+  assert.equal(checkout.baseCommit, approvedHead);
+  assert.equal(checkout.targetRef, "refs/heads/feature");
+  assert.equal(fs.readFileSync(path.join(checkout.cwd, "selected.txt"), "utf8"), "Reviewed threshold\n");
+  assert.equal(fs.readFileSync(selectedFile, "utf8"), "Independent post-commit bytes\n");
+  const database = new DatabaseSync(missionsPath, { readOnly: true });
+  let payload;
+  try { payload = JSON.parse(database.prepare("SELECT payload_json FROM tasks WHERE id=?").get(native.task.id).payload_json); }
+  finally { database.close(); }
+  const open = createMissionTransportFactory({ ...worker, validateCheckout: async (id) => {
+    const current = await workspace.status({ workspaceId: id });
+    assert.equal(current.head, approvedHead);
+  } });
+  const child = await open({ ...native.task, payload }, { signal: new AbortController().signal });
+  try { assert.equal((await child.command({ type: "get_state" })).messageCount, 0); }
+  finally { await child.stop(); }
+  await js("document.querySelector('.wb-ci-workflow').scrollIntoView({block:'end'})");
+  await capture("repair-queued.png");
+
+  const count = apiCalls.length;
   await owner.loadFile(entry);
   await status("Publication history");
   await option(".wb-git-publish > label select", checksId);
   await write(".wb-git-publish > label select", checksId);
   await status("Windows CI");
+  await until(() => js("document.querySelectorAll('[data-native-state=queued]').length === 2"), "Reopened same native repair receipt");
   assert.equal(apiCalls.length, count);
+  await click("Cancel repair workflow");
+  await until(() => js("Boolean(document.querySelector('[data-workflow-state=cancelled]'))"), "Confirmed native cancellation");
   assert.equal(await js("document.body.innerText.includes(" + JSON.stringify(token) + ")"), false);
   await click("Second session");
   await status("Git 发布");
@@ -245,7 +336,7 @@ async function verify() {
   assert.equal(rendererNetwork, 0);
   assert.equal(modelCalls, 0);
   const report = { renderer, composing, bareCommit: approvedHead, prNumber: 7, verifiedChecks: 1, gitHubHttpCalls: count,
-    rendererNetwork, modelCalls, durableReopen: true, root };
+    rendererNetwork, modelCalls, durableReopen: true, repair: { state: "cancelled", base: checkout.baseCommit, sourceRef: checkout.targetRef }, root };
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 }
@@ -259,6 +350,8 @@ app.whenReady().then(verify).catch((error) => {
   ipcMain.removeHandler("git-publish-fixture:switch");
   owner?.destroy();
   if (server) await new Promise((resolve) => server.close(resolve));
+  await workflows?.close();
+  await missions?.close();
   credentials?.close();
   commit?.store.close();
   app.exit(exitCode);

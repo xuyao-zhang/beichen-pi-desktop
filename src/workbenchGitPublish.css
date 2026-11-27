@@ -89,3 +89,16 @@
 .wb-git-publish-checks section { display: grid; gap: 4px; }
 .wb-git-publish-checks li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
 .wb-git-publish-link { display: grid; gap: 3px; min-width: 0; }
+
+.wb-ci-repair { display: grid; gap: 8px; min-width: 0; padding-top: 10px; border-top: 1px solid var(--wb-border); }
+.wb-ci-repair fieldset { display: grid; gap: 4px; margin: 0; padding: 6px 8px; border: 1px solid var(--wb-border); border-radius: 5px; }
+.wb-ci-fact { display: grid; grid-template-columns: minmax(76px, 1fr) minmax(0, 2.5fr); gap: 4px; color: var(--wb-meta); }
+.wb-ci-fact code { color: var(--wb-text); user-select: all; }
+.wb-ci-repair :is(.wb-ci-annotations,.wb-ci-source) { display: grid; gap: 5px; min-width: 0; }
+.wb-ci-repair ul { list-style: none; display: grid; gap: 5px; margin: 0; padding: 0; }
+.wb-ci-repair li { display: grid; gap: 4px; min-width: 0; padding: 6px 0; border-bottom: 1px solid var(--wb-border); }
+.wb-ci-source pre span { display: block; }
+.wb-ci-source pre [data-anchor="true"] { color: var(--wb-accent); }
+.wb-ci-workflow :is([data-workflow-state="failed"],[data-native-state="failed"]) { color: var(--wb-fail); }
+.wb-ci-workflow :is([data-workflow-state="approved"],[data-workflow-state="succeeded"],[data-native-state="completed"]) { color: var(--wb-good); }
+.wb-ci-workflow [data-native-state="queued"] { color: var(--wb-wait); }

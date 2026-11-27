@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld("fixtureGit", {
   pullRequest: family("pr"),
   checks: family("checks"),
   message: { ...family("message"), cancel: call("cancel-message") },
+  ci: {
+    ...family("ci-repair"), history: call("ci-repair-history"), source: call("ci-source"), draft: call("create-ci-workflow"),
+    workflow: call("ci-workflow"), approve: call("approve-ci-workflow"), start: call("start-ci-workflow"), cancel: call("cancel-ci-workflow"),
+  },
   onChange(callback) {
     const receive = () => callback();
     ipcRenderer.on("git-publish:changed", receive);
