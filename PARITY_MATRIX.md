@@ -1,0 +1,167 @@
+# 北辰工作台验收矩阵
+
+基线为 `a7fedc6`。北辰 Pi 1.9.0 使用 Electron 44、React 19、Vite 和 Pi 0.84.4 RPC。主进程按窗口管理 Pi 子进程，preload 提供 IPC，`src/App.tsx` 承担现有聊天与设置界面。Pi JSONL 与应用设置分别持久化会话和偏好。基线的上下文工具回读、预算、模型接入和构建产物可用于回归对照。
+
+本机只读审计确认 Claude Desktop 6.28899.6.0、Codex 26.1120.6357.0、Antigravity 2.35.2 已安装。Codex CLI 可从 PATH 发现。Claude 用户配置包含权限和环境字段，Codex TOML 包含 MCP、项目、沙箱和审批字段，Gemini 配置中存在 `mcpServers`。本地审计记录配置键与类型，兼容验证使用单独的合成数据和产品实际解析路径。
+
+Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与浏览器验收。Codex 对标权限、隔离工作树与自动化。北辰保留这些可验证的交互能力，自行设计组件、布局、颜色和视觉资产。各产品的公开机制以官方文档为准。 [Claude 桌面](https://code.claude.com/docs/en/desktop)、[Claude 检查点](https://code.claude.com/docs/en/checkpointing)、[Claude 交互命令](https://code.claude.com/docs/en/interactive-mode)、[Antigravity 工作流](https://antigravity.google/docs/dynamic-workflows)、[Antigravity 产物审查](https://antigravity.google/docs/artifact-review)、[Antigravity 浏览器录制](https://antigravity.google/docs/ide/browser-recordings)、[Codex 工作树](https://learn.chatgpt.com/docs/environments/git-worktrees)、[Codex 权限](https://learn.chatgpt.com/docs/permission-modes)、[Codex 定时任务](https://learn.chatgpt.com/docs/automations)。
+
+每项初始开放。核销时在该项附上提交、环境、命令或交互记录、产物路径及观察结果。**I** 为真实进程、数据库、文件系统、Git 或协议的集成证据。**U** 为桌面入口到对应服务的实际操作。**H** 为宿主 OS 隔离及设备遥测。**P** 为有权限的真实供应商、远程服务或模型任务证据。**V** 为截图、Chromium trace 或计时数据。离线夹具可以证明本机链路和协议契约，供应商质量、账户流程和外部交付按相应证据核销。
+
+## S 会话、模型与纠偏
+
+- [ ] **S01 · Claude · I/P** Anthropic Messages 的原生入口发送正确格式，流式回复和工具结果闭环。
+- [ ] **S02 · Codex · I/P** OpenAI GPT/Codex 模型经配置的官方协议运行，模型选择和用量反映实际供应商。
+- [ ] **S03 · Antigravity · I/P** Google Gemini 接入经原生协议运行并处理工具状态。
+- [ ] **S04 · 北辰 · I/P** OpenAI 兼容及本地端点按配置接入，认证可选且保留现有 Pi 模式。
+- [ ] **S05 · Claude · I/U** 相邻对话轮次可切换思考等级，实际请求预算随所选模型能力变化。
+- [ ] **S06 · Claude · I/U** 流式渲染可见的供应商推理并提供折叠控制，展开或收起后仍能继续流式更新。
+- [ ] **S07 · Claude · I/U/V** Stop 停止接收当前流并准确展示中止，记录按钮响应与实际流停止的毫秒延迟。
+- [ ] **S08 · Claude · I/H** Stop 终止受控命令的整个进程树，用宿主 PID 检查证明子进程退出。
+- [ ] **S09 · Claude · I/U** 运行中回车提交纠偏消息，当前原子操作执行完毕后，下一步按新消息转向，原结果保持完整。
+- [ ] **S10 · Claude · I/U** 在任意历史消息的右键或悬停菜单选择 Fork from here，生成新的会话 ID 和准确父节点。
+- [ ] **S11 · Claude · I/U** `/fork` 和 `/branch` 进入相同的分叉服务，能从目标消息恢复上下文。
+- [ ] **S12 · Claude · I** CLI `--fork-session` 创建可在桌面重新打开的分叉会话。
+- [ ] **S13 · Claude · I** 分叉保留节点前的文本、可见推理、工具参数与状态，修改分叉后父会话仍逐字节一致。
+- [ ] **S14 · Claude · I/U** 会话树显示父子层级与当前分支，重启后仍可定位。
+- [ ] **S15 · Claude · I/U** 会话重命名、颜色标签和置顶可实际保存，并反映在树上。
+- [ ] **S16 · Claude · I/U** 全文检索能命中历史正文并跳转到消息，归档项保留可恢复内容。
+- [ ] **S17 · Claude · I** 用户提交一轮后，第一步运行前形成可重新打开的持久化文件检查点。
+- [ ] **S18 · Claude · I** 每次受控写入前捕获增量快照，跨重启至少仍可读回 100 个检查点。
+- [ ] **S19 · Claude · I/U** 空输入框双按 Esc 和 `/rewind` 均打开时间轴，目标 Prompt 与实际增删行数一致。
+- [ ] **S20 · Claude · I/U** 回退代码与会话时，哈希和对话节点都回到所选检查点。
+- [ ] **S21 · Claude · I/U** 仅回退会话时，活动节点改变，当前工作树哈希保持原值。
+- [ ] **S22 · Claude · I/U** 仅回退代码时恢复旧文件，消息与当前会话节点保持原值。
+- [ ] **S23 · Claude · I/U/P** Summarize from here 从指定节点折叠后续记录，并验证任务约束和证据仍可用于下一步。
+- [ ] **S24 · Claude · I/U** 侧边入口和 `/btw` 打开独立 Side Chat，取用当前代码及会话证据。
+- [ ] **S25 · Claude · I/U** Side Chat 可以在主任务运行时交互，关闭并重启后主线的历史哈希和任务状态一致。
+- [ ] **S26 · 北辰 · I/U** 现有 Pi 原生压缩、Quantum、Ghost、结构化工具回读和 Token 用量显示通过回归。
+- [ ] **S27 · Claude/Codex · I/U** `/compact` 经实际会话压缩链路写入可恢复节点，并更新上下文仪表。
+
+## T 工具、索引与输入确认
+
+- [ ] **T01 · Claude · I** Read 返回稳定行号及区间，大文件可按页分段恢复完整文本。
+- [ ] **T02 · Claude · I/U** 图像读取和 PDF 按页读取返回正确内容和页面坐标，能从工作台引用。
+- [ ] **T03 · Claude · I** Write 与 Edit 对真实文件生效，写入编码、换行与权限错误可验证。
+- [ ] **T04 · Claude · I** MultiEdit 确定应用多个编辑，任一上下文失配时保留写入前内容。
+- [ ] **T05 · Codex · I** 单次 `apply_patch` 可添加、修改、删除和重命名多个真实文件，返回可核对的 Diff。
+- [ ] **T06 · Codex · I** 补丁上下文失配、目标冲突或中途写入失败后，全部涉及文件和路径恢复至调用前状态。
+- [ ] **T07 · Codex · I/H** 补丁路径越界、链接或越权目标被拒绝，工作区外的检测文件哈希一致。
+- [ ] **T08 · Claude/Codex · I** Glob 执行真实路径匹配，Grep 执行真实文本检索，并返回文件、行号和区间。
+- [ ] **T09 · Codex · I** 初开仓库建立目录树与符号索引，新增、删除和重命名只更新受影响记录，重启复用缓存。
+- [ ] **T10 · Codex · I/V** 跨文件定义与引用查询定位到正确范围，记录冷热索引耗时，热查询 P95 在 100ms 内。
+- [ ] **T11 · Claude · I/H/U** Windows PowerShell 与已配置的 WSL2 Bash 各自拥有持久 PTY，切换后可继续原目录与交互状态。
+- [ ] **T12 · Claude · I/P** WebSearch 按实际搜索条件返回可追溯来源，WebFetch 按地址提取正文并记录网络失败。
+- [ ] **T13 · Claude · I/U** TodoWrite 更新吸顶 Checklist，并在重新打开会话后显示已保存的步骤与状态。
+- [ ] **T14 · Claude · I/U** AskUserQuestion 展示结构化单选与多选卡，答案以结构化数据回到原任务。
+- [ ] **T15 · Claude · I/U** `/grill-me` 能发起连续的问题与实质决策，已回答选择进入会话状态。
+
+## G Git、Diff 与工作树生命周期
+
+- [ ] **G01 · Codex · I/U** 为任务创建命名 Git 分支和独立 Worktree，两份任务可并发修改同一文件而互不覆盖。
+- [ ] **G02 · Claude/Codex · I/U** 分叉时可勾选创建 Worktree，当前代码快照与会话父节点正确关联。
+- [ ] **G03 · Codex · I/U** 一键本地检出预览目标任务代码，在结束预览时恢复原分支和原未提交改动。
+- [ ] **G04 · Codex · I/U** 工作树存在冲突时提供可执行的解决流程，冲突解决结果可从真实 Git 索引和提交核对。
+- [ ] **G05 · Codex · I/U** Squash 合并产生包含任务完整变更的单个目标提交。
+- [ ] **G06 · Codex · I/U** Rebase 合并在正确基线上重放任务提交，原始变更和验证结果可核对。
+- [ ] **G07 · Codex · I** 归档未提交工作树时保留可恢复修改的 stash 或快照，恢复后内容哈希一致。
+- [ ] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。
+- [ ] **G09 · Codex · I/U** 文件与整体 +X/-Y 徽章跟随实时仓库变化，与 Git 统计一致。
+- [ ] **G10 · Codex · U/V** Diff 可切换 Unified/Split，语法高亮与忽略空白可在同一份真实改动上验证。
+- [ ] **G11 · Codex · I/U** 文件与单独 Hunk 可 Stage 和 Unstage，真实 Git index 反映所选范围。
+- [ ] **G12 · Codex · I/U** 文件与单独 Hunk 可 Discard，所选范围恢复，其余变更保留。
+- [ ] **G13 · Codex · I/U/P** 提交消息由模型基于真实 Diff 形成并可编辑，确认后生成可核对的 Git 提交。
+- [ ] **G14 · Codex · I/U** 推送入口展示分支与目的地，获得授权时向真实测试 remote 推送目标提交。
+- [ ] **G15 · Claude/Codex · I/U/P** PR 创建返回真实评论与状态链接，CI 更新可同步到相应会话。
+- [ ] **G16 · Claude/Codex · I/U/P** 已授权 CI 失败进入修复循环，验证后的补丁与新一次检查关联。
+- [ ] **G17 · Codex · I/U/P** Diff 行级多条评论保存坐标及变更版本，送回 Agent 后逐条对应生成新的可审 Diff。
+- [ ] **G18 · Codex · I/U** `/code-review` 读取当前改动并把可复核的发现绑定到实际文件与行号。
+
+## O 并发指挥、结构化交付与自验
+
+- [ ] **O01 · Antigravity · I/U** Planner/Executor 模式为两角色选择不同模型与思考预算，角色分配在运行记录中可查。
+- [ ] **O02 · Antigravity/Codex · I/H** Planner 实际只读，规划批准后 Executor 获得限定范围的写入与测试权限。
+- [ ] **O03 · Antigravity · I/U/P** 规划、实施、验收三段有真实数据流，验证失败会回到相应阶段并保留证据。
+- [ ] **O04 · Antigravity · I/U** Mission Control 与 Code 快捷切换后保留主会话、选中任务和运行状态。
+- [ ] **O05 · Antigravity · I/U/V** 用真实调度进程分别运行 3 和 10 个并发任务，指挥舱实时反映每项进度及活跃工具。
+- [ ] **O06 · Antigravity · I/U** 任务卡可打开对应产物，等待人工决定的任务进入置顶审批收件箱。
+- [ ] **O07 · Antigravity · I/U** `/swarm` 将任务拆为互相隔离可并发的子任务，各自遵循 AGENTS.md 与文件边界并汇合 Diff。
+- [ ] **O08 · Antigravity · I/U** `/run-workflow` 运行串并联依赖，任务失败时按真实状态阻断或恢复后续步骤。
+- [ ] **O09 · 北辰 · I/U** GUARDRAILS.md 生效，重复同一错误达阈值后暂停，能升级可用推理级别或请求结构化决定。
+- [ ] **O10 · Antigravity/Claude · I/U** `/plan` 生成实施蓝图产物，含模块、影响范围和验证动作，可从审阅进入执行。
+- [ ] **O11 · Antigravity · I/U** 架构图或时序图支持缩放、节点高亮和源码位置跳转。
+- [ ] **O12 · Antigravity · I/U** `/generative_ui` 挂载可交互调试控件，允许的输入与状态更新可复现，组件执行边界可测试。
+- [ ] **O13 · Antigravity · I/U** 验证报告及录制在独立产物标签显示，打开后可关联原任务、版本和操作步骤。
+- [ ] **O14 · Antigravity · I/U/P** 文本划选和截图区域批注支持多条定位，能送回原任务并核对修订后的版本。
+- [ ] **O15 · Antigravity · I/U** Built-in Browser 在真实本地页面上发现 dev server，记录 Console 错误与 Network 失败。
+- [ ] **O16 · Antigravity · I/U/H** Browser Subagent 使用独立上下文与浏览器会话，实际执行点击、输入、路由、响应视口及截图断言。
+- [ ] **O17 · Antigravity · I/U/V** 浏览器操作产物能逐步回放，步骤、时间线、页面状态与录制相符。
+
+## E 权限、运行环境与生态兼容
+
+- [ ] **E01 · Codex · I/H** Windows 原生受限执行在工作树和临时目录内可写，子进程在范围外真实写入被拒绝。
+- [ ] **E02 · Codex · I/H** Linux 原生 Landlock 或命名空间与写入根配合，真实子进程的宿主越界写入被拒绝。
+- [ ] **E03 · Codex · I/H** macOS 原生 Seatbelt 策略限制真实子进程写入，宿主外部检测文件保持原 SHA。
+- [ ] **E04 · Codex · I/H** 实际沙箱阻断符号链接、父目录跳转与孙进程越界，策略覆盖从 Agent 与终端启动的任务。
+- [ ] **E05 · Codex · I/H/U** 网络开关改变受限子进程访问测试服务的结果，并在执行审计中记录生效策略。
+- [ ] **E06 · Claude/Codex · I/U** 越界操作显示停靠审批卡，拒绝不产生副作用，同意授权限定的单次范围。
+- [ ] **E07 · Claude/Codex · I/U** 项目级批准仅使对应项目的操作通过，可撤回并在下一次运行生效。
+- [ ] **E08 · Claude · I/U** Manual 模式按条审批，拒绝后磁盘及 Git 状态未改变。
+- [ ] **E09 · Claude · I/U** Accept Edits 自动接受合法编辑，危险命令仍进入审批。
+- [ ] **E10 · Claude · I/U** Plan 模式实际拦截写入，批准实施蓝图后才允许 Executor 执行。
+- [ ] **E11 · Claude/Codex · I/H/U** Auto 放行范围内安全操作，风险分类和系统边界仍拦截越界。
+- [ ] **E12 · Claude · I/H/U** Bypass Permissions 在受控容器内可执行，无宿主工作区外写入。
+- [ ] **E13 · Codex · I/H/U** Local、WSL 与容器选择将命令送到实际目标，文件系统和进程证据对应各环境。
+- [ ] **E14 · Codex · I/H/U** SSH 使用现有密钥配置连接授权主机，支持主机身份验证、安全端口转发与断开清理。
+- [ ] **E15 · Claude/Codex/Antigravity · I/U** 全局及多级仓库的 CLAUDE.md、AGENTS.md、GEMINI.md 和 GUARDRAILS.md 按实际目录加载。
+- [ ] **E16 · 北辰 · I/U** 规则管理器展示来源、作用域与冲突优先顺序，有效指令与 Agent 收到的规则一致。
+- [ ] **E17 · Claude/Codex/Antigravity · I/U** 一键预览并确认导入三种本机来源的 MCP、技能、全局指令与常用项目，来源保持原样。
+- [ ] **E18 · Claude/Codex/Antigravity · I** JSON 和 TOML 兼容 `url` 与 `serverUrl`，重复导入幂等，冲突可辨且凭据不出现在日志或预览。
+- [ ] **E19 · Claude/Antigravity · I** MCP stdio 完成实际初始化、工具发现、调用和断开。
+- [ ] **E20 · Claude/Antigravity · I** MCP Streamable HTTP 与 SSE 各自完成实际协议交互，错误可诊断。
+- [ ] **E21 · Claude/Codex · I/U/V** MCP 工具可单独禁用，未使用服务保持懒加载，记录首轮与按需加载的耗时和工具定义体积。
+- [ ] **E22 · Claude/Codex · I/U** `.claude/skills/` 和 `.agents/skills/` 的 SKILL.md 按需加载，并可在独立上下文中运行。
+- [ ] **E23 · Claude/Codex · I/U** 技能可一键导出团队共享包，另一测试环境能导入并保留完整内容。
+- [ ] **E24 · Claude · I** PreToolUse、PostToolUse、UserPromptSubmit 和 Stop 钩子在实际生命周期触发，拒绝或改写被执行管道遵循。
+
+## W 自动化与编码工作台
+
+- [ ] **W01 · Codex/Antigravity · I/U** 定时任务真实调度并持久化下一次触发时间，重启后继续按规则运行。
+- [ ] **W02 · Codex/Antigravity · I** 本地 Git 事件可触发独立任务，重复投递可辨识。
+- [ ] **W03 · Codex/Antigravity · I** 文件监听将符合条件的实际变更转成任务，并忽略无关路径。
+- [ ] **W04 · 北辰 · I** 启用的 Webhook 接收经验证载荷并生成任务，错误凭据或重放不重复执行。
+- [ ] **W05 · Codex · I/H** Automation 走真实沙箱和独立 Worktree，后台完成后主会话和主工作树可继续工作。
+- [ ] **W06 · Codex/Antigravity · I/U** Triage Inbox 按任务展示 Diff 和验证报告，可审阅并通过正式 Git 服务合并。
+- [ ] **W07 · Claude · I/U** Chat 与 Overview 读取实际会话流与大纲，导航后定位到对应消息。
+- [ ] **W08 · Claude/Codex · I/U** Diff、Artifacts 与 Session Details 分栏显示同一会话的真实变更、产物和遥测。
+- [ ] **W09 · Claude · I/U** Terminal 可添加多标签，Ctrl+反引号可聚焦已保留的真实 PTY。
+- [ ] **W10 · Claude · I/U** File Editor 从实际工作区加载并按文件权限保存修改，内置 Browser 支持实时预览。
+- [ ] **W11 · Claude · U** 面板可拖拽组合、自由调整比例、折叠和重新展开，工作台恢复后布局一致。
+- [ ] **W12 · Claude · U** Cmd/Ctrl+Shift+M 最大化和还原面板，同时保留编辑、浏览或终端状态。
+- [ ] **W13 · Claude · U** Cmd/Ctrl+Shift+T 恢复最近关闭的标签页及原滚动位置。
+- [ ] **W14 · Claude/Codex · I/U** 输入舱集中显示环境、多文件夹 Project、Worktree、权限、模型、角色和思考级别，实际运行跟随选择。
+- [ ] **W15 · Claude/Codex · I/U/V** `@` 支持模糊查询文件、符号、分支和其他会话，选择后引用正确目标，记录键入到出现结果的 P95。
+- [ ] **W16 · Claude · I/U** 选取代码或回复生成内联引用，保留选区与来源，上下文随下一条消息发送。
+- [ ] **W17 · Claude · I/U** `/` 菜单按功能分组，鼠标与键盘均可执行已注册命令。
+- [ ] **W18 · Claude · I/U** 拖放、添加与粘贴图片和 PDF 都可预览及移除，发送内容匹配实际文件。
+- [ ] **W19 · Claude · I/U/P** 回复完成后空输入框显示下一步建议，Tab 和右箭头可采纳，开始输入立即隐藏。
+- [ ] **W20 · Codex · I/U** Cmd/Ctrl+K 命令中心可键盘执行会话导航、视图切换、分叉、回退、最大化与 Worktree 检出。
+
+## V 视觉、性能与交付
+
+- [ ] **V01 · Claude · U/V** 暖曜石暗色和羊皮纸亮色独立设计，截图覆盖工作台、指挥舱、侧聊和审批层。
+- [ ] **V02 · Claude · U/V** 主正文与背景符合 4.5:1 对比度，状态色、滚动条、对话框和层级过渡统一。
+- [ ] **V03 · Claude · U/V** 两个主题热切换时保持内容位置、焦点和布局，逐帧结果无白屏闪烁。
+- [ ] **V04 · Claude/Codex · U/V** 无衬线界面与代码等宽栈可通过 computed styles 检查，计数、百分比、耗时和 Token 使用等宽数字。
+- [ ] **V05 · Codex · U/V** 编辑器、Diff 与终端保留辨识清晰的语法颜色与选中态，跨主题可读。
+- [ ] **V06 · Claude · U/V** Comfortable 和 Compact 可持久切换，两种布局均可操作输入舱、侧聊和多面板。
+- [ ] **V07 · Claude/Antigravity · I/U/V** 连续 30 次 Read、10 次 Grep 和测试产生一行可折叠聚合，计数正确且单步可展开原证据。
+- [ ] **V08 · Claude/Antigravity · U/V** 分栏、Code/Mission Control、Side Chat 和批注反馈在普通动效模式使用 `cubic-bezier(0.16, 1, 0.3, 1)`，时长 140–200ms。
+- [ ] **V09 · Claude · H/V** 记录实际渲染设备和刷新率。支持的 60Hz 与 120Hz 档实测 P95 帧时长分别在 16.7ms 与 8.34ms 内。
+- [ ] **V10 · Claude · I/U/V** 大段流式 Markdown 和推理增量呈现，持续流式输入实测 CLS 0，用户上滚后保持阅读位置。
+- [ ] **V11 · Codex · I/U/V** 超大 Diff 采用虚拟视窗，长文件初开及滚动无全量 DOM 重建，记录帧时长与挂载元素数。
+- [ ] **V12 · Claude/Codex · U/V** 核心快捷键与菜单可完全用键盘操作，焦点环、菜单关闭与 IME 输入符合实际体验。
+- [ ] **V13 · 北辰 · I** 编译、类型检查、真实集成验证和生产构建均以退出码 0 结束。
+- [ ] **V14 · 北辰 · I/U** Windows 包内执行文件与运行时版本可核对，独立设置环境能完成启动并加载真实工作台。
+- [ ] **V15 · 北辰 · I/U** 架构文档、启动步骤和校验值与交付版本相符，已标完成的每项均可定位到对应证据。
+- [ ] **V16 · Claude · U/V** 截图和计算样式验证暖灰层次与单一低饱和强调色，滚动条和审批浮层使用自定义视觉。
