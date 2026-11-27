@@ -80,7 +80,10 @@ export function WorkbenchArchivePanel({ api, sessionId, locale, onSaved, onResto
           <span>{text.selected}</span>
           {plan.untrackedPaths.length ? <ul className="wb-rule-list">{plan.untrackedPaths.map((file) => <li key={file}>
             <label className="wb-rule-checkbox"><input type="checkbox" checked={selected.includes(file)} disabled={busy}
-              onChange={(event) => setSelected((value) => event.currentTarget.checked ? [...value, file] : value.filter((entry) => entry !== file))} />
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setSelected((value) => checked ? [...value, file] : value.filter((entry) => entry !== file));
+              }} />
               <code>{file}</code></label>
           </li>)}</ul> : <small>{text.none}</small>}
           <div className="wb-rule-actions"><button type="button" disabled={busy} onClick={() => void run(async () => {

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, ArrowDownRight, PanelLeft, PanelRight } from "lucide-react";
 import { PaneWindowControls, WorkbenchIconButton } from "./WorkbenchControls";
 import { workspaceLabel } from "./uiUtils";
@@ -41,6 +41,16 @@ export function WorkbenchInspector({
 }) {
   const numbers = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en");
   const clock = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
+  const tabs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rail = tabs.current;
+    const selected = rail?.querySelector('button[aria-pressed="true"]');
+    if (!visible || !rail || !selected) return;
+    const container = rail.getBoundingClientRect();
+    const control = selected.getBoundingClientRect();
+    if (control.left < container.left) rail.scrollLeft += control.left - container.left;
+    else if (control.right > container.right) rail.scrollLeft += control.right - container.right;
+  }, [tab, visible, locale]);
   return (
     <aside id="wb-inspector" className="wb-inspector wb-pane" data-workbench-pane="inspector" aria-label={text.inspector} hidden={!visible}>
       <div className="wb-pane-header wb-inspector-header" draggable
@@ -49,7 +59,7 @@ export function WorkbenchInspector({
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(WORKBENCH_PANE_DRAG, "inspector");
         }}>
-        <div className="wb-inspector-tabs" aria-label={text.inspector}>
+        <div ref={tabs} className="wb-inspector-tabs" aria-label={text.inspector}>
           <button type="button" aria-pressed={tab === "overview"} onClick={() => onTab("overview")}>{text.overview}</button>
           <button type="button" aria-pressed={tab === "details"} onClick={() => onTab("details")}>{text.details}</button>
           {worktrees ? <button type="button" aria-pressed={tab === "worktrees"} onClick={() => onTab("worktrees")}>{text.worktrees}</button> : null}
