@@ -116,9 +116,9 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [x] **E15 · Claude/Codex/Antigravity · I/U** 全局及多级仓库的 CLAUDE.md、AGENTS.md、GEMINI.md 和 GUARDRAILS.md 按实际目录加载。打包界面明确确认导入一份全局规则，四种项目来源与有效规则同时可见。Git 测试覆盖多级目录、独立 Worktree、路径筛选与覆盖文件。 [规则发现](tests/workbench-rules.test.mjs)、[规则面板](src/WorkbenchRulesPanel.tsx)。
 - [x] **E16 · 北辰 · I/U** 规则管理器展示来源、作用域与冲突优先顺序，有效指令与 Agent 收到的规则一致。打包程序核对实际 Pi 扩展准备的系统提示词和界面摘要，核验重叠章节的优先顺序、应用预算、重复排除和原生上层指令保留。真实提供商请求与模型任务验收待测。 [Pi 事件与摘要](tests/workbench-hooks.test.mjs)。
 - [ ] **E17 · Claude/Codex/Antigravity · I/U** 一键预览并确认导入三种本机来源的 MCP、技能、全局指令与常用项目，来源保持原样。
-- [ ] **E18 · Claude/Codex/Antigravity · I** JSON 和 TOML 兼容 `url` 与 `serverUrl`，重复导入幂等，冲突可辨且凭据不出现在日志或预览。
-- [ ] **E19 · Claude/Antigravity · I** MCP stdio 完成实际初始化、工具发现、调用和断开。
-- [ ] **E20 · Claude/Antigravity · I** MCP Streamable HTTP 与 SSE 各自完成实际协议交互，错误可诊断。
+- [x] **E18 · Claude/Codex/Antigravity · I** JSON 和 TOML 兼容 `url` 与 `serverUrl`，重复导入幂等，冲突可辨且凭据不出现在日志或预览。
+- [x] **E19 · Claude/Antigravity · I** MCP stdio 完成实际初始化、工具发现、调用和断开。
+- [x] **E20 · Claude/Antigravity · I** MCP Streamable HTTP 与 SSE 各自完成实际协议交互，错误可诊断。
 - [ ] **E21 · Claude/Codex · I/U/V** MCP 工具可单独禁用，未使用服务保持懒加载，记录首轮与按需加载的耗时和工具定义体积。
 - [ ] **E22 · Claude/Codex · I/U** `.claude/skills/` 和 `.agents/skills/` 的 SKILL.md 按需加载，并可在独立上下文中运行。
 - [ ] **E23 · Claude/Codex · I/U** 技能可一键导出团队共享包，另一测试环境能导入并保留完整内容。
@@ -193,3 +193,5 @@ Windows x64 解包目录由 `electron-builder --win dir` 生成。包内 Node `v
 变更 `6f9e2e7` 的完整检查通过 241 项测试、两个 TypeScript 项目和生产构建。RTX 5080 D3D11 隔离桌面验证了索引增量、重启复用、同项目引用、准确源码范围与保留未保存编辑。普通会话搜索可以按历史正文查找，`@` 候选项及向真实 Pi 进程准备发送的请求均未包含夹具中的历史正文探针。测试在写入请求前拦截，模型请求数为零。Windows 测量报告位于本机 TEMP 的 `beichen-index-desktop-qa-6ba32f278326499a92449ca8362223f2/cold-report.json` 和 `reopen-report.json`。 [引用安全测试](tests/workspace-index.test.mjs)、[会话目录与请求测试](tests/workbench-runtime.test.mjs)。
 
 变更 `4972fa7` 的离线 `npm run check` 通过 268 项测试、两套 TypeScript 检查及生产构建。实际 Electron 在 RTX 5080 的 ANGLE/D3D11 合成下核实 `/plan`、`/swarm` 与 `/run-workflow` 打开对应草稿，普通工作流可以保存、审核并在启动前取消。隔离测试核对真实 Git 工作树和 Pi 进程记录，核实已审核目录与精确文件范围进入任务记录，阻止越界修改、重命名和绕过工作流的审批。原工作树仍有窗口、租约状态未知或最终准备阶段失去授权时，任务无法提交，后续可在授权释放后恢复原工作树。模型请求数为零。规划模型生成蓝图、原生执行结果和任务汇合的完整验收待进行。 [工作流集成测试](tests/workflow-core.test.mjs)、[实际桌面测试](tests/workbench-workflow-electron.cjs)。
+
+变更 `5eaa5de` 的离线检查通过 287 项测试、两套 TypeScript 检查及生产构建。源文件夹具覆盖 Claude JSON、Codex TOML 和 Gemini 的配置形状与带认证的导入，同源重复导入保持版本一致，来源变化须重新确认。真实 Electron 在 RTX 5080 ANGLE/D3D11 下验证单独选择、授权、诊断及撤销 MCP 工具，原文件保持字节一致。启用配置后仍保持断开，诊断启动一个 stdio 进程。本次隔离样本使用 2025-11-25 协议，连接耗时 407 毫秒，发现耗时 3 毫秒，定义 75 字节。测试还完成真实 Streamable HTTP 有状态、无状态及旧版 SSE 的协商与工具调用。实际打包的 Node 24.19.0 从 `app.asar.unpacked` 加载两个 MCP 工具，验证私有绑定不在运行时环境中。实际同一 Pi 进程更换工作树后接受新作用域并拒绝旧请求。模型请求数为零。三家供应商的完整界面导入流程、技能激活和首轮性能分布仍待核实。 [导入测试](tests/ecosystem-import.test.mjs)、[协议测试](tests/mcp-gateway.test.mjs)、[原生绑定测试](tests/mcp-broker.test.mjs)、[实际桌面测试](tests/workbench-ecosystem-electron.cjs)、[包内扩展验证](tests/workbench-mcp-packaged.mjs)。
