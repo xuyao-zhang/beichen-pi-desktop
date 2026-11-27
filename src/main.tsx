@@ -6,6 +6,7 @@ import "./workbench.css";
 import "./review.css";
 import "./browser.css";
 import "./mission.css";
+import "./permissions.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

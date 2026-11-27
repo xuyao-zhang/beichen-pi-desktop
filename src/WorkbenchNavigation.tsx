@@ -10,7 +10,7 @@ const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slat
 
 export function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy, maximized,
-  onQuery, onArchive, onNew, onWorkspace, onOpen, onOptions, onMaximize,
+  onQuery, onArchive, onNew, onNewManaged, onWorkspace, onOpen, onOptions, onMaximize,
 }: {
   text: WorkbenchText;
   locale: Locale;
@@ -28,6 +28,7 @@ export function WorkbenchNavigation({
   onQuery: (query: string) => void;
   onArchive: () => void;
   onNew: () => void;
+  onNewManaged?: () => void;
   onWorkspace: () => void;
   onOpen: (session: WorkbenchSession) => void;
   onOptions?: (session: WorkbenchSession) => void;
@@ -47,6 +48,8 @@ export function WorkbenchNavigation({
       <button className="wb-new-session" type="button" disabled={busy} onClick={onNew}>
         <Plus size={16} />{text.newSession}
       </button>
+      {onNewManaged ? <button className="wb-new-managed" type="button" title={text.managedStart}
+        disabled={busy} onClick={onNewManaged}><GitFork size={14} />{text.newManagedSession}</button> : null}
       <div className="wb-session-search">
         <Search size={14} />
         <input type="search" aria-label={text.search} placeholder={text.search} value={query}

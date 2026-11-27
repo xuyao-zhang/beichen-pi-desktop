@@ -1,0 +1,71 @@
+.wb-permission-control {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 3px;
+  color: var(--wb-meta);
+}
+.wb-permission-control[data-native-shell="unavailable"] > svg { color: var(--wb-wait); }
+.wb-permission-control select {
+  max-width: min(145px, 15vw);
+  min-width: 0;
+  height: 28px;
+  padding: 3px 4px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font-size: 11px;
+}
+.wb-shell-restriction {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 6px 4px 0;
+  color: var(--wb-meta);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.wb-shell-restriction svg { flex: none; color: var(--wb-wait); }
+.wb-approval-dock {
+  display: grid;
+  width: min(100%, 820px);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 7px;
+  margin: 0 auto 6px;
+  padding: 8px;
+  pointer-events: auto;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-inline-start: 2px solid var(--wb-wait);
+  border-radius: 5px;
+}
+.wb-approval-dock > svg { color: var(--wb-wait); }
+.wb-approval-dock strong { font-size: 12px; }
+.wb-approval-dock pre {
+  max-height: 112px;
+  overflow: auto;
+  margin: 3px 0 0;
+  color: var(--wb-meta);
+  font: 11px/1.5 var(--wb-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.wb-new-managed {
+  display: flex;
+  min-height: 29px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 8px 0;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  font-size: 11px;
+}
+.wb-new-managed:hover { color: var(--wb-text); background: var(--wb-hover); }

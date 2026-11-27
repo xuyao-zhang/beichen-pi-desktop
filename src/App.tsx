@@ -78,6 +78,8 @@ import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { WorkbenchBrowser } from "./WorkbenchBrowser";
 import { WorkbenchMissions } from "./WorkbenchMissions";
+import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
 import { rewindText } from "./rewindCopy";
@@ -2242,6 +2244,8 @@ export default function App() {
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
   const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
   const [rewinding, setRewinding] = useState(false);
+  const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
+  const [managedSessionScope, setManagedSessionScope] = useState("");
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
@@ -2315,6 +2319,10 @@ export default function App() {
   }, []);
   const t = useCallback<Translate>((key) => UI[locale][key], [locale]);
   const workbench = config?.surface === "codex";
+  const fullCode = workbench && config?.routeTier === "full";
+  const permissionScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.permissionMode]);
+  const permissionStatus = fullCode && permissions?.scope === permissionScope ? permissions.status : null;
+  const canCreateManaged = fullCode && Boolean(window.beichen.createManagedWorkbenchSession) && managedSessionScope === config?.cwd;
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
@@ -2339,6 +2347,25 @@ export default function App() {
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
+
+  useEffect(() => {
+    const inspect = window.beichen.getWorkbenchPermissions;
+    if (!fullCode || !inspect) return;
+    let current = true;
+    void inspect().then((status) => { if (current) setPermissions({ scope: permissionScope, status }); },
+      () => { if (current) setPermissions(null); });
+    return () => { current = false; };
+  }, [fullCode, permissionScope, workbenchRevision]);
+
+  useEffect(() => {
+    const inspect = window.beichen.getWorkbenchCapabilities;
+    const cwd = config?.cwd;
+    if (!fullCode || !cwd || !inspect || !window.beichen.createManagedWorkbenchSession) return;
+    let current = true;
+    void inspect().then((capability) => { if (current) setManagedSessionScope(capability.worktreeFork ? cwd : ""); },
+      () => { if (current) setManagedSessionScope(""); });
+    return () => { current = false; };
+  }, [config?.cwd, fullCode, workbenchRevision]);
 
   const readWorkbenchTree = useCallback(() => {
     if (configRef.current?.surface !== "codex") return Promise.resolve(null);
@@ -2567,7 +2594,13 @@ export default function App() {
           if (event.method === "notify") setToast(event.message || "插件通知");
           else if (event.method === "set_editor_text") setInput(event.text || "");
           else if (event.method === "setTitle" && event.title) document.title = event.title;
-          else if (["select", "confirm", "input", "editor"].includes(event.method)) setExtensionDialog(event);
+          else if (["select", "confirm", "input", "editor"].includes(event.method)) {
+            setExtensionDialog(event);
+            if (event.method === "confirm" && configRef.current?.surface === "codex" && window.beichen.getWorkbenchPermissions) {
+              setWorkbenchView("code");
+              setMaxPane(null);
+            }
+          }
           break;
         default:
           break;
@@ -3188,6 +3221,8 @@ export default function App() {
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
   const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
+  const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
+    ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !missionVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
@@ -3262,6 +3297,47 @@ export default function App() {
     await loadEngineState();
     setSessions(await window.beichen.listSessions());
   };
+  const changePermissionMode = async (mode: WorkbenchPermissionMode) => {
+    const change = window.beichen.setWorkbenchPermissionMode;
+    if (!change || busy || extensionDialog || mode === permissionStatus?.mode) return;
+    setSwitching(true);
+    try {
+      const next = await change(mode);
+      configRef.current = next;
+      setConfig(next);
+      await loadEngineState();
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSwitching(false);
+    }
+  };
+  const newManagedSession = async () => {
+    const create = window.beichen.createManagedWorkbenchSession;
+    if (!create || !canCreateManaged || busy) return;
+    setSwitching(true);
+    try {
+      const result = await create();
+      if (!result.cancelled) {
+        setView("code");
+        await refreshAfterRewind(result.session);
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSwitching(false);
+    }
+  };
+  const respondToExtension = async (response: Record<string, unknown>) => {
+    const dialogId = extensionDialog?.id;
+    if (!dialogId) return;
+    try {
+      await window.beichen.raw({ type: "extension_ui_response", id: dialogId, ...response });
+      setExtensionDialog((current) => current?.id === dialogId ? null : current);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "插件响应失败");
+    }
+  };
   const jumpToTurn = (id: string) => {
     setMaxPane(null);
     autoScrollRef.current = false;
@@ -3291,6 +3367,7 @@ export default function App() {
   const commandActions: WorkbenchCommand[] = [
     { id: "composer", label: wb.focusComposer, action: focusComposer },
     ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: `${primaryKey} N`, action: () => void newSession() }]),
+    ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, detail: wb.managedStart, action: () => void newManagedSession() }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
@@ -3481,7 +3558,8 @@ export default function App() {
             archived={workbenchArchived} canArchive={Boolean(window.beichen.listWorkbenchSessions && window.beichen.updateWorkbenchSession)}
             busy={busy} maximized={maxPane === "navigation"} onQuery={setSessionSearch}
             onArchive={() => setWorkbenchArchived((value) => !value)}
-            onNew={() => void newSession()} onWorkspace={() => void pickDirectory()}
+            onNew={() => void newSession()} onNewManaged={canCreateManaged ? () => void newManagedSession() : undefined}
+            onWorkspace={() => void pickDirectory()}
             onOpen={(session) => void selectSession(session)}
             onOptions={window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined}
             onMaximize={() => toggleMaxPane("navigation")}
@@ -3679,6 +3757,8 @@ export default function App() {
           </div>
 
           <div className="composer-zone">
+            {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
+              locale={locale} onRespond={respondToExtension} /> : null}
             <div className={`composer ${isStreaming ? "streaming" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
@@ -3734,6 +3814,10 @@ export default function App() {
                   {config.surface === "codex" ? (
                     <button className="cwd-mini" title={config.cwd} onClick={() => void pickDirectory()}><Folder size={14} /><span>{workspaceLabel(config.cwd)}</span></button>
                   ) : null}
+                  {permissionStatus && window.beichen.setWorkbenchPermissionMode ? (
+                    <WorkbenchPermissions status={permissionStatus} locale={locale} busy={busy || Boolean(extensionDialog)}
+                      onMode={(mode) => void changePermissionMode(mode)} />
+                  ) : null}
                   <ModelReasoningControl
                     models={engineModels}
                     activeModel={activeModel}
@@ -3764,6 +3848,7 @@ export default function App() {
                   <button className="send-button" disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={19} /></button>
                 )}
               </div>
+              {permissionStatus && window.beichen.setWorkbenchPermissionMode ? <WorkbenchShellRestriction status={permissionStatus} locale={locale} /> : null}
             </div>
             <div className="composer-meta">
               <span>{config.surface === "codex" ? activeProfile?.label : "CHATGPT"} · {t("thinkingStrength")} {thinkingLevel.toUpperCase()}</span>
@@ -3891,20 +3976,12 @@ export default function App() {
         />
       ) : null}
 
-      {extensionDialog ? (
+      {extensionDialog && !dockedApproval ? (
         <ExtensionModal
           key={extensionDialog.id}
           dialog={extensionDialog}
           t={t}
-          onRespond={async (response) => {
-            const dialogId = extensionDialog.id;
-            try {
-              await window.beichen.raw({ type: "extension_ui_response", id: dialogId, ...response });
-              setExtensionDialog((current) => current?.id === dialogId ? null : current);
-            } catch (error) {
-              setToast(error instanceof Error ? error.message : "插件响应失败");
-            }
-          }}
+          onRespond={respondToExtension}
         />
       ) : null}
 

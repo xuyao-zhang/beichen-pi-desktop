@@ -22,6 +22,7 @@ import type {
 import type { RewindMode, WorkbenchCheckpoint, WorkbenchCheckpointPreview, WorkbenchCheckpointRestore, WorkbenchCheckpointSummary } from "./rewindTypes";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationArtifact, PreviewBounds, PreviewViewport } from "./browserTypes";
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
+import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 
 declare global {
   interface Window {
@@ -53,6 +54,9 @@ declare global {
       listWorkbenchMissionApprovals?(missionId: string): Promise<MissionApproval[]>;
       replyWorkbenchMissionApproval?(input: MissionApprovalReply): Promise<{ submitted: true }>;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
+      getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
+      setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;
+      createManagedWorkbenchSession?(input?: { title?: string }): Promise<{ cancelled: boolean; session: WorkbenchSession }>;
       getWorkbenchCapabilities?(): Promise<{ worktreeFork: boolean; applyPatch: boolean; checkpointSummary?: boolean }>;
       listWorkbenchWorktrees?(): Promise<WorkbenchWorktree[]>;
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;

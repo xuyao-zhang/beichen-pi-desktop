@@ -1,3 +1,5 @@
+import type { WorkbenchPermissionMode } from "./permissionTypes";
+
 export type SurfaceMode = "chatgpt" | "codex";
 export type ProfileId = "codex" | "benchmark" | "efficiency" | "ultra" | "quantum" | "ghost";
 export type VisualTheme = "codex" | "ink" | "cyber" | "wuxia" | "nekomimi" | "cream" | "midnight";
@@ -27,6 +29,7 @@ export interface WindowConfig {
   thinkingLevel?: string;
   contextPolicy: ContextPolicy;
   contextTargetTokens: number;
+  permissionMode?: WorkbenchPermissionMode;
 }
 
 export interface ContextReport {
