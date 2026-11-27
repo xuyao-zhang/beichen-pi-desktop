@@ -28,10 +28,10 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **S16 · Claude · I/U** 全文检索能命中历史正文并跳转到消息，归档项保留可恢复内容。
 - [ ] **S17 · Claude · I** 用户提交一轮后，第一步运行前形成可重新打开的持久化文件检查点。
 - [ ] **S18 · Claude · I** 每次受控写入前捕获增量快照，跨重启至少仍可读回 100 个检查点。
-- [ ] **S19 · Claude · I/U** 空输入框双按 Esc 和 `/rewind` 均打开时间轴，目标 Prompt 与实际增删行数一致。
-- [ ] **S20 · Claude · I/U** 回退代码与会话时，哈希和对话节点都回到所选检查点。
-- [ ] **S21 · Claude · I/U** 仅回退会话时，活动节点改变，当前工作树哈希保持原值。
-- [ ] **S22 · Claude · I/U** 仅回退代码时恢复旧文件，消息与当前会话节点保持原值。
+- [x] **S19 · Claude · I/U** 空输入框双按 Esc 和 `/rewind` 均打开时间轴，目标 Prompt 与实际增删行数一致。Windows 隔离 Electron 在 `e2988e2` 通过这两个入口向实际 Pi 会话读取检查点。首个 Prompt 的预览精确显示 +1/−2 行，二进制文件单独标记。双 Esc 保留已输入草稿并避开 IME。证据为本机 TEMP 中的 `beichen-rewind-bridge-qa-3c00f5eb9bf94b509bf286415ae3897d/report.json`。
+- [x] **S20 · Claude · I/U** 回退代码与会话时，哈希和对话节点都回到所选检查点。桌面确认恢复后，临时工作区文件回到快照，Pi 新分支止于所选历史节点，源 JSONL 的 SHA‑256 不变。真实 Pi 拒绝选中分支的测试验证了文件回滚、活动会话保留和恢复分支归档。 [测试](tests/workbench-runtime.test.mjs)。
+- [x] **S21 · Claude · I/U** 仅回退会话时，活动节点改变，当前工作树哈希保持原值。桌面从空节点恢复到一个新 Pi 分支，工作区测试文件的组合 SHA‑256 与恢复前一致。 [测试](tests/workbench-runtime.test.mjs)。
+- [x] **S22 · Claude · I/U** 仅回退代码时恢复旧文件，消息与当前会话节点保持原值。桌面恢复了文本和二进制原始字节，Pi 会话 ID、源 JSONL 哈希及活动末端节点不变。预览后另行修改文件时，恢复遭拒，新字节保留。 [测试](tests/workspace-checkpoints.test.mjs)。
 - [ ] **S23 · Claude · I/U/P** Summarize from here 从指定节点折叠后续记录，并验证任务约束和证据仍可用于下一步。
 - [ ] **S24 · Claude · I/U** 侧边入口和 `/btw` 打开独立 Side Chat，取用当前代码及会话证据。
 - [ ] **S25 · Claude · I/U** Side Chat 可以在主任务运行时交互，关闭并重启后主线的历史哈希和任务状态一致。
@@ -68,7 +68,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。
 - [ ] **G09 · Codex · I/U** 文件与整体 +X/-Y 徽章跟随实时仓库变化，与 Git 统计一致。
 - [ ] **G10 · Codex · U/V** Diff 可切换 Unified/Split，语法高亮与忽略空白可在同一份真实改动上验证。
-- [ ] **G11 · Codex · I/U** 文件与单独 Hunk 可 Stage 和 Unstage，真实 Git index 反映所选范围。
+- [x] **G11 · Codex · I/U** 文件与单独 Hunk 可 Stage 和 Unstage，真实 Git index 反映所选范围。Windows 隔离 Electron 在 `155a8e3` 对一个有两个独立 Hunk 的文件做单块和整文件暂存及取消暂存，检查 Git index 的内容和 Blob ID，同时核对工作区字节。证据为本机 TEMP 中的 `beichen-review-bridge-qa-6b0268b0ea0845248e8d6fec5baec12d/report.json`。 [测试](tests/workbench-review.test.mjs)。
 - [ ] **G12 · Codex · I/U** 文件与单独 Hunk 可 Discard，所选范围恢复，其余变更保留。
 - [ ] **G13 · Codex · I/U/P** 提交消息由模型基于真实 Diff 形成并可编辑，确认后生成可核对的 Git 提交。
 - [ ] **G14 · Codex · I/U** 推送入口展示分支与目的地，获得授权时向真实测试 remote 推送目标提交。
@@ -171,3 +171,5 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 Windows 26200 的隔离 Electron 实验完成双语界面分叉、设置保存、重启回读、Ctrl+K、Ctrl+Shift+M、Ctrl+Shift+T 与视图切换。RTX 5080 的 D3D11 合成已启用，测试屏幕刷新率为 120Hz。相应的帧时长、全类型消息入口和完整面板状态继续按上表分别核实。
 
 变更 `1be27ab` 下，两套类型检查、116 项测试及生产构建均通过。独立接口测试确认 Windows 目录安装前的所有权记录可在进程中断后回滚工作区文件和所拥有的空目录，外部替换目录和用户新增文件保留。真实 Git 复合测试确认分叉根据提交创建对应子目录，源工作区的未提交文件完整保留。 [补丁测试](tests/workspace-apply-patch.test.mjs)、[Git 分叉测试](tests/workbench-bridge.test.mjs)。
+
+变更 `e2988e2` 在 Windows 26200 运行完整 `npm run check`，134 项测试通过，两个 TypeScript 项目和生产构建均成功。RTX 5080 的 ANGLE/D3D11 合成用于隔离桌面验证。实际 Diff 夹具共 1,501 行，初始 DOM 挂载 26 行，滚动后从第 446 行开始挂载。隐藏窗口限频影响了帧时长采样，前台帧率仍待核实。
