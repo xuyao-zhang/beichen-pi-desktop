@@ -543,7 +543,7 @@ The activity section shows:
 - Token/s is estimated during streaming because final provider usage has not arrived.
 - The estimate is corrected by real output usage at completion.
 - Context tokens are Pi’s current estimate for compaction decisions.
-- The local-context dashboard estimates request size and tool evidence reductions. Model templates, tokenization, tool definitions, and image input can cause differences from final usage.
+- The local-context dashboard estimates request size before and after tool-evidence budgeting. It counts Ghost's omitted reasoning blocks separately. Provider templates, tokenization, and media input affect final usage.
 - Context and percentage can show `—` after compaction and before the next model response.
 - Subscription providers may omit monetary cost.
 - Some models omit reasoning, cache-write, or cache-read details.
@@ -608,8 +608,8 @@ Quantum Collapse and Ghost Payload do not replace this mechanism. They process o
 Open **Settings → Context** for **Structural optimization** and **Prompt token target**. These controls work independently of performance mode, reasoning level, and Pi native compaction.
 
 - **Auto · Local endpoints** is the default and enables budgeting for recognized loopback and private IP literals.
-- **On · Selected endpoint** opts another self-hosted address in. **Off** disables request budgeting.
-- Leave **Prompt token target** blank to use the model-based budget. Enter the inference server's available context length and maximum output in the custom API configuration.
+- **On · Selected endpoint** applies to the selected model and can cover a self-hosted domain name. **Off** disables request budgeting.
+- Choose **Auto · Fit model capacity** under **Prompt token target** to have the app calculate the target. Model capacity and reserved space also bound the manual presets. Enter the inference server's available context length and maximum output in the custom API configuration.
 
 As the request grows, the budgeting step can replace tool-result text with a preview and a reference. Pi keeps its session record, including tool arguments and matched results. The model can call `beichen_recall_tool_result` to retrieve a bounded exact excerpt of Pi-persisted tool text from the active session branch. Pi's existing capture limits determine the text available for recovery.
 

@@ -92,9 +92,9 @@ Full reasoning and tool use → Final result → Turn ends → Quantum digest / 
 
 ## 本地上下文预算 / Request budgets for local models
 
-在“设置 → 上下文”中调整“结构化整理”和“提示词 Token 目标”。默认“自动 · 本地端点”适用于识别出的回环和私有 IP 字面地址。“开启 · 所选端点”可用于其他自托管地址，“关闭”停用请求整理。留空目标会使用模型预算。策略独立于性能模式和思考强度。
+在“设置 → 上下文”中调整“结构化整理”和“提示词 Token 目标”。默认“自动 · 本地端点”适用于识别出的回环和私有 IP 字面地址。“开启 · 所选端点”对当前选中的模型生效，“关闭”停用请求整理。目标选择“自动 · 按模型容量”时由应用计算。策略独立于性能模式和思考强度。
 
-*Open Settings → Context to adjust Structural optimization and Prompt token target. The default Auto · Local endpoints applies to recognized loopback and private IP literals. On · Selected endpoint opts another self-hosted address in, and Off disables request budgeting. Leave the target blank to use the model-based budget. These controls are independent of performance mode and reasoning level.*
+*Open Settings → Context to adjust Structural optimization and Prompt token target. The default Auto · Local endpoints applies to recognized loopback and private IP literals. On · Selected endpoint applies to the selected model, and Off disables request budgeting. Choose Auto · Fit model capacity for a model-based target. These controls are independent of performance mode and reasoning level.*
 
 预算处理只作用于临时模型请求，本地处理新增模型调用数为零。模型通过 `beichen_recall_tool_result` 可按需回读当前 Pi 会话分支中已经保存的工具文本。服务端上下文长度、KV 缓存和实际显存占用由推理后端决定。详见 [本地上下文设计与研究 / Local context design and research](docs/LOCAL_CONTEXT.md)。
 
