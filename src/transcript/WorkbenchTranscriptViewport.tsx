@@ -18,6 +18,7 @@ export interface TranscriptPosition {
 }
 
 export interface TranscriptViewportHandle {
+  readonly viewportId: symbol;
   capture(): TranscriptPosition;
   restore(position: TranscriptPosition): void;
   reveal(id: string, options?: { align?: "start" | "center"; focus?: boolean }): boolean;
@@ -106,6 +107,9 @@ export function WorkbenchTranscriptViewport<T>({
   const expectedScroll = useRef<number | undefined>(undefined);
   const lastScroll = useRef(0);
   const interactiveUntil = useRef(0);
+  const draggingPointer = useRef<number | null>(null);
+  const touching = useRef(false);
+  const viewportId = useRef(Symbol("transcript viewport"));
   const pendingFocus = useRef<string | undefined>(undefined);
   const [focused, setFocused] = useState<string>();
   const [frame, setFrame] = useState(DEFAULT_FRAME);
@@ -135,7 +139,7 @@ export function WorkbenchTranscriptViewport<T>({
   const correctScroll = useCallback(() => {
     const element = port.current;
     const body = list.current;
-    if (!element || !body || !element.clientHeight) return;
+    if (!element || !body || !element.clientHeight || draggingPointer.current !== null || touching.current) return;
     const { anchor, following } = currentPosition.current;
     const maximum = scrollLimit(element);
     let requested = maximum;
@@ -167,6 +171,7 @@ export function WorkbenchTranscriptViewport<T>({
   });
 
   useImperativeHandle(apiRef, () => ({
+    viewportId: viewportId.current,
     capture,
     restore(next) { interactiveUntil.current = 0; changePosition(next); },
     reveal(id, options) {
@@ -194,6 +199,35 @@ export function WorkbenchTranscriptViewport<T>({
       target.focus({ preventScroll: true });
     }
   }, [correctScroll, layout, frame, position, measurements]);
+
+  useLayoutEffect(() => {
+    const element = port.current;
+    const release = (event?: PointerEvent) => {
+      if (draggingPointer.current === null || (event && event.pointerId !== draggingPointer.current)) return;
+      draggingPointer.current = null;
+      interactiveUntil.current = performance.now() + 275;
+    };
+    const releaseTouch = (event?: TouchEvent) => {
+      if (!touching.current || event?.touches.length) return;
+      touching.current = false;
+      interactiveUntil.current = performance.now() + 275;
+    };
+    const blur = () => { release(); releaseTouch(); };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    element?.addEventListener("lostpointercapture", release, true);
+    window.addEventListener("touchend", releaseTouch, true);
+    window.addEventListener("touchcancel", releaseTouch, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      element?.removeEventListener("lostpointercapture", release, true);
+      window.removeEventListener("touchend", releaseTouch, true);
+      window.removeEventListener("touchcancel", releaseTouch, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const element = port.current;
@@ -265,7 +299,10 @@ export function WorkbenchTranscriptViewport<T>({
       const expected = expectedScroll.current;
       expectedScroll.current = undefined;
       if (expected !== undefined && Math.abs(top - expected) <= 0.5) { lastScroll.current = top; return; }
-      if (performance.now() > interactiveUntil.current) { correctScroll(); return; }
+      if (draggingPointer.current === null && !touching.current && performance.now() > interactiveUntil.current) {
+        correctScroll();
+        return;
+      }
       const movingUp = top < lastScroll.current - 0.5;
       const remaining = scrollLimit(element) - top;
       lastScroll.current = top;
@@ -274,6 +311,7 @@ export function WorkbenchTranscriptViewport<T>({
         anchor: visibleAnchor(element, layout, rowElements.current, frame.inset),
       });
     }}
+    onTouchStartCapture={() => { touching.current = true; }}
     onWheelCapture={(event) => { if (event.deltaY) interactiveUntil.current = performance.now() + 275; }}
     onKeyDownCapture={(event) => {
       const target = event.target as HTMLElement;
@@ -301,8 +339,8 @@ export function WorkbenchTranscriptViewport<T>({
       const bounds = element.getBoundingClientRect();
       const scrollbar = event.target === element && (event.clientX < bounds.left + element.clientLeft ||
         event.clientX >= bounds.left + element.clientLeft + element.clientWidth);
-      if (scrollbar || event.button === 1 || event.pointerType === "touch" || event.pointerType === "pen") {
-        interactiveUntil.current = performance.now() + 1_000;
+      if (draggingPointer.current === null && (scrollbar || event.button === 1 || event.pointerType === "touch" || event.pointerType === "pen")) {
+        draggingPointer.current = event.pointerId;
       }
     }}
     onFocusCapture={(event) => setFocused((event.target as HTMLElement).closest<HTMLElement>("[data-transcript-row]")?.dataset.transcriptRow)}

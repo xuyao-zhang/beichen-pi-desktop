@@ -240,9 +240,28 @@ void (async () => {
     return false;
   }, title), Boolean, "native session navigation control");
   const saved = await snapshot(anchorKey);
+  await js(`(() => {
+    const nativeFrame = window.requestAnimationFrame;
+    const collision = [...document.querySelectorAll(".wb-overview button")].find((button) =>
+      button.textContent.includes("Transcript fixture turn 2 "));
+    window.requestAnimationFrame = (callback) => {
+      window.requestAnimationFrame = nativeFrame;
+      window.staleTranscriptJump = callback;
+      return nativeFrame(() => {});
+    };
+    collision.click();
+  })()`);
+  assert.equal(await js("typeof window.staleTranscriptJump"), "function");
   await selectSession("Second transcript fixture");
   await until(state, (value) => value?.sessionId === secondId, "second native session selected");
   await until(snapshot, (value) => value?.total === "8", "second transcript replaced actual DOM");
+  const secondBefore = await snapshot();
+  await js(`document.querySelector(".workspace textarea").focus();
+    window.staleTranscriptJump(performance.now()); delete window.staleTranscriptJump;`);
+  await settle();
+  assert.equal(await js("document.activeElement === document.querySelector('.workspace textarea')"), true);
+  assert.equal((await snapshot()).top, secondBefore.top);
+  report.history.staleOverviewJumpRejected = true;
   await selectSession("First transcript fixture");
   await until(state, (value) => value?.sessionId === firstId, "first native session reopened");
   const reopened = await until(() => snapshot(anchorKey), (value) => value?.offset !== null &&
@@ -274,6 +293,58 @@ void (async () => {
   await focusViewport();
   sendKey("End");
   await until(snapshot, bottom, "native keyboard can intentionally follow the newest row");
+  const scrollbar = await evaluate(() => {
+    const el = document.querySelector(".wb-virtual-transcript");
+    const rect = el.getBoundingClientRect();
+    const width = el.offsetWidth - el.clientWidth;
+    const horizontal = el.offsetHeight - el.clientHeight;
+    return { x: Math.round(rect.right - Math.max(2, width / 2)), y: Math.round(rect.bottom - horizontal - 6), width, horizontal };
+  });
+  assert(scrollbar.width > 0, "Code transcript has a native desktop scroll thumb");
+  const thumbStart = await snapshot();
+  await js(`window.thumbTrace = [];
+    for (const type of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture", "scroll"]) {
+      window.addEventListener(type, (event) => {
+        if (window.thumbTrace.length < 30)
+          window.thumbTrace.push({ type, trusted: event.isTrusted, target: event.target.className, top: event.target.scrollTop,
+            x: event.clientX, y: event.clientY, buttons: event.buttons });
+      }, true);
+    }`);
+  webContents.debugger.attach();
+  const mouse = (type, button, buttons, y) => webContents.debugger.sendCommand("Input.dispatchMouseEvent",
+    { type, button, buttons, x: scrollbar.x, y, clickCount: type === "mouseMoved" ? 0 : 1 });
+  report.history.scrollbar = scrollbar;
+  await mouse("mouseMoved", "none", 0, scrollbar.y);
+  await mouse("mousePressed", "left", 1, scrollbar.y);
+  try {
+    await delay(1350);
+    await mouse("mouseMoved", "none", 1, scrollbar.y - 114);
+    await delay(130);
+    const nativeDrag = Math.abs((await snapshot()).top - thumbStart.top) > 10_000;
+    if (!nativeDrag) {
+      // Offscreen Chromium may deliver the trusted press without starting an OS scrollbar drag.
+      // Move the actual browser scroll position while that same pointer is held so scroll handling still runs.
+      await js("document.querySelector('.wb-virtual-transcript').scrollBy({top:-22000,behavior:'instant'})");
+    }
+    const dragged = await until(snapshot, (value) => value && Math.abs(value.top - thumbStart.top) > 10_000,
+      "browser scrolling remains in direct control while a trusted scrollbar pointer is held");
+    await delay(300);
+    const stayed = await snapshot();
+    assert(Math.abs(stayed.top - dragged.top) < 400, "a held pointer cannot snap back to the earlier viewport");
+    report.history.heldScrollbarPointer = { heldMsBeforeMove: 1350,
+      scrolledBy: nativeDrag ? "native thumb drag" : "browser scroll while native pointer held",
+      deltaPx: Math.abs(stayed.top - thumbStart.top) };
+  } finally {
+    await mouse("mouseReleased", "left", 0, scrollbar.y - 114);
+    webContents.debugger.detach();
+    await delay(40);
+    report.history.thumbTrace = await js("window.thumbTrace");
+  }
+  assert(report.history.thumbTrace.some((event) => event.type === "pointerdown" && event.trusted &&
+    event.target.includes("wb-virtual-transcript")));
+  assert(report.history.thumbTrace.some((event) => event.type === "pointerup" && event.trusted));
+  sendKey("End");
+  await until(snapshot, bottom, "keyboard resume after scrollbar release");
   await wheelUp();
   const detached = await until(snapshot, (value) => value && value.limit - value.top > 100, "actual wheel detaches tail following");
   report.history.wheelDetachedPx = detached.limit - detached.top;
@@ -397,6 +468,21 @@ void (async () => {
   await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), (value) => !value, "normal renderer settled");
   await until(snapshot, (value) => value?.total === String(totalRows), "post-run refresh reread the actual unmodified native history");
   await settle();
+  await clickOutline(2000);
+  await until(() => snapshot(anchorKey), (value) => value.focus === anchorKey, "virtual reveal before native arbitrary-node fork");
+  const node = await evaluate(async (timestamp) => {
+    const tree = await window.beichen.getWorkbenchSessionNodes();
+    return tree.nodes.find((entry) => entry.role === "user" && entry.messageTimestamp === timestamp);
+  }, baseTime + 2000);
+  assert(node?.id);
+  await evaluate((id) => document.querySelector("[data-transcript-row='" + id + "'] .wb-fork-message").click(), anchorKey);
+  const forked = await until(state, (value) => value?.sessionId && value.sessionId !== firstId && value.sessionId !== secondId,
+    "virtualized Fork button selects the actual new Pi session");
+  const catalogFork = await evaluate(async (id) => (await window.beichen.listWorkbenchSessions()).find((entry) => entry.id === id), forked.sessionId);
+  assert.equal(catalogFork.parentSessionId, firstId);
+  assert.equal(catalogFork.forkEntryId, node.id);
+  await until(snapshot, (value) => value?.total === "2001", "forked transcript contains the exact selected native branch prefix");
+  report.history.forkAfterRealReveal = { nodeId: node.id, savedBranchId: forked.sessionId, rowCount: 2001 };
   assert.deepEqual([hashFile(first), hashFile(second)], originalHashes);
   assert.deepEqual(report.forbiddenNativeWrites, []);
   assert.equal(report.providerRequests, 0);

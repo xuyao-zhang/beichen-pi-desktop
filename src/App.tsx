@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   memo,
   useMemo,
   useRef,
@@ -2362,6 +2363,8 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const transcriptViewport = useRef<TranscriptViewportHandle>(null);
+  const transcriptScopeRef = useRef("");
+  const transcriptJumpFrame = useRef(0);
   const transcriptPositions = useRef(new Map<string, TranscriptMemory>());
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusedPaneRef = useRef<WorkbenchPane>("conversation");
@@ -3427,7 +3430,14 @@ export default function App() {
   const messageNodes = useMemo(() => matchWorkbenchSessionNodes(messages, treeInView), [messages, treeInView]);
   const workbenchTools = useMemo(() => workbench && !silentProfileActive ? organizeWorkbenchToolRuns(messages, toolRuns) : null,
     [messages, silentProfileActive, toolRuns, workbench]);
-  const transcriptScope = JSON.stringify([config?.cwd, sessionStats?.sessionId]);
+  const transcriptScope = JSON.stringify([config?.surface, config?.cwd, sessionStats?.sessionId]);
+  useLayoutEffect(() => {
+    transcriptScopeRef.current = transcriptScope;
+    return () => {
+      window.cancelAnimationFrame(transcriptJumpFrame.current);
+      transcriptJumpFrame.current = 0;
+    };
+  }, [transcriptScope]);
   const transcriptState = useMemo<TranscriptMemory>(() => {
     const stored = transcriptPositions.current.get(transcriptScope);
     const state = stored ?? { disclosures: new Map() };
@@ -3654,8 +3664,18 @@ export default function App() {
     }
   };
   const jumpToTurn = useCallback((id: string) => {
+    const viewportId = transcriptViewport.current?.viewportId;
+    const scope = transcriptScopeRef.current;
     setMaxPane(null);
-    window.requestAnimationFrame(() => transcriptViewport.current?.reveal(id, { focus: true }));
+    if (!viewportId) return;
+    window.cancelAnimationFrame(transcriptJumpFrame.current);
+    const frame = window.requestAnimationFrame(() => {
+      if (transcriptJumpFrame.current !== frame) return;
+      transcriptJumpFrame.current = 0;
+      const viewport = transcriptViewport.current;
+      if (scope === transcriptScopeRef.current && viewport?.viewportId === viewportId) viewport.reveal(id, { focus: true });
+    });
+    transcriptJumpFrame.current = frame;
   }, []);
   const openCommandCenter = () => {
     setCommandQuery("");
