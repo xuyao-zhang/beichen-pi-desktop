@@ -31,7 +31,7 @@ Beichen Pi is designed primarily for locally deployed models such as Ollama, LM 
 
 ## 2. Download editions
 
-Published builds are available from [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest):
+Published builds are available from [GitHub Releases](https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest):
 
 - `Beichen-Pi-Setup-1.8.2-x64.exe`: installer.
 - `Beichen-Pi-Portable-1.8.2-x64.exe`: portable executable with the same custom model/reasoning menus, context ring, context-mode slider, real-time provider-returned thinking, and Quantum/Ghost visualization.
