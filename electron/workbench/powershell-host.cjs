@@ -13,10 +13,12 @@ const WORKTREE_REQUIRED = "当前会话尚未绑定受控 Git 工作树。请创
 
 function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
   const registry = createWorktreeService({ stateDir });
+  const managedRoot = path.join(stateDir, "git-worktrees");
+  const nativeState = path.join(stateDir, "native-isolation");
   const runner = createSandboxRunner({
-    stateDir: path.join(stateDir, "native-isolation"),
+    stateDir: nativeState,
     helperPath,
-    managedWorktrees: { root: path.join(stateDir, "git-worktrees"), status: registry.status },
+    managedWorktrees: { root: managedRoot, status: registry.status },
   });
   const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
@@ -79,7 +81,17 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     }).result;
   }
 
-  return { inspect, run, withManagedWorktreeLease: runner.withManagedWorktreeLease };
+  async function withWorkspaceWriteLease(cwd, operation) {
+    if (process.platform !== "win32" || process.arch !== "x64") return operation();
+    const root = await realDirectory(cwd);
+    const overlaps = (directory) => pathKey(root) === pathKey(directory) || isInside(directory, root) || isInside(root, directory);
+    if (!overlaps(managedRoot) || (!await statIfPresent(helperPath) && !await statIfPresent(nativeState))) return operation();
+    const worktrees = await registry.list();
+    const ids = worktrees.filter((item) => item.phase === "active" && overlaps(item.cwd)).map((item) => item.workspaceId).sort();
+    return ids.reduceRight((next, id) => () => runner.withManagedWorktreeLease(id, next), operation)();
+  }
+
+  return { inspect, run, withWorkspaceWriteLease, withManagedWorktreeLease: runner.withManagedWorktreeLease };
 }
 
 module.exports = { createPowerShellHost };

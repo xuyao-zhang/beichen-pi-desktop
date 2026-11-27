@@ -331,7 +331,10 @@ function missionSessionDirectory(task) {
 
 function configuredChildEnvironment() {
   applyCustomApiEnvironment();
-  const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR };
+  const env = { ...process.env, PI_CODING_AGENT_DIR: PI_AGENT_DIR,
+    BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
+    BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
+  };
   delete env.ELECTRON_RUN_AS_NODE;
   return env;
 }
@@ -392,6 +395,15 @@ function withNativeWorktreeLeases(workspaceIds, operation) {
   const host = getPowerShellHost();
   const ids = [...new Set(workspaceIds)].sort();
   return ids.reduceRight((next, id) => () => host.withManagedWorktreeLease(id, next), operation)();
+}
+
+function withNativeWorkspaceMutation(record, operation) {
+  const cwd = record.config.cwd;
+  return getPowerShellHost().withWorkspaceWriteLease(cwd, () => {
+    getWorkbench().assertOpen(record);
+    if (!pathsEqual(cwd, record.config.cwd)) throw new Error("当前工作目录已变更");
+    return operation();
+  });
 }
 
 function withLifecycleMutation(record, authority, operation) {
@@ -469,6 +481,8 @@ function getWorkbench() {
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanged: closeSideChatForRecord,
+      withNativeMutation: withNativeWorkspaceMutation,
+      beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -2331,7 +2345,8 @@ const disposeReview = registerReviewIpc({
   ipcMain,
   recordForEvent,
   getDatabasePath: () => path.join(app.getPath("userData"), "workbench", "review-comments.sqlite"),
-  withMutation: (record, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, operation)),
+  withMutation: (record, operation) => getWorkbench().replace(record, () =>
+    getWorkbench().withWorkspaceMutation(record, () => withNativeWorkspaceMutation(record, operation))),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
 });
 const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({

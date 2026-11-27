@@ -39,7 +39,8 @@ function taskTitle(input) {
 
 class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
-    rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {} }) {
+    rawShellBlocked = false, isShuttingDown = () => false, onSessionChanged = () => {},
+    withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {} }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -52,6 +53,8 @@ class WorkbenchRuntime {
     this.rawShellBlocked = rawShellBlocked;
     this.isShuttingDown = isShuttingDown;
     this.onSessionChanged = onSessionChanged;
+    this.withNativeMutation = withNativeMutation;
+    this.beforeMutatingRun = beforeMutatingRun;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -440,8 +443,9 @@ class WorkbenchRuntime {
       try {
         if (code) {
           const timeline = await backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
-          undo = await this.withWorkspaceMutation(record, () => this.checkpoints.restore({ ...scope, id, revision,
-            undoEntryId: timeline?.leafId, afterApply: conversation ? restoreConversation : undefined }));
+          undo = await this.withWorkspaceMutation(record, () => this.withNativeMutation(record, () =>
+            this.checkpoints.restore({ ...scope, id, revision, undoEntryId: timeline?.leafId,
+              afterApply: conversation ? restoreConversation : undefined })));
         } else {
           await restoreConversation();
         }
@@ -552,6 +556,8 @@ class WorkbenchRuntime {
     if (!RUN_COMMANDS.has(payload.type)) return backend.command(payload);
     life.submitting++;
     try {
+      if (!life.run && (payload.type === "steer" || payload.type === "follow_up") && workspaceToolsEnabled(record.config) &&
+        record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
       return await backend.command(payload);
     } finally {
       life.submitting--;
@@ -595,6 +601,7 @@ class WorkbenchRuntime {
     let written;
     try {
       if (!life.run) {
+        if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
         const state = await this.readState(record, backend);
         this.assertOpen(record);
         if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");

@@ -24,6 +24,7 @@ type ShellResult = {
 type ShellHost = {
   inspect(input: { sessionId: string; cwd: string }): Promise<{ shell: { available: boolean; reason?: string } }>;
   run(input: { sessionId: string; cwd: string; command: string; signal?: AbortSignal }): Promise<ShellResult>;
+  withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T>;
 };
 
 function scope(ctx: ExtensionContext) {
@@ -51,7 +52,20 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   // Keep Pi's parameter validation, result formatting and display controls.
   // The external Node runtime cannot resolve package files inside app.asar.
   const bundledSdk = new URL("../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js", import.meta.url);
-  const { createFindToolDefinition } = await import(bundledSdk.href) as typeof import("@earendil-works/pi-coding-agent");
+  const { createEditToolDefinition, createFindToolDefinition, createWriteToolDefinition } =
+    await import(bundledSdk.href) as typeof import("@earendil-works/pi-coding-agent");
+  pi.registerTool({
+    ...createWriteToolDefinition(process.cwd()),
+    async execute(id, params, signal, onUpdate, ctx) {
+      return host.withWorkspaceWriteLease(ctx.cwd, () => createWriteToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx));
+    },
+  });
+  pi.registerTool({
+    ...createEditToolDefinition(process.cwd()),
+    async execute(id, params, signal, onUpdate, ctx) {
+      return host.withWorkspaceWriteLease(ctx.cwd, () => createEditToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx));
+    },
+  });
   const find = createFindToolDefinition(process.cwd());
   pi.registerTool({
     ...find,

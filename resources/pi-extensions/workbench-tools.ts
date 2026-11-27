@@ -14,6 +14,7 @@ type PatchHost = {
 };
 type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool"; label: string; paths?: string[] };
 type CheckpointService = { capture(input: CheckpointSource): Promise<unknown> };
+type WorkspaceLease = { withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T> };
 
 function checkpointSource(ctx: ExtensionContext) {
   const session = ctx.sessionManager;
@@ -42,6 +43,12 @@ export default function workbenchTools(pi: ExtensionAPI) {
   const { parsePatch } = require("../../electron/workspace/patch-format.cjs") as { parsePatch(input: string): { file: string; destination?: string }[] };
   const host = createPatchHost(stateDir);
   const checkpoints = new WorkspaceCheckpoints({ stateDir });
+  const sessionDatabase = process.env.BEICHEN_WORKBENCH_SESSION_DATABASE;
+  const helperPath = process.env.BEICHEN_WORKBENCH_SANDBOX_HELPER;
+  const native = sessionDatabase && helperPath && path.isAbsolute(sessionDatabase) && path.isAbsolute(helperPath)
+    ? (require("../../electron/workbench/powershell-host.cjs") as {
+      createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string }): WorkspaceLease;
+    }).createPowerShellHost({ stateDir, sessionDatabase, helperPath }) : undefined;
 
   pi.registerTool({
     name: TOOL_NAME,
@@ -63,7 +70,8 @@ export default function workbenchTools(pi: ExtensionAPI) {
         throw new Error("Provide patch text up to 1 MiB in UTF-8.");
       }
       signal?.throwIfAborted();
-      const result = await host.apply(ctx.cwd, patch);
+      const apply = () => host.apply(ctx.cwd, patch);
+      const result = await (native ? native.withWorkspaceWriteLease(ctx.cwd, apply) : apply());
       const changes = result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
       return {
         content: [{ type: "text", text: `Applied workspace patch.\n${changes.join("\n")}` }],
