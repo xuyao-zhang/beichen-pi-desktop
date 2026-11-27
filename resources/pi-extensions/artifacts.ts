@@ -15,14 +15,19 @@ export default function workbenchArtifacts(pi: ExtensionAPI) {
   const databasePath = process.env.BEICHEN_ARTIFACT_DATABASE;
   const access = process.env.BEICHEN_ARTIFACT_ACCESS;
   const taskId = process.env.BEICHEN_ARTIFACT_TASK_ID;
-  if (!databasePath || !path.isAbsolute(databasePath) || (access !== "read" && access !== "publish")) return;
+  const stateDirectory = process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE;
+  if (!databasePath || !path.isAbsolute(databasePath) || !stateDirectory || !path.isAbsolute(stateDirectory) ||
+    (access !== "read" && access !== "publish")) return;
   const require = createRequire(import.meta.url);
-  const { ArtifactStore } = require("../../electron/artifacts/store.cjs") as { ArtifactStore: new (input: { databasePath: string }) => Store };
+  const { openNativeArtifactStore, resolveArtifactScope } = require("../../electron/artifacts/native.cjs") as {
+    openNativeArtifactStore(databasePath: string, stateDirectory: string): Store;
+    resolveArtifactScope(databasePath: string, root: string, sessionId: string, taskId?: string): Promise<Scope>;
+  };
   let store: Store | undefined;
-  const getStore = () => store ??= new ArtifactStore({ databasePath });
-  const scope = (ctx: ExtensionContext, name: string): Scope => {
+  const getStore = () => store ??= openNativeArtifactStore(databasePath, stateDirectory);
+  const scope = (ctx: ExtensionContext, name: string): Promise<Scope> => {
     if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(name)) throw new Error("Artifacts are unavailable in this route");
-    return { root: ctx.cwd, sessionId: ctx.sessionManager.getSessionId(), ...(taskId ? { taskId } : {}) };
+    return resolveArtifactScope(databasePath, ctx.cwd, ctx.sessionManager.getSessionId(), taskId);
   };
 
   pi.registerTool({
@@ -33,7 +38,7 @@ export default function workbenchArtifacts(pi: ExtensionAPI) {
       id: { type: "string", maxLength: 128 }, revision: { type: "integer", minimum: 1 }, includeContent: { type: "boolean" },
     }, additionalProperties: false },
     async execute(_id, args, _signal, _update, ctx) {
-      const bound = scope(ctx, "read_artifact");
+      const bound = await scope(ctx, "read_artifact");
       const input = args as { id?: string; revision?: number; includeContent?: boolean };
       if ((!input.id && input.revision !== undefined) || (input.revision !== undefined && !Number.isSafeInteger(input.revision))) throw new Error("Select a valid artifact revision");
       let result: unknown;
@@ -60,7 +65,7 @@ export default function workbenchArtifacts(pi: ExtensionAPI) {
         content: { type: "object", additionalProperties: true }, sourceRequestId: { type: "string", maxLength: 128 },
       }, required: ["kind", "title", "content"], additionalProperties: false },
       async execute(_id, args, signal, _update, ctx) {
-        const bound = scope(ctx, "publish_artifact");
+        const bound = await scope(ctx, "publish_artifact");
         signal?.throwIfAborted();
         const { content: _content, ...metadata } = await getStore().publish(bound, args);
         return { content: [{ type: "text", text: JSON.stringify(metadata) }], details: metadata };

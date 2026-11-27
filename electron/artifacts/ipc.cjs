@@ -1,6 +1,6 @@
 "use strict";
 
-function registerArtifactIpc({ ipcMain, recordForEvent, scopeForRecord, createStore, dispatchSteering, notify = () => {} }) {
+function registerArtifactIpc({ ipcMain, recordForEvent, scopeForRecord, createStore, authorizeDelivery, dispatchSteering, notify = () => {} }) {
   let store;
   const useStore = () => store ??= createStore();
   const handlers = {
@@ -26,6 +26,7 @@ function registerArtifactIpc({ ipcMain, recordForEvent, scopeForRecord, createSt
     },
     "workbench:artifact-feedback-deliver": async (authority, requestId, record) => {
       if (typeof dispatchSteering !== "function") throw new Error("Artifact steering is unavailable for this session");
+      await authorizeDelivery?.(record, authority);
       const envelope = await useStore().prepareDelivery(authority, requestId);
       notify();
       try {

@@ -16,6 +16,11 @@ export default function missionScope(pi: ExtensionAPI) {
   if (role !== "planner" && role !== "executor" && role !== "reviewer") return;
   const allowedNames = new Set(["read", "grep", "find", "ls"]);
   if (role === "executor") allowedNames.add("apply_patch");
+  const artifacts = process.env.BEICHEN_ARTIFACT_ACCESS === "publish";
+  if (artifacts) {
+    allowedNames.add("read_artifact");
+    allowedNames.add("publish_artifact");
+  }
 
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "rpc") return;
@@ -31,7 +36,7 @@ export default function missionScope(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     if (!allowedNames.has(event.toolName)) return { block: true, reason: "This tool is unavailable in the Mission role." };
-    if (event.toolName === "apply_patch") return;
+    if (event.toolName === "apply_patch" || (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact"))) return;
     const args = event.input as Record<string, unknown>;
     const requested = args.path ?? args.file_path ?? ".";
     if (typeof requested !== "string" || !requested || requested.includes("\0")) return { block: true, reason: "Use a path inside this managed checkout." };

@@ -19,7 +19,7 @@ function validSelection(value) {
     && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
 }
 
-function workerParams({ role, selection, scopeExtension, workspaceExtension, offline }) {
+function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
   const tools = ["read", "grep", "find", "ls"];
   const args = ["--mode", "rpc", "--approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
@@ -28,6 +28,11 @@ function workerParams({ role, selection, scopeExtension, workspaceExtension, off
     if (!path.isAbsolute(workspaceExtension || "")) throw new Error("Executor needs the transactional workspace extension");
     tools.push("apply_patch");
     args.push("--extension", workspaceExtension);
+  }
+  if (artifactExtension) {
+    if (!path.isAbsolute(artifactExtension)) throw new Error("Invalid Mission artifact extension");
+    tools.push("read_artifact", "publish_artifact");
+    args.push("--extension", artifactExtension);
   }
   args.push("--extension", scopeExtension, "--tools", tools.join(","));
   if (offline) args.push("--offline");
@@ -119,22 +124,31 @@ function piRpcTransport(child) {
 }
 
 function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
-  workspaceStateDirectory, sessionDirectory, childEnvironment = () => process.env, validateCheckout, offline = false }) {
+  resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
+  childEnvironment = () => process.env, validateCheckout, offline = false }) {
   return async (task, { signal }) => {
     const { role, selection } = task.payload;
     const scopeExtension = resolveScopeExtension();
     const workspaceExtension = resolveWorkspaceExtension();
-    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, offline });
+    const artifactExtension = resolveArtifactExtension?.();
+    const databasePath = artifactExtension ? resolveArtifactDatabase?.() : "";
+    if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
+    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline });
     if (!task.resource.worktreeId) throw new Error("Mission workers require a managed checkout");
     await validateCheckout(task.resource.worktreeId, task.cwd);
     await fs.access(scopeExtension);
     if (role === "executor") await fs.access(workspaceExtension);
+    if (artifactExtension) await fs.access(artifactExtension);
     signal.throwIfAborted();
     const runtime = resolveNodeRuntime();
     const directory = sessionDirectory?.(task);
     if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
     if (directory) args.push("--session-dir", directory);
-    const env = { ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0" };
+    const env = {
+      ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
+      BEICHEN_ARTIFACT_DATABASE: databasePath, BEICHEN_ARTIFACT_ACCESS: artifactExtension ? "publish" : "",
+      BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",
+    };
     if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";
     const child = spawn(runtime, [resolvePiCli(), ...args], { cwd: task.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const transport = piRpcTransport(child);

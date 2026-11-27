@@ -9,6 +9,8 @@ import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager
 import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { registerArtifactIpc } from "../electron/artifacts/ipc.cjs";
 import { createArtifactSteering } from "../electron/artifacts/steering.cjs";
+import { BrowserArtifactStore } from "../electron/browser/browser-artifacts.cjs";
+import { MissionStore } from "../electron/orchestration/mission-store.cjs";
 
 async function fixture(t) {
   const temporary = await fs.realpath(os.tmpdir());
@@ -170,9 +172,27 @@ test("Pi registers actual artifact scopes without inference and the explicit rea
   const f = await fixture(t);
   const agentDir = path.join(f.root, "pi-fixture");
   await fs.mkdir(agentDir);
-  const env = ["BEICHEN_ARTIFACT_DATABASE", "BEICHEN_ARTIFACT_ACCESS", "BEICHEN_ARTIFACT_TASK_ID"].map((key) => [key, process.env[key]]);
+  const stateDirectory = path.join(path.dirname(f.dbPath), "workspace");
+  const mission = new MissionStore(path.join(path.dirname(f.dbPath), "missions.sqlite"));
+  const owner = { id: "offline-fixture", pid: process.pid };
+  try {
+    const now = Date.now();
+    mission.enqueue({ id: "fixture-plan", title: "Offline evidence" }, [{
+      id: f.scope.taskId, key: "evidence", title: "Evidence", cwd: f.project, kind: "pi", payloadJson: "{}",
+      worktreeId: "fixture-checkout", memoryBytes: 1, localModel: false, timeoutMs: 0, dependsOn: [],
+    }], now);
+    assert.equal(mission.claim({ owner, now, leaseMs: 30000, concurrency: 1, localModelConcurrency: 1,
+      freeBytes: 1024, reserveBytes: 0, budgetBytes: 1024, adapters: new Map([["pi", {}]]) }).id, f.scope.taskId);
+    assert(mission.observe(f.scope.taskId, owner.id, { kind: "started", sessionId: f.scope.sessionId }, now));
+  } finally { mission.close(); }
+  const recording = await new BrowserArtifactStore(stateDirectory, f.project, f.scope).write({
+    kind: "recording", origin: "http://127.0.0.1:41", steps: [{ type: "navigate", path: "/" }],
+  });
+  const env = ["BEICHEN_ARTIFACT_DATABASE", "BEICHEN_ARTIFACT_ACCESS", "BEICHEN_ARTIFACT_TASK_ID",
+    "BEICHEN_WORKBENCH_WORKSPACE_STATE"].map((key) => [key, process.env[key]]);
   process.env.BEICHEN_ARTIFACT_DATABASE = f.dbPath;
   process.env.BEICHEN_ARTIFACT_TASK_ID = f.scope.taskId;
+  process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE = stateDirectory;
   t.after(() => {
     for (const [key, value] of env) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   });
@@ -196,12 +216,20 @@ test("Pi registers actual artifact scopes without inference and the explicit rea
     const published = await tools.get("publish_artifact").execute("fixture", plan());
     assert.equal(published.details.revision, 1);
     assert.equal((await f.open().list(f.scope))[0].id, published.details.id);
+    const verification = await tools.get("publish_artifact").execute("fixture", { kind: "verification", title: "Recorded evidence",
+      content: { overview: "Observed navigation", checks: [{ id: "home", label: "Home", state: "passed" }], recordingIds: [recording.id] } });
+    assert.equal(verification.details.kind, "verification");
   } finally { await writer.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); writer.dispose(); }
   const reader = await create("read");
   try {
     assert.deepEqual(reader.getActiveToolNames(), ["read_artifact"]);
     const only = await reader.agent.state.tools[0].execute("fixture", {});
-    assert.equal(only.details[0].title, "Parser milestones");
-    assert.equal(only.details[0].content, undefined);
+    assert.deepEqual(only.details.map(({ title }) => title).sort(), ["Parser milestones", "Recorded evidence"]);
+    assert(only.details.every(({ content }) => content === undefined));
   } finally { await reader.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); reader.dispose(); }
+  process.env.BEICHEN_ARTIFACT_TASK_ID = "unrelated-task";
+  const rejected = await create("read");
+  try {
+    await assert.rejects(rejected.agent.state.tools[0].execute("fixture", {}), /does not own this artifact session/);
+  } finally { await rejected.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); rejected.dispose(); }
 });

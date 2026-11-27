@@ -192,6 +192,8 @@ test("permission modes consistently gate scoped file actions and isolated shell 
   assert.equal(permissions.permissionFor("accept-edits", POWERSHELL_TOOL), "confirm");
   assert.equal(permissions.permissionFor("plan", "apply_patch"), "deny");
   assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL), "deny");
+  assert.equal(permissions.permissionFor("plan", "publish_artifact"), "allow");
+  assert.equal(permissions.permissionFor("manual", "read_artifact"), "confirm");
   assert.equal(permissions.permissionFor("auto", POWERSHELL_TOOL, { command: "Get-ChildItem" }), "allow");
   assert.equal(permissions.permissionFor("auto", POWERSHELL_TOOL, { command: "Get-ChildItem; Remove-Item old.txt" }), "confirm");
   assert.equal(permissions.permissionFor("bypass", POWERSHELL_TOOL, { command: "Write-Output okay" }), "allow");

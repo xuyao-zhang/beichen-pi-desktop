@@ -62,6 +62,9 @@
       "electron/workbench/permissions.cjs",
       "electron/workbench/powershell-host.cjs",
       "electron/sandbox/**",
+      "electron/artifacts/**",
+      "electron/browser/browser-artifacts.cjs",
+      "electron/browser/browser-policy.cjs",
       "electron/workspace/**",
       "resources/pi-extensions/**"
     ],

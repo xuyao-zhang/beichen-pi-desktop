@@ -11,6 +11,7 @@ const POLICY_COMMAND = "beichen-native-permission-policy";
 const POLICY_REQUIRED = "Pi 受控权限扩展未验证。请重新启动北辰或检查安装，恢复后才能运行 Agent。";
 const EDITS = new Set(["write", "edit", "apply_patch"]);
 const SCANS = new Set(["grep", "find", "ls"]);
+const INTERNAL_ARTIFACT_TOOLS = new Set(["read_artifact", "publish_artifact"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 function normalizePermissionMode(mode) {
@@ -32,7 +33,8 @@ function permissionFor(mode, tool, input) {
   const selected = normalizePermissionMode(mode);
   const shell = tool === POWERSHELL_TOOL;
   const writable = EDITS.has(tool);
-  if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result") return "deny";
+  if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "beichen_recall_tool_result" &&
+    !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
   if (selected === "plan" && (shell || writable)) return "deny";
   if (selected === "manual" || (selected === "accept-edits" && shell)) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
@@ -115,6 +117,7 @@ async function prepareTool(tool, input, cwd) {
     return input.command;
   }
   if (tool === "beichen_recall_tool_result") return tool;
+  if (INTERNAL_ARTIFACT_TOOLS.has(tool)) return tool;
   const root = await realDirectory(cwd);
   if (tool === "apply_patch") {
     const operations = parsePatch(input.patch);

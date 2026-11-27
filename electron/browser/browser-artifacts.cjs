@@ -10,11 +10,12 @@ const IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_ARTIFACTS = 200;
 
 class BrowserArtifactStore {
-  constructor(stateDirectory, cwd) {
+  constructor(stateDirectory, cwd, authority) {
     if (!path.isAbsolute(stateDirectory) || !path.isAbsolute(cwd)) throw new Error("Browser artifacts require an app state directory and an active workspace.");
     const workspace = path.normalize(cwd);
     const key = createHash("sha256").update(process.platform === "win32" ? workspace.toLowerCase() : workspace).digest("hex");
     this.directory = path.join(stateDirectory, "browser-verification", key);
+    this.authority = authority ? { sessionId: authority.sessionId, ...(authority.taskId ? { taskId: authority.taskId } : {}) } : undefined;
   }
 
   metadataPath(id) {
@@ -36,7 +37,7 @@ class BrowserArtifactStore {
   async write(data, image) {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
     const id = randomUUID();
-    const record = { ...data, id, version: 1, createdAt: Date.now() };
+    const record = { ...data, id, version: 1, createdAt: Date.now(), authority: this.authority };
     const body = JSON.stringify(record, null, 2) + "\n";
     if (Buffer.byteLength(body) > JSON_BYTES) throw new Error("This browser artifact exceeds the recording size limit.");
     const metadata = this.metadataPath(id);
@@ -55,7 +56,7 @@ class BrowserArtifactStore {
   }
 
   publicRecord(record) {
-    const { steps, results, ...metadata } = record;
+    const { steps, results, authority, ...metadata } = record;
     return {
       ...metadata,
       ...(Array.isArray(steps) ? { stepCount: steps.length } : {}),

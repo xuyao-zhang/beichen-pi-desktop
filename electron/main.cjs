@@ -2,6 +2,7 @@
 
 const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
 const { spawn } = require("node:child_process");
+const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -28,6 +29,9 @@ const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolic
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
+const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
+const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
+const { createArtifactSteering } = require("./artifacts/steering.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -261,6 +265,10 @@ function resolvePermissionExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "workbench-permissions.ts"));
 }
 
+function resolveArtifactExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "artifacts.ts"));
+}
+
 function resolveSandboxHelper() {
   return app.isPackaged ? path.join(process.resourcesPath, "native", "beichen-windows-sandbox.exe")
     : path.join(ROOT_DIR, "output", "native", "beichen-windows-sandbox.exe");
@@ -268,6 +276,10 @@ function resolveSandboxHelper() {
 
 function sessionDatabasePath() {
   return path.join(app.getPath("userData"), "workbench", "state.sqlite");
+}
+
+function artifactDatabasePath() {
+  return path.join(app.getPath("userData"), "workbench", "artifacts.sqlite");
 }
 
 function getPowerShellHost() {
@@ -319,6 +331,14 @@ function sessionRoots() {
 function invalidateWorkbenchTasks() {
   for (const record of windows.values()) {
     if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
+  }
+}
+
+function invalidateWorkbenchArtifacts(records = windows.values()) {
+  for (const record of records) {
+    if (workspaceToolsEnabled(record.config) && !record.closed && !record.window.isDestroyed()) {
+      record.window.webContents.send("workbench:artifacts-changed");
+    }
   }
 }
 
@@ -398,7 +418,11 @@ async function openWorkbenchTask(record, id) {
 }
 
 function makeBackend(record, config) {
-  return new PiBackend(record.window, config, (backend, channel, payload) => workbenchRuntime?.observe(record, backend, channel, payload));
+  return new PiBackend(record.window, config, (backend, channel, payload) => {
+    workbenchRuntime?.observe(record, backend, channel, payload);
+    if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
+      payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
+  });
 }
 
 class PiBackend {
@@ -411,6 +435,7 @@ class PiBackend {
     this.stderrTail = [];
     this.pending = new Map();
     this.sequence = 0;
+    this.nativeEvents = new EventEmitter();
     this.readySignalSent = false;
     this.stopPromise = null;
     this.contextEnabled = allowsContextReports(config);
@@ -422,9 +447,18 @@ class PiBackend {
     } catch {
       if (!this.ownerWindow.isDestroyed()) this.ownerWindow.webContents.send("workbench:tasks", null);
     }
+    if (channel === "pi:event") this.nativeEvents.emit("pi", payload);
+    if (channel === "backend:status" && (payload.state === "stopped" || payload.state === "error")) {
+      this.nativeEvents.emit("pi", { type: "worker_exit" });
+    }
     if (!this.ownerWindow.isDestroyed()) {
       this.ownerWindow.webContents.send(channel, payload);
     }
+  }
+
+  onNativeEvent(listener) {
+    this.nativeEvents.on("pi", listener);
+    return () => this.nativeEvents.off("pi", listener);
   }
 
   buildArgs() {
@@ -448,12 +482,13 @@ class PiBackend {
     } else {
       const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
-      if (workspaceToolsEnabled(this.config)) tools.push("apply_patch");
+      if (workspaceToolsEnabled(this.config)) tools.push("apply_patch", "read_artifact", "publish_artifact");
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolvePermissionExtension());
       args.push("--extension", resolveContextExtension());
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveWorkspaceExtension());
+      if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveArtifactExtension());
     }
 
     return args;
@@ -485,6 +520,9 @@ class PiBackend {
       BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
       BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
       BEICHEN_WORKBENCH_PERMISSION_MODE: normalizePermissionMode(this.config.permissionMode),
+      BEICHEN_ARTIFACT_DATABASE: workspaceToolsEnabled(this.config) ? artifactDatabasePath() : "",
+      BEICHEN_ARTIFACT_ACCESS: workspaceToolsEnabled(this.config) ? "publish" : "",
+      BEICHEN_ARTIFACT_TASK_ID: "",
       FORCE_COLOR: "0",
     };
     if (!app.isPackaged) env.ELECTRON_RUN_AS_NODE = "1";
@@ -726,6 +764,7 @@ class PiBackend {
     if (!this.child) return;
     const child = this.child;
     this.child = null;
+    this.nativeEvents.emit("pi", { type: "worker_exit" });
     this.clearContextReport();
     this.rejectPending(new Error("Pi 引擎正在重启"));
 
@@ -1623,6 +1662,48 @@ function ensureBackend(record) {
   return record.backend;
 }
 
+async function artifactBinding(record) {
+  const workbench = getWorkbench();
+  workbench.assertOpen(record);
+  const life = workbench.life(record);
+  const transition = record.backendRestartPromise || life.transition;
+  if (transition) await transition;
+  if (!workspaceToolsEnabled(record.config)) throw new Error("交付物仅用于完整 Agent 工作台");
+  const backend = ensureBackend(record);
+  const cwd = record.config.cwd;
+  const state = await workbench.readState(record, backend);
+  const scope = await resolveArtifactScope(artifactDatabasePath(), cwd, state?.sessionId);
+  const assertBinding = () => {
+    workbench.assertOpen(record);
+    if (backend !== record.backend || !workspaceToolsEnabled(record.config) ||
+      !pathsEqual(cwd, record.config.cwd) || life.session?.id !== scope.sessionId) {
+      throw new Error("交付物所绑定的 Pi 会话已切换");
+    }
+  };
+  assertBinding();
+  if (record.backendRestartPromise || life.transition) throw new Error("交付物所绑定的 Pi 会话正在切换");
+  return { scope, state, workbench, assertBinding, backend };
+}
+
+const dispatchArtifactSteering = createArtifactSteering({
+  async bind(record, target) {
+    const { scope, state, workbench, assertBinding, backend } = await artifactBinding(record);
+    if (state.sessionId !== target.sessionId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+    return {
+      ...scope,
+      onEvent: (listener) => backend.onNativeEvent(listener),
+      withScope: (operation) => workbench.replace(record, async () => {
+        assertBinding();
+        return operation();
+      }),
+      command: (payload, timeout) => {
+        assertBinding();
+        return backend.command(payload, timeout);
+      },
+    };
+  },
+});
+
 async function performBackendRestart(record, patch) {
   const preferencePatch = {
     ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
@@ -2082,6 +2163,21 @@ const disposeReview = registerReviewIpc({
 });
 const disposeBrowserPreview = registerBrowserPreviewIpc({
   ipcMain, recordForEvent, getStateDirectory: workspaceStateDirectory,
+  getArtifactScope: async (record) => (await artifactBinding(record)).scope,
+  isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
+});
+const disposeArtifacts = registerArtifactIpc({
+  ipcMain,
+  recordForEvent,
+  scopeForRecord: async (record) => (await artifactBinding(record)).scope,
+  createStore: () => openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory()),
+  authorizeDelivery: async (record, target) => {
+    const { scope, state } = await artifactBinding(record);
+    if (state.sessionId !== target.sessionId || !pathsEqual(scope.root, target.root) ||
+      scope.taskId !== target.taskId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+  },
+  dispatchSteering: dispatchArtifactSteering,
+  notify: invalidateWorkbenchArtifacts,
 });
 const missionIpc = registerMissionIpc({
   ipcMain,
@@ -2098,6 +2194,8 @@ const missionIpc = registerMissionIpc({
       resolvePiCli,
       resolveScopeExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "mission-scope.ts")),
       resolveWorkspaceExtension,
+      resolveArtifactExtension,
+      resolveArtifactDatabase: artifactDatabasePath,
       workspaceStateDirectory,
       sessionDirectory: missionSessionDirectory,
       offline: process.env.PI_OFFLINE === "1",
@@ -2255,7 +2353,7 @@ app.on("before-quit", (event) => {
   appShutdownStarted = true;
   disposeBrowserPreview();
 
-  const stops = [...pendingBackendStops, missionIpc.dispose()];
+  const stops = [...pendingBackendStops, missionIpc.dispose(), disposeArtifacts()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

@@ -7,11 +7,13 @@ const { parseLoopbackUrl, sanitizeStep, previewViewport, MAX_STEPS, safeDiagnost
 const REPLAY_LIMIT = 30000;
 
 class BrowserPreviewService {
-  constructor({ WebContentsView, nativeImage, getStateDirectory, notify }) {
+  constructor({ WebContentsView, nativeImage, getStateDirectory, notify, getArtifactScope, isCurrentSession = () => true }) {
     this.WebContentsView = WebContentsView;
     this.nativeImage = nativeImage;
     this.getStateDirectory = getStateDirectory;
     this.notify = notify;
+    this.getArtifactScope = getArtifactScope;
+    this.isCurrentSession = isCurrentSession;
     this.previews = new Map();
     this.closingListeners = new WeakSet();
   }
@@ -23,9 +25,9 @@ class BrowserPreviewService {
     }
   }
 
-  storeFor(record) {
+  storeFor(record, scope) {
     this.assertWindow(record);
-    return new BrowserArtifactStore(this.getStateDirectory(), record.config.cwd);
+    return new BrowserArtifactStore(this.getStateDirectory(), scope?.root ?? record.config.cwd, scope);
   }
 
   current(record) {
@@ -36,7 +38,8 @@ class BrowserPreviewService {
       throw error;
     }
     const entry = this.previews.get(record);
-    if (entry && entry.cwd !== record.config.cwd) {
+    if (entry && (entry.cwd !== record.config.cwd || (entry.run.store.authority &&
+      !this.isCurrentSession(record, entry.run.store.authority.sessionId)))) {
       this.close(record);
       return null;
     }
@@ -53,14 +56,14 @@ class BrowserPreviewService {
     return this.current(record)?.snapshot() ?? null;
   }
 
-  prepare(record, url) {
+  prepare(record, url, scope) {
     const owner = record.window;
     if (!this.closingListeners.has(record)) {
       this.closingListeners.add(record);
       owner.once("closed", () => this.close(record));
     }
     const cwd = record.config.cwd;
-    const store = this.storeFor(record);
+    const store = this.storeFor(record, scope);
     const run = new BrowserRun({
       WebContentsView: this.WebContentsView, nativeImage: this.nativeImage, owner, url, store,
       notify: () => { if (!owner.isDestroyed()) this.notify(record); },
@@ -76,7 +79,9 @@ class BrowserPreviewService {
     const approved = parseLoopbackUrl(url);
     const current = this.current(record);
     if (current?.recording || current?.replay) throw new Error("Finish the current browser operation first.");
-    const run = this.prepare(record, approved.href);
+    const scope = await this.getArtifactScope?.(record);
+    if (this.current(record) !== current) throw new Error("The preview changed while opening.");
+    const run = this.prepare(record, approved.href, scope);
     await run.start();
     if (this.current(record) !== run) throw new Error("The preview was replaced.");
     return run.snapshot();
@@ -115,12 +120,14 @@ class BrowserPreviewService {
     return this.requireRun(record).capture(options.assertOnReplay === true);
   }
 
-  artifacts(record) {
-    return this.storeFor(record).list();
+  async artifacts(record) {
+    this.assertWindow(record);
+    return this.storeFor(record, await this.getArtifactScope?.(record)).list();
   }
 
   async artifact(record, { artifactId }) {
-    const store = this.storeFor(record);
+    this.assertWindow(record);
+    const store = this.storeFor(record, await this.getArtifactScope?.(record));
     const saved = await store.read(artifactId);
     const origin = parseLoopbackUrl(saved.origin).origin;
     const steps = Array.isArray(saved.steps) ? saved.steps.slice(0, MAX_STEPS)
@@ -154,8 +161,10 @@ class BrowserPreviewService {
     const start = sanitizeStep({ type: "navigate", path: recording.startPath }, authorized.origin);
     if (!start) throw new Error("The recording’s start page is invalid.");
     const viewport = previewViewport(recording.viewport);
+    const scope = await this.getArtifactScope?.(record);
+    if (this.current(record) !== previous || previous.recording || previous.replay) throw new Error("The preview changed before replay.");
     const bounds = previous.bounds;
-    const run = this.prepare(record, new URL(start.path, authorized.origin).href);
+    const run = this.prepare(record, new URL(start.path, authorized.origin).href, scope);
     if (bounds) run.setBounds(bounds);
     const controller = new AbortController();
     const replay = { controller, signal: controller.signal, index: 0, total: steps.length };
@@ -229,10 +238,10 @@ function browserInput(payload) {
   return payload;
 }
 
-function registerBrowserPreviewIpc({ ipcMain, recordForEvent, getStateDirectory }) {
+function registerBrowserPreviewIpc({ ipcMain, recordForEvent, getStateDirectory, getArtifactScope, isCurrentSession }) {
   const { WebContentsView, nativeImage } = require("electron");
   const service = new BrowserPreviewService({
-    WebContentsView, nativeImage, getStateDirectory,
+    WebContentsView, nativeImage, getStateDirectory, getArtifactScope, isCurrentSession,
     notify: (record) => record.window.webContents.send("browser:changed"),
   });
   const routes = {
