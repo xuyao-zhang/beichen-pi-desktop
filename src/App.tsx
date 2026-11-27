@@ -83,6 +83,8 @@ import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
 import { AutomationPanel } from "./AutomationPanel";
 import { automationCopy } from "./automationPanelCopy";
+import { SideChatPane } from "./SideChatPane";
+import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
@@ -2246,6 +2248,7 @@ export default function App() {
   const [workbenchTree, setWorkbenchTree] = useState<WorkbenchSessionTree | null>(null);
   const [workbenchRevision, setWorkbenchRevision] = useState(0);
   const [sourceRequest, setSourceRequest] = useState<WorkspaceSourceRequest>();
+  const [sideChatContext, setSideChatContext] = useState<{ scope: string; question?: string }>();
   const openedStartupReview = useRef(false);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
@@ -2346,6 +2349,11 @@ export default function App() {
     window.beichen.openWorkbenchPreview && window.beichen.navigateWorkbenchPreview &&
     window.beichen.setWorkbenchPreviewBounds && window.beichen.closeWorkbenchPreview);
   const artifactsAvailable = fullCode && Boolean(window.beichen.listWorkbenchArtifacts && window.beichen.readWorkbenchArtifact);
+  const sideChatApi = fullCode ? window.beichen.sideChat : undefined;
+  const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
+  const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
+  const side = sideChatText(locale);
+  useEffect(() => setSideChatContext((current) => current?.scope === sideScope ? current : undefined), [sideScope]);
   const review = reviewText(locale);
   const rewind = rewindText(locale);
   const browser = browserText(locale);
@@ -2355,6 +2363,17 @@ export default function App() {
     setMaxPane(null);
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "rewind"));
   }, [updateWorkbenchLayout]);
+  const showSideChat = useCallback((question?: string) => {
+    if (!sideChatApi) return;
+    setSideChatContext((previous) => previous?.scope === sideScope && !question ? previous : { scope: sideScope, question });
+    setWorkbenchView("code");
+    setMaxPane(null);
+    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "side-chat"));
+  }, [sideChatApi, sideScope, updateWorkbenchLayout]);
+  const dismissSideChat = () => {
+    setSideChatContext(undefined);
+    updateWorkbenchLayout((layout) => layout.inspector === "side-chat" ? setWorkbenchInspector(layout, "overview") : layout);
+  };
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const automationVisible = Boolean(automationApi && workbenchView === "automation");
   const secondaryViewVisible = missionVisible || automationVisible;
@@ -2885,6 +2904,12 @@ export default function App() {
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;
+    if (sideQuestion) {
+      setInput("");
+      showSideChat(sideQuestion[1]);
+      return;
+    }
     if (rewindAvailable && message.toLowerCase() === "/rewind" && !attachments.length) {
       setInput("");
       showRewind();
@@ -2967,7 +2992,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, showRewind, stopping, switching, wb.noForkPoint, workbenchTree]);
+  }, [attachments, command, input, isStreaming, messages.length, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (shouldSubmitComposer({
@@ -3253,7 +3278,7 @@ export default function App() {
   const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
     (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
     (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
-    (preferredInspectorTab === "artifacts" && !artifactsAvailable)
+    (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
@@ -3414,6 +3439,7 @@ export default function App() {
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
+    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
     ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
     ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
@@ -3532,6 +3558,11 @@ export default function App() {
           setSourceRequest({ cwd: config.cwd, source });
           openInspectorTab("files");
         } : undefined} />,
+    }] : []),
+    ...(sideChatApi ? [{
+      tab: "side-chat" as const, label: side.title,
+      panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorVisible && inspectorTab === "side-chat"}
+        scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} />,
     }] : []),
   ];
 
@@ -3946,7 +3977,7 @@ export default function App() {
               worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
                 revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             review={reviewPanels}
-            onTab={(tab) => updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
+            onTab={(tab) => tab === "side-chat" ? showSideChat() : updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab))}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
             onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />
         </> : null}

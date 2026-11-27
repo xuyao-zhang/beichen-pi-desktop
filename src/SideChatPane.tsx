@@ -8,6 +8,7 @@ import type { Locale } from "./types";
 import "./sideChat.css";
 
 const Markdown = lazy(() => import("./MarkdownRenderer"));
+const MAX_QUESTION_BYTES = 32_000;
 
 export interface SideChatApi {
   open(): Promise<SideChatStatus>;
@@ -21,12 +22,13 @@ export interface SideChatApi {
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const busy = (state?: SideChatStatus["state"]) => state === "starting" || state === "streaming" || state === "stopping";
 
-export function SideChatPane({ api, open, visible, scope, locale, dismiss }: {
+export function SideChatPane({ api, open, visible, scope, locale, initialQuestion, dismiss }: {
   api: SideChatApi;
   open: boolean;
   visible: boolean;
   scope: string;
   locale: Locale;
+  initialQuestion?: string;
   dismiss: () => void;
 }) {
   const text = sideChatText(locale);
@@ -45,7 +47,7 @@ export function SideChatPane({ api, open, visible, scope, locale, dismiss }: {
   const status = snapshot?.scope === scope ? snapshot.status : undefined;
   const state = status?.state ?? (failure ? "failed" : "opening");
 
-  useEffect(() => setDraft(""), [open, scope]);
+  useEffect(() => setDraft(open ? initialQuestion ?? "" : ""), [initialQuestion, open, scope]);
   useEffect(() => {
     setSnapshot(null);
     setFailure("");
@@ -104,7 +106,7 @@ export function SideChatPane({ api, open, visible, scope, locale, dismiss }: {
     const owner = context.current;
     const saved = draft;
     if (!owner?.status || owner.scope !== scope || owner.status.state !== "ready" || sending || closing ||
-      !saved.trim() || new TextEncoder().encode(saved).length > 16000) return;
+      !saved.trim() || new TextEncoder().encode(saved).length > MAX_QUESTION_BYTES) return;
     setSending(true);
     setFailure("");
     followEnd.current = true;
@@ -182,7 +184,7 @@ export function SideChatPane({ api, open, visible, scope, locale, dismiss }: {
         </button>
       ) : (
         <form className="wb-sidechat-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea ref={editor} aria-label={text.question} rows={2} value={draft} maxLength={16000}
+          <textarea ref={editor} aria-label={text.question} rows={2} value={draft} maxLength={MAX_QUESTION_BYTES}
             onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -192,7 +194,7 @@ export function SideChatPane({ api, open, visible, scope, locale, dismiss }: {
           {busy(state) ? <button type="button" aria-label={text.stop} disabled={closing || stopping || state === "stopping"} onClick={() => void stop()}>
             <Square size={14} />
           </button> : <button type="submit" aria-label={text.ask} disabled={closing || sending || state !== "ready" || !draft.trim() ||
-            new TextEncoder().encode(draft).length > 16000}><ArrowUp size={16} /></button>}
+            new TextEncoder().encode(draft).length > MAX_QUESTION_BYTES}><ArrowUp size={16} /></button>}
         </form>
       )}
     </section>

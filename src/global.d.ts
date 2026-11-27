@@ -24,6 +24,7 @@ import type { BrowserArtifactDetails, BrowserPreviewState, BrowserVerificationAr
 import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
+import type { SideChatApi } from "./SideChatPane";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
@@ -53,6 +54,7 @@ declare global {
       openWorkbenchTask?(id: string): Promise<void>;
       listWorkbenchMissions?(): Promise<WorkbenchMission[]>;
       automations?: AutomationPanelActions;
+      sideChat?: SideChatApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
       cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
