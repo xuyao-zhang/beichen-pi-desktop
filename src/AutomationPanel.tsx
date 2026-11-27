@@ -1,0 +1,400 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Inbox, Pause, Play, Plus, RefreshCw, Square, Webhook } from "lucide-react";
+import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
+import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
+import { automationTriggerDraft, automationTriggers, canApproveAutomation, canCancelAutomation } from "./automationPanelState";
+import type { Locale, ModelInfo } from "./types";
+import type {
+  AutomationDefinition, AutomationEnable, AutomationJob, AutomationJobInput, AutomationReceipt, AutomationReview,
+  AutomationRun, AutomationRunReceipt, AutomationSelection, AutomationSnapshot, AutomationTriage, AutomationUpdate, AutomationWebhookToken,
+} from "../electron/automations/contracts";
+import "./automationPanel.css";
+
+export interface AutomationPanelActions {
+  list(): Promise<AutomationSnapshot>;
+  create(definition: AutomationDefinition): Promise<AutomationJob>;
+  update(input: AutomationUpdate): Promise<AutomationJob>;
+  enable(input: AutomationEnable): Promise<AutomationJob>;
+  run(input: AutomationRun): Promise<AutomationRunReceipt>;
+  cancel(input: { receiptId: string }): Promise<AutomationReceipt>;
+  rotateWebhook(input: AutomationJobInput): Promise<AutomationWebhookToken>;
+  review(input: AutomationReview): Promise<AutomationTriage>;
+  onChange?(callback: () => void): () => void;
+}
+
+export interface AutomationPanelProps {
+  api: AutomationPanelActions;
+  projectRoot: string;
+  locale: Locale;
+  models: ModelInfo[];
+  currentModel?: AutomationSelection;
+  allowedThinkingLevels?: string[];
+}
+
+type Dialog =
+  | { kind: "edit"; job?: AutomationJob }
+  | { kind: "enable"; job: AutomationJob }
+  | { kind: "webhook"; job: AutomationJob }
+  | { kind: "review"; receiptId: string };
+
+const EMPTY: AutomationSnapshot = { jobs: [], receipts: [], triage: [] };
+const modelKey = (provider: string, id: string) => JSON.stringify([provider, id]);
+
+function dateText(locale: Locale, time: number, timeZone?: string) {
+  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}),
+  }).format(time);
+}
+
+function issueText(copy: AutomationCopy, value: unknown): string {
+  const message = value instanceof Error ? value.message : typeof value === "string" ? value : "";
+  const tokens = message.match(/\b[a-z][a-z_]{1,63}\b/g);
+  const known = tokens?.reverse().find((token) => Object.hasOwn(copy.issues, token));
+  return known ? copy.issues[known] : copy.error;
+}
+
+function receiptLabel(receipt: AutomationReceipt, copy: AutomationCopy, locale: Locale) {
+  const trigger = receipt.trigger;
+  if (trigger.kind === "schedule") return copy.timeEvent + " · " + dateText(locale, trigger.scheduledAt);
+  if (trigger.kind === "manual") return copy.manual;
+  if (trigger.kind === "webhook") return copy.webhookEvent + " · " + trigger.eventId;
+  if (trigger.kind === "git") return trigger.target + " · " + trigger.before.slice(0, 7) + " → " + trigger.after.slice(0, 7);
+  return copy.file + " · " + trigger.target;
+}
+
+function ReceiptState({ receipt, copy }: { receipt: AutomationReceipt; copy: AutomationCopy }) {
+  return <span className="wb-automation-state" data-state={receipt.state}>
+    {receipt.binding?.nativeState === "awaiting_input" && receipt.state === "running" ? copy.blocked : copy[receipt.state]}
+  </span>;
+}
+
+function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, job, busy, issue, close, onSave }: {
+  copy: AutomationCopy; models: ModelInfo[]; currentModel?: AutomationSelection; allowedThinkingLevels?: string[];
+  job?: AutomationJob; busy: boolean; issue?: string; close: () => void; onSave: (definition: AutomationDefinition) => Promise<boolean>;
+}) {
+  const [title, setTitle] = useState(job?.title ?? "");
+  const [instructions, setInstructions] = useState(job?.instructions ?? "");
+  const [role, setRole] = useState<AutomationDefinition["role"]>(job?.role ?? "executor");
+  const [selection, setSelection] = useState(job?.selection ?? currentModel);
+  const [triggers, setTriggers] = useState(() => automationTriggerDraft(job?.triggers));
+  const [error, setError] = useState("");
+  const configured = models.find((model) => model.provider === selection?.provider && model.id === selection?.modelId);
+  const isCurrent = selection?.provider === currentModel?.provider && selection?.modelId === currentModel?.modelId;
+  const levels = [...new Set(["off", ...(isCurrent ? allowedThinkingLevels ?? [] : []), ...(selection ? [selection.thinkingLevel] : [])])];
+
+  return <WorkbenchDialog label={job ? copy.edit : copy.create} close={close} className="wb-automation-dialog">
+    <form className="wb-session-editor wb-automation-form" onSubmit={async (event) => {
+      event.preventDefault();
+      if (!selection || busy) return;
+      setError("");
+      try {
+        await onSave({ title, instructions, role, selection, triggers: automationTriggers(triggers) });
+      } catch (failure) {
+        setError(issueText(copy, failure));
+      }
+    }}>
+      <h2>{job ? copy.edit : copy.create}</h2>
+      <label>{copy.title}<input autoFocus required maxLength={120} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
+      <label>{copy.instructions}<textarea required rows={4} maxLength={32_000} value={instructions}
+        onChange={(event) => setInstructions(event.currentTarget.value)} /></label>
+      <div className="wb-automation-row">
+        <label>{copy.role}<select value={role} onChange={(event) => setRole(event.currentTarget.value as AutomationDefinition["role"])}>
+          <option value="executor">{copy.executor}</option><option value="reviewer">{copy.reviewer}</option>
+        </select></label>
+        <label>{copy.model}<select required value={selection ? modelKey(selection.provider, selection.modelId) : ""} onChange={(event) => {
+          const model = models.find((item) => modelKey(item.provider, item.id) === event.currentTarget.value);
+          const level = model?.provider === currentModel?.provider && model?.id === currentModel?.modelId ? currentModel?.thinkingLevel : "off";
+          setSelection(model ? { provider: model.provider, modelId: model.id, thinkingLevel: level ?? "off" } : undefined);
+        }}>
+          <option value="">{copy.chooseModel}</option>
+          {selection && !configured ? <option value={modelKey(selection.provider, selection.modelId)}>{selection.modelId} · {selection.provider}</option> : null}
+          {models.map((model) => <option key={modelKey(model.provider, model.id)} value={modelKey(model.provider, model.id)}>
+            {model.name} · {model.provider}
+          </option>)}
+        </select></label>
+        {selection && levels.length > 1 ? <label>{copy.thinking}<select value={selection.thinkingLevel}
+          onChange={(event) => setSelection({ ...selection, thinkingLevel: event.currentTarget.value })}>
+          {levels.map((level) => <option key={level}>{level}</option>)}
+        </select></label> : null}
+      </div>
+      <fieldset className="wb-automation-triggers">
+        <legend>{copy.triggerCount}</legend>
+        <div className="wb-automation-row">
+          <label>{copy.schedule}<select value={triggers.scheduleMode} onChange={(event) => {
+            setTriggers({ ...triggers, scheduleMode: event.currentTarget.value as typeof triggers.scheduleMode });
+          }}>
+            <option value="none">{copy.none}</option><option value="calendar">{copy.calendar}</option><option value="interval">{copy.interval}</option>
+          </select></label>
+          {triggers.scheduleMode === "calendar" ? <>
+            <label>{copy.wallTime}<input type="time" required value={triggers.wallTime}
+              onChange={(event) => setTriggers({ ...triggers, wallTime: event.currentTarget.value })} /></label>
+            <label>{copy.zone}<input required maxLength={96} value={triggers.timeZone}
+              onChange={(event) => setTriggers({ ...triggers, timeZone: event.currentTarget.value })} /></label>
+          </> : null}
+          {triggers.scheduleMode === "interval" ? <label>{copy.frequency}<input type="number" min={1} max={10_080} required
+            value={triggers.interval} onChange={(event) => setTriggers({ ...triggers, interval: event.currentTarget.value })} /></label> : null}
+        </div>
+        {triggers.scheduleMode === "calendar" ? <fieldset className="wb-automation-days">
+          <legend>{copy.weekdays}</legend>
+          {copy.days.map((day, index) => <label key={day} className="wb-check">
+            <input type="checkbox" checked={triggers.weekdays.includes(index)} onChange={(event) => {
+              setTriggers({ ...triggers, weekdays: event.currentTarget.checked
+                ? [...triggers.weekdays, index] : triggers.weekdays.filter((selected) => selected !== index) });
+            }} />{day}
+          </label>)}
+        </fieldset> : null}
+        <label>{copy.gitRef}<input placeholder="HEAD" maxLength={256} value={triggers.gitRef}
+          onChange={(event) => setTriggers({ ...triggers, gitRef: event.currentTarget.value })} /></label>
+        <label>{copy.paths}<textarea rows={2} maxLength={8_016} value={triggers.paths}
+          onChange={(event) => setTriggers({ ...triggers, paths: event.currentTarget.value })} /></label>
+        <label className="wb-check"><input type="checkbox" checked={triggers.webhook}
+          onChange={(event) => setTriggers({ ...triggers, webhook: event.currentTarget.checked })} />{copy.webhook}</label>
+      </fieldset>
+      {error || issue ? <p className="wb-error" role="alert">{error || issue}</p> : null}
+      <p className="wb-automation-meta">{copy.newHelp}</p>
+      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.cancel}</button>
+        <button type="submit" disabled={busy || !selection}>{copy.save}</button></div>
+    </form>
+  </WorkbenchDialog>;
+}
+
+function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close }: {
+  copy: AutomationCopy; job: AutomationJob; origin?: string; busy: boolean; issue?: string;
+  rotate: () => Promise<AutomationWebhookToken | undefined>; close: () => void;
+}) {
+  const [secret, setSecret] = useState<AutomationWebhookToken>();
+  const [revealed, setRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState(false);
+  const endpoint = secret?.url ?? (origin && job.enabled ? origin + "/v1/automations/" + job.id : undefined);
+  return <WorkbenchDialog label={copy.rotateTitle} close={close} className="wb-automation-dialog">
+    <div className="wb-session-editor">
+      <h2>{copy.rotateTitle}</h2>
+      <p className="wb-automation-meta">{copy.rotateHelp}</p>
+      {endpoint ? <label>{copy.endpoint}<code className="wb-automation-value">{endpoint}</code></label> : <p>{copy.endpointPending}</p>}
+      {secret ? <>
+        <p>{copy.tokenOnce}</p>
+        {revealed ? <code className="wb-automation-value">{secret.token}</code> : null}
+        <div className="wb-automation-actions">
+          <button type="button" onClick={() => setRevealed((value) => !value)}>{revealed ? copy.conceal : copy.reveal}</button>
+          {revealed ? <button type="button" onClick={async () => {
+            setError(false);
+            try { await navigator.clipboard.writeText(secret.token); setCopied(true); } catch { setError(true); }
+          }}>{copied ? copy.copied : copy.copy}</button> : null}
+        </div>
+      </> : <button type="button" className="wb-automation-token-create" disabled={busy} onClick={async () => {
+        const result = await rotate();
+        if (result) setSecret(result);
+      }}>{copy.createToken}</button>}
+      {error || issue ? <p className="wb-error" role="alert">{issue ?? copy.error}</p> : null}
+      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button></div>
+    </div>
+  </WorkbenchDialog>;
+}
+
+function AutomationReportView({ copy, locale, item, busy, issue, close, review }: {
+  copy: AutomationCopy; locale: Locale; item: AutomationTriage; busy: boolean; issue?: string; close: () => void;
+  review: (decision: AutomationReview["decision"]) => Promise<boolean>;
+}) {
+  return <WorkbenchDialog label={copy.details} close={close} className="wb-automation-dialog wb-automation-report">
+    <div className="wb-session-editor">
+      <div className="wb-automation-title-row"><h2>{item.receipt.jobTitle}</h2><ReceiptState receipt={item.receipt} copy={copy} /></div>
+      <p className="wb-automation-meta">{copy[item.state]}</p>
+      {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
+      <dl className="wb-automation-evidence">
+        {item.receipt.finishedAt ? <div><dt>{copy.terminated}</dt><dd>{dateText(locale, item.receipt.finishedAt)}</dd></div> : null}
+        {item.receipt.binding?.branch ? <div><dt>{copy.git}</dt><dd><code>{item.receipt.binding.branch}</code></dd></div> : null}
+        {item.report.result?.exitCode !== undefined ? <div><dt>{copy.processExit}</dt><dd>{item.report.result.exitCode}</dd></div> : null}
+        {item.report.result?.stdoutBytes !== undefined ? <div><dt>{copy.output}</dt><dd>{item.report.result.stdoutBytes}</dd></div> : null}
+      </dl>
+      {item.report.diffIssue ? <p className="wb-error">{issueText(copy, item.report.diffIssue)}</p> : null}
+      {item.diff ? <section className="wb-automation-diff">
+        <h3>{copy.diff} <span>{item.diff.changes} {copy.changes}</span></h3>
+        {item.diff.preview ? <pre tabIndex={0}>{item.diff.preview}</pre> : <p className="wb-automation-meta">{copy.noChanges}</p>}
+        {item.diff.binary ? <p className="wb-automation-meta">{copy.binary}</p> : null}
+        {item.diff.truncated ? <p className="wb-automation-meta">{copy.truncated}</p> : null}
+      </section> : null}
+      <div className="wb-modal-actions">
+        <button type="button" onClick={close}>{copy.close}</button>
+        {item.state === "pending" ? <button type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
+        {canApproveAutomation(item) ? <button type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
+      </div>
+    </div>
+  </WorkbenchDialog>;
+}
+
+export function AutomationPanel(props: AutomationPanelProps) {
+  return <AutomationProjectPanel key={props.projectRoot} {...props} />;
+}
+
+function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel, allowedThinkingLevels }: AutomationPanelProps) {
+  const copy = automationCopy(locale);
+  const [snapshot, setSnapshot] = useState(EMPTY);
+  const [tab, setTab] = useState<"jobs" | "runs" | "inbox">("jobs");
+  const [dialog, setDialog] = useState<Dialog>();
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const lock = useRef(false);
+  const sequence = useRef(0);
+  const requests = useRef(new Map<string, string>());
+  const refresh = useCallback(async () => {
+    const token = ++sequence.current;
+    try {
+      const next = await api.list();
+      if (sequence.current === token) { setSnapshot(next); setLoaded(true); }
+    } catch (failure) {
+      if (sequence.current === token) setError(failure);
+    }
+  }, [api]);
+  useEffect(() => {
+    void refresh();
+    const unsubscribe = api.onChange?.(() => { void refresh(); });
+    return () => { sequence.current++; unsubscribe?.(); };
+  }, [api, refresh]);
+
+  async function action<T>(operation: () => Promise<T>): Promise<T | undefined> {
+    if (lock.current) return undefined;
+    lock.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await operation();
+      await refresh();
+      return result;
+    } catch (failure) {
+      setError(failure);
+      await refresh();
+      return undefined;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  const close = () => { if (!lock.current) { setDialog(undefined); setError(undefined); } };
+  const startNow = (job: AutomationJob) => action(async () => {
+    const requestId = requests.current.get(job.id) ?? crypto.randomUUID();
+    requests.current.set(job.id, requestId);
+    const result = await api.run({ id: job.id, revision: job.revision, requestId });
+    requests.current.delete(job.id);
+    setTab("runs");
+    return result;
+  });
+  const pending = snapshot.triage.filter((item) => item.state === "pending").length;
+  const tabCounts = { jobs: snapshot.jobs.length, runs: snapshot.receipts.length, inbox: pending };
+  const inspected = dialog?.kind === "review" ? snapshot.triage.find((item) => item.receipt.id === dialog.receiptId) : undefined;
+  const issue = error ? issueText(copy, error) : undefined;
+  const inspectionError = issue ? <p className="wb-error" role="alert">{issue}</p> : null;
+  const dialogJob = dialog && "job" in dialog && dialog.job ? snapshot.jobs.find((job) => job.id === dialog.job?.id) ?? dialog.job : undefined;
+
+  return <section className="wb-automation-panel" aria-label={copy.heading}>
+    <header className="wb-automation-header">
+      <div>
+        <h2>{copy.heading}</h2>
+        <p title={projectRoot}>{projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? projectRoot}
+          {loaded ? " · " + snapshot.jobs.filter((job) => job.enabled).length + " " + copy.activeCount : ""}</p>
+      </div>
+      <div className="wb-automation-actions">
+        <WorkbenchIconButton label={copy.refresh} onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></WorkbenchIconButton>
+        <button type="button" className="wb-automation-primary" onClick={() => { setError(undefined); setDialog({ kind: "edit" }); }}>
+          <Plus size={15} />{copy.create}
+        </button>
+      </div>
+    </header>
+    <nav aria-label={copy.heading} className="wb-automation-tabs">
+      {(["jobs", "runs", "inbox"] as const).map((key) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+        {key === "inbox" ? <Inbox size={14} /> : null}{copy[key]}{tabCounts[key] ? <span>{tabCounts[key]}</span> : null}
+      </button>)}
+    </nav>
+    {!dialog ? inspectionError : null}
+    {snapshot.webhookIssue ? <p className="wb-automation-meta">{copy.webhookIssue}</p> : null}
+    {tab === "jobs" ? <ul className="wb-automation-list">
+      {snapshot.jobs.map((job) => <li key={job.id}>
+        <div className="wb-automation-job">
+          <div className="wb-automation-title-row">
+            <strong>{job.title}</strong><span data-state={job.enabled ? "succeeded" : "idle"} className="wb-automation-state">
+              {job.enabled ? copy.enabled : copy.paused}
+            </span>
+          </div>
+          <div className="wb-automation-sources">
+            {job.triggers.schedule ? <span><CalendarClock size={13} />{job.nextDueAt
+              ? copy.next + " " + dateText(locale, job.nextDueAt, job.triggers.schedule.kind === "calendar" ? job.triggers.schedule.timeZone : undefined)
+              : copy.schedule}</span> : null}
+            {job.triggers.gitRef ? <span><GitBranch size={13} /><code>{job.triggers.gitRef}</code></span> : null}
+            {job.triggers.paths?.length ? <span><FolderOpen size={13} />{copy.file} · {job.triggers.paths.length}</span> : null}
+            {job.triggers.webhook ? <span><Webhook size={13} />{copy.webhookEvent}</span> : null}
+            {!Object.keys(job.triggers).length ? <span>{copy.manual}</span> : null}
+          </div>
+          {job.watchIssues?.map((code) => <p className="wb-automation-meta" key={code}>{issueText(copy, code)}</p>)}
+        </div>
+        <div className="wb-automation-actions">
+          <button type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "edit", job }); }}>{copy.edit}</button>
+          {job.triggers.webhook ? <WorkbenchIconButton label={copy.rotate} onClick={() => { setError(undefined); setDialog({ kind: "webhook", job }); }}>
+            <Webhook size={15} /></WorkbenchIconButton> : null}
+          {job.enabled ? <>
+            <button type="button" className="wb-icon-button" title={copy.pause} aria-label={copy.pause} disabled={busy} onClick={() => void action(() => api.enable({ id: job.id, revision: job.revision, enabled: false }))}>
+              <Pause size={15} /></button>
+            <button type="button" disabled={busy} onClick={() => void startNow(job)}><Play size={13} />{copy.run}</button>
+          </> : <button type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "enable", job }); }}>{copy.enable}</button>}
+        </div>
+      </li>)}
+      {loaded && !snapshot.jobs.length ? <li className="wb-automation-empty">{copy.emptyJobs}</li> : null}
+    </ul> : null}
+    {tab === "runs" ? <ul className="wb-automation-list">
+      {snapshot.receipts.map((receipt) => <li key={receipt.id}>
+        <div className="wb-automation-job">
+          <div className="wb-automation-title-row"><strong>{receipt.jobTitle}</strong><ReceiptState receipt={receipt} copy={copy} /></div>
+          <div className="wb-automation-sources">
+            <span>{receiptLabel(receipt, copy, locale)}</span><span>{dateText(locale, receipt.receivedAt)}</span>
+          </div>
+          {receipt.issue ? <p className="wb-automation-meta">{issueText(copy, receipt.issue)}</p> : null}
+          {receipt.trigger.kind === "schedule" && receipt.trigger.coalescedFrom ? <p className="wb-automation-meta">{copy.restored}</p> : null}
+        </div>
+        <div className="wb-automation-actions">
+          {canCancelAutomation(receipt) ? <button type="button" className="wb-icon-button" title={copy.stop} aria-label={copy.stop} disabled={busy}
+            onClick={() => void action(() => api.cancel({ receiptId: receipt.id }))}><Square size={15} /></button> : null}
+          {snapshot.triage.some((item) => item.receipt.id === receipt.id) ? <button type="button"
+            onClick={() => { setError(undefined); setDialog({ kind: "review", receiptId: receipt.id }); }}>{copy.details}<ChevronRight size={15} /></button> : null}
+        </div>
+      </li>)}
+      {loaded && !snapshot.receipts.length ? <li className="wb-automation-empty">{copy.emptyRuns}</li> : null}
+    </ul> : null}
+    {tab === "inbox" ? <ul className="wb-automation-list">
+      {snapshot.triage.map((item) => <li key={item.receipt.id}>
+        <div className="wb-automation-job">
+          <div className="wb-automation-title-row"><strong>{item.receipt.jobTitle}</strong><ReceiptState receipt={item.receipt} copy={copy} /></div>
+          <div className="wb-automation-sources"><span>{copy[item.state]}</span>
+            {item.diff ? <span>{item.diff.changes} {copy.changes}</span> : null}</div>
+        </div>
+        <button type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", receiptId: item.receipt.id }); }}>
+          {copy.details}<ChevronRight size={15} /></button>
+      </li>)}
+      {loaded && !snapshot.triage.length ? <li className="wb-automation-empty">{copy.emptyInbox}</li> : null}
+    </ul> : null}
+    {dialog?.kind === "edit" ? <AutomationEditor copy={copy} models={models} currentModel={currentModel}
+      allowedThinkingLevels={allowedThinkingLevels} job={dialog.job} busy={busy} issue={issue} close={close} onSave={async (definition) => {
+        const job = dialog.job;
+        const reply = await action(() => job ? api.update({ id: job.id, revision: job.revision, definition }) : api.create(definition));
+        if (reply) close();
+        return Boolean(reply);
+      }} /> : null}
+    {dialog?.kind === "enable" ? <WorkbenchDialog label={copy.enableTitle} close={close} className="wb-automation-dialog">
+      <div className="wb-session-editor">
+        <h2>{copy.enableTitle}</h2><p>{copy.enableHelp}</p>
+        <code className="wb-automation-value">{dialog.job.selection.provider} / {dialog.job.selection.modelId} · {dialog.job.selection.thinkingLevel}</code>
+        {inspectionError}
+        <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.cancel}</button>
+          <button type="button" disabled={busy} onClick={async () => {
+            if (await action(() => api.enable({ id: dialog.job.id, revision: dialog.job.revision, enabled: true }))) close();
+          }}>{copy.enable}</button></div>
+      </div>
+    </WorkbenchDialog> : null}
+    {dialog?.kind === "webhook" && dialogJob ? <AutomationWebhookDialog copy={copy} job={dialogJob}
+      origin={snapshot.webhookOrigin} busy={busy} issue={issue} close={close} rotate={() => action(() => api.rotateWebhook({ id: dialogJob.id, revision: dialogJob.revision }))} /> : null}
+    {inspected ? <AutomationReportView copy={copy} locale={locale} item={inspected} busy={busy} issue={issue} close={close}
+      review={async (decision) => {
+        const reply = await action(() => api.review({ receiptId: inspected.receipt.id, revision: inspected.revision, decision }));
+        return Boolean(reply);
+      }} /> : null}
+  </section>;
+}
