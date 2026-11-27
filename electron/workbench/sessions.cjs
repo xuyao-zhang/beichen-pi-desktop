@@ -246,7 +246,7 @@ class SessionCatalog {
     // legacy source file as part of opening it.
     pi.migrateSessionEntries([header, ...entries]);
     const branch = entryId === null ? [] : branchAt(entries, entryId);
-    return { branch, sourcePath: file };
+    return { branch, sourcePath: file, lastEntryId: entries.at(-1)?.id ?? null };
   }
 
   async writeFork(source, entryId, saved, worktree = undefined, { archived = false } = {}) {

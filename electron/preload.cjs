@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld("beichen", {
   listWorkbenchCheckpoints: () => ipcRenderer.invoke("workbench:checkpoints"),
   previewWorkbenchCheckpoint: (id) => ipcRenderer.invoke("workbench:checkpoint-preview", id),
   restoreWorkbenchCheckpoint: (input) => ipcRenderer.invoke("workbench:checkpoint-restore", input),
+  summarizeWorkbenchCheckpoint: (id) => ipcRenderer.invoke("workbench:checkpoint-summary", id),
+  cancelWorkbenchCheckpointSummary: () => ipcRenderer.invoke("workbench:checkpoint-summary-cancel"),
   listWorkbenchFiles: (input) => ipcRenderer.invoke("workbench:review-files", input),
   readWorkbenchFile: (input) => ipcRenderer.invoke("workbench:review-read-file", input),
   saveWorkbenchFile: (input) => ipcRenderer.invoke("workbench:review-save-file", input),

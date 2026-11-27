@@ -3,6 +3,7 @@
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
 const { isActiveTask } = require("./store.cjs");
 const { sessionNodes, validSessionId } = require("./sessions.cjs");
+const { summaryBoundary, verifySummaryEntry } = require("./summary.cjs");
 
 const WAITING_UI = new Set(["select", "confirm", "input", "editor"]);
 const RUN_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact", "bash"]);
@@ -26,7 +27,7 @@ function taskTitle(input) {
 }
 
 class WorkbenchRuntime {
-  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, isShuttingDown = () => false }) {
+  constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary, isShuttingDown = () => false }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -35,6 +36,7 @@ class WorkbenchRuntime {
     this.openForkWindow = openForkWindow;
     this.workspace = workspace;
     this.checkpoints = checkpoints;
+    this.runBranchSummary = runBranchSummary;
     this.isShuttingDown = isShuttingDown;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
@@ -279,6 +281,64 @@ class WorkbenchRuntime {
     this.assertOpen(record);
     const hasMessages = timeline?.entries?.some(({ type }) => ["message", "custom_message", "compaction", "branch_summary"].includes(type));
     await this.checkpoints.capture({ ...scope, entryId: hasMessages ? timeline.leafId : null, reason: "editor", label: input.path, paths: [input.path] });
+  }
+
+  async checkpointSummaryAvailable(record) {
+    if (!this.runBranchSummary || record.config.surface !== "codex" || record.config.routeTier !== "full" || this.life(record).transition) return false;
+    const model = (await this.readState(record)).model;
+    return Boolean(model?.provider && model?.id);
+  }
+
+  cancelCheckpointSummary(record) {
+    const active = this.life(record).summary;
+    if (!active?.cancellable || active.controller.signal.aborted) return false;
+    active.controller.abort();
+    return true;
+  }
+
+  summarizeCheckpoint(record, checkpointId) {
+    if (!this.runBranchSummary) throw new Error("此工作台无法生成分支摘要");
+    const life = this.life(record);
+    const active = { controller: new AbortController(), cancellable: true };
+    const { signal } = active.controller;
+    const cancelled = { checkpointId, cancelled: true };
+    const operation = this.replace(record, async () => {
+      try {
+        const backend = this.ensureBackend(record);
+        const state = await this.idleState(record, backend);
+        const scope = this.checkpointScope(record, state);
+        if (!state.model?.provider || !state.model?.id) throw new Error("请选择可用于摘要的模型");
+        const checkpoint = await this.checkpoints.get({ ...scope, id: checkpointId });
+        const timeline = await backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
+        const boundary = summaryBoundary(timeline, checkpoint.entryId);
+        const source = await this.catalog.details(state.sessionFile);
+        const candidate = await this.persistFork(source, { entryId: boundary.leafId }, () => {
+          this.assertOpen(record);
+          signal.throwIfAborted();
+        }, { archived: true });
+        const receipt = await this.runBranchSummary({ candidate, boundary, model: state.model, thinkingLevel: state.thinkingLevel, signal });
+        if (receipt?.cancelled || signal.aborted) return cancelled;
+        if (typeof receipt?.summaryEntryId !== "string" || typeof receipt.fromId !== "string") throw new Error("Pi 未保存原生分支摘要");
+        const saved = await this.catalog.readFork(candidate, receipt.summaryEntryId);
+        if (saved.lastEntryId !== receipt.summaryEntryId) throw new Error("Pi 摘要不是恢复分支的当前节点");
+        verifySummaryEntry(saved.branch.at(-1), boundary, receipt);
+        this.assertOpen(record);
+        if (signal.aborted) return cancelled;
+        active.cancellable = false;
+        const selected = await this.select(record, candidate, backend);
+        if (selected.cancelled) return cancelled;
+        this.store.updateSession(candidate.id, { archived: false });
+        this.invalidateTasks();
+        return { checkpointId, cancelled: false, summaryEntryId: receipt.summaryEntryId, session: { ...candidate, archived: false } };
+      } catch (error) {
+        if (active.cancellable && signal.aborted) return cancelled;
+        throw error;
+      }
+    });
+    life.summary = active;
+    return operation.finally(() => {
+      if (life.summary === active) life.summary = null;
+    });
   }
 
   restoreCheckpoint(record, input) {
@@ -592,6 +652,7 @@ class WorkbenchRuntime {
   }
 
   closeWindow(record, settlement) {
+    this.cancelCheckpointSummary(record);
     if (settlement) {
       this.closingOwners.add(record);
       const release = () => this.closingOwners.delete(record);

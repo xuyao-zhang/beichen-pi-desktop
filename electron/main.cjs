@@ -22,6 +22,7 @@ const { WorkbenchStore } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
+const { runNativeBranchSummary } = require("./workbench/summary.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.setAppUserModelId("com.beichen.pi");
@@ -282,6 +283,7 @@ function getWorkbench() {
       catalog: new SessionCatalog({ getRoots: sessionRoots, store }),
       workspace: createWorkspaceBridge(workspaceStateDirectory()),
       checkpoints: new WorkspaceCheckpoints({ stateDir: workspaceStateDirectory() }),
+      runBranchSummary: async (request) => runNativeBranchSummary({ ...request, agentDir: PI_AGENT_DIR, modelRuntime: await getModelRuntime() }),
       ensureBackend,
       isShuttingDown: () => appShutdownStarted,
       getWindows: () => windows.values(),
@@ -1896,7 +1898,15 @@ ipcMain.handle("workbench:list-tasks", (event) => {
 });
 ipcMain.handle("workbench:open-task", (event, id) => getWorkbench().openTask(recordForEvent(event), id));
 ipcMain.handle("workbench:stop", (event) => getWorkbench().stop(recordForEvent(event)));
-ipcMain.handle("workbench:capabilities", (event) => getWorkbench().workspace.capabilities(recordForEvent(event).config));
+ipcMain.handle("workbench:capabilities", async (event) => {
+  const record = recordForEvent(event);
+  const workbench = getWorkbench();
+  const [workspace, checkpointSummary] = await Promise.all([
+    workbench.workspace.capabilities(record.config),
+    workbench.checkpointSummaryAvailable(record).catch(() => false),
+  ]);
+  return { ...workspace, checkpointSummary };
+});
 ipcMain.handle("workbench:worktrees", (event) => {
   recordForEvent(event);
   return getWorkbench().listWorktrees();
@@ -1912,6 +1922,8 @@ ipcMain.handle("workbench:remove-worktree", (event, workspaceId) => {
 ipcMain.handle("workbench:checkpoints", (event) => getWorkbench().listCheckpoints(recordForEvent(event)));
 ipcMain.handle("workbench:checkpoint-preview", (event, id) => getWorkbench().previewCheckpoint(recordForEvent(event), id));
 ipcMain.handle("workbench:checkpoint-restore", (event, input) => getWorkbench().restoreCheckpoint(recordForEvent(event), input));
+ipcMain.handle("workbench:checkpoint-summary", (event, id) => getWorkbench().summarizeCheckpoint(recordForEvent(event), id));
+ipcMain.handle("workbench:checkpoint-summary-cancel", (event) => getWorkbench().cancelCheckpointSummary(recordForEvent(event)));
 
 const disposeReview = registerReviewIpc({
   ipcMain,

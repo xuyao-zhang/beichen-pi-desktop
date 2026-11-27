@@ -8,10 +8,11 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { RpcClient, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, RpcClient, SessionManager, convertToLlm } from "@earendil-works/pi-coding-agent";
 import { WorkbenchRuntime } from "../electron/workbench/runtime.cjs";
 import { SessionCatalog } from "../electron/workbench/sessions.cjs";
 import { WorkbenchStore } from "../electron/workbench/store.cjs";
+import { summaryBoundary, verifySummaryEntry, runNativeBranchSummary } from "../electron/workbench/summary.cjs";
 import { WorkspaceCheckpoints } from "../electron/workspace/checkpoints.cjs";
 
 const now = Date.now();
@@ -104,7 +105,7 @@ function prepareHistory(fixture) {
   return { file: manager.getSessionFile(), id: manager.getSessionId(), modelId, thinkingId, userId, callId, resultId, result, lateId, tailId, toolMessage };
 }
 
-function createRuntime(fixture, backends) {
+function createRuntime(fixture, backends, options = {}) {
   const records = [];
   const opened = [];
   let invalidations = 0;
@@ -116,6 +117,7 @@ function createRuntime(fixture, backends) {
     ensureBackend: (record) => record.backend,
     invalidateTasks: () => { invalidations++; },
     openForkWindow: (_record, session) => opened.push(session),
+    ...options,
   });
   for (const backend of backends) {
     records.push({ backend, config: { cwd: fixture.project, surface: "codex", routeTier: "full" }, window: { isDestroyed: () => false, isMinimized: () => false, focus: () => opened.push("focus") } });
@@ -446,4 +448,86 @@ test("real Pi rejects a combined Rewind; code rolls back and the original sessio
   assert.deepEqual((await f.catalog.list()).map(({ id }) => id), [source.id]);
   const recovery = (await f.catalog.list({ includeArchived: true })).find((session) => session.parentSessionId === source.id);
   assert.equal(recovery.archived, true);
+});
+
+test("summary boundary validates later conversation content, branch ancestry and native parent semantics", async (t) => {
+  const fixture = await localFixture(t);
+  const source = prepareHistory(fixture);
+  const native = await fixture.rpc(source.file);
+  const timeline = await native.getEntries();
+  const boundary = summaryBoundary(timeline, source.userId);
+  assert.equal(boundary.summaryParentId, source.thinkingId);
+  assert.equal(boundary.leafId, timeline.leafId);
+  assert.throws(() => summaryBoundary(timeline, source.tailId), /没有可摘要/);
+  assert.throws(() => summaryBoundary(timeline, null), /已有会话节点/);
+  assert.throws(() => summaryBoundary(timeline, "another-branch"), /不在当前 Pi 会话分支/);
+  assert.throws(() => verifySummaryEntry({ id: "wrong", type: "branch_summary", summary: "Fixture text" }, boundary,
+    { fromId: timeline.leafId, summaryEntryId: "expected" }), /未保存匹配/);
+});
+
+test("native summary without the selected provider keeps its recovery copy archived and preserves the source", { timeout: 20_000 }, async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const original = await fs.readFile(source.file);
+  const native = await f.rpc(source.file);
+  const deniedAgent = path.join(f.root, "no-auth");
+  await fs.mkdir(deniedAgent);
+  const modelRuntime = await ModelRuntime.create({ agentDir: deniedAgent, allowModelNetwork: false });
+  assert.equal(modelRuntime.hasConfiguredAuth("workbench-fixture"), false);
+  const checkpoint = await f.checkpoints.capture({ cwd: f.project, sessionId: source.id, entryId: source.userId, reason: "prompt" });
+  const runner = createRuntime(f, [rpcBackend(native)], {
+    runBranchSummary: (input) => runNativeBranchSummary({ ...input, agentDir: deniedAgent, modelRuntime }),
+  });
+  const { runtime, records } = runner;
+  assert.equal(await runtime.checkpointSummaryAvailable(records[0]), true);
+  await assert.rejects(runtime.summarizeCheckpoint(records[0], checkpoint.id), /Unknown provider|API key|credentials|authentication/i);
+  assert.equal((await native.getState()).sessionId, source.id);
+  assert.deepEqual(await fs.readFile(source.file), original);
+  assert.deepEqual((await f.catalog.list()).map(({ id }) => id), [source.id]);
+  const recovery = (await f.catalog.list({ includeArchived: true })).find((entry) => entry.parentSessionId === source.id);
+  assert.ok(recovery.archived);
+  assert.equal((await f.catalog.readFork(recovery, source.tailId)).branch.at(-1).id, source.tailId);
+});
+
+test("an unselected model cannot create or publish a summary candidate", async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const native = await f.rpc(source.file);
+  const original = await fs.readFile(source.file);
+  const adapter = rpcBackend(native);
+  const command = adapter.command.bind(adapter);
+  adapter.command = async (payload) => {
+    const result = await command(payload);
+    return payload.type === "get_state" ? { ...result, model: undefined } : result;
+  };
+  const { runtime, records } = createRuntime(f, [adapter], { runBranchSummary: () => { throw new Error("Unexpected summary"); } });
+  assert.equal(await runtime.checkpointSummaryAvailable(records[0]), false);
+  await assert.rejects(runtime.summarizeCheckpoint(records[0], "provided-checkpoint"), /请选择可用于摘要的模型/);
+  assert.deepEqual((await f.catalog.list({ includeArchived: true })).map(({ id }) => id), [source.id]);
+  assert.deepEqual(await fs.readFile(source.file), original);
+});
+
+test("explicit cancellation of an in-flight summary keeps the source active and recovery file archived", { timeout: 20_000 }, async (t) => {
+  const f = await localFixture(t);
+  const source = prepareHistory(f);
+  const original = await fs.readFile(source.file);
+  const native = await f.rpc(source.file);
+  const checkpoint = await f.checkpoints.capture({ cwd: f.project, sessionId: source.id, entryId: source.resultId, reason: "tool" });
+  const prepared = Promise.withResolvers();
+  const { runtime, records } = createRuntime(f, [rpcBackend(native)], {
+    runBranchSummary: ({ candidate, signal }) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve({ cancelled: true }), { once: true });
+      prepared.resolve(candidate);
+    }),
+  });
+  const operation = runtime.summarizeCheckpoint(records[0], checkpoint.id);
+  const candidate = await prepared.promise;
+  assert.equal(candidate.archived, true);
+  assert.equal(runtime.cancelCheckpointSummary(records[0]), true);
+  assert.deepEqual(await operation, { checkpointId: checkpoint.id, cancelled: true });
+  assert.equal(runtime.cancelCheckpointSummary(records[0]), false);
+  assert.equal((await native.getState()).sessionId, source.id);
+  assert.deepEqual(await fs.readFile(source.file), original);
+  assert.deepEqual((await f.catalog.list()).map(({ id }) => id), [source.id]);
+  assert.ok((await f.catalog.find(candidate.id)).archived);
 });
