@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -19,7 +20,7 @@ type Policy = {
 };
 type TextTools = {
   readRange(input: { data: Buffer; path: string; offset?: number; limit?: number; truncation?: { truncated?: boolean; outputLines: number; firstLineExceedsLimit?: boolean } }): {
-    startLine: number; totalLines: number; nextOffset: number | null;
+    startLine: number; totalLines: number; nextOffset: number | null; sha256: string; complete: boolean;
   };
   longLinePage(input: { data: Buffer; startLine: number; totalLines: number }): string;
   assertEditableText(data: Buffer, label: string): void;
@@ -47,6 +48,8 @@ type PreviewTools = {
 // Digests of the files an approved change was previewed against, by tool call.
 // workbench-tools.ts reads the same registry for apply_patch.
 const APPROVED_PREIMAGES = Symbol.for("beichen.approved-preimages");
+const READ_LEDGER = Symbol.for("beichen.read-ledger");
+type Seen = { sha: string; complete: boolean };
 type NetworkPolicy = "blocked" | "internet-client";
 type ShellResult = {
   exitCode: number;
@@ -94,8 +97,19 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   const mode = normalizePermissionMode(process.env.BEICHEN_WORKBENCH_PERMISSION_MODE);
   const host = createPowerShellHost({ stateDir: stateDir!, sessionDatabase: sessionDatabase!, helperPath: helperPath! });
   const admitted = new Map<string, { sessionId: string; command: string; network: NetworkPolicy }>();
-  const shared = globalThis as typeof globalThis & { [APPROVED_PREIMAGES]?: Map<string, Preimage[]> };
+  const shared = globalThis as typeof globalThis & { [APPROVED_PREIMAGES]?: Map<string, Preimage[]>; [READ_LEDGER]?: Map<string, Seen> };
   const approvedPreimages = shared[APPROVED_PREIMAGES] ??= new Map<string, Preimage[]>();
+  // What this Pi process has read of each file: the SHA-256 of the bytes and whether every page was read.
+  // workbench-tools.ts updates it after apply_patch and multi_edit.
+  const ledger = shared[READ_LEDGER] ??= new Map<string, Seen>();
+  const ledgerKey = (file: string) => process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
+  const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+  function remember(file: string, sha: string, complete: boolean) {
+    const key = ledgerKey(file);
+    ledger.delete(key);
+    ledger.set(key, { sha, complete });
+    if (ledger.size > 4096) ledger.delete(ledger.keys().next().value!);
+  }
   // An approved write or edit runs only against the bytes the card showed.
   async function assertApprovedBytes(id: string) {
     const preimages = approvedPreimages.get(id);
@@ -145,6 +159,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       const offset = typeof params.offset === "number" ? params.offset : undefined;
       const limit = typeof params.limit === "number" ? params.limit : undefined;
       const range = text.readRange({ data: captured, path: label(ctx.cwd, String(params.path)), offset, limit, truncation: details.truncation });
+      remember(path.resolve(ctx.cwd, String(params.path)), range.sha256, range.complete);
       const content = details.truncation?.firstLineExceedsLimit
         ? [{ type: "text" as const, text: text.longLinePage({ data: captured, startLine: range.startLine, totalLines: range.totalLines }) }]
         : result.content;
@@ -169,7 +184,23 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       });
       return host.withWorkspaceWriteLease(ctx.cwd, async () => {
         await assertApprovedBytes(id);
-        return scoped.execute(id, params, signal, onUpdate, ctx);
+        // Replacing an existing file needs a complete read of exactly its current bytes.
+        const target = path.resolve(ctx.cwd, String(params.path));
+        const existing = await fs.readFile(target).catch((error) => error?.code === "ENOENT" ? undefined : Promise.reject(error));
+        if (existing) {
+          const seen = ledger.get(ledgerKey(target));
+          const name = label(ctx.cwd, target);
+          if (!seen?.complete) {
+            throw new Error(`覆盖已有文件前请先完整读取：${name} · Read the whole file before overwriting it: ${name}. ` +
+              "Use read (all pages), then write, or change it with edit.");
+          }
+          if (seen.sha !== sha256(existing)) {
+            throw new Error(`文件在读取后被修改，未覆盖：${name} · The file changed since you read it, so it was not overwritten: ${name}. Read it again first.`);
+          }
+        }
+        const result = await scoped.execute(id, params, signal, onUpdate, ctx);
+        remember(target, sha256(Buffer.from(String(params.content ?? ""), "utf8")), true);
+        return result;
       });
     },
   });
@@ -197,7 +228,22 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       });
       return host.withWorkspaceWriteLease(ctx.cwd, async () => {
         await assertApprovedBytes(id);
-        return scoped.execute(id, params, signal, onUpdate, ctx);
+        // A file that changed since the agent read it (the user's editor, a command) is edited as it is now,
+        // and the result says so, so the agent does not reason from stale content.
+        const target = path.resolve(ctx.cwd, String(params.path));
+        const seen = ledger.get(ledgerKey(target));
+        const before = seen ? await fs.readFile(target).catch(() => undefined) : undefined;
+        const stale = Boolean(seen && before && seen.sha !== sha256(before));
+        const result = await scoped.execute(id, params, signal, onUpdate, ctx);
+        const after = await fs.readFile(target).catch(() => undefined);
+        if (after) remember(target, sha256(after), Boolean(seen?.complete && !stale));
+        if (!stale) return result;
+        const name = label(ctx.cwd, target);
+        const note = `注意：${name} 在你上次读取后已被修改；本次编辑基于其当前内容。 · Note: ${name} changed since you last read it; ` +
+          "this edit applied to its current content. Read it again before further changes.";
+        const [first, ...rest] = result.content;
+        return { ...result, content: first?.type === "text" ? [{ ...first, text: `${first.text}\n\n${note}` }, ...rest] :
+          [...result.content, { type: "text" as const, text: note }] };
       });
     },
   });

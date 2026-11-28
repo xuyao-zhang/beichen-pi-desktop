@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -110,6 +112,7 @@ export default function workbenchTools(pi: ExtensionAPI) {
         return host.apply(ctx.cwd, patch);
       };
       const result = await (native ? native.withWorkspaceWriteLease(ctx.cwd, apply) : apply());
+      await refreshReadLedger(ctx.cwd, result.changes.map(({ path: changed }) => changed));
       // One line per net file change with its line counts, followed by the
       // git-compatible diff of the committed transaction (also in details.diff).
       const files = result.files ?? [];
@@ -165,12 +168,30 @@ export default function workbenchTools(pi: ExtensionAPI) {
               .catch((error) => warnCheckpoint(ctx, error));
           },
         });
+        await refreshReadLedger(ctx.cwd, result.changes.map(({ path: changed }) => changed));
         const text = result.changes.length
           ? result.changes.map(({ path, replacements }) => `${path} · ${replacements} replacements`).join("\n")
           : "The ordered edits produced identical file contents.";
         return { content: [{ type: "text", text }], details: result };
       },
     });
+  }
+
+  // The permission extension's read ledger (workbench-permissions.ts) follows this process's own patches,
+  // so a later edit is not reported as stale and a later overwrite does not ask for a fresh read.
+  async function refreshReadLedger(cwd: string, files: string[]) {
+    const ledger = (globalThis as typeof globalThis & { [key: symbol]: Map<string, { sha: string; complete: boolean }> | undefined })[
+      Symbol.for("beichen.read-ledger")];
+    if (!ledger) return;
+    for (const file of files) {
+      const absolute = path.resolve(cwd, file);
+      const key = process.platform === "win32" ? absolute.toLowerCase() : absolute;
+      const seen = ledger.get(key);
+      if (!seen) continue;
+      const bytes = await readFile(absolute).catch(() => undefined);
+      if (bytes) ledger.set(key, { sha: createHash("sha256").update(bytes).digest("hex"), complete: seen.complete });
+      else ledger.delete(key);
+    }
   }
 
   function warnCheckpoint(ctx: ExtensionContext, error: unknown) {
