@@ -299,7 +299,9 @@ class MissionStore {
           thinking_level=excluded.thinking_level,updated_at=excluded.updated_at`)
           .run(taskId, update.role ?? null, model?.provider ?? null, model?.modelId ?? null, model?.thinkingLevel ?? null, now);
         const assignment = { ...(update.role ? { role: update.role } : {}),
-          ...(model ? { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel } : {}) };
+          ...(model ? { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel } : {}),
+          // r3-missions: the rules and hooks digests the worker launched with.
+          ...(update.policy ? { rulesDigest: update.policy.rules, hooksDigest: update.policy.hooks } : {}) };
         this.event(taskId, now, "started", "running", Object.keys(assignment).length ? assignment : undefined);
         return true;
       }
@@ -353,7 +355,11 @@ class MissionStore {
   }
 
   cancelTask(task, now, reason) {
-    if (task.state === "queued") {
+    if (task.state === "queued" && JSON.parse(task.payload_json)?.revision) {
+      // A revision that never started leaves the earlier completed result in place.
+      this.db.prepare("UPDATE tasks SET state='completed',reason='revision-cancelled',updated_at=?,finished_at=? WHERE id=?").run(now, now, task.id);
+      this.event(task.id, now, "revision_cancelled", "completed", { requestId: JSON.parse(task.payload_json).revision.requestId });
+    } else if (task.state === "queued") {
       this.db.prepare("UPDATE tasks SET state='cancelled',reason=?,updated_at=?,finished_at=? WHERE id=?").run(reason, now, now, task.id);
       this.event(task.id, now, "cancelled", "cancelled");
     } else if (ACTIVE.has(task.state) && task.state !== "cancelling") {
@@ -362,12 +368,44 @@ class MissionStore {
     }
   }
 
+  // A completed read-only task (a Planner) runs again in its own saved Pi
+  // session with one new prompt, under the same task ID, so the artifacts it
+  // owns can receive their next revision. Only this process's owner may do it.
+  revise(id, payload, detail, now) {
+    return this.transaction(() => {
+      const task = this.taskRow(id);
+      if (!task || task.state !== "completed" || !task.session_id || task.worker_pid) throw new Error("Mission task cannot be revised now");
+      const plan = this.db.prepare("SELECT state FROM mission_plans WHERE id=?").get(task.mission_id);
+      if (plan?.state === "cancelled") throw new Error("Mission plan is cancelled");
+      const previous = JSON.parse(task.payload_json);
+      if (previous?.role !== "planner" && previous?.role !== "reviewer") throw new Error("Only read-only Mission tasks can be revised");
+      const next = { ...previous, text: payload.text, sessionId: task.session_id, revision: payload.revision };
+      const payloadJson = JSON.stringify(next);
+      if (Buffer.byteLength(payloadJson, "utf8") > 256 * 1024) throw new Error("Task data is too large");
+      this.db.prepare(`UPDATE tasks SET state='queued',payload_json=?,reason=NULL,updated_at=?,finished_at=NULL,active_tool=NULL,
+        owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=? AND state='completed'`).run(payloadJson, now, id);
+      this.event(id, now, "revision_requested", "queued", detail);
+      return publicTask(this.taskRow(id));
+    });
+  }
+
   finish(id, ownerId, outcome, now) {
     return this.transaction(() => {
       const task = this.taskRow(id);
       if (!task || task.owner_id !== ownerId || !ACTIVE.has(task.state)) return false;
-      const state = task.state === "cancelling" ? "cancelled" : outcome.state;
-      const reason = task.state === "cancelling" ? task.reason : outcome.reason ?? null;
+      let state = task.state === "cancelling" ? "cancelled" : outcome.state;
+      let reason = task.state === "cancelling" ? task.reason : outcome.reason ?? null;
+      // A revision that does not complete keeps the task's earlier completed
+      // result (its reviewed artifacts stay usable); the event records why.
+      const revision = JSON.parse(task.payload_json)?.revision;
+      if (revision && state !== "completed") {
+        this.db.prepare(`UPDATE tasks SET state='completed',reason=?,updated_at=?,finished_at=?,active_tool=NULL,
+          owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=?`).run("revision-" + state, now, now, id);
+        this.event(id, now, "revision_" + state, "completed", { ...(reason ? { reason } : {}), requestId: revision.requestId });
+        this.closeApprovals(id, now, "closed");
+        return true;
+      }
+      if (revision) reason = null;
       this.db.prepare(`UPDATE tasks SET state=?,reason=?,updated_at=?,finished_at=?,result_json=?,active_tool=NULL,
         owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=?`)
         .run(state, reason, now, now, outcome.result ? JSON.stringify(outcome.result) : null, id);

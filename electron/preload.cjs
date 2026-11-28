@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("beichen", {
   cancelWorkbenchMissionTask: (id) => ipcRenderer.invoke("workbench:mission-cancel-task", id),
   listWorkbenchMissionApprovals: (id) => ipcRenderer.invoke("workbench:mission-approvals", id),
   replyWorkbenchMissionApproval: (input) => ipcRenderer.invoke("workbench:mission-approval-reply", input),
+  readWorkbenchMissionOutput: (taskId) => ipcRenderer.invoke("workbench:mission-live-output", taskId), // r3-missions
+  messageWorkbenchMissionWorker: (input) => ipcRenderer.invoke("workbench:mission-message", input), // r3-missions
   missionControl: {
     inbox: () => ipcRenderer.invoke("workbench:mission-inbox"),
     events: (input) => ipcRenderer.invoke("workbench:mission-events", input),
@@ -67,6 +69,11 @@ contextBridge.exposeInMainWorld("beichen", {
     createPlanner: (input) => ipcRenderer.invoke("workflow:planner-create", input),
     plannerArtifacts: (input) => ipcRenderer.invoke("workflow:planner-artifacts", input),
     adoptPlan: (input) => ipcRenderer.invoke("workflow:planner-adopt", input),
+    // r3-missions: Planner review and Request revision.
+    plannerReview: (input) => ipcRenderer.invoke("workflow:planner-review", input),
+    plannerComment: (input) => ipcRenderer.invoke("workflow:planner-comment", input),
+    plannerResolve: (input) => ipcRenderer.invoke("workflow:planner-resolve", input),
+    requestPlannerRevision: (input) => ipcRenderer.invoke("workflow:planner-revise", input),
     approve: (input) => ipcRenderer.invoke("workflow:approve", input),
     start: (input) => ipcRenderer.invoke("workflow:start", input),
     resume: (input) => ipcRenderer.invoke("workflow:resume", input),
@@ -91,6 +98,7 @@ contextBridge.exposeInMainWorld("beichen", {
     cancel: (input) => ipcRenderer.invoke("automation:cancel", input),
     rotateWebhook: (input) => ipcRenderer.invoke("automation:webhook-rotate", input),
     review: (input) => ipcRenderer.invoke("automation:review", input),
+    merge: (input) => ipcRenderer.invoke("automation:merge", input), // r3-missions
     onChange: (callback) => subscribe("automation:changed", callback),
   },
   ecosystem: {

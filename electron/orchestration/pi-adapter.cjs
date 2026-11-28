@@ -3,6 +3,12 @@
 const { TOOL: RESULT_TOOL, ledgerEntry, settleEntry } = require("./task-result.cjs");
 
 const UI_REQUESTS = new Set(["confirm", "input", "select", "editor"]);
+// r3-missions: the live output tail keeps the latest text the worker streamed,
+// its tool starts and the owner's messages (bounded); messages steer the run.
+const TAIL_CHARS = 6_000;
+const MESSAGE_CHARS = 2_000;
+const textOf = (content) => typeof content === "string" ? content
+  : Array.isArray(content) ? content.map((part) => typeof part?.text === "string" ? part.text : "").join("") : "";
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 
 // The host binds `open` to an isolated, authorized Pi RPC child for task.cwd.
@@ -26,6 +32,11 @@ function createPiTaskAdapter({ open, beforePrompt }) {
     let runActive = false;
     const waiting = new Set();
     let state;
+    const live = { text: "", activeTool: undefined, updatedAt: 0, prompts: 0, pending: [] };
+    const append = (value) => {
+      live.text = (live.text + value).slice(-TAIL_CHARS);
+      live.updatedAt = Date.now();
+    };
 
     function stop() {
       stopping ??= (async () => {
@@ -82,7 +93,25 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                 // The model and reasoning level are the ones Pi reported after
                 // loading this worker, so the run log records the actual role.
                 report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid, role: task.payload?.role,
-                  model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel } });
+                  model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel },
+                  ...(transport.policy ? { policy: transport.policy } : {}) });
+                break;
+              case "message_start":
+                // The receipt that Pi accepted this exact prompt text (artifact revisions).
+                if (event.message?.role === "user") report({ kind: "prompted", sessionId: state.sessionId,
+                  event: { type: "message_start", message: { role: "user", content: event.message.content } } });
+                if (event.message?.role === "user" && live.prompts++ > 0) {
+                  // An owner message reached the worker's conversation.
+                  const received = textOf(event.message.content);
+                  live.pending = live.pending.filter((item) => item !== received);
+                  append("\n\u00bb " + received.slice(0, 400) + "\n");
+                }
+                if (event.message?.role === "assistant" && live.text && !live.text.endsWith("\n")) append("\n");
+                break;
+              case "message_update":
+                if (event.assistantMessageEvent?.type === "text_delta" && typeof event.assistantMessageEvent.delta === "string") {
+                  append(event.assistantMessageEvent.delta);
+                }
                 break;
               case "message_end":
                 if (event.message?.role === "assistant") {
@@ -92,6 +121,8 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                 break;
               case "tool_execution_start": {
                 tools.set(event.toolCallId, event.toolName);
+                append((live.text.endsWith("\n") || !live.text ? "" : "\n") + "\u203a " + String(event.toolName).slice(0, 64) + "\n");
+                live.activeTool = event.toolName;
                 const entry = ledger.size < 400 && ledgerEntry({ id: event.toolCallId, name: event.toolName, args: event.args, startedAt: Date.now() });
                 if (entry) ledger.set(entry.id, entry);
                 report({ kind: "tool", activeTool: event.toolName, toolStarted: true });
@@ -142,6 +173,19 @@ function createPiTaskAdapter({ open, beforePrompt }) {
           signal.removeEventListener("abort", abort);
           unsubscribe();
         }
+      },
+      /** The bounded live output tail of the current run. */
+      tail() {
+        return { text: live.text, ...(live.activeTool ? { activeTool: live.activeTool } : {}), updatedAt: live.updatedAt,
+          pending: live.pending.length, running: runActive && !stopping };
+      },
+      /** An owner message for the running worker; Pi delivers it at its next turn boundary. */
+      async message(text) {
+        if (typeof text !== "string" || !text.trim() || text.length > MESSAGE_CHARS || text.includes("\0")) throw new Error("Invalid Mission message");
+        if (!runActive || stopping) throw new Error("The Mission worker is not running");
+        await transport.command({ type: "steer", message: text.trim() }, 15_000);
+        live.pending.push(text.trim());
+        return { queued: true };
       },
       async reply(response) {
         if (!waiting.has(response.id) || typeof transport.reply !== "function") throw new Error("Pi approval is unavailable");

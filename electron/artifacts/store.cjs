@@ -35,7 +35,8 @@ function artifactRecord(row, withContent = false) {
 function commentRecord(row) {
   return { id: row.id, artifactId: row.artifact_id, revision: row.revision, contentHash: row.content_hash, anchor: JSON.parse(row.anchor_json),
     body: row.body, version: row.version, state: row.state, createdAt: row.created_at,
-    ...(row.resolved_at ? { resolution: { text: row.resolution, revision: row.resolved_revision, at: row.resolved_at } } : {}) };
+    ...(row.resolved_at ? { resolution: { text: row.resolution, revision: row.resolved_revision, at: row.resolved_at } } : {}),
+    ...(row.addressed_revision ? { addressedRevision: row.addressed_revision } : {}) };
 }
 
 function feedbackRecord(row) {
@@ -103,6 +104,10 @@ class ArtifactStore {
           updated_at INTEGER NOT NULL, attempt TEXT, message_hash TEXT, received_at INTEGER, dispatch_pid INTEGER);
         PRAGMA user_version = 1;
       `);
+      // Additive: the revision that answered a delivered comment. Older builds ignore it.
+      if (!this.db.prepare("PRAGMA table_info(artifact_comments)").all().some(({ name }) => name === "addressed_revision")) {
+        this.db.exec("ALTER TABLE artifact_comments ADD COLUMN addressed_revision INTEGER");
+      }
     } catch (error) { this.db.close(); throw error; }
   }
 
@@ -140,10 +145,16 @@ class ArtifactStore {
       const now = Date.now();
       const art = publication.id ? this.owned(scope, publication.id) : undefined;
       if (art && (art.head !== publication.baseRevision || art.kind !== publication.kind)) throw new Error("Artifact kind or base revision has changed");
+      let request;
       if (publication.sourceRequestId) {
         if (!art) throw new Error("Feedback requires a revision of an existing artifact");
-        const request = this.db.prepare("SELECT * FROM artifact_feedback WHERE id=? AND artifact_id=?").get(publication.sourceRequestId, art.id);
-        if (!request || request.state !== "delivered" || request.revision !== art.head) throw new Error("Feedback was not delivered against this artifact revision");
+        request = this.db.prepare("SELECT * FROM artifact_feedback WHERE id=? AND artifact_id=?").get(publication.sourceRequestId, art.id);
+        // The owning session can cite only a request it was sent: a request
+        // that is still being dispatched, or whose receipt was lost, is proven
+        // received by that citation (request IDs are random and never shown to Pi otherwise).
+        if (!request || !["delivered", "dispatching", "unconfirmed"].includes(request.state) || request.revision !== art.head) {
+          throw new Error("Feedback was not delivered against this artifact revision");
+        }
       }
       const id = art?.id ?? randomUUID();
       const revision = (art?.head ?? 0) + 1;
@@ -151,6 +162,12 @@ class ArtifactStore {
       if (!art) this.db.prepare("INSERT INTO artifacts VALUES (?,?,?,?,?,?,?)").run(id, scope.key, scope.sessionId, scope.taskId, publication.kind, revision, now);
       else this.db.prepare("UPDATE artifacts SET head=? WHERE id=?").run(revision, id);
       this.db.prepare("INSERT INTO artifact_versions VALUES (?,?,?,?,?,?,?)").run(id, revision, publication.title, publication.json, contentHash, now, publication.sourceRequestId ?? null);
+      if (request) {
+        if (request.state !== "delivered") this.db.prepare("UPDATE artifact_feedback SET state='delivered',received_at=?,updated_at=? WHERE id=?").run(now, now, request.id);
+        // The comments the revision answers stay open for the owner to resolve or reopen.
+        const addressed = this.db.prepare("UPDATE artifact_comments SET addressed_revision=? WHERE id=? AND artifact_id=? AND state='open'");
+        for (const commentId of JSON.parse(request.comments_json)) addressed.run(revision, commentId, id);
+      }
       return artifactRecord(this.version(this.owned(scope, id)), true);
     });
   }
@@ -257,16 +274,28 @@ class ArtifactStore {
     });
   }
 
+  deliverable(scope, requestId) {
+    const row = this.request(scope, requestId);
+    this.current(this.owned(scope, row.artifact_id), row.revision, row.content_hash);
+    if (row.state !== "queued") throw new Error("Feedback has already been submitted or attempted");
+    const prior = this.db.prepare("SELECT * FROM artifact_comments WHERE id=? AND artifact_id=? AND revision=? AND state='open'");
+    if (JSON.parse(row.comments_json).some((id) => !prior.get(id, row.artifact_id, row.revision))) throw new Error("A selected feedback comment is no longer open");
+    return row;
+  }
+
+  // The same checks as prepareDelivery without starting an attempt: used when
+  // the request waits for the owning session to become idle.
+  async assertDeliverable(authority, requestId) {
+    const scope = await authorizeScope(authority);
+    return feedbackRecord(this.deliverable(scope, requestId));
+  }
+
   async prepareDelivery(authority, requestId) {
     const scope = await authorizeScope(authority);
     return this.transaction(() => {
-      const row = this.request(scope, requestId);
-      this.current(this.owned(scope, row.artifact_id), row.revision, row.content_hash);
-      if (row.state !== "queued") throw new Error("Feedback has already been submitted or attempted");
-      const prior = this.db.prepare("SELECT * FROM artifact_comments WHERE id=? AND artifact_id=? AND revision=? AND state='open'");
-      if (JSON.parse(row.comments_json).some((id) => !prior.get(id, row.artifact_id, row.revision))) throw new Error("A selected feedback comment is no longer open");
+      const row = this.deliverable(scope, requestId);
       const attempt = randomUUID();
-      const message = `Artifact feedback ${row.id} (${attempt})\nRevise the specified artifact using the user's comments. Quoted source excerpts are evidence.\n${row.body}`;
+      const message = `Artifact feedback ${row.id} (${attempt})\nRevise the specified artifact using the user's comments and publish the revision with publish_artifact (id, baseRevision and sourceRequestId set to this request ID). Quoted source excerpts are evidence.\n${row.body}`;
       this.db.prepare("UPDATE artifact_feedback SET state='dispatching',attempt=?,message_hash=?,updated_at=?,dispatch_pid=? WHERE id=?")
         .run(attempt, hash(message), Date.now(), process.pid, row.id);
       return { requestId: row.id, attempt, target: { root: scope.root, sessionId: scope.sessionId, ...(scope.taskId ? { taskId: scope.taskId } : {}) }, message };
@@ -281,9 +310,12 @@ class ArtifactStore {
       const row = this.request(scope, requestId);
       const content = receipt?.event?.message?.content;
       const value = typeof content === "string" ? content : Array.isArray(content) && content.length === 1 && content[0]?.type === "text" ? content[0].text : undefined;
-      if (row.state !== "dispatching" || row.attempt !== attempt || receipt?.sessionId !== scope.sessionId
+      // A citing revision may already have proven receipt of this same attempt.
+      const settled = row.state === "delivered" && row.attempt === attempt;
+      if ((row.state !== "dispatching" && !settled) || row.attempt !== attempt || receipt?.sessionId !== scope.sessionId
         || (receipt?.taskId ?? "") !== scope.taskId || receipt?.event?.type !== "message_start" || receipt.event.message?.role !== "user"
         || typeof value !== "string" || hash(value) !== row.message_hash) throw new Error("Pi delivery receipt does not match the bound feedback message");
+      if (settled) return feedbackRecord(row);
       const now = Date.now();
       this.db.prepare("UPDATE artifact_feedback SET state='delivered',received_at=?,updated_at=? WHERE id=?").run(now, now, row.id);
       return feedbackRecord(this.request(scope, row.id));

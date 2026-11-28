@@ -62,6 +62,27 @@ export interface VerificationActionResult {
   snapshot?: VerificationSnapshot;
   screenshot?: VerificationCapture;
   viewport?: Required<VerificationViewport>;
+  /** Page errors that appeared during this step (console errors, failed requests). */
+  errors?: { console: number; network: number; items?: Array<{ kind: "console" | "network"; message: string; url: string; status?: number }> };
+}
+
+/** One deduplicated page error: a console error or a failed approved-origin request. */
+export interface VerificationPageError {
+  message: string;
+  url: string;
+  status?: number;
+  count: number;
+  at: number;
+}
+
+/** Page errors a run observed; any console error or failed request fails the run (favicon probe excluded). */
+export interface VerificationDiagnostics {
+  consoleErrors: number;
+  networkFailures: number;
+  console: VerificationPageError[];
+  network: VerificationPageError[];
+  /** Requests outside the approved origin that the browser blocked (not page errors). */
+  blocked: number;
 }
 
 export interface VerificationRun {
@@ -82,6 +103,7 @@ export interface VerificationReport {
   completedSteps: number;
   durationMs: number;
   createdAt: number;
+  diagnostics?: { consoleErrors: number; networkFailures: number };
 }
 
 export interface VerificationWorkerEnvironment {

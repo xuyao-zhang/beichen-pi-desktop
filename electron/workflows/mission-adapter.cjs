@@ -11,8 +11,10 @@ function nativeDraft(body, layout) {
   } : undefined;
   return {
     id: body.activeAttemptId, cwd: body.cwd, title: body.title, createdAt: Date.now(),
-    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope, commands }) => ({
+    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope, commands, component, seeds }) => ({
       key, title, role, text, workspaceKey, dependsOn, model, fileScope, ...(commands?.length ? { commandAllowlist: commands } : {}),
+      // r3-missions: a fan-out step runs in its own checkout seeded with its prerequisites' results.
+      ...(component ? { stepCheckout: { seeds: seeds ?? [] } } : {}),
       ...(role === "executor" ? { workflowWriteScope: normalizeMissionWriteScope(writeScope ?? fileScope.map((file) => ({ path: file, kind: "file" }))) } : {}),
       ...(pinnedSource ? { workflowCheckoutPin: pinnedSource } : {}),
     })),
@@ -49,6 +51,11 @@ function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts
       return missions.cancel(record, id);
     },
     approvals(record, id) { return missions.approvals(record, id); },
+    // r3-missions: the native run log (workers' started events carry their rules and hooks digests).
+    events(record, id) { return missions.events(record, { missionId: id, limit: 400 }); },
+    // r3-missions: Planner revisions continue the Planner's own task and session.
+    reviseTask(record, taskId, input) { return missions.reviseTask(record, taskId, input); },
+    cancelTask(record, taskId) { return missions.cancelTask(record, taskId); },
     reply(record, input) { return missions.reply(record, input); },
     async close() {
       try { if (ownsMissions) await missions.close(); }

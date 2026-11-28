@@ -1,7 +1,7 @@
-import type { ArtifactMetadata } from "../electron/artifacts/contracts";
+import type { ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord } from "../electron/artifacts/contracts";
 import type {
   Workflow, WorkflowAdoptPlanInput, WorkflowAttempt, WorkflowCapabilities, WorkflowDecision, WorkflowDraftInput,
-  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowGuardrailPreview, WorkflowPlannerInput, WorkflowVerification,
+  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowGuardrailPreview, WorkflowPlannerInput, WorkflowPolicyReceipt, WorkflowVerification,
   WorkflowVerificationInput,
 } from "../electron/workflows/contracts";
 import type { MissionApproval, MissionApprovalReply, WorkbenchMission } from "./missionTypes";
@@ -19,6 +19,8 @@ export interface WorkflowDetails {
   /** The Integrate stage: offered once a Workflow succeeds; the latest record, if any. */
   integrationAvailable?: boolean;
   integration?: WorkflowIntegration;
+  /** Each started worker's rules and hooks digests against the reviewed ones. */
+  policyReceipts?: WorkflowPolicyReceipt[];
 }
 
 /** One reviewed combined change built from every completed Executor checkout. */
@@ -40,6 +42,18 @@ export interface WorkflowIntegration {
   updatedAt: number;
 }
 
+/** A Planner's plan with its comments and feedback, read in the Planner task's own scope. */
+export interface WorkflowPlannerReview {
+  artifacts?: ArtifactMetadata<"plan">[];
+  artifact?: ArtifactRecord;
+  latestRevision?: number;
+  comments?: ArtifactComment[];
+  feedback?: ArtifactFeedback[];
+  revising: boolean;
+}
+
+type PlannerIdentity = { artifactId: string; revision: number; contentHash: string };
+
 export interface WorkflowPanelActions {
   list(): Promise<Workflow[]>;
   capabilities(): Promise<WorkflowCapabilities>;
@@ -48,6 +62,10 @@ export interface WorkflowPanelActions {
   createPlanner(input: WorkflowPlannerInput): Promise<Workflow>;
   plannerArtifacts(input: { id: string }): Promise<ArtifactMetadata<"plan">[]>;
   adoptPlan(input: WorkflowAdoptPlanInput): Promise<Workflow>;
+  plannerReview?(input: { id: string; artifactId?: string; revision?: number }): Promise<WorkflowPlannerReview>;
+  plannerComment?(input: { id: string; comment: PlannerIdentity & { anchor: ArtifactAnchor; body: string } }): Promise<ArtifactComment>;
+  plannerResolve?(input: { id: string; resolution: PlannerIdentity & { id: string; expectedVersion: number; resolution: string } }): Promise<ArtifactComment>;
+  requestPlannerRevision?(input: { id: string; artifact: { id: string; revision: number; contentHash: string }; commentIds: string[] }): Promise<Workflow>;
   approve(input: WorkflowDecision): Promise<Workflow>;
   start(input: WorkflowDecision): Promise<Workflow>;
   retry(input: WorkflowDecision): Promise<Workflow>;

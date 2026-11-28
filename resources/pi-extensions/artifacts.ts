@@ -57,7 +57,7 @@ export default function workbenchArtifacts(pi: ExtensionAPI) {
     pi.registerTool({
       name: "publish_artifact",
       label: "Publish structured artifact",
-      description: "Publish a versioned artifact for this session. Kinds: plan (overview and sections with id, title, body, optional dependsOn/files/verification), architecture (overview, nodes, directed edges), interactive (typed controls, datasets, views), verification (overview, checks with id, label, state and an optional toolCallId citing the tool call that proves the check, optional trusted recording IDs; only cited, successful calls count as verified). For revisions supply id and baseRevision. Use workspace-relative source paths. Interactive artifacts contain data and allowlisted declarations; program execution is unavailable.",
+      description: "Publish a versioned artifact for this session. Kinds: plan (overview and sections with id, title, body, optional dependsOn/files/verification/commands, where commands are the exact project-root command prefixes that verify the section, such as npm test), architecture (overview, nodes, directed edges), interactive (typed controls, datasets, views), verification (overview, checks with id, label, state and an optional toolCallId citing the tool call that proves the check, optional trusted recording IDs; only cited, successful calls count as verified). For revisions supply id and baseRevision. Use workspace-relative source paths. Interactive artifacts contain data and allowlisted declarations; program execution is unavailable.",
       executionMode: "sequential",
       parameters: { type: "object", properties: {
         id: { type: "string", maxLength: 128 }, baseRevision: { type: "integer", minimum: 1 },

@@ -24,6 +24,7 @@ const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
+const { createMissionNotifier } = require("./orchestration/mission-notifications.cjs"); // r3-missions
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
@@ -41,6 +42,7 @@ const { registerDevServerDiscoveryIpc } = require("./browser-discovery/ipc.cjs")
 const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
 const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
 const { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval } = require("./browser-verifier/desktop-role-ipc.cjs");
+const { createBrowserCheck } = require("./browser-verifier/check.cjs"); // r3-missions: browser_check for the main Agent
 const { capture: captureControlScope, isCurrent: controlScopeCurrent } = require("./workbench-control-authority.cjs");
 const { createWebToolsConfiguration } = require("./web-tools/desktop-configuration.cjs");
 const { registerWebToolsSettingsIpc, createWebToolsDiagnosticApproval } = require("./web-tools/desktop-settings-ipc.cjs");
@@ -65,7 +67,10 @@ const { bindDocumentRecord, registerDocumentIpc } = require("./documents/ipc.cjs
 const { createPdfEvidenceAuthority } = require("./documents/evidence.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
-const { createArtifactSteering } = require("./artifacts/steering.cjs");
+// r3-missions: artifact feedback reaches an idle owning session as a tracked prompt and waits while it is busy.
+const { createArtifactDelivery } = require("./artifacts/steering.cjs");
+const { createFeedbackIdleQueue } = require("./artifacts/idle-queue.cjs");
+const artifactIdleQueue = createFeedbackIdleQueue();
 const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecycle-ipc.cjs");
 const { registerWorktreeArchiveIpc } = require("./workbench/worktree-archive-ipc.cjs");
 const { AutomationService } = require("./automations/runtime.cjs");
@@ -735,6 +740,7 @@ function getWorkbench() {
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
+        artifactIdleQueue.fence(record); // r3-missions
         projectEnvironment.onSessionChanging(record);
         cancelBackendOperator(record, "scope-changed");
         gitPublishHost.leaveScope({ cwd: record.config.cwd, sessionId: workbenchRuntime?.life(record).session?.id });
@@ -757,11 +763,14 @@ function getWorkbench() {
         devDiscoveryIpc.revoke(record);
         record.backend?.webBinding?.cancelCurrent();
         record.backend?.mcpBinding?.invalidateScope();
+        if (previous?.id) browserCheck.forget(previous.id); // r3-missions: origin approvals end with their session
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
+        // r3-missions: artifact feedback waiting for this run never starts a model request after Stop.
+        artifactIdleQueue.fence(record);
         // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
         fenceBackendOperator(record, "stop");
         // Outside-file cards refuse decisions now and settle only in onStopAborted.
@@ -868,13 +877,16 @@ function makeBackend(record, config) {
     if (channel === "pi:event") permissionModes().trackDialog(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       (payload.toolName === "publish_artifact" || payload.toolName === "beichen_submit_plan") && !payload.isError) invalidateWorkbenchArtifacts([record]);
+    // r3-missions: feedback that waited for this run goes out once it settles on its own.
+    if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") void artifactIdleQueue.settled(record);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
-    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs).
+    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs)
+    // and, r3-missions, browser_check (electron/browser-verifier/check.cjs).
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
       ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend),
-        permissionModes().bindBackend(record, backend)) : undefined,
+        permissionModes().bindBackend(record, backend), browserCheck.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -2265,24 +2277,30 @@ async function artifactBinding(record) {
   return { scope, state, workbench, assertBinding, backend };
 }
 
-const dispatchArtifactSteering = createArtifactSteering({
+// r3-missions: the idle owning session receives feedback through the runtime's tracked prompt path.
+const dispatchArtifactSteering = createArtifactDelivery({
   async bind(record, target) {
     const { scope, state, workbench, assertBinding, backend } = await artifactBinding(record);
-    if (state.sessionId !== target.sessionId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+    if (state.sessionId !== target.sessionId) throw new Error("交付物所绑定的 Pi 会话已切换");
     return {
       ...scope,
       onEvent: (listener) => backend.onNativeEvent(listener),
-      withScope: (operation) => workbench.replace(record, async () => {
-        assertBinding();
-        return operation();
-      }),
       command: (payload, timeout) => {
         assertBinding();
         return backend.command(payload, timeout);
       },
+      prompt: (message) => {
+        assertBinding();
+        return workbench.command(record, { type: "prompt", message, expectedSessionId: target.sessionId });
+      },
     };
   },
 });
+
+function artifactSessionBusy(record, state) {
+  const life = getWorkbench().life(record);
+  return Boolean(state?.isStreaming || state?.pendingMessageCount > 0 || life.submitting || life.run || life.stop);
+}
 
 async function performBackendRestart(record, patch) {
   const preferencePatch = {
@@ -3164,9 +3182,12 @@ const disposeArtifacts = registerArtifactIpc({
   authorizeDelivery: async (record, target) => {
     const { scope, state } = await artifactBinding(record);
     if (state.sessionId !== target.sessionId || !pathsEqual(scope.root, target.root) ||
-      scope.taskId !== target.taskId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+      scope.taskId !== target.taskId) throw new Error("交付物所绑定的 Pi 会话已切换");
+    if (state.isCompacting) throw new Error("Pi 正在压缩上下文，请稍后再发送反馈");
+    return { busy: artifactSessionBusy(record, state) };
   },
   dispatchSteering: dispatchArtifactSteering,
+  idleQueue: artifactIdleQueue,
   notify: invalidateWorkbenchArtifacts,
 });
 const sideChatIpc = registerSideChatIpc({
@@ -3400,10 +3421,50 @@ const delegation = createDelegation({
   scopeOf: async (record, backend) => ({ sessionId: (await getWorkbench().readState(record, backend))?.sessionId, cwd: record.config.cwd }),
 });
 
+// ---- r3-missions: browser_check — the main Agent checks an approved local page in the isolated verifier ----
+// Authority: the backend's actual Pi session and normalized folder, no Stop in progress; the person approves
+// each loopback origin once per session; without a URL the project's declared dev server is used.
+const browserCheckDiscovery = createDevServerDiscovery();
+async function browserCheckCurrent(record, backend, scope) {
+  if (appShutdownStarted || record.closed || record.window?.isDestroyed?.() || record.backend !== backend ||
+    !workspaceToolsEnabled(record.config) || record.backendRestartPromise) return false;
+  const life = getWorkbench().life(record);
+  if (life.stop || life.transition || life.session?.id !== scope?.sessionId) return false;
+  const actual = await fs.promises.realpath(record.config.cwd).catch(() => undefined);
+  return Boolean(actual && scope?.root && pathsEqual(actual, scope.root) && record.backend === backend && !getWorkbench().life(record).stop);
+}
+const browserCheck = createBrowserCheck({
+  extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "browser-check.ts")),
+  createVerifier: (binding) => createBrowserVerifier({ ...binding, BaseWindow, WebContentsView, nativeImage, stateDirectory: workspaceStateDirectory() }),
+  async scopeOf(record, backend) {
+    if (record.backend !== backend) throw new Error("browser_check_scope_unavailable");
+    return (await artifactBinding(record)).scope;
+  },
+  isCurrent: browserCheckCurrent,
+  readOnly: (record) => normalizePermissionMode(record.config.permissionMode) === "plan",
+  discover: (record, scope, signal) => browserCheckDiscovery.discover(scope, { signal,
+    scopeCurrent: () => browserCheckCurrent(record, record.backend, scope) }),
+  async approveOrigin(record, { origin, startPath }, signal) {
+    const window = record.window;
+    if (!window || window.isDestroyed()) return false;
+    const zh = String(await window.webContents.executeJavaScript("document.documentElement.lang").catch(() => "zh")).startsWith("zh");
+    const choice = await dialog.showMessageBox(window, {
+      type: "question", title: zh ? "浏览器检查" : "Browser check",
+      message: zh ? "允许 Agent 在隔离浏览器中打开并检查此本机地址？" : "Allow the agent to open and check this local address in an isolated browser?",
+      detail: origin + startPath + "\n" + (zh ? "本次会话内对此地址有效。" : "Applies to this address for this session."),
+      buttons: zh ? ["取消", "允许"] : ["Cancel", "Allow"], defaultId: 0, cancelId: 0, noLink: true, signal,
+    });
+    return choice.response === 1 && !signal.aborted;
+  },
+});
+// ---- end browser_check ----
+
 function lazyArtifactReader() {
   let store;
   const open = () => store ??= openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
   return { list: (scope) => open().list(scope), read: (scope, id, revision) => open().read(scope, id, revision),
+    // r3-missions: Pi's message_start for a Planner revision prompt confirms its feedback delivery.
+    confirm: (scope, input) => open().confirmDelivery(scope, input),
     close: () => { store?.close(); store = undefined; } };
 }
 
@@ -3445,7 +3506,9 @@ const disposeWorkflows = registerWorkflowIpc({
         ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
         verifyCiEvidence: (scope, origin) => gitPublishHost.verifyCiEvidence(scope, origin),
         resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
-        integration: workflowIntegration() });
+        integration: workflowIntegration(),
+        // r3-missions: the project rules and hooks workers carry are reviewed with the Workflow (contentHash).
+        readPolicy: (root) => require("./workflows/worker-policy.cjs").workerPolicy({ stateDir: rulesRuntimeOptions().stateDir, cwd: root }) });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});
@@ -3529,7 +3592,26 @@ function notifyMissionChanged() {
   invalidateWorkbenchTasks();
   notifyWorkflowsChanged();
   worktreeArchiveIpc.wake();
+  scheduleMissionNotifications(); // r3-missions
 }
+
+// ---- r3-missions: Mission notifications (electron/orchestration/mission-notifications.cjs) ----
+const missionNotifier = createMissionNotifier({
+  prefs: () => readJson(appSettingsPath(), {}).notifications,
+  windowFor: (cwd) => [...windows.values()].find((record) => !record.closed && record.window && !record.window.isDestroyed() &&
+    workspaceToolsEnabled(record.config) && pathsEqual(record.config.cwd, cwd))?.window,
+  locale: async (win) => win && !win.isDestroyed()
+    ? (String(await win.webContents.executeJavaScript("document.documentElement.lang")).startsWith("zh") ? "zh" : "en") : "zh",
+});
+let missionNotifyTimer;
+function scheduleMissionNotifications() {
+  if (missionNotifyTimer || appShutdownStarted) return;
+  missionNotifyTimer = setTimeout(() => {
+    missionNotifyTimer = undefined;
+    try { missionNotifier.observe(missionIpc.snapshot()); } catch { /* Notifications never affect a Mission. */ }
+  }, 80);
+}
+// ---- end Mission notifications ----
 
 const automationIpc = registerAutomationIpc({
   ipcMain,
@@ -3549,7 +3631,7 @@ const automationIpc = registerAutomationIpc({
     try {
       return new AutomationService({
         databasePath: path.join(app.getPath("userData"), "workbench", "automations.sqlite"),
-        runner,
+        runner, integration: workflowIntegration(), // r3-missions: Inbox merges through the integration service
         notify: () => {
           for (const record of windows.values()) {
             if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config)) {
@@ -3828,7 +3910,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

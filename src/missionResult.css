@@ -67,3 +67,7 @@
 .wb-mission-plan-tasks li > .wb-task-result { flex: 1 0 100%; }
 .wb-task-result .wb-task-result-checks li > span,
 .wb-task-result .wb-task-result-files li > span { color: var(--wb-text); }
+/* r3-missions: fan-out steps — own checkout, joined prerequisites, join conflicts. */
+.wb-task-result :is(.wb-task-result-checkout, .wb-task-result-join) { display: flex; gap: 5px; align-items: center; color: var(--wb-meta); }
+.wb-task-result .wb-task-result-join { color: var(--wb-fail); }
+.wb-task-result-conflicts li { color: var(--wb-text); font-family: var(--wb-mono); font-size: 11px; overflow-wrap: anywhere; }

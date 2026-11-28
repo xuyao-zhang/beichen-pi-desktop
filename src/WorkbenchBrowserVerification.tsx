@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { BrowserVerificationRoleStatus, VerificationReport, VerificationViewport } from "../electron/browser-verifier/contracts";
+import type { BrowserVerificationRoleStatus, VerificationDiagnostics, VerificationReport, VerificationViewport } from "../electron/browser-verifier/contracts";
 import type { BrowserVerificationDesktopApi, BrowserVerificationModelChoice } from "./browserVerificationTypes";
 import type { Locale } from "./types";
 import "./workbenchBrowserVerification.css";
@@ -23,6 +23,10 @@ const copy = {
     failure: "The browser worker ended before verification completed.",
     action: { navigate: "Navigate", snapshot: "Inspect page", click: "Click", fill: "Fill", select: "Select", key: "Key",
       viewport: "Resize", wait: "Wait", assert: "Assert", screenshot: "Screenshot" },
+    diagnostics: "Page errors", consoleErrors: "Console errors", networkFailures: "Failed requests",
+    noErrors: "No console errors or failed requests.", errorSummary: "{console} console errors · {network} failed requests",
+    failedOnErrors: "Failed because the page reported errors, even where every step passed.",
+    blocked: "{n} requests outside the approved origin were blocked (not counted as page errors).", stepErrors: "{n} new page errors",
   },
   zh: {
     title: "浏览器验证", address: "本机 URL", instructions: "要验证什么？", model: "验证模型",
@@ -42,6 +46,10 @@ const copy = {
     failure: "浏览器进程在验证完成前结束。",
     action: { navigate: "导航", snapshot: "查看页面", click: "点击", fill: "填写", select: "选择", key: "按键",
       viewport: "调整视口", wait: "等待", assert: "断言", screenshot: "截图" },
+    diagnostics: "页面错误", consoleErrors: "控制台错误", networkFailures: "失败的请求",
+    noErrors: "没有控制台错误或失败的请求。", errorSummary: "{console} 个控制台错误 · {network} 个失败的请求",
+    failedOnErrors: "页面报告了错误，因此判定为失败，即使每个步骤都通过。",
+    blocked: "已阻止 {n} 个指向授权来源以外的请求（不计为页面错误）。", stepErrors: "{n} 个新的页面错误",
   },
 };
 
@@ -50,6 +58,29 @@ const viewports: Record<string, VerificationViewport> = {
   mobile: { width: 390, height: 640, mobile: true },
 };
 const terminal = new Set<BrowserVerificationRoleStatus["phase"]>(["finished", "failed", "cancelled"]);
+
+type PanelText = (typeof copy)["en"];
+const errorSummary = (text: PanelText, value: { consoleErrors: number; networkFailures: number }) =>
+  text.errorSummary.replace("{console}", String(value.consoleErrors)).replace("{network}", String(value.networkFailures));
+
+// r3-missions: the page errors a run observed, grouped by kind.
+function VerificationErrors({ text, diagnostics, steps }: { text: PanelText; diagnostics: VerificationDiagnostics; steps: boolean }) {
+  const total = diagnostics.consoleErrors + diagnostics.networkFailures;
+  return <section className="wb-browser-verification-errors" aria-label={text.diagnostics} data-errors={total}>
+    <h3>{text.diagnostics}</h3>
+    {total ? <p className="wb-error" role="status">{errorSummary(text, diagnostics)}{steps ? " · " + text.failedOnErrors : ""}</p>
+      : <p role="status">{text.noErrors}</p>}
+    {([["console", text.consoleErrors, diagnostics.console], ["network", text.networkFailures, diagnostics.network]] as const)
+      .filter(([, , rows]) => rows.length).map(([kind, label, rows]) => <div key={kind} data-kind={kind}>
+        <h4>{label} · {kind === "console" ? diagnostics.consoleErrors : diagnostics.networkFailures}</h4>
+        <ul>{rows.map((row, index) => <li key={index}>
+          <span>{row.status ? row.status + " · " : ""}{row.message}</span>{row.url ? <code>{row.url}</code> : null}
+          {row.count > 1 ? <small> ×{row.count}</small> : null}
+        </li>)}</ul>
+      </div>)}
+    {diagnostics.blocked ? <p>{text.blocked.replace("{n}", String(diagnostics.blocked))}</p> : null}
+  </section>;
+}
 const modelKey = (model: BrowserVerificationModelChoice) => JSON.stringify([model.provider, model.modelId]);
 
 export function WorkbenchBrowserVerification({ api, locale, scopeKey }: {
@@ -220,16 +251,20 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
       <button type="button" onClick={loadReports}>{reports ? text.refresh : text.reports}</button>
       {reports?.length ? <ul>{reports.map((report) => <li key={report.id}>
         <button type="button" onClick={() => openReport(report.id)}>
-          {text.result[report.result]} · {report.origin + report.startPath} · {new Date(report.createdAt).toLocaleString(locale)}
+          {text.result[report.result]}{report.diagnostics && report.diagnostics.consoleErrors + report.diagnostics.networkFailures
+            ? " · " + errorSummary(text, report.diagnostics) : ""} · {report.origin + report.startPath} · {new Date(report.createdAt).toLocaleString(locale)}
         </button>
       </li>)}</ul> : reports ? <p role="status">{text.empty}</p> : null}
     </section>
     {details ? <section className="wb-browser-verification-run" aria-label={text.read}>
       <strong>{text.result[details.report.result]} · {text.completed} {details.report.completedSteps}/{details.report.stepCount}</strong>
       <ol>{details.results.map((step) => <li key={step.index}>
-        <div>{text.action[step.type]} · <code>{step.path}</code> · {step.passed ? text.result.passed : text.result.failed}</div>
+        <div>{text.action[step.type]} · <code>{step.path}</code> · {step.passed ? text.result.passed : text.result.failed}
+          {step.errors && step.errors.console + step.errors.network ? <small className="wb-error"> · {text.stepErrors.replace("{n}", String(step.errors.console + step.errors.network))}</small> : null}</div>
         {step.screenshot ? <button type="button" onClick={() => openScreenshot(step.screenshot!.id)}>{text.screenshot}</button> : null}
       </li>)}</ol>
+      {details.diagnostics ? <VerificationErrors text={text} diagnostics={details.diagnostics}
+        steps={details.report.result === "failed" && details.results.every((step) => step.passed)} /> : null}
       {image ? <figure>
         <img alt={text.image} src={image.dataUrl} />
         <button type="button" onClick={() => { screenshots.current++; setImage(undefined); }}>{text.closeImage}</button>

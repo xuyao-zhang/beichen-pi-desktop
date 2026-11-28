@@ -239,4 +239,5 @@ function classifyResult(event, native, payload) {
   return { state: "failed", code: "invalid-response" };
 }
 
-module.exports = { createHookRuntime, MAX_EVENT_TEXT };
+// projectId: the hooks project identity (also used for the Workflow review of a worker's hooks).
+module.exports = { createHookRuntime, MAX_EVENT_TEXT, projectId };

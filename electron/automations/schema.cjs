@@ -50,6 +50,13 @@ function definition(input) {
   if (instructions.startsWith("/") || !["executor", "reviewer"].includes(input.role) || !validSelection(input.selection)) {
     throw new Error("invalid_automation_task");
   }
+  // r3-missions: command prefixes an Executor runs in its AppContainer sandbox (network blocked) without
+  // asking; an unattended run refuses every other command.
+  if (input.commands !== undefined && (input.role !== "executor" || !Array.isArray(input.commands) || input.commands.length > 20)) {
+    throw new Error("invalid_automation_commands");
+  }
+  const commands = [...new Set((input.commands ?? []).map((item) => typeof item === "string" ? item.trim() : ""))];
+  if (commands.some((item) => !item || item.length > 200 || /[\r\n\0]/.test(item))) throw new Error("invalid_automation_commands");
   const triggers = input.triggers;
   if (!triggers || typeof triggers !== "object" || Array.isArray(triggers)) throw new Error("invalid_automation_triggers");
   const { schedule, gitRef, paths, webhook } = triggers;
@@ -63,6 +70,7 @@ function definition(input) {
   return {
     title, instructions, role: input.role,
     selection: { provider: input.selection.provider, modelId: input.selection.modelId, thinkingLevel: input.selection.thinkingLevel },
+    ...(commands.length ? { commands } : {}),
     triggers: {
       ...(schedule === undefined ? {} : { schedule: validateSchedule(schedule) }),
       ...(gitRef === undefined ? {} : { gitRef: gitReference(gitRef) }),

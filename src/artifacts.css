@@ -95,3 +95,24 @@
 .wb-artifact-map-stage svg > path[data-related=true] { stroke: var(--wb-accent); opacity: 1; }
 .wb-artifact-map-stage > button { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-artifact-map-stage > button[aria-pressed=true] { color: var(--wb-accent); border-color: var(--wb-accent); font-weight: 620; }
+
+/* r3-missions: revision comparison, Planner revision status, addressed comments */
+.wb-artifact-compare-toggle { display: inline-flex; align-items: center; gap: 4px; }
+.wb-artifact-compare-toggle[aria-pressed=true] { border-color: var(--wb-accent); color: var(--wb-text); }
+.wb-artifact-revising { margin: 0; padding: 6px 8px; border: 1px solid var(--wb-border); border-radius: 5px; color: var(--wb-text);
+  background: var(--wb-raised); font-size: 11px; }
+.wb-artifact-addressed { color: var(--wb-good); }
+.wb-artifact-compare { border-top: 1px solid var(--wb-border); padding-top: 9px; }
+.wb-artifact-compare h3 { margin: 0 0 6px; color: var(--wb-text); font-size: 13px; }
+.wb-artifact-compare ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wb-artifact-compare li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.wb-artifact-compare li header small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
+.wb-artifact-compare li[data-compare-status=same] header strong { color: var(--wb-meta); font-weight: 500; }
+.wb-artifact-compare-lines { margin: 4px 0 0; padding: 4px 0; overflow-x: auto; border: 1px solid var(--wb-border); border-radius: 5px;
+  color: var(--wb-text); background: var(--wb-canvas); font: 11px/1.55 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-artifact-compare-lines span { display: block; padding-inline: 6px 8px; }
+.wb-artifact-compare-lines i { display: inline-block; width: 1.4em; font-style: normal; color: var(--wb-meta); }
+.wb-artifact-compare-lines span[data-line=added] { background: color-mix(in srgb, var(--wb-good) 14%, transparent); }
+.wb-artifact-compare-lines span[data-line=added] i { color: var(--wb-good); }
+.wb-artifact-compare-lines span[data-line=removed] { background: color-mix(in srgb, var(--wb-fail) 14%, transparent); }
+.wb-artifact-compare-lines span[data-line=removed] i { color: var(--wb-fail); }

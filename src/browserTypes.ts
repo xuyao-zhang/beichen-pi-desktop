@@ -16,6 +16,8 @@ export interface PreviewDiagnostic {
   url: string;
   message: string;
   status?: number;
+  /** A page error that fails verification (console error or failed approved-origin request). */
+  fails?: boolean;
   at: number;
 }
 

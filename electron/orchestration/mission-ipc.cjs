@@ -12,6 +12,7 @@ const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope
 const { worktreeBasePin } = require("../workspace/worktree-service.cjs");
 const { upstreamBlock } = require("./task-result.cjs");
 const { checkoutState, checkoutDelta } = require("./checkout-delta.cjs");
+const { seedStepCheckout, recordStepResult, stepSources } = require("./step-checkout.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -74,13 +75,27 @@ function taskDraft(task) {
   if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
   if (task.resultPolicy !== undefined && task.resultPolicy !== "required" && task.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
   const commands = commandAllowlist(task.commandAllowlist, task.role);
+  const step = stepCheckout(task.stepCheckout);
   return {
     ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
+    ...(step ? { stepCheckout: step } : {}),
     ...(commands ? { commandAllowlist: commands } : {}),
     key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
     workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
     ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
   };
+}
+
+// r3-missions: a fan-out step runs in its own checkout seeded with its
+// prerequisites' results (electron/orchestration/step-checkout.cjs). seeds:
+// results of prerequisites recorded in an earlier attempt (resume).
+function stepCheckout(value) {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "seeds")) {
+    throw new Error("Invalid Mission step checkout");
+  }
+  try { return { seeds: stepSources(value.seeds) }; }
+  catch { throw new Error("Invalid Mission step checkout"); }
 }
 
 function isLocal(baseUrl) {
@@ -140,17 +155,43 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   // Structured results: a dependent task starts with its prerequisites'
   // recorded results, and the host measures the files each task changed.
   async function prepareWithResults(task, options) {
-    const upstream = upstreamBlock(scheduler.store.upstream(task.id));
+    const prerequisites = scheduler.store.upstream(task.id);
+    // r3-missions: a fan-out step starts from its prerequisites' joined results.
+    const step = task.payload.stepCheckout ? await seedStep(task, prerequisites) : undefined;
+    const upstream = upstreamBlock(prerequisites);
     const handle = await pi.prepare(upstream ? { ...task, payload: { ...task.payload, text: upstream + task.payload.text } } : task, options);
+    // r3-missions: a revision prompt carries an artifact feedback attempt; Pi's
+    // message_start for exactly that text is the delivery receipt.
+    const revision = task.payload.revision;
+    const report = (input) => (update) => {
+      if (update?.kind !== "prompted") return input.report(update);
+      if (!revision || !artifacts?.confirm || update.sessionId !== task.payload.sessionId) return;
+      void fs.realpath(task.cwd).then((root) => artifacts.confirm({ root, sessionId: update.sessionId, taskId: task.id },
+        { requestId: revision.requestId, attempt: revision.attempt, receipt: { sessionId: update.sessionId, taskId: task.id, event: update.event } }))
+        .then(() => notify(), () => undefined);
+    };
     return {
       ...handle,
       async run(input) {
+        // A join whose prerequisites changed the same lines never starts its worker.
+        if (step?.conflicts) return { state: "failed", reason: "join-conflict", join: { conflicts: step.conflicts } };
         const before = await checkoutState(task.cwd).catch(() => undefined);
-        const result = await handle.run(input);
+        const result = await handle.run({ ...input, report: report(input) });
         const after = before && await checkoutState(task.cwd).catch(() => undefined);
-        return after ? { ...result, changes: checkoutDelta(before, after) } : result;
+        const measured = after ? { ...result, changes: checkoutDelta(before, after) } : result;
+        if (!step || result.state !== "completed") return measured;
+        const recorded = await recordStepResult({ cwd: task.cwd, workspaceId: task.resource.worktreeId, label: task.key });
+        return { ...measured, checkout: { seed: recorded.seed, commit: recorded.commit, ...(step.joined ? { joined: step.joined } : {}) } };
       },
     };
+  }
+  async function seedStep(task, prerequisites) {
+    const recorded = prerequisites.map(({ key, state, result }) => {
+      if (state !== "completed" || !result?.checkout?.commit) throw new Error("Mission step prerequisite has no recorded checkout");
+      return { label: key, commit: result.checkout.commit };
+    });
+    const sources = [...task.payload.stepCheckout.seeds.map(({ key, commit }) => ({ label: key, commit })), ...recorded];
+    return seedStepCheckout({ cwd: task.cwd, workspaceId: task.resource.worktreeId, sources });
   }
   const adapter = {
     validate(input) {
@@ -162,7 +203,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       return { ...pi.validate(input), role: input.role, selection: input.selection,
         ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
         ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}),
-        ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}) };
+        ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}),
+        ...(input.stepCheckout !== undefined ? { stepCheckout: stepCheckout(input.stepCheckout) } : {}) };
     },
     prepare: prepareWithResults,
   };
@@ -315,7 +357,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: localModel ? WORKER_MEMORY.local : WORKER_MEMORY.remote },
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
               workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
-              ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}) } };
+              ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}),
+              ...(task.stepCheckout ? { stepCheckout: task.stepCheckout } : {}) } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {
@@ -362,6 +405,33 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       await scopedPlan(record, task.missionId);
       return scheduler.replyApproval(task.id, input.requestId, input);
     },
+    // r3-missions: a running worker's live output tail, and a message to it.
+    // r3-missions: every project's Missions as task states (host-side, for notifications).
+    snapshot() {
+      return scheduler.store.plans().map((plan) => {
+        const observed = new Map(scheduler.list(plan.id).map((task) => [task.key, task]));
+        return { id: plan.id, title: plan.title, cwd: plan.cwd, tasks: plan.tasks.map((task) => {
+          const live = observed.get(task.key);
+          return live ? { id: live.id, title: task.title, state: live.state } : { title: task.title };
+        }) };
+      });
+    },
+    async liveOutput(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      const worker = scheduler.liveWorker(task.id);
+      return worker ? { taskId: task.id, state: task.state, ...worker.tail() } : { taskId: task.id, state: task.state, text: "", running: false, pending: 0, updatedAt: 0 };
+    },
+    async messageWorker(record, input) {
+      const task = scheduler.list().find((item) => item.id === id(input?.taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      if (task.state !== "running") throw new Error("The Mission worker is not running");
+      const worker = scheduler.liveWorker(task.id);
+      if (!worker) throw new Error("The Mission worker is not connected to this app instance");
+      return worker.message(input.text);
+    },
     async inbox(record) {
       const cwd = await authorizedCwd(record);
       const plans = new Map(scheduler.store.plans().filter((plan) => pathsEqual(plan.cwd, cwd)).map((plan) => [plan.id, plan]));
@@ -406,6 +476,30 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       await scopedPlan(record, task.missionId);
       return task.missionId;
     },
+    // r3-missions: resume a completed read-only task (a Planner) in its own
+    // saved session with one prompt (artifact feedback), under the same task ID.
+    async reviseTask(record, taskId, input) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      const plan = await scopedPlan(record, task.missionId);
+      text(input?.text, 128 * 1024, "revision prompt");
+      // The exact text: its hash is the delivery receipt.
+      const message = input.text;
+      if (message.trimStart().startsWith("/") || !input?.revision || typeof input.revision.requestId !== "string" || typeof input.revision.attempt !== "string") {
+        throw new Error("Invalid Mission revision");
+      }
+      if (task.state !== "completed" || task.resourcesHeld || !task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task cannot be revised now");
+      await validateCheckout(task.resource.worktreeId, task.cwd);
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      const revision = { requestId: id(input.revision.requestId, "feedback request"), attempt: id(input.revision.attempt, "feedback attempt"),
+        ...(input.revision.artifactId ? { artifactId: id(input.revision.artifactId, "artifact ID") } : {}),
+        ...(Number.isSafeInteger(input.revision.baseRevision) ? { baseRevision: input.revision.baseRevision } : {}) };
+      const revised = scheduler.store.revise(task.id, { text: message, revision }, { requestId: revision.requestId,
+        ...(revision.artifactId ? { artifactId: revision.artifactId, baseRevision: revision.baseRevision } : {}) }, Date.now());
+      scheduler.tick();
+      notify();
+      return revised;
+    },
     async taskSession(record, taskId) {
       const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
       if (!task) return undefined;
@@ -440,6 +534,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     "workbench:mission-approval-reply": "reply", "workbench:mission-inbox": "inbox", "workbench:mission-events": "events",
     "workbench:mission-scheduler": "schedulerSettings", "workbench:mission-scheduler-configure": "configureScheduler",
     "workbench:mission-task-artifacts": "taskArtifacts", "workbench:mission-task-artifact": "taskArtifact",
+    "workbench:mission-live-output": "liveOutput", "workbench:mission-message": "messageWorker",
   };
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
@@ -469,6 +564,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     start: () => { runtime(); },
     service: runtime,
     listTasks: () => service?.listTasks() ?? [],
+    snapshot: () => service?.snapshot() ?? [], // r3-missions: Mission notifications
     taskSession: (record, id) => service?.taskSession(record, id),
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
     readWorktreeLease: (workspaceId, exceptMission) => service?.usesWorktree(workspaceId, exceptMission),

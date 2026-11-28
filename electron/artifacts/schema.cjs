@@ -54,11 +54,16 @@ function source(value) {
 function plan(value) {
   object(value, ["overview", "sections"], "plan");
   const sections = array(value.sections, 1, 80, "plan sections").map((item) => {
-    object(item, ["id", "title", "body", "dependsOn", "files", "verification"], "plan section");
+    object(item, ["id", "title", "body", "dependsOn", "files", "verification", "commands"], "plan section");
+    // r3-missions: commands are the exact project-root command prefixes that verify the section;
+    // adopting the plan freezes them as the Executor's reviewed allowlist.
+    const commands = [...new Set(array(item.commands ?? [], 0, 20, "section commands").map((value) => text(value, 200, "section command").trim()))];
+    if (commands.some((value) => !value || /[\r\n\0]/.test(value))) throw new Error("Invalid section command");
     return { id: identifier(item.id, "section ID"), title: text(item.title, 512, "section title"), body: text(item.body, 24_576, "section body"),
       dependsOn: array(item.dependsOn ?? [], 0, 80, "section dependencies").map((id) => identifier(id, "dependency ID")),
       files: array(item.files ?? [], 0, 50, "section files").map(source),
-      verification: array(item.verification ?? [], 0, 30, "section checks").map((item) => text(item, 2_048, "section check")) };
+      verification: array(item.verification ?? [], 0, 30, "section checks").map((item) => text(item, 2_048, "section check")),
+      ...(commands.length ? { commands } : {}) };
   });
   const byId = unique(sections, (item) => item.id, "section");
   const checked = new Set(), pending = new Set();

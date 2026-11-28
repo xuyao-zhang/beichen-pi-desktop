@@ -16,7 +16,7 @@ function safeIssue(error, fallback) {
 class AutomationService {
   constructor({
     databasePath, runner, clock = Date.now, notify = () => {}, onError = () => {},
-    pollMs = 2_000, parallel = 2, webhookPort = 0,
+    pollMs = 2_000, parallel = 2, webhookPort = 0, integration,
   }) {
     if (!Number.isInteger(pollMs) || pollMs < 50 || pollMs > 60_000 || !Number.isInteger(parallel) || parallel < 1 || parallel > 10 ||
         !Number.isInteger(webhookPort) || webhookPort < 0 || webhookPort > 65_535) throw new Error("invalid_automation_options");
@@ -24,6 +24,8 @@ class AutomationService {
     this.notify = notify;
     this.onError = onError;
     this.runner = runner;
+    // r3-missions: { service: createWorkflowIntegration(...), projectWrite(record, label, operation) }.
+    this.integration = integration;
     this.pollMs = pollMs;
     this.parallel = parallel;
     this.webhookPort = webhookPort;
@@ -295,6 +297,37 @@ class AutomationService {
     const updated = this.store.review(receiptId, projectRoot, revision, decision, this.clock());
     this.changed();
     return updated;
+  }
+
+  // r3-missions: Merge into project. The approved, unchanged diff of the
+  // automation's own worktree becomes one change on its base commit (Git
+  // snapshot, a fresh integration checkout), then is applied to the project
+  // all or nothing after a Rewind checkpoint; the index is never touched.
+  async merge(projectRoot, { receiptId, revision }, record) {
+    if (!this.integration) throw new Error("automation_merge_unavailable");
+    const receipt = this.store.requireReceipt(automationId(receiptId), projectRoot);
+    const item = this.store.triage(receiptId);
+    if (!item || item.revision !== revision || item.state !== "approved") throw new Error("stale_automation_review");
+    if (!item.diff || item.diff.truncated || !receipt.binding?.baseCommit) throw new Error("automation_merge_unavailable");
+    const job = this.store.job(receipt.jobId);
+    const latest = await this.runner.capture(receipt, job, receipt.binding, this.shutdown.signal);
+    if (latest.revision !== item.diff.revision || latest.truncated) throw new Error("automation_diff_changed");
+    const id = crypto.randomUUID();
+    const prepared = await this.integration.service.prepare({ id, project: projectRoot, base: receipt.binding.baseCommit,
+      checkouts: [{ root: receipt.binding.cwd, label: receipt.jobTitle }], title: "Automation · " + receipt.jobTitle });
+    try {
+      if (prepared.state !== "ready") throw new Error(prepared.state === "empty" ? "automation_merge_empty" : "automation_merge_unavailable");
+      const outcome = await this.integration.projectWrite(record, "Automation · " + receipt.jobTitle,
+        () => this.integration.service.apply({ id, project: projectRoot, base: prepared.base, head: prepared.head, patchSha256: prepared.patchSha256 }));
+      const files = prepared.files.map(({ path: file, added, removed }) => ({ path: file, added, removed }));
+      const updated = this.store.recordMerge(receiptId, projectRoot, revision, outcome.applied
+        ? { applied: true, files, head: prepared.head, appliedAt: this.clock() }
+        : { applied: false, blocked: outcome.conflicts, files }, this.clock());
+      this.changed();
+      return updated;
+    } finally {
+      await this.integration.service.discard({ id, project: projectRoot }).catch(() => undefined);
+    }
   }
 
   close() {

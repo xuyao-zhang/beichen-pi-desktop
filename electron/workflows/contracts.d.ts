@@ -25,7 +25,16 @@ export type WorkflowStep = {
   verification?: string[];
   /** Reviewed command prefixes an Executor may run in its sandbox without asking. */
   commands?: string[];
+  /** Fan-out: the step runs in its own checkout of this dependency component, seeded with its prerequisites' results. */
+  component?: string;
 };
+/** The project rules and lifecycle hooks a worker carries, as reviewed (part of contentHash). */
+export interface WorkflowPolicy {
+  rules: { digest: string; count: number; sources: Array<{ source: string; standard: string; sha256: string }> };
+  hooks: { digest: string; count: number; hooks: Array<{ label: string; event: string; tool?: string; revision: string }> };
+}
+/** Whether a worker launched with the reviewed rules and hooks. */
+export interface WorkflowPolicyReceipt { taskKey: string; rules: "reviewed" | "changed" | "unrecorded"; hooks: "reviewed" | "changed" | "unrecorded" }
 export interface WorkflowGuardrailPolicy {
   pauseAfter: number; escalate: boolean; maxReasoning: string; source: "GUARDRAILS.md" | null;
   contentHash?: string; unreadable?: boolean; ignored?: string[];
@@ -54,6 +63,7 @@ export interface Workflow {
   contentHash: string;
   tasks: WorkflowStep[];
   guardrails?: WorkflowGuardrailPolicy;
+  policy?: WorkflowPolicy;
   revision: number;
   state: WorkflowState;
   activeAttemptId?: string;

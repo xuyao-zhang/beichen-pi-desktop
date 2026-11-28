@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileCheck, GitBranch, Plus, RefreshCw, TrendingUp } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import {
@@ -15,6 +15,8 @@ import { MissionTaskResultView } from "./MissionTaskResult";
 import { missionText } from "./missionCopy";
 import { missionWaitText } from "./missionState";
 import { WorkflowIntegrationSection } from "./WorkbenchWorkflowIntegration";
+import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
+import type { ArtifactSource } from "./artifactSource";
 import type { Locale, ModelInfo } from "./types";
 import "./workbenchWorkflow.css";
 
@@ -46,6 +48,37 @@ function issueText(copy: WorkflowCopy, error: unknown) {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const issue = raw.match(/workflow_[a-z_]+/g)?.reverse().find((key) => Object.hasOwn(copy.issues, key));
   return issue ? copy.issues[issue] : copy.networkFailure;
+}
+
+// r3-missions: the Planner's plan, read and commented in the Planner task's own scope.
+function plannerArtifactSource(api: WorkflowPanelActions, id: string, copy: WorkflowCopy): ArtifactSource | undefined {
+  const { plannerReview, plannerComment, plannerResolve, requestPlannerRevision } = api;
+  if (!plannerReview) return undefined;
+  const one = async (artifactId: string, revision?: number) => {
+    const review = await plannerReview({ id, artifactId, revision });
+    if (!review.artifact) throw new Error("workflow_plan_artifact_unavailable");
+    return review;
+  };
+  return {
+    list: async () => (await plannerReview({ id })).artifacts ?? [],
+    async snapshot({ id: artifactId, revision }) {
+      const review = await one(artifactId, revision);
+      return { artifact: review.artifact!, comments: review.comments ?? [], feedback: review.feedback ?? [], revising: review.revising };
+    },
+    read: async ({ id: artifactId, revision }) => (await one(artifactId, revision)).artifact!,
+    ...(plannerComment ? { addComment: (comment: Parameters<typeof plannerComment>[0]["comment"]) => plannerComment({ id, comment }) } : {}),
+    ...(plannerResolve ? { resolveComment: (resolution: Parameters<typeof plannerResolve>[0]["resolution"]) => plannerResolve({ id, resolution }) } : {}),
+    ...(requestPlannerRevision ? { requestRevision: (input: { artifact: { id: string; revision: number; contentHash: string }; commentIds: string[] }) =>
+      requestPlannerRevision({ id, ...input }) } : {}),
+    describeError: (error) => issueText(copy, error),
+    evaluates: false,
+    onChange: api.onChange,
+  };
+}
+
+function revisingPlan(details: WorkflowDetails) {
+  const last = [...details.events].reverse().find(({ kind }) => ["revision_requested", "succeeded", "failed", "cancelled"].includes(kind));
+  return details.workflow.origin.kind === "planner" && statusIsLive(details.workflow) && last?.kind === "revision_requested";
 }
 
 function statusIsLive(workflow: Workflow | undefined) {
@@ -154,6 +187,10 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
   const close = () => { if (!locks.current.has("dialog")) { setDialog(undefined); setError(undefined); } };
   const draftSaved = (workflow: Workflow) => { selection.current = workflow.id; setDialog(undefined); };
   const canResume = controls?.resume && details?.resumeAvailable;
+  const plannerTask = body?.origin.kind === "planner" ? details?.mission?.tasks.find(({ key }) => key === "plan")?.task : undefined;
+  const plannerSource = useMemo(() => body?.origin.kind === "planner" ? plannerArtifactSource(api, body.id, copy) : undefined,
+    [api, body?.id, body?.origin.kind, copy]);
+  const revision = details ? revisingPlan(details) : false;
   const actionBusy = busy.some((item) => item === "start" || item === "dialog");
 
   return <section className="wb-workflow-panel" aria-label={copy.title}>
@@ -175,7 +212,8 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
         </button>)}
       </nav>
       {body && controls && details ? <div className="wb-workflow-body">
-        <div className="wb-workflow-header"><h3>{body.title}</h3><span className="wb-workflow-status" data-state={body.state}>{copy[body.state]}</span></div>
+        <div className="wb-workflow-header"><h3>{body.title}</h3><span className="wb-workflow-status" data-state={body.state}
+          data-revising={revision || undefined}>{revision ? copy.revisingPlan : copy[body.state]}</span></div>
         {body.origin.kind === "plan" ? <p className="wb-workflow-meta">{copy.sourceRevision} {body.origin.artifact.revision}
           <code className="wb-workflow-hash">{body.origin.artifact.contentHash.slice(0, 16)}</code></p> : null}
         {body.origin.kind === "planner" ? <p className="wb-workflow-meta">{body.origin.goal}</p> : null}
@@ -216,6 +254,11 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
               {decision === "stop" ? copy.stopWork : copy.allowRetry}
             </button>)}
           </div>
+        </section> : null}
+        {plannerSource && plannerTask?.sessionId && (body.state === "succeeded" || revision) ? <section className="wb-workflow-plan-review"
+          aria-label={copy.planReview} data-revising={revision || undefined}>
+          <p className="wb-workflow-meta">{copy.planReviewHelp}</p>
+          <WorkbenchArtifacts key={body.id} active source={plannerSource} title={copy.planReview} canDeliver={false} locale={locale} />
         </section> : null}
         <WorkflowSteps copy={copy} locale={locale} details={details} link={(taskKey) => run("dialog", () => api.verificationArtifacts({ id: body.id, taskKey }),
           (artifacts) => setDialog({ kind: "verify", id: body.id, taskKey, artifacts }))} />
@@ -280,6 +323,9 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
     <ul className="wb-workflow-tasks">
       {details.workflow.tasks.map((step) => {
         const task = native.get(step.key);
+        const receipt = details.policyReceipts?.find((item) => item.taskKey === step.key);
+        const policyState = !receipt ? undefined : receipt.rules === "changed" || receipt.hooks === "changed" ? "changed"
+          : receipt.rules === "reviewed" && receipt.hooks === "reviewed" ? "reviewed" : "unrecorded";
         const canLink = task?.sessionId && task.resource.worktreeId && !task.resourcesHeld &&
           ["completed", "failed", "cancelled", "interrupted"].includes(task.state);
         return <li key={step.key} data-task-key={step.key} data-native-state={task?.state}>
@@ -287,6 +333,9 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
             {step.dependsOn.length ? <code><GitBranch size={12} aria-hidden="true" />{step.dependsOn.join(", ")}</code> : null}
             {step.fileScope.length ? <small className="wb-workflow-impact" title={copy.impact}>{copy.impact} · {step.fileScope.join(", ")}</small> : null}
             {step.verification?.length ? <small className="wb-workflow-checks" title={copy.checks}>{copy.checks} · {step.verification.join("; ")}</small> : null}
+            {/* r3-missions: did this worker launch with the reviewed rules and hooks? */}
+            {policyState ? <small className="wb-workflow-policy-receipt" data-policy={policyState}>
+              {policyState === "reviewed" ? copy.workerPolicyReviewed : policyState === "changed" ? copy.workerPolicyChanged : copy.workerPolicyUnrecorded}</small> : null}
             {task ? <MissionTelemetry run={task.run} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
               finishedAt={task.finishedAt} now={now} locale={locale} /> : null}
             {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}

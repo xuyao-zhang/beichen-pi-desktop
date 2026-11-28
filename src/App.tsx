@@ -89,6 +89,7 @@ import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFil
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
 import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
 import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
+import { generativeUiCommand, generativeUiIssue } from "./generativeUi"; // r3-missions: /generative_ui
 import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWorktrees";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
@@ -3305,7 +3306,7 @@ export default function App() {
   };
 
   const sendPrompt = useCallback(async () => {
-    const message = input.trim();
+    let message = input.trim();
     if (
       (!message && attachments.length === 0) ||
       pendingAttachmentCount > 0 ||
@@ -3415,6 +3416,10 @@ export default function App() {
       await requestWorkbenchFork(entryId, message);
       return;
     }
+    // r3-missions: /generative_ui becomes one ordinary, tracked prompt for an interactive artifact.
+    const generative = codeSurface ? generativeUiCommand(message) : undefined;
+    if (generative && generative.kind !== "prompt") { setToast(generativeUiIssue(locale, generative.kind)); return; }
+    if (generative) message = generative.text;
     if (shouldRestoreFullRouteBeforePrompt({
       routeTier: configRef.current?.routeTier,
       restorePending: restoreFullAfterLightRef.current,
@@ -4271,6 +4276,7 @@ export default function App() {
       compact: !busy && messages.length ? () => void compactSession() : undefined,
       btw: Boolean(sideChatApi),
       "grill-me": Boolean(operatorApi),
+      generative_ui: artifactsAvailable, // r3-missions
       plan: Boolean(workflowApi), swarm: Boolean(workflowApi), "run-workflow": Boolean(workflowApi),
       mission: missionAvailable ? () => setView(missionVisible ? "code" : "mission") : undefined,
       changes: reviewChangesAvailable ? () => openInspectorTab("changes") : undefined,
@@ -4490,7 +4496,7 @@ export default function App() {
     ...(artifactsAvailable ? [{
       tab: "artifacts" as const, label: artifacts.title,
       panel: mountArtifacts ? <Suspense fallback={null}>
-        <DeferredArtifactsPanel key={indexScope} locale={locale} active={artifactsVisible} canSteer={isStreaming && !switching}
+        <DeferredArtifactsPanel key={indexScope} locale={locale} active={artifactsVisible} canDeliver={!switching} streaming={isStreaming}
           onSource={reviewFilesAvailable ? (source) => {
             setSourceRequest({ cwd: config.cwd, source });
             openInspectorTab("files");

@@ -82,6 +82,7 @@ async function takeCapture(entry) {
 
 async function matches(entry, condition) {
   if (condition.kind === "path") return observedPath(entry) === condition.path;
+  if (condition.kind === "page-text") return (await page(entry, { action: "page-text", text: condition.includes })).matched === true;
   const { selector } = knownTarget(entry, condition.target);
   const checked = await page(entry, {
     action: condition.kind, ...selector, ...(condition.kind === "text" ? { text: condition.includes } : {}),

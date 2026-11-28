@@ -14,8 +14,16 @@ function resumeLayout(workflow, mission, preceding) {
     throw issue("resume_native_receipt_unavailable");
   }
   const completed = new Set([...(preceding?.completedKeys ?? []), ...mission.tasks.filter(({ task }) => task.state === "completed").map(({ key }) => key)]);
-  const tasks = workflow.tasks.filter((task) => !completed.has(task.key))
-    .map((task) => ({ ...task, dependsOn: task.dependsOn.filter((key) => !completed.has(key)) }));
+  // r3-missions: fan-out steps keep their completed prerequisites' recorded
+  // checkouts, so a resumed step still starts from all of its prerequisites.
+  const stepCommits = { ...(preceding?.stepCommits ?? {}) };
+  for (const { key, task } of mission.tasks) if (task.state === "completed" && task.result?.checkout?.commit) stepCommits[key] = task.result.checkout.commit;
+  const tasks = workflow.tasks.filter((task) => !completed.has(task.key)).map((task) => {
+    const done = task.dependsOn.filter((key) => completed.has(key));
+    if (task.component && done.some((key) => !stepCommits[key])) throw issue("resume_checkout_unavailable");
+    return { ...task, dependsOn: task.dependsOn.filter((key) => !completed.has(key)),
+      ...(task.component ? { seeds: done.map((key) => ({ key, commit: stepCommits[key] })) } : {}) };
+  });
   if (!tasks.length) throw issue("resume_no_remaining_steps");
   const prior = new Map(mission.tasks.map((step) => [step.key, step]));
   const checkouts = new Map();
@@ -28,7 +36,8 @@ function resumeLayout(workflow, mission, preceding) {
     if (previous && (previous.workspaceId !== actual || !pathsEqual(previous.cwd, binding.cwd))) throw issue("resume_checkout_scope_mismatch");
     checkouts.set(task.workspaceKey, { workspaceKey: task.workspaceKey, workspaceId: actual, cwd: binding.cwd });
   }
-  return { fromAttemptId: mission.id, completedKeys: [...completed].sort(), tasks, checkouts: [...checkouts.values()] };
+  return { fromAttemptId: mission.id, completedKeys: [...completed].sort(), tasks, checkouts: [...checkouts.values()],
+    ...(Object.keys(stepCommits).length ? { stepCommits } : {}) };
 }
 
 function readLayouts(databasePath, attemptId) {

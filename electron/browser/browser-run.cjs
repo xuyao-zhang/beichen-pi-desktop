@@ -4,7 +4,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const {
   MAX_STEPS, MAX_DIAGNOSTICS, parseLoopbackUrl, isApprovedNavigation, isApprovedRequest, diagnosticUrl,
-  safeDiagnosticText, previewViewport, sanitizeStep,
+  safeDiagnosticText, previewViewport, sanitizeStep, isFaviconProbe, countedConsoleError, countedNetworkFailure,
 } = require("./browser-policy.cjs");
 const { WORLD, BINDING, recorderScript, findActionTarget } = require("./browser-cdp.cjs");
 
@@ -58,6 +58,8 @@ class BrowserRun {
     this.viewport = { ...DEFAULT_VIEWPORT };
     this.diagnostics = [];
     this.nextDiagnosticId = 0;
+    // r3-missions: page errors that fail a verification, counted past the list's cap.
+    this.failures = { console: 0, network: 0 };
     this.loading = true;
     this.error = "";
     this.closed = false;
@@ -99,12 +101,14 @@ class BrowserRun {
     }, 45);
   }
 
-  diagnostic(kind, severity, url, message, status) {
+  diagnostic(kind, severity, url, message, status, fails = false) {
     if (this.closed) return;
+    if (fails) this.failures[kind === "network" ? "network" : "console"]++;
     this.diagnostics.push({
       id: ++this.nextDiagnosticId, kind, severity,
       url: diagnosticUrl(url), message: safeDiagnosticText(message),
       ...(Number.isInteger(status) ? { status } : {}),
+      ...(fails ? { fails: true } : {}),
       at: Date.now(),
     });
     if (this.diagnostics.length > MAX_DIAGNOSTICS) this.diagnostics.shift();
@@ -126,11 +130,14 @@ class BrowserRun {
       if (!accepted) this.diagnostic("blocked", "warning", details.url, "Request outside the approved origin");
     });
     session.webRequest.onCompleted((details) => {
-      if (details.statusCode >= 400) this.diagnostic("network", "error", details.url, "HTTP " + details.statusCode, details.statusCode);
+      // The browser's own favicon probe is not a page failure and is not listed.
+      if (details.statusCode >= 400 && countedNetworkFailure(details.url, details.statusCode)) {
+        this.diagnostic("network", "error", details.url, "HTTP " + details.statusCode, details.statusCode, true);
+      }
     });
     session.webRequest.onErrorOccurred((details) => {
-      if (isApprovedRequest(details.url, this.origin) && details.error !== "net::ERR_ABORTED") {
-        this.diagnostic("network", "error", details.url, details.error);
+      if (isApprovedRequest(details.url, this.origin) && details.error !== "net::ERR_ABORTED" && !isFaviconProbe(details.url)) {
+        this.diagnostic("network", "error", details.url, details.error, undefined, true);
       }
     });
     const navigationGuard = (details) => {
@@ -149,7 +156,8 @@ class BrowserRun {
     });
     content.on("console-message", (details) => {
       const level = ["debug", "info", "warning", "error"].includes(details.level) ? details.level : "info";
-      this.diagnostic("console", level, details.sourceId, details.message);
+      this.diagnostic("console", level, details.sourceId, details.message, undefined,
+        level === "error" && countedConsoleError(details.message, details.sourceId, this.origin));
     });
     content.on("did-start-loading", () => {
       this.loading = true;
@@ -170,7 +178,7 @@ class BrowserRun {
     content.on("render-process-gone", (_event, details) => {
       this.error = "Preview renderer stopped.";
       this.loading = false;
-      this.diagnostic("console", "error", this.origin, details.reason);
+      this.diagnostic("console", "error", this.origin, details.reason, undefined, true);
     });
     this.debugger.on("message", (_event, method, params) => {
       if (method !== "Runtime.bindingCalled" || params.name !== BINDING || !this.recording ||

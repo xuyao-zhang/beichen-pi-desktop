@@ -74,6 +74,10 @@ function condition(value, origin, allowScreenshot) {
     case "text":
       inputObject(value, ["kind", "target", "includes"]);
       return { kind: value.kind, target: target(value.target), includes: safeText(value.includes, 120) };
+    case "page-text":
+      // r3-missions: visible page text anywhere (private fields and hidden text excluded).
+      inputObject(value, ["kind", "includes"]);
+      return { kind: value.kind, includes: safeText(value.includes, 120) };
     case "screenshot":
       if (!allowScreenshot) break;
       inputObject(value, ["kind", "baselineId"]);
@@ -129,6 +133,7 @@ function publicStep(action, control) {
   if (type === "assert" || type === "wait") {
     const check = action.condition;
     return { type, condition: check.kind === "text" ? { kind: "text", target: control, inputRequired: true } :
+      check.kind === "page-text" ? { kind: "page-text", inputRequired: true } :
       check.kind === "visible" ? { kind: "visible", target: control } : check,
     ...(type === "wait" ? { timeoutMs: action.timeoutMs } : {}) };
   }

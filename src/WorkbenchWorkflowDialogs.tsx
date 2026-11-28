@@ -4,7 +4,7 @@ import { WorkbenchDialog } from "./WorkbenchControls";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import type {
   Workflow, WorkflowArtifactPointer, WorkflowCapabilities, WorkflowCommand, WorkflowDraftInput, WorkflowModel,
-  WorkflowPlannerInput, WorkflowRole, WorkflowStepInput,
+  WorkflowPlannerInput, WorkflowPolicy, WorkflowRole, WorkflowStepInput,
 } from "../electron/workflows/contracts";
 import type { ModelInfo } from "./types";
 import type { MissionApproval, MissionApprovalReply } from "./missionTypes";
@@ -174,6 +174,21 @@ export function WorkflowArtifactDialog({ copy, title, artifacts, empty, busy, is
   </WorkbenchDialog>;
 }
 
+// r3-missions: the project rules and lifecycle hooks workers will carry, as approved.
+function WorkflowPolicyView({ copy, policy }: { copy: WorkflowCopy; policy: WorkflowPolicy }) {
+  const count = (template: string, n: number) => template.replace("{n}", String(n));
+  return <section className="wb-workflow-policy" aria-label={copy.workerPolicy}>
+    <h5>{copy.workerPolicy}</h5>
+    <p className="wb-workflow-meta">{copy.workerPolicyHelp}</p>
+    <h6>{count(copy.workerPolicyRules, policy.rules.count)} <code className="wb-workflow-hash" title={policy.rules.digest}>{policy.rules.digest.slice(0, 12)}</code></h6>
+    {policy.rules.sources.length ? <ul>{policy.rules.sources.map((rule) => <li key={rule.source} title={"sha256 " + rule.sha256}>
+      <code>{rule.source}</code> · {rule.standard}</li>)}</ul> : <p className="wb-workflow-meta">{copy.workerPolicyNoRules}</p>}
+    <h6>{count(copy.workerPolicyHooks, policy.hooks.count)} <code className="wb-workflow-hash" title={policy.hooks.digest}>{policy.hooks.digest.slice(0, 12)}</code></h6>
+    {policy.hooks.hooks.length ? <ul>{policy.hooks.hooks.map((hook) => <li key={hook.revision} title={hook.revision}>
+      {hook.label} · <code>{hook.event}{hook.tool ? " · " + hook.tool : ""}</code></li>)}</ul> : <p className="wb-workflow-meta">{copy.workerPolicyNoHooks}</p>}
+  </section>;
+}
+
 export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, approve }: {
   copy: WorkflowCopy; workflow: Workflow; busy: boolean; issue?: string; close: () => void; approve: () => void;
 }) {
@@ -185,7 +200,7 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
         <code className="wb-workflow-hash">{workflow.origin.artifact.contentHash}</code></p> : null}
       {workflow.origin.kind === "plan" ? <p className="wb-workflow-meta">{copy.modules} · {workflow.tasks.length}</p> : null}
       {workflow.tasks.map((step) => <details key={step.key} className="wb-workflow-step" data-task-key={step.key}>
-        <summary>{step.title} · {copy[step.role]} · {step.model.modelId} · {step.model.thinkingLevel}</summary>
+        <summary>{step.title} · {copy[step.role]} · {step.model.modelId} · {step.model.thinkingLevel}{step.component ? " · " + copy.ownCheckout : ""}</summary>
         {step.dependsOn.length ? <code>{step.dependsOn.join(", ")}</code> : null}
         <p>{step.text}</p>
         {step.fileScope.length ? <><h5>{copy.impact}</h5>
@@ -195,6 +210,7 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
         {step.commands?.length ? <><h5>{copy.commands}</h5><ul className="wb-workflow-commands">
           {step.commands.map((command) => <li key={command}><code>{command}</code></li>)}</ul></> : null}
       </details>)}
+      {workflow.policy ? <WorkflowPolicyView copy={copy} policy={workflow.policy} /> : null}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>
         <button type="button" disabled={busy} onClick={approve}>{copy.reviewed}</button></div>

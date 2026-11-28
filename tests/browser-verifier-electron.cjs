@@ -44,10 +44,11 @@ async function serve(handler, onUpgrade) {
 }
 
 function page(body, script = "") {
-  return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>" +
+  return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><link rel=icon href=/favicon.ico>" +
     "<style>body{font:16px Arial;margin:16px;background:#f5eee4;color:#27221e}button,input,select{margin:6px}input{caret-color:transparent}" +
     "output{display:block;margin:4px}:focus{outline:none}@media(max-width:430px){body{background:#dfd4c8}}</style>" +
-    body + "<script>" + script + "</script>";
+    // Electron does not fetch favicons itself; the page probes it as Chrome would.
+    body + "<script>fetch('/favicon.ico').catch(()=>{});" + script + "</script>";
 }
 
 async function nativeWorker(environment, nativeId) {
@@ -109,9 +110,28 @@ async function main() {
   const requested = [];
   const otherOrigin = await serve((_request, response) => { otherOriginRequests++; response.end("Other owned fixture"); },
     (_request, socket) => { otherOriginRequests++; socket.destroy(); });
+  let faviconProbes = 0;
   const origin = await serve((request, response) => {
     const url = new URL(request.url, "http://127.0.0.1");
     approvedRequests++;
+    // Page errors: the favicon probe 404s on every page and is never a page error.
+    if (url.pathname === "/favicon.ico") {
+      faviconProbes++;
+      response.writeHead(404).end();
+      return;
+    }
+    if (url.pathname === "/api/items") {
+      response.writeHead(404, { "Content-Type": "application/json" }).end("{\"error\":\"missing\"}");
+      return;
+    }
+    if (url.pathname === "/broken") {
+      response.setHeader("Content-Type", "text/html; charset=utf-8");
+      response.end(page("<h1>Broken fixture page</h1><output id=load aria-label='Load status'>Loading</output>" +
+        "<button id=fail>Trigger failure</button><output id=after aria-label='After status'>Waiting</output>",
+        "fetch('/api/items').then((r)=>{load.textContent='Loaded '+r.status});" +
+        "fail.onclick=()=>{setTimeout(()=>{after.textContent='After failure'},250);throw new TypeError('Fixture page failure')};"));
+      return;
+    }
     if (url.pathname === "/jump-out") {
       response.writeHead(302, { Location: otherOrigin + "/crossed" }).end();
       return;
@@ -262,6 +282,40 @@ async function main() {
   const unsuccessful = await service.finish(second.id, scope);
   assert.equal(unsuccessful.result, "failed");
   assert((await service.readVerification(scope, unsuccessful.id)).results.some(({ failure }) => failure === "private_page"));
+
+  // A console error or a failed approved-origin request fails the run even when every step
+  // passed; the favicon 404 (requested on every page) and blocked outside requests never count.
+  assert.equal(successful.result, "passed");
+  assert.deepEqual(inspected.diagnostics && [inspected.diagnostics.consoleErrors, inspected.diagnostics.networkFailures], [0, 0]);
+  assert(inspected.diagnostics.blocked > 0, "outside requests were blocked and recorded, not counted");
+  const broken = await service.begin({ scope, url: origin + "/broken" });
+  const brokenStep = (action) => service.perform(broken.id, scope, action);
+  assert.equal((await brokenStep({ type: "wait", condition: { kind: "page-text", includes: "Loaded 404" }, timeoutMs: 2400 })).passed, true);
+  assert.equal((await brokenStep({ type: "assert", condition: { kind: "page-text", includes: "Broken fixture page" } })).passed, true);
+  assert.equal((await brokenStep({ type: "assert", condition: { kind: "page-text", includes: "Never on this page" } })).failure, "assertion_failed");
+  const brokenControls = (await brokenStep({ type: "snapshot" })).snapshot;
+  assert.equal((await brokenStep({ type: "click", target: id(brokenControls, "Trigger failure") })).passed, true);
+  assert.equal((await brokenStep({ type: "wait", condition: { kind: "page-text", includes: "After failure" }, timeoutMs: 2400 })).passed, true);
+  const brokenReport = await service.finish(broken.id, scope);
+  assert.equal(brokenReport.result, "failed");
+  assert.deepEqual(brokenReport.diagnostics, { consoleErrors: 1, networkFailures: 1 });
+  const brokenDetails = await service.readVerification(scope, brokenReport.id);
+  assert.match(brokenDetails.diagnostics.console[0].message, /Fixture page failure/);
+  assert.equal(brokenDetails.diagnostics.network[0].status, 404);
+  assert.equal(new URL(brokenDetails.diagnostics.network[0].url).pathname, "/api/items");
+  assert(!JSON.stringify(brokenDetails.diagnostics).includes("favicon"), "the favicon probe is never a page error");
+  assert(brokenDetails.results.some((step) => step.errors && step.errors.console + step.errors.network > 0), "errors travel with the step that saw them");
+  // Every step passing does not hide page errors.
+  const quiet = await service.begin({ scope, url: origin + "/broken" });
+  assert.equal((await service.perform(quiet.id, scope, { type: "wait", condition: { kind: "page-text", includes: "Loaded 404" }, timeoutMs: 2400 })).passed, true);
+  await delay(150);
+  const quietReport = await service.finish(quiet.id, scope);
+  assert.equal(quietReport.completedSteps, quietReport.stepCount);
+  assert.equal(quietReport.result, "failed");
+  assert.deepEqual(quietReport.diagnostics, { consoleErrors: 0, networkFailures: 1 });
+  assert(faviconProbes > 0, "the browser requested the favicon at least once");
+  report.pageErrors = { broken: brokenReport.diagnostics, quietStepsPassed: quietReport.completedSteps, faviconProbes,
+    console: brokenDetails.diagnostics.console[0].message, network: brokenDetails.diagnostics.network[0].url };
 
   const transient = await service.begin({ scope, url: origin + "/" });
   const wait = service.perform(transient.id, scope, { type: "wait", condition: { kind: "path", path: "/pending" }, timeoutMs: 2400 });

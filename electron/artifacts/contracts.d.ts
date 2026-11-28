@@ -1,7 +1,7 @@
 export type ArtifactScope = { root: string; sessionId: string; taskId?: string };
 export type SourceLink = { path: string; line?: number; endLine?: number };
 export type PlanArtifact = { overview: string; sections: Array<{ id: string; title: string; body: string; dependsOn: string[];
-  files: SourceLink[]; verification: string[] }> };
+  files: SourceLink[]; verification: string[]; commands?: string[] }> };
 export type ArchitectureArtifact = { overview: string; nodes: Array<{ id: string; label: string; description?: string; source?: SourceLink }>;
   edges: Array<{ from: string; to: string; label?: string }> };
 export type Control = { id: string; label: string } & (
@@ -23,9 +23,11 @@ export type ArtifactRecord = { [K in ArtifactKind]: ArtifactMetadata<K> & { cont
 export type ArtifactAnchor = { kind: "section"; sectionId: string }
   | { kind: "lines"; sectionId?: string; startLine: number; endLine: number; quote: string };
 export type ArtifactComment = { id: string; artifactId: string; revision: number; contentHash: string; anchor: ArtifactAnchor;
-  body: string; version: number; state: "open" | "resolved"; createdAt: number; resolution?: { text: string; revision: number; at: number } };
+  body: string; version: number; state: "open" | "resolved"; createdAt: number; resolution?: { text: string; revision: number; at: number };
+  /** The revision published in answer to the delivered feedback that carried this comment. */ addressedRevision?: number };
 export type ArtifactFeedback = { id: string; artifactId: string; revision: number; contentHash: string; commentIds: string[];
-  state: "queued" | "dispatching" | "delivered" | "unconfirmed"; createdAt: number; updatedAt: number; receivedAt?: number };
+  state: "queued" | "dispatching" | "delivered" | "unconfirmed"; createdAt: number; updatedAt: number; receivedAt?: number;
+  /** Queued while the owning session is busy; sent as a prompt when its run settles. */ waiting?: boolean };
 export type EvaluatedArtifact = { controls: Record<string, Cell>; views: Array<{ id: string; title: string } & (
   { kind: "table"; columns: Column[]; rows: Cell[][] } | { kind: "bar"; points: Array<{ label: string; value: number }> }
   | { kind: "metric"; value: number | null })> };

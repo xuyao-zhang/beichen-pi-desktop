@@ -25,8 +25,41 @@ function sameScope(left, right) {
 }
 
 function reportMetadata(record) {
-  const { id, runId, origin, startPath, result, stepCount, completedSteps, durationMs, createdAt } = record;
-  return { id, runId, origin, startPath, result, stepCount, completedSteps, durationMs, createdAt };
+  const { id, runId, origin, startPath, result, stepCount, completedSteps, durationMs, createdAt, diagnostics } = record;
+  return { id, runId, origin, startPath, result, stepCount, completedSteps, durationMs, createdAt,
+    ...(diagnostics ? { diagnostics: { consoleErrors: diagnostics.consoleErrors, networkFailures: diagnostics.networkFailures } } : {}) };
+}
+
+// r3-missions: the page errors a run observed (console errors and failed
+// approved-origin requests, favicon probe excluded), deduplicated and bounded.
+const MAX_LISTED = 20;
+function failureList(rows) {
+  const grouped = new Map();
+  for (const row of rows) {
+    const key = [row.kind, row.status ?? "", row.url, row.message].join("\0");
+    const entry = grouped.get(key);
+    if (entry) entry.count++;
+    else grouped.set(key, { message: row.message, url: row.url, ...(row.status ? { status: row.status } : {}), count: 1, at: row.at });
+  }
+  return [...grouped.values()].slice(0, MAX_LISTED);
+}
+
+function pageDiagnostics(browser) {
+  const failing = browser.diagnostics.filter((row) => row.fails);
+  return {
+    consoleErrors: browser.failures?.console ?? 0,
+    networkFailures: browser.failures?.network ?? 0,
+    console: failureList(failing.filter((row) => row.kind !== "network")),
+    network: failureList(failing.filter((row) => row.kind === "network")),
+    blocked: browser.diagnostics.filter((row) => row.kind === "blocked").length,
+  };
+}
+
+function newErrors(browser, after) {
+  const rows = browser.diagnostics.filter((row) => row.fails && row.id > after);
+  if (!rows.length) return undefined;
+  return { console: rows.filter((row) => row.kind !== "network").length, network: rows.filter((row) => row.kind === "network").length,
+    items: rows.slice(0, 5).map(({ kind, message, url, status }) => ({ kind: kind === "network" ? "network" : "console", message, url, ...(status ? { status } : {}) })) };
 }
 
 class BrowserVerifier {
@@ -195,6 +228,7 @@ class BrowserVerifier {
       const start = performance.now();
       const selected = entry.targets.get(action.target ?? action.condition?.target);
       const target = selected ? { target: selected.target, role: selected.role } : undefined;
+      const diagnosticMark = entry.browser.nextDiagnosticId;
       let result;
       try {
         await entry.authorize();
@@ -211,10 +245,14 @@ class BrowserVerifier {
           this.retire(entry);
         }
       }
-      const issued = { index, type: action.type, path: observedPath(entry), elapsedMs: Math.round(performance.now() - start), ...result };
+      // Page errors that appeared during this step travel with its result.
+      const errors = newErrors(entry.browser, diagnosticMark);
+      const issued = { index, type: action.type, path: observedPath(entry), elapsedMs: Math.round(performance.now() - start), ...result,
+        ...(errors ? { errors } : {}) };
       entry.steps.push({ index, at, action: publicStep(action, target) });
-      const { snapshot, ...receipt } = issued;
-      entry.results.push({ ...receipt, ...(snapshot ? { controls: snapshot.controls.length, truncated: snapshot.truncated } : {}) });
+      const { snapshot, errors: _errors, ...receipt } = issued;
+      entry.results.push({ ...receipt, ...(snapshot ? { controls: snapshot.controls.length, truncated: snapshot.truncated } : {}),
+        ...(errors ? { errors: { console: errors.console, network: errors.network } } : {}) });
       return issued;
     })();
     entry.pending = pending;
@@ -223,6 +261,21 @@ class BrowserVerifier {
       if (entry.pending === pending) entry.pending = undefined;
       if (entry.cancelled && !entry.completion) void this.complete(entry, true).catch(() => {});
     }
+  }
+
+  // r3-missions: a step the host could not resolve to a page target (browser_check
+  // targets controls by label); it is recorded as failed like any other step.
+  async fail(runId, scope, type, failure) {
+    const entry = await this.find(runId, scope);
+    await entry.authorize();
+    if (entry.pending || entry.completion || entry.retired) throw new Error("verification_unavailable");
+    if (entry.results.length >= MAX_ACTIONS) throw new Error("action_limit");
+    if (!["click", "fill", "select", "key"].includes(type) || !ACTION_FAILURES.has(failure)) throw new Error("invalid_action");
+    const index = entry.results.length + 1;
+    entry.steps.push({ index, at: Date.now(), action: { type, unresolved: true } });
+    const result = { index, type, path: observedPath(entry), elapsedMs: 0, passed: false, failure };
+    entry.results.push(result);
+    return result;
   }
 
   retire(entry) {
@@ -244,13 +297,17 @@ class BrowserVerifier {
     this.retire(entry);
     const task = (async () => {
       await pending?.catch(() => undefined);
-      const result = entry.cancelled ? "cancelled" : entry.results.some((step) => !step.passed) ? "failed" :
+      // A console error or a failed approved-origin request fails the run even
+      // when every step passed (favicon probes and blocked requests excluded).
+      const diagnostics = pageDiagnostics(entry.browser);
+      const pageFailed = diagnostics.consoleErrors > 0 || diagnostics.networkFailures > 0;
+      const result = entry.cancelled ? "cancelled" : entry.results.some((step) => !step.passed) || pageFailed ? "failed" :
         entry.results.some((step) => step.type === "assert") ? "passed" : "unverified";
       const record = await entry.store.write({
         kind: "recording", format: FORMAT, runId: entry.browser.id, origin: entry.browser.origin,
         startPath: entry.startPath, viewport: entry.viewport, result, stepCount: entry.steps.length,
         completedSteps: entry.results.filter((step) => step.passed).length, durationMs: Math.round(performance.now() - entry.startedTick),
-        steps: entry.steps, results: entry.results,
+        steps: entry.steps, results: entry.results, diagnostics,
       });
       const report = reportMetadata(record);
       this.completed.set(entry.browser.id, { scope: entry.scope, report });
@@ -297,7 +354,8 @@ class BrowserVerifier {
       throw new Error("verification_unavailable");
     }
     await this.authorize(scope);
-    return { report: reportMetadata(recording), steps: recording.steps, results: recording.results };
+    return { report: reportMetadata(recording), steps: recording.steps, results: recording.results,
+      ...(recording.diagnostics ? { diagnostics: recording.diagnostics } : {}) };
   }
 
   async readScreenshot(input, id) {

@@ -55,24 +55,35 @@ const verification = (passed) => ({ name: "publish_artifact", arguments: { kind:
     checks: passed ? [{ id: "fixture", label: "Fixture checks", state: "passed", toolCallId: "call-tests-read" },
       { id: "smoke", label: "Manual smoke test", state: "passed" }] : [{ id: "fixture", label: "Fixture checks", state: "failed" }], recordingIds: [] } } });
 const finish = (summary, files, checks = []) => ({ name: "finish_task", arguments: { summary, changedFiles: files.map((file) => ({ path: file })), checks } });
+const blueprint = (revised) => ({
+  overview: "Ship the fixture feature in three modules with explicit checks.",
+  sections: [
+    { id: "core", title: "Core module", body: "[[script:wf-core]] Export the feature flag from src/app.ts." + (revised ? "\nThe flag is named feature." : ""),
+      files: [{ path: "src/app.ts" }], verification: ["src/app.ts exports feature"], dependsOn: [], commands: ["npm test -- core"] },
+    { id: "tests", title: "Verification tests", body: "[[script:wf-tests]] Add src/app.test.ts and run the checks.", files: [{ path: "src/app.test.ts" }],
+      verification: ["Fixture checks pass", "Core export is covered"], dependsOn: ["core"] },
+    { id: "release", title: "Release notes", body: "[[script:wf-release]] Record the change in CHANGELOG.md.", files: [{ path: "CHANGELOG.md" }],
+      verification: ["CHANGELOG.md mentions the feature"], dependsOn: ["tests"] },
+    { id: "docs", title: "Documentation", body: "[[script:wf-docs]] Describe the feature in docs/notes.md.", files: [{ path: "docs/notes.md" }],
+      verification: ["Notes describe the flag"], dependsOn: [] },
+  ],
+});
 const scripts = {
-  "planner-blueprint": ({ turn }) => [
-    { delay: 300, tool: { name: "read", arguments: { path: "AGENTS.md" } } },
-    { delay: 300, tool: { name: "publish_artifact", arguments: { kind: "plan", title: "Fixture blueprint", content: {
-      overview: "Ship the fixture feature in three modules with explicit checks.",
-      sections: [
-        { id: "core", title: "Core module", body: "[[script:wf-core]] Export the feature flag from src/app.ts.", files: [{ path: "src/app.ts" }],
-          verification: ["src/app.ts exports feature"], dependsOn: [] },
-        { id: "tests", title: "Verification tests", body: "[[script:wf-tests]] Add src/app.test.ts and run the checks.", files: [{ path: "src/app.test.ts" }],
-          verification: ["Fixture checks pass", "Core export is covered"], dependsOn: ["core"] },
-        { id: "release", title: "Release notes", body: "[[script:wf-release]] Record the change in CHANGELOG.md.", files: [{ path: "CHANGELOG.md" }],
-          verification: ["CHANGELOG.md mentions the feature"], dependsOn: ["tests"] },
-        { id: "docs", title: "Documentation", body: "[[script:wf-docs]] Describe the feature in docs/notes.md.", files: [{ path: "docs/notes.md" }],
-          verification: ["Notes describe the flag"], dependsOn: [] },
-      ],
-    } } } },
-    { delay: 200, text: "The blueprint is published." },
-  ][Math.min(turn, 2)],
+  // Revision 2 (Request revision) keeps every module and its script and names the flag in Core.
+  "planner-blueprint": ({ turn, lastUser, stepInTurn }) => {
+    const feedback = /^Artifact feedback ([0-9a-f-]{36}) \(/.exec(lastUser ?? "");
+    if (feedback) {
+      const request = JSON.parse(lastUser.split("\n").slice(2).join("\n"));
+      return [{ delay: 300, tool: { name: "publish_artifact", arguments: { id: request.artifactId, baseRevision: request.revision,
+        sourceRequestId: feedback[1], kind: "plan", title: "Fixture blueprint", content: blueprint(true) } } },
+      { delay: 200, text: "Revision 2 answers both comments." }][Math.min(stepInTurn, 1)];
+    }
+    return [
+      { delay: 300, tool: { name: "read", arguments: { path: "AGENTS.md" } } },
+      { delay: 300, tool: { name: "publish_artifact", arguments: { kind: "plan", title: "Fixture blueprint", content: blueprint(false) } } },
+      { delay: 200, text: "The blueprint is published." },
+    ][Math.min(turn, 2)];
+  },
   "wf-core": ({ turn }) => [
     { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Update File: src/app.ts\n@@\n export const ready = true;\n+export const feature = true;") } } },
     { delay: 100, tool: finish("Exported the feature flag from src/app.ts.", ["src/app.ts"]) },
@@ -217,6 +228,94 @@ void (async () => {
   assert.deepEqual(report.planner.models, ["planner-model"]);
   assert.deepEqual(report.planner.reasoning, ["high"]);
 
+  // O14/O10: comment on the blueprint in Plan review (a section and a line),
+  // Request revision resumes the read-only Planner, and revision 2 compares with 1.
+  const reviewPane = ".wb-workflow-plan-review";
+  await until(() => js(`document.querySelector('${reviewPane} .wb-artifact-version span')?.textContent`), (text) => text === "Revision 1", "plan review loads");
+  const sectionOf = (title) => `[...document.querySelectorAll('${reviewPane} .wb-artifact-section')].find((node) => node.querySelector('h3')?.textContent === ${JSON.stringify(title)})`;
+  await js(`${sectionOf("Core module")}.querySelector('.wb-artifact-section-title button').click(); true`);
+  await setValue(".wb-artifact-note-dialog textarea", "Name the exported flag.");
+  await click(".wb-artifact-note-dialog button[type=submit]", "Save comment");
+  await until(() => js("Boolean(document.querySelector('.wb-artifact-note-dialog'))"), (open) => !open, "section comment saved");
+  await js(`(() => { const details = ${sectionOf("Documentation")}.querySelector('.wb-artifact-line-actions details'); details.open = true; return true; })()`);
+  await js(`${sectionOf("Documentation")}.querySelector('.wb-artifact-range button').click(); true`);
+  report.revision = { quote: await until(() => js("document.querySelector('.wb-artifact-note-dialog blockquote')?.textContent"), Boolean, "line quote") };
+  assert.equal(report.revision.quote, "[[script:wf-docs]] Describe the feature in docs/notes.md.");
+  await setValue(".wb-artifact-note-dialog textarea", "Keep the notes to one paragraph.");
+  await click(".wb-artifact-note-dialog button[type=submit]", "Save comment");
+  await until(() => js(`document.querySelectorAll('${reviewPane} .wb-artifact-comments input[type=checkbox]').length`), (count) => count === 2, "two comments");
+  await js(`document.querySelectorAll('${reviewPane} .wb-artifact-comments input[type=checkbox]').forEach((box) => box.click()); true`);
+  await capture("workflow-plan-review-comments.png");
+  const requestsBeforeRevision = provider.requests.length;
+  await click(`${reviewPane} .wb-artifact-send`, "Request revision");
+  report.revision.revisingShown = await until(() => js(`document.querySelector('${reviewPane} .wb-artifact-revising')?.textContent ?? document.querySelector('.wb-workflow-body .wb-workflow-header .wb-workflow-status')?.textContent`),
+    (text) => /revising|Revising plan|Completed/.test(text ?? ""), "revision status shown");
+  await until(status, (value) => value === "succeeded", "Planner revision settles", 60_000);
+  await until(() => js(`document.querySelector('${reviewPane} .wb-artifact-version span')?.textContent`), (text) => text === "Revision 2", "revision 2 shown");
+  const revised = await details(planner.id);
+  const revisionRequests = provider.requests.slice(requestsBeforeRevision).filter((request) => request.script === "planner-blueprint");
+  report.revision.task = { sameTask: revised.mission.tasks[0].task.id === plannerTask.id, sameSession: revised.mission.tasks[0].task.sessionId === plannerTask.sessionId,
+    requests: revisionRequests.length, readOnly: revisionRequests.every((request) => !request.tools.includes("apply_patch")),
+    historyKept: revisionRequests.every((request) => request.turn >= 2), event: revised.events.find(({ kind }) => kind === "revision_requested")?.detail };
+  assert.deepEqual([report.revision.task.sameTask, report.revision.task.sameSession, report.revision.task.readOnly, report.revision.task.historyKept], [true, true, true, true]);
+  assert.equal(report.revision.task.event.comments, 2);
+  report.revision.addressed = await until(() => js(`[...document.querySelectorAll('${reviewPane} .wb-artifact-addressed')].map((node) => node.textContent)`),
+    (list) => list.length === 2, "comments marked addressed");
+  assert.deepEqual(report.revision.addressed, ["Addressed in revision 2", "Addressed in revision 2"]);
+  await click(`${reviewPane} .wb-artifact-compare-toggle`, "Compare with revision 1");
+  report.revision.compare = await until(() => evaluate((scope) => [...document.querySelectorAll(scope + " .wb-artifact-compare li")]
+    .map((item) => [item.dataset.sectionId, item.dataset.compareStatus, item.querySelector("small")?.textContent,
+      [...item.querySelectorAll("[data-line=added]")].map((line) => line.textContent.trim())]), reviewPane), (rows) => rows.length === 5, "compare rows");
+  assert.deepEqual(report.revision.compare.find(([id]) => id === "core"), ["core", "changed", "Changed · +1 −0", ["+The flag is named feature."]]);
+  assert.deepEqual(report.revision.compare.filter(([, state]) => state === "same").map(([id]) => id), ["overview", "tests", "release", "docs"]);
+  // Both themes keep the comparison and the addressed marker legible.
+  report.revision.contrast = {};
+  for (const tone of ["charcoal", "parchment"]) {
+    if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
+      await js("document.querySelector('.theme-toggle').click()");
+      await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
+      await delay(250);
+    }
+    const colors = await evaluate((scope) => {
+      const rgba = (value) => { const parts = (value.match(/[\d.]+/g) || []).map(Number); const srgb = value.startsWith("color(");
+        return { rgb: parts.slice(0, 3).map((channel) => srgb ? channel * 255 : channel), alpha: parts.length > 3 ? parts[3] : 1 }; };
+      const backdrop = (node) => {
+        const layers = [];
+        for (let item = node; item; item = item.parentElement) {
+          const color = rgba(getComputedStyle(item).backgroundColor);
+          if (color.alpha > 0) layers.push(color);
+          if (color.alpha >= 1) break;
+        }
+        return layers.reverse().reduce((base, layer) => base.map((channel, index) => channel * (1 - layer.alpha) + layer.rgb[index] * layer.alpha), [255, 255, 255]);
+      };
+      const pick = (selector) => { const node = document.querySelector(scope + " " + selector); return [rgba(getComputedStyle(node).color).rgb, backdrop(node)]; };
+      return { added: pick(".wb-artifact-compare-lines [data-line=added]"), addedMark: pick(".wb-artifact-compare-lines [data-line=added] i"),
+        heading: pick(".wb-artifact-compare h3"), addressed: pick(".wb-artifact-addressed") };
+    }, reviewPane);
+    const luminance = (rgb) => rgb.map((value) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
+      .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    report.revision.contrast[tone] = Object.fromEntries(Object.entries(colors).map(([key, [fg, bg]]) => {
+      const [light, dark] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+      return [key, Number(((light + 0.05) / (dark + 0.05)).toFixed(2))];
+    }));
+    for (const [key, ratio] of Object.entries(report.revision.contrast[tone])) assert(ratio >= 4.5, `${tone} ${key} ${ratio}`);
+    await capture(`workflow-plan-compare-${tone}.png`);
+  }
+  await js("document.querySelector('.theme-toggle').click()");
+  await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === "charcoal", "charcoal again");
+  // Chinese copy for the same view, then back to English for the rest of the run.
+  await js("document.querySelector('.locale-toggle').click()");
+  report.revision.zh = await until(() => evaluate((scope) => ({ compare: document.querySelector(scope + " .wb-artifact-compare h3")?.textContent,
+    toggle: document.querySelector(scope + " .wb-artifact-compare-toggle")?.textContent, addressed: document.querySelector(scope + " .wb-artifact-addressed")?.textContent }), reviewPane),
+  (value) => value.compare === "版本 1 → 2", "zh plan review");
+  assert.deepEqual(report.revision.zh, { compare: "版本 1 → 2", toggle: "与版本 1 对比", addressed: "已在版本 2 中处理" });
+  await js("document.querySelector('.locale-toggle').click()");
+  await until(() => js(`document.querySelector('${reviewPane} .wb-artifact-compare h3')?.textContent`), (text) => text === "Revision 1 → 2", "back to English");
+  // Keyboard: the compare toggle is a focusable, pressed toggle button.
+  report.revision.keyboard = await evaluate((scope) => { const toggle = document.querySelector(scope + " .wb-artifact-compare-toggle"); toggle.focus();
+    return { focused: document.activeElement === toggle, pressed: toggle.getAttribute("aria-pressed"), region: document.querySelector(scope + " .wb-artifact-compare")?.getAttribute("aria-label") }; }, reviewPane);
+  assert.deepEqual(report.revision.keyboard, { focused: true, pressed: "true", region: "Revision 1 → 2" });
+
   // Adopt the blueprint and review its modules, impact and checks.
   await click(".wb-workflow-body button", "Use Planner artifact");
   await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Fixture blueprint/.test(text ?? ""), "blueprint option");
@@ -225,6 +324,9 @@ void (async () => {
   report.blueprint = { id: blueprint.id, steps: blueprint.tasks.map(({ key, role, fileScope, verification, dependsOn, workspaceKey, model }) =>
     ({ key, role, fileScope, verification, dependsOn, workspaceKey, model: model.modelId + "/" + model.thinkingLevel })) };
   assert.deepEqual(blueprint.tasks.map(({ key }) => key), ["core", "tests", "release", "docs"]);
+  // The adopted draft is the Planner's latest revision (revision 2) and its hash.
+  assert.equal(blueprint.origin.artifact.revision, 2);
+  assert.match(blueprint.tasks[0].text, /The flag is named feature./);
   assert.deepEqual(blueprint.tasks[1].verification, ["Fixture checks pass", "Core export is covered"]);
   assert.equal(blueprint.origin.planner.id, planner.id);
   await until(status, (value) => value === "draft", "blueprint selected");
@@ -233,6 +335,19 @@ void (async () => {
   const reviewText = await until(() => js("document.querySelector('.wb-workflow-dialog')?.innerText"), (text) => /Modules · 4/.test(text ?? "") && /Verification/.test(text), "blueprint review");
   report.blueprint.reviewShowsImpactAndChecks = /Impact/.test(reviewText) && /Core export is covered/.test(reviewText);
   assert.equal(report.blueprint.reviewShowsImpactAndChecks, true);
+  // r3-missions: the plan section's commands are frozen as the Executor's reviewed allowlist, and the
+  // project rules and hooks the workers will carry are listed in the review and part of the hash.
+  assert.deepEqual(blueprint.tasks.map(({ commands }) => commands ?? null), [["npm test -- core"], null, null, null]);
+  assert.deepEqual(blueprint.policy.rules.sources.map(({ source }) => source).sort(), ["AGENTS.md", "GUARDRAILS.md"]);
+  assert.equal(blueprint.policy.hooks.count, 0);
+  report.blueprint.policy = { rules: blueprint.policy.rules.digest, hooks: blueprint.policy.hooks.digest };
+  const policyText = await js("document.querySelector('.wb-workflow-dialog .wb-workflow-policy')?.innerText ?? ''");
+  assert.match(policyText, /Rules and hooks/);
+  assert.match(policyText, /Rules · 2/);
+  assert.match(policyText, /AGENTS.md/);
+  assert.match(policyText, /GUARDRAILS.md/);
+  assert.match(policyText, /No lifecycle hooks are enabled./);
+  assert.match(reviewText, /npm test -- core/);
   await capture("workflow-blueprint-review.png");
   await click(".wb-workflow-dialog button", "Approve this revision");
   await until(status, (value) => value === "approved", "blueprint approved");
@@ -271,6 +386,12 @@ void (async () => {
   assert.deepEqual(report.firstAttempt.results.core, { summary: "Exported the feature flag from src/app.ts.", missing: null, files: "1 file changed" });
   assert.equal(coreRun.result.changes.map(({ path: file, status }) => file + ":" + status).join(), "src/app.ts:modified");
   assert.equal(report.firstAttempt.results.tests?.missing, "No structured result was reported.");
+  // r3-missions: each worker launched with the reviewed rules and hooks (digests on its started event).
+  report.firstAttempt.policyReceipts = current.policyReceipts;
+  assert.deepEqual(current.policyReceipts?.filter(({ taskKey }) => ["core", "docs"].includes(taskKey))
+    .map(({ taskKey, rules, hooks }) => [taskKey, rules, hooks]).sort(), [["core", "reviewed", "reviewed"], ["docs", "reviewed", "reviewed"]]);
+  assert.equal(await evaluate(() => document.querySelector(".wb-workflow-tasks li[data-task-key=core] .wb-workflow-policy-receipt")?.textContent),
+    "Rules and hooks as reviewed");
   await capture("workflow-verification-failed.png");
   // Keep the failing evidence: link the verification artifact the tests step published.
   await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")

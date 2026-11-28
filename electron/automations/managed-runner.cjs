@@ -68,7 +68,8 @@ function fenceAdapter(scheduler, kind) {
 }
 
 function createManagedAutomationRunner({ scheduler, workspace, resolveConfiguredModel, kind = AUTOMATION_KIND,
-  taskPayload = (job) => ({ text: job.instructions, selection: job.selection, role: job.role }), isWorkspaceBusy = () => false }) {
+  taskPayload = (job) => ({ text: job.instructions, selection: job.selection, role: job.role,
+    ...(job.role === "executor" && job.commands?.length ? { commandAllowlist: job.commands } : {}) }), isWorkspaceBusy = () => false }) {
   const bindAuthority = fenceAdapter(scheduler, kind);
 
   async function decide(job, signal) {
@@ -221,7 +222,9 @@ function createManagedAutomationRunner({ scheduler, workspace, resolveConfigured
 
 function createNativeAutomationRunner({ schedulerOptions, worker, workspace, resolveConfiguredModel, isWorkspaceBusy }) {
   const transport = createMissionTransportFactory({
-    ...worker,
+    // r3-missions: Executors get the AppContainer PowerShell in their own worktree (network blocked);
+    // unattended, a command outside the job's reviewed list is refused rather than queued.
+    ...worker, shell: true,
     async validateCheckout(workspaceId, cwd) {
       await assertBackgroundGitSafe(await gitRepositoryFor(cwd));
       const status = await workspace.status({ workspaceId });
@@ -233,7 +236,10 @@ function createNativeAutomationRunner({ schedulerOptions, worker, workspace, res
   const scheduler = new MissionScheduler({ ...schedulerOptions, adapters: { [AUTOMATION_KIND]: {
     validate(payload) {
       if (!["executor", "reviewer"].includes(payload?.role) || !validSelection(payload.selection)) throw new Error("invalid_automation_task");
-      return { ...adapter.validate(payload), selection: payload.selection, role: payload.role };
+      const commands = payload.commandAllowlist;
+      if (commands !== undefined && (payload.role !== "executor" || !Array.isArray(commands) || commands.length > 20 ||
+        commands.some((item) => typeof item !== "string" || !item.trim() || item.length > 200 || /[\r\n\0]/.test(item)))) throw new Error("invalid_automation_task");
+      return { ...adapter.validate(payload), selection: payload.selection, role: payload.role, ...(commands ? { commandAllowlist: commands } : {}) };
     },
     prepare: adapter.prepare,
   } } });

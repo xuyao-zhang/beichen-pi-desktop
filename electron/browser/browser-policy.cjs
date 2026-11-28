@@ -64,6 +64,26 @@ function safeDiagnosticText(value, limit = 420) {
     .slice(0, limit);
 }
 
+// r3-missions: which observations count as page errors. The browser's own
+// favicon probe is noise; a request Beichen blocked outside the approved origin
+// is a sandbox effect, recorded but not a page failure; a failed resource load
+// is counted once, from the request itself, not again from its console echo.
+function isFaviconProbe(value) {
+  try { return new URL(value).pathname.toLowerCase() === "/favicon.ico"; }
+  catch { return false; }
+}
+
+function countedConsoleError(message, sourceId, origin) {
+  const text = String(message ?? "");
+  if (/ERR_BLOCKED_BY_CLIENT/i.test(text) || /^Failed to load resource:/i.test(text) || isFaviconProbe(sourceId)) return false;
+  const urls = text.match(URL_IN_TEXT) ?? [];
+  return !urls.some((url) => !isApprovedRequest(url.replace(/['"),.;]+$/, ""), origin) || isFaviconProbe(url));
+}
+
+function countedNetworkFailure(url, status) {
+  return !(isFaviconProbe(url) && (status === 404 || status === undefined));
+}
+
 function safeInputValue(value) {
   if (typeof value !== "string" || value.length > MAX_INPUT_LENGTH || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) return null;
   if (value.replace(SECRET_IN_TEXT, "") !== value || /^(?:\d[ -]?){13,19}$/.test(value.trim())) return null;
@@ -112,5 +132,5 @@ function sanitizeStep(raw, origin) {
 
 module.exports = {
   ID_PATTERN, MAX_STEPS, MAX_DIAGNOSTICS, parseLoopbackUrl, isApprovedNavigation, isApprovedRequest,
-  diagnosticUrl, safeDiagnosticText, previewViewport, sanitizeStep,
+  diagnosticUrl, safeDiagnosticText, previewViewport, sanitizeStep, isFaviconProbe, countedConsoleError, countedNetworkFailure,
 };

@@ -105,6 +105,8 @@ declare global {
       cancelWorkbenchMissionTask?(taskId: string): Promise<boolean>;
       listWorkbenchMissionApprovals?(missionId: string): Promise<MissionApproval[]>;
       replyWorkbenchMissionApproval?(input: MissionApprovalReply): Promise<{ submitted: true }>;
+      readWorkbenchMissionOutput?(taskId: string): Promise<import("./missionTypes").MissionLiveOutput>; // r3-missions
+      messageWorkbenchMissionWorker?(input: { taskId: string; text: string }): Promise<{ queued: true }>; // r3-missions
       missionControl?: MissionControlApi;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;

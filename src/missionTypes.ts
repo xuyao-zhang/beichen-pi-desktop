@@ -21,6 +21,18 @@ export interface MissionTaskDraft {
   commandAllowlist?: string[];
 }
 
+/** r3-missions: a running worker's bounded live output tail. */
+export interface MissionLiveOutput {
+  taskId: string;
+  state: string;
+  text: string;
+  activeTool?: string;
+  /** Owner messages sent but not yet in the worker's conversation. */
+  pending: number;
+  running: boolean;
+  updatedAt: number;
+}
+
 export interface MissionWorkerTask {
   id: string;
   missionId: string;
@@ -104,6 +116,10 @@ export interface MissionTaskResult {
   ledger?: { id: string; name: string; isError: boolean; settled: boolean; exitCode?: number; command?: string; path?: string; durationMs?: number }[];
   changes?: { path: string; status: "added" | "modified" | "deleted" | "reverted"; sha256: string | null }[];
   changesTruncated?: boolean;
+  /** A fan-out step's own checkout: seeded from its prerequisites (joined when several), recorded as a commit. */
+  checkout?: { seed: string; commit: string; joined?: number };
+  /** A join whose prerequisites changed the same paths; its worker never started. */
+  join?: { conflicts: { path: string; from: string[] }[] };
 }
 
 export interface MissionRun {
