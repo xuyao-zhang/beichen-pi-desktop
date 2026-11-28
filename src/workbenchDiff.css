@@ -46,9 +46,9 @@
   border: 1px solid var(--wb-border);
   border-radius: 4px;
 }
-.wb-review-actions .wb-diff-segmented button { border: 0; border-radius: 0; }
-.wb-review-actions .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
-.wb-review-actions .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+.wb-diff .wb-diff-segmented button { border: 0; border-radius: 0; }
+.wb-diff .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
+.wb-diff .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
 
 .wb-diff .wb-diff-danger-quiet:not(:disabled):hover { color: var(--wb-fail); border-color: color-mix(in srgb, var(--wb-fail) 55%, var(--wb-border)); }
 .wb-diff .wb-diff-danger {
@@ -175,3 +175,46 @@
   overflow: hidden;
 }
 .wb-diff .wb-review-notes[open] > ul { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+
+/* Review scope: "This turn" (app checkpoints) next to the uncommitted Git tree. */
+.wb-diff[hidden] { display: none; }
+.wb-diff-scope {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-start;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+}
+.wb-diff-scope button { border: 0; border-radius: 0; }
+.wb-diff-scope button + button { border-inline-start: 1px solid var(--wb-border); }
+.wb-diff-scope button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+.wb-turn-spacer { flex: 1; }
+.wb-turn-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-turn-state[data-state="live"] { color: var(--wb-text); border-color: color-mix(in srgb, var(--wb-accent) 60%, var(--wb-border)); }
+.wb-turn-origin {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-turn-origin > span { flex: none; white-space: nowrap; }
+.wb-turn-origin q {
+  overflow: hidden;
+  color: var(--wb-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-turn-note { margin: 0; color: var(--wb-meta); font-size: 11px; }

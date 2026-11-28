@@ -103,6 +103,42 @@ export interface WorkspaceDiffUnchanged extends Required<WorkspaceDiffInput> {
 
 export type WorkspaceDiffPoll = WorkspaceDiff | WorkspaceDiffUnchanged;
 
+/** The latest turn: the checkpoint when its user message started it and, once Pi settled, the seal after it. */
+export interface WorkspaceTurn {
+  id: string;
+  label: string;
+  startedAt: number;
+  endedAt?: number;
+}
+
+export type WorkspaceTurnState = "none" | "live" | "sealed";
+
+export interface WorkspaceTurnChange extends WorkspaceChange {
+  action: "add" | "update" | "delete";
+}
+
+/** "This turn" scope: exactly the files the latest turn changed, from app checkpoints rather than Git. */
+export interface WorkspaceTurnChanges {
+  scope: "turn";
+  state: WorkspaceTurnState;
+  turn?: WorkspaceTurn;
+  revision?: string;
+  entries: WorkspaceTurnChange[];
+  totals: WorkspaceChangeTotals;
+  truncated: boolean;
+}
+
+export interface WorkspaceTurnDiff extends WorkspaceDiff {
+  scope: "turn";
+  state: Exclude<WorkspaceTurnState, "none">;
+  turn: WorkspaceTurn;
+  action: WorkspaceTurnChange["action"] | "none";
+}
+
+export interface WorkspaceTurnDiffUnchanged extends WorkspaceDiffUnchanged {
+  scope: "turn";
+}
+
 export interface WorkspaceDiscardInput {
   path: string;
   revision: string;

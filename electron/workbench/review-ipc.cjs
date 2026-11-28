@@ -11,7 +11,7 @@ function inputObject(input) {
   return input;
 }
 
-function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation, beforeSave, beforeDiscard }) {
+function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation, beforeSave, beforeDiscard, turnReview }) {
   let comments;
   const commentStore = () => comments ??= new WorkspaceReviewComments(getDatabasePath());
   const routes = [];
@@ -61,6 +61,22 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
   register("workbench:review-comment-save", (cwd, input) => commentStore().save(cwd, input));
   register("workbench:review-comment-remove", (cwd, input) => commentStore().remove(cwd, input));
   register("workbench:review-follow-up", (cwd, input) => commentStore().followUp(cwd, input));
+  // "This turn": read-only, scoped to the window's actual Pi session and folder.
+  if (turnReview) {
+    for (const [channel, method] of [["workbench:turn-changes", "changes"], ["workbench:turn-diff", "diff"]]) {
+      routes.push(channel);
+      ipcMain.handle(channel, async (event, payload) => {
+        const record = recordForEvent(event);
+        const cwd = record.config?.cwd;
+        checkRecord(record, cwd);
+        const input = inputObject(payload);
+        const scope = await turnReview.scope(record);
+        checkRecord(record, cwd);
+        if (scope.cwd !== cwd) throw new Error("Workspace review requires an active full Code session.");
+        return turnReview.service()[method](scope, input);
+      });
+    }
+  }
   return () => {
     for (const channel of routes) ipcMain.removeHandler(channel);
     comments?.close();

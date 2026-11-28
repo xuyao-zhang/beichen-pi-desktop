@@ -2706,7 +2706,14 @@ const disposeReview = registerReviewIpc({
     getWorkbench().withWorkspaceMutation(record, () => withNativeWorkspaceMutation(record, operation))),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
   beforeDiscard: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state, "discard"),
+  // "This turn" Diff scope over the session's prompt and turn-end checkpoints.
+  turnReview: { scope: (record) => getWorkbench().turnReviewScope(record), service: lazyTurnReview() },
 });
+
+function lazyTurnReview() {
+  let review;
+  return () => review ??= require("./workspace/turn-review.cjs").createTurnReview({ checkpoints: getWorkbench().checkpoints });
+}
 const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
   ipcMain,
   recordForEvent,

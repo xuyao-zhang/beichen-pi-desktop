@@ -155,6 +155,8 @@ contextBridge.exposeInMainWorld("beichen", {
   discardWorkbenchChange: (input) => ipcRenderer.invoke("workbench:review-discard", input),
   listAllWorkbenchReviewComments: () => ipcRenderer.invoke("workbench:review-comments-all"),
   createWorkbenchReviewFollowUp: (input) => ipcRenderer.invoke("workbench:review-follow-up", input),
+  listWorkbenchTurnChanges: () => ipcRenderer.invoke("workbench:turn-changes"),
+  readWorkbenchTurnDiff: (input) => ipcRenderer.invoke("workbench:turn-diff", input),
   codeReview: {
     command: (text) => ipcRenderer.invoke("code-review:command", { text }),
     list: () => ipcRenderer.invoke("code-review:list"),

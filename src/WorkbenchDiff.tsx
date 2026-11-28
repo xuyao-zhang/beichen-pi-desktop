@@ -11,6 +11,7 @@ import type {
 } from "./reviewTypes";
 import type { Locale } from "./types";
 import { workbenchLayoutKey } from "./workbenchState";
+import { WorkbenchTurnDiff } from "./WorkbenchTurnDiff";
 import "./workbenchDiff.css";
 
 const ROW_HEIGHT = 26;
@@ -27,11 +28,11 @@ type Confirm = { revision: string; hunkId?: string };
 const lineOf = (line: WorkspaceDiffLine | undefined, side: ReviewSide) => side === "old" ? line?.oldLine : line?.newLine;
 const unchanged = (value: WorkspaceDiffPoll): value is WorkspaceDiffUnchanged => "unchanged" in value && value.unchanged === true;
 
-function readSplit() {
+export function readSplit() {
   try { return localStorage.getItem(LAYOUT_KEY) === "split"; } catch { return false; }
 }
 
-function writeSplit(split: boolean) {
+export function writeSplit(split: boolean) {
   try { localStorage.setItem(LAYOUT_KEY, split ? "split" : "unified"); } catch { /* Layout memory is a convenience. */ }
 }
 
@@ -76,7 +77,7 @@ function Highlighted({ line, tokens }: { line?: WorkspaceDiffLine; tokens?: Synt
     : <Fragment key={index}>{token.text}</Fragment>) : line.text}</code>;
 }
 
-interface ScrollerProps {
+export interface ScrollerProps {
   diff: WorkspaceDiff;
   rows: DiffRow[];
   split: boolean;
@@ -94,7 +95,7 @@ interface ScrollerProps {
   onComment?: (anchor: CommentAnchor, lineText: string) => void;
 }
 
-function DiffScroller({ diff, rows, split, text, syntax, mutating, comments, located, draft, confirm, onHunk, onDiscardHunk,
+export function DiffScroller({ diff, rows, split, text, syntax, mutating, comments, located, draft, confirm, onHunk, onDiscardHunk,
   onConfirm, onCancelConfirm, onComment }: ScrollerProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -235,7 +236,7 @@ function statsTitle(text: ReviewCopy, entry: WorkspaceChange) {
   });
 }
 
-export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en", focus, onChanged, onReview }: {
+export interface WorkbenchDiffProps {
   cwd: string;
   active: boolean;
   busy: boolean;
@@ -245,6 +246,44 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
   focus?: WorkspaceDiffFocus;
   onChanged: () => void;
   onReview: (text: string) => void;
+}
+
+const SCOPE_KEY = "beichen.workbench.diff-scope";
+type DiffScope = "turn" | "worktree";
+
+function readScope(): DiffScope {
+  try { return localStorage.getItem(SCOPE_KEY) === "turn" ? "turn" : "worktree"; } catch { return "worktree"; }
+}
+
+/**
+ * The Changes panel: "This turn" (the files the latest Agent turn changed, from
+ * app checkpoints) next to the uncommitted Git working tree. Both views stay
+ * mounted so switching never drops a selection or an unsaved comment.
+ */
+export function WorkbenchDiff(props: WorkbenchDiffProps) {
+  const turnAvailable = Boolean(window.beichen.listWorkbenchTurnChanges && window.beichen.readWorkbenchTurnDiff);
+  const [chosen, setChosen] = useState<DiffScope>(readScope);
+  const scope: DiffScope = turnAvailable ? chosen : "worktree";
+  const choose = (value: DiffScope) => {
+    setChosen(value);
+    try { localStorage.setItem(SCOPE_KEY, value); } catch { /* Scope memory is a convenience. */ }
+  };
+  // A finding or comment jump always targets the Git working tree.
+  const focusId = props.focus?.requestId;
+  useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
+  const { text } = props;
+  const switcher = turnAvailable ? <span className="wb-diff-scope" role="group" aria-label={text.scope}>
+    <button type="button" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button>
+    <button type="button" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
+  </span> : null;
+  return <>
+    <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} scopeSwitch={switcher} />
+    {turnAvailable ? <WorkbenchTurnDiff {...props} active={props.active && scope === "turn"} hidden={scope !== "turn"} scopeSwitch={switcher} /> : null}
+  </>;
+}
+
+function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus, onChanged, onReview, hidden, scopeSwitch }: WorkbenchDiffProps & {
+  hidden: boolean; scopeSwitch: ReactNode;
 }) {
   const root = workbenchLayoutKey(cwd);
   const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
@@ -507,7 +546,8 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
   const canDiscard = Boolean(diff?.canDiscard && !diff.staged && window.beichen.discardWorkbenchChange);
 
   return (
-    <section ref={panel} className="wb-review-panel wb-diff" aria-label={text.changes} aria-busy={pending || Boolean(selected && !diff && !error)}>
+    <section ref={panel} className="wb-review-panel wb-diff" aria-label={text.changes} hidden={hidden} aria-busy={pending || Boolean(selected && !diff && !error)}>
+      {scopeSwitch}
       <div className="wb-review-toolbar">
         <GitBranch size={14} /><strong title={status?.branch ?? undefined}>{status?.branch || text.changes}</strong>
         {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.totalsLabel, {

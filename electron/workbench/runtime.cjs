@@ -362,6 +362,13 @@ class WorkbenchRuntime {
     return { cwd: record.config.cwd, sessionId: state.sessionId };
   }
 
+  // ---- "This turn" review scope (electron/workspace/turn-review.cjs) ----
+  async turnReviewScope(record) {
+    const life = this.life(record);
+    if (life.transition) await life.transition;
+    return this.checkpointScope(record, await this.readState(record));
+  }
+
   async listCheckpoints(record) {
     const life = this.life(record);
     if (life.transition) await life.transition;
