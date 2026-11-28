@@ -166,6 +166,8 @@ const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").the
   ({ default: WorkbenchWebToolsSettings })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
   ({ default: WorkbenchArtifacts })));
+const DeferredGitPublish = lazy(() => import("./WorkbenchGitPublishInspector").then(({ WorkbenchGitPublishInspector }) =>
+  ({ default: WorkbenchGitPublishInspector })));
 
 function useVisitedInspector(visible: boolean, scope: string) {
   const [visitedScope, setVisitedScope] = useState<string>();
@@ -2302,6 +2304,7 @@ export default function App() {
   const [workbenchLayout, updateWorkbenchLayout] = useWorkbenchLayout(config?.cwd ?? "");
   const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
   const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
+  const [workflowFocus, setWorkflowFocus] = useState<{ scope: string; request: { id: string; requestId: string } }>();
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
   const [documentReadyScope, setDocumentReadyScope] = useState<string>();
@@ -2420,6 +2423,8 @@ export default function App() {
   const candidateOperator = fullCode && sessionStats?.sessionId ? window.beichen.operator : undefined;
   const operatorApi = candidateOperator && operatorReadyScope === indexScope ? candidateOperator : undefined;
   const operatorLabel = locale === "zh" ? "问答与任务" : "Questions and tasks";
+  const gitPublishApi = fullCode && sessionStats?.sessionId ? window.beichen.gitPublish : undefined;
+  const gitPublishLabel = locale === "zh" ? "Git 发布" : "Git publication";
   const candidateDocuments = fullCode ? window.beichen.documents : undefined;
   const documentsApi = candidateDocuments && documentReadyScope === indexScope ? candidateDocuments : undefined;
   const nextDocument = documentTarget?.scope === indexScope ? documentTarget : undefined;
@@ -2520,6 +2525,9 @@ export default function App() {
 
   useEffect(() => {
     if (workbenchView !== "workflow") setWorkflowIntent(undefined);
+  }, [workbenchView]);
+  useEffect(() => {
+    if (workbenchView !== "workflow") setWorkflowFocus(undefined);
   }, [workbenchView]);
 
   useEffect(() => {
@@ -3556,7 +3564,7 @@ export default function App() {
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
     (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
-    (preferredInspectorTab === "archives" && !worktreeArchiveApi)
+    (preferredInspectorTab === "archives" && !worktreeArchiveApi) || (preferredInspectorTab === "publish" && !gitPublishApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorVisible && inspectorTab === "browser-verification");
@@ -3777,6 +3785,7 @@ export default function App() {
     ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openInspectorTab("web") }] : []),
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
+    ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, detail: "commit · push · PR · CI", action: () => openInspectorTab("publish") }] : []),
     ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
     ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
     { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
@@ -3971,6 +3980,17 @@ export default function App() {
           } : undefined} />
       </Suspense> : null,
     }] : []),
+    ...(gitPublishApi ? [{
+      tab: "publish" as const, label: gitPublishLabel,
+      panel: inspectorVisible && inspectorTab === "publish" ? <Suspense fallback={null}>
+        <DeferredGitPublish scopeKey={indexScope} locale={locale} api={gitPublishApi}
+          currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+          onOpenWorkflow={workflowApi ? (id) => {
+            setWorkflowFocus({ scope: indexScope, request: { id, requestId: crypto.randomUUID() } });
+            setView("workflow");
+          } : undefined} />
+      </Suspense> : null,
+    }] : []),
     ...(sideChatApi ? [{
       tab: "side-chat" as const, label: side.title,
       panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorVisible && inspectorTab === "side-chat"}
@@ -4146,7 +4166,8 @@ export default function App() {
                 allowedThinkingLevels={thinkingOptions}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
                 planArtifacts={workflowPlans?.scope === indexScope ? workflowPlans.items : undefined}
-                intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined} />
+                intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined}
+                focus={workflowFocus?.scope === indexScope ? workflowFocus.request : undefined} />
             </Suspense>
           </main>
         ) : null}

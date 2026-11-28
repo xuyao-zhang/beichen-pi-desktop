@@ -23,6 +23,8 @@ export interface WorkbenchWorkflowPanelProps {
   allowedThinkingLevels?: string[];
   api: WorkflowPanelActions;
   intent?: WorkflowCommand & { requestId: string };
+  /** Selects one workflow when another surface (for example Git publication) opens it. */
+  focus?: { id: string; requestId: string };
   planArtifacts?: ArtifactMetadata<"plan">[];
 }
 
@@ -49,7 +51,7 @@ export function WorkbenchWorkflowPanel(props: WorkbenchWorkflowPanelProps) {
   return <WorkflowProject key={props.projectRoot} {...props} />;
 }
 
-function WorkflowProject({ locale, projectRoot, api, models, currentModel, allowedThinkingLevels, intent, planArtifacts = [] }: WorkbenchWorkflowPanelProps) {
+function WorkflowProject({ locale, projectRoot, api, models, currentModel, allowedThinkingLevels, intent, focus, planArtifacts = [] }: WorkbenchWorkflowPanelProps) {
   const copy = workflowCopy(locale);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [capabilities, setCapabilities] = useState(UNAVAILABLE);
@@ -63,6 +65,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
   const selection = useRef("");
   const sequence = useRef(0);
   const seenIntent = useRef<string | undefined>(undefined);
+  const seenFocus = useRef<string | undefined>(undefined);
   const locks = useRef(new Set<string>());
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -105,6 +108,11 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
     setError(undefined);
     setDialog({ kind: "create", intent });
   }, [intent]);
+  useEffect(() => {
+    if (!focus || seenFocus.current === focus.requestId) return;
+    seenFocus.current = focus.requestId;
+    select(focus.id);
+  }, [focus]);
 
   async function run<T>(type: string, operation: () => Promise<T>, after?: (result: T) => void) {
     if (locks.current.has(type)) return;

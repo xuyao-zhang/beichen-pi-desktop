@@ -102,3 +102,33 @@
 .wb-ci-workflow :is([data-workflow-state="failed"],[data-native-state="failed"]) { color: var(--wb-fail); }
 .wb-ci-workflow :is([data-workflow-state="approved"],[data-workflow-state="succeeded"],[data-native-state="completed"]) { color: var(--wb-good); }
 .wb-ci-workflow [data-native-state="queued"] { color: var(--wb-wait); }
+
+/* Inspector host: scrolls with the inspector and keeps an explicit, user-confirmed external link prompt in view. */
+.wb-git-publish-host { position: relative; display: grid; align-content: start; height: 100%; min-height: 0; overflow: auto; }
+.wb-git-publish-link-confirm {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 9px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-accent);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 14%);
+  font-size: var(--wb-size);
+}
+.wb-git-publish-link-confirm header, .wb-git-publish-link-confirm .wb-git-publish-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+}
+.wb-git-publish-link-confirm code { font: 11px var(--wb-mono); overflow-wrap: anywhere; user-select: all; }
+.wb-git-publish-link-confirm small { color: var(--wb-meta); }
+.wb-git-publish-link-confirm :is(a, button) {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 27px; padding: 4px 8px;
+  color: var(--wb-text); background: var(--wb-canvas); border: 1px solid var(--wb-border); border-radius: 5px;
+  font: inherit; text-decoration: none; cursor: pointer;
+}
+.wb-git-publish-link-confirm a.wb-git-publish-open-link { color: var(--wb-accent-ink); background: var(--wb-accent); border-color: var(--wb-accent); }
+.wb-git-publish-link-confirm :is(a, button):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
+.wb-git-publish-link-confirm button.wb-git-publish-icon { border-color: transparent; background: transparent; padding: 3px; }

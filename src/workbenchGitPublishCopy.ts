@@ -49,8 +49,14 @@ const en = {
     ci_source_unavailable: "The committed line could not be verified.",
     ci_workflow_changed: "The workflow changed. Review its current revision before acting.",
     ci_workflow_unavailable: "The repair workflow is unavailable.",
+    workspace_busy: "Another edit, terminal or task is using this workspace. Try again when it finishes.",
+    stopped: "Stopped before the next Git or GitHub step.",
+    secure_storage_unavailable: "Secure credential storage is unavailable on this device.",
+    reviewer_model_unavailable: "The selected model cannot draft commit messages.",
   },
   error: "Git publication could not complete this action.",
+  linkTitle: "Open external link?", linkHint: "It opens in your default browser only after you choose Open.",
+  openLink: "Open in browser", dismissLink: "Dismiss", linkUnsupported: "This address can only be copied, not opened here.",
 };
 
 const zh: typeof en = {
@@ -101,8 +107,14 @@ const zh: typeof en = {
     ci_source_unavailable: "无法核验该提交中的源码行。",
     ci_workflow_changed: "工作流已变化，请核对当前版本。",
     ci_workflow_unavailable: "当前无法使用修复工作流。",
+    workspace_busy: "其他编辑、终端或任务正在使用此工作区，请在其结束后重试。",
+    stopped: "已在下一步 Git 或 GitHub 操作前停止。",
+    secure_storage_unavailable: "此设备无法使用安全凭据存储。",
+    reviewer_model_unavailable: "所选模型无法用于起草提交说明。",
   },
   error: "未能完成这项 Git 发布操作。",
+  linkTitle: "打开外部链接？", linkHint: "只有点击“在浏览器中打开”后，才会在默认浏览器中打开。",
+  openLink: "在浏览器中打开", dismissLink: "关闭", linkUnsupported: "此地址只能复制，无法在这里打开。",
 };
 
 export const gitPublishCopy = (locale: "zh" | "en") => locale === "zh" ? zh : en;
