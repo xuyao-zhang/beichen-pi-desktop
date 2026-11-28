@@ -79,6 +79,7 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
   const [role, setRole] = useState<AutomationDefinition["role"]>(job?.role ?? "executor");
   const [selection, setSelection] = useState(job?.selection ?? currentModel);
   const [triggers, setTriggers] = useState(() => automationTriggerDraft(job?.triggers));
+  const [commandText, setCommandText] = useState((job?.commands ?? []).join("\n"));
   const [error, setError] = useState("");
   const configured = models.find((model) => model.provider === selection?.provider && model.id === selection?.modelId);
   const isCurrent = selection?.provider === currentModel?.provider && selection?.modelId === currentModel?.modelId;
@@ -90,7 +91,8 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
       if (!selection || busy) return;
       setError("");
       try {
-        await onSave({ title, instructions, role, selection, triggers: automationTriggers(triggers) });
+        const commands = role === "executor" ? [...new Set(commandText.split("\n").map((line) => line.trim()).filter(Boolean))] : [];
+        await onSave({ title, instructions, role, selection, triggers: automationTriggers(triggers), ...(commands.length ? { commands } : {}) });
       } catch (failure) {
         setError(issueText(copy, failure));
       }
@@ -99,6 +101,8 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
       <label>{copy.title}<input autoFocus required maxLength={120} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
       <label>{copy.instructions}<textarea required rows={4} maxLength={32_000} value={instructions}
         onChange={(event) => setInstructions(event.currentTarget.value)} /></label>
+      {role === "executor" ? <label>{copy.commands}<textarea rows={2} spellCheck={false} value={commandText} aria-describedby="wb-automation-commands-help"
+        onChange={(event) => setCommandText(event.currentTarget.value)} /><small id="wb-automation-commands-help">{copy.commandsHelp}</small></label> : null}
       <div className="wb-automation-row">
         <label>{copy.role}<select value={role} onChange={(event) => setRole(event.currentTarget.value as AutomationDefinition["role"])}>
           <option value="executor">{copy.executor}</option><option value="reviewer">{copy.reviewer}</option>

@@ -10,6 +10,8 @@ export interface AutomationDefinition {
   role: "executor" | "reviewer";
   selection: AutomationSelection;
   triggers: { schedule?: AutomationSchedule; gitRef?: string; paths?: string[]; webhook?: boolean };
+  /** Executor command prefixes that run in the sandbox without asking; any other command is refused. */
+  commands?: string[];
 }
 
 export interface AutomationJob extends AutomationDefinition {
