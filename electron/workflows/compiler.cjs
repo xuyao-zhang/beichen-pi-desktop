@@ -163,11 +163,21 @@ function checkoutValidation(tasks) {
     const specified = new Set(component.map((item) => item.workspaceKey).filter(Boolean));
     if (specified.size > 1) throw issue("dependency_checkout_collision");
     let checkout = [...specified][0];
+    // r3-missions: steps of one component that can run side by side get their
+    // own checkouts (fan-out); each starts from its prerequisites' joined
+    // results. A chain, or an explicitly shared checkout, keeps one checkout.
+    const parallel = !checkout && component.some((left) => component.some((right) => left !== right &&
+      !reached.get(left.key).has(right.key) && !reached.get(right.key).has(left.key)));
     if (!checkout) {
       do { checkout = "checkout-" + ++counter; } while (assigned.has(checkout));
       assigned.add(checkout);
     }
-    for (const item of component) item.workspaceKey = checkout;
+    for (const item of component) {
+      if (!parallel) { item.workspaceKey = checkout; continue; }
+      item.workspaceKey = checkout + "." + item.key;
+      if (assigned.has(item.workspaceKey)) throw issue("dependency_checkout_collision");
+      item.component = checkout;
+    }
   }
   const writers = tasks.filter((item) => item.role === "executor");
   for (let index = 0; index < writers.length; index++) {

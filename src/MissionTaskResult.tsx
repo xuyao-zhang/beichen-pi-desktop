@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleSlash, FileDiff, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, CircleSlash, FileDiff, GitMerge, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import type { MissionBoundCheck, MissionTaskResult } from "./missionTypes";
 import type { Locale } from "./types";
 import "./missionResult.css";
@@ -11,6 +11,8 @@ const copy = {
     issues: "Open issues", handoff: "Handoff", truncated: "Only the first changes are listed.",
     passed: "passed", failed: "failed", skipped: "skipped", added: "added", modified: "modified", deleted: "deleted", reverted: "reverted",
     verifiedCount: "{bound} of {total} checks verified",
+    ownCheckout: "Own checkout", joined: "Started from {n} joined steps", joinStopped: "Join stopped before the worker started",
+    joinConflict: "{path} was changed by {from}", and: " and ",
   },
   zh: {
     result: "任务结果", noResult: "未报告结构化结果。", rejected: "报告的结果无效，未被记录。",
@@ -19,6 +21,8 @@ const copy = {
     issues: "未解决的问题", handoff: "交接说明", truncated: "仅列出前面的改动。",
     passed: "通过", failed: "失败", skipped: "跳过", added: "新增", modified: "修改", deleted: "删除", reverted: "已还原",
     verifiedCount: "{total} 项检查中 {bound} 项已验证",
+    ownCheckout: "独立检出", joined: "从 {n} 个步骤的合并结果开始", joinStopped: "合并冲突，工作进程未启动",
+    joinConflict: "{path} 同时被 {from} 修改", and: " 和 ",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -51,8 +55,18 @@ export function MissionTaskResultView({ result, state, locale = "en" }: { result
   const checks = result.checks ?? [];
   const changes = result.changes;
   const bound = checks.filter((check) => check.evidence === "bound").length;
+  // r3-missions: a join of fan-out steps that stopped on conflicting paths.
+  if (result.join?.conflicts.length) {
+    return <section className="wb-task-result" aria-label={text.result}>
+      <p className="wb-task-result-join" role="note"><GitMerge size={13} aria-hidden="true" />{text.joinStopped}</p>
+      <ul className="wb-task-result-conflicts">{result.join.conflicts.map((conflict) => <li key={conflict.path}>
+        {fill(text.joinConflict, { path: conflict.path, from: conflict.from.join(text.and) })}</li>)}</ul>
+    </section>;
+  }
   if (!report && !changes) return null;
   return <section className="wb-task-result" aria-label={text.result}>
+    {result.checkout ? <p className="wb-task-result-checkout" title={result.checkout.commit}><GitMerge size={13} aria-hidden="true" />
+      {result.checkout.joined ? fill(text.joined, { n: result.checkout.joined }) : text.ownCheckout}</p> : null}
     {report ? <p className="wb-task-result-summary">{report.summary}</p>
       : <p className="wb-task-result-missing" role="note">{result.reportRejected ? text.rejected : text.noResult}</p>}
     {checks.length ? <>

@@ -69,6 +69,7 @@ function validateGraph(tasks) {
 }
 
 const CHANGE_STATUSES = new Set(["added", "modified", "deleted", "reverted"]);
+const ID_LIKE = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const MAX_CHANGES = 500;
 
 // Structured evidence a worker run produced: the validated finish_task report,
@@ -89,6 +90,16 @@ function structuredResult(result) {
       CHANGE_STATUSES.has(item.status) && (item.sha256 === null || (typeof item.sha256 === "string" && item.sha256.length <= 128)))
       .map(({ path: file, status, sha256 }) => ({ path: file, status, sha256 }));
     if (result.changes.truncated || result.changes.changes.length > MAX_CHANGES) output.changesTruncated = true;
+  }
+  // r3-missions: a fan-out step's recorded checkout (seed -> result commit) and a join that stopped on conflicts.
+  const oid = (value) => typeof value === "string" && /^(?:[a-f\d]{40}|[a-f\d]{64})$/.test(value);
+  if (oid(result.checkout?.seed) && oid(result.checkout?.commit)) {
+    output.checkout = { seed: result.checkout.seed, commit: result.checkout.commit,
+      ...(Number.isSafeInteger(result.checkout.joined) && result.checkout.joined > 1 ? { joined: result.checkout.joined } : {}) };
+  }
+  if (Array.isArray(result.join?.conflicts)) {
+    output.join = { conflicts: result.join.conflicts.slice(0, 50).filter((item) => typeof item?.path === "string" && item.path.length <= 1024 &&
+      Array.isArray(item.from)).map(({ path: file, from }) => ({ path: file, from: from.filter((key) => typeof key === "string" && ID_LIKE.test(key)).slice(0, 50) })) };
   }
   return output;
 }

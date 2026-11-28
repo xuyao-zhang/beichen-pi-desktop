@@ -408,13 +408,27 @@ class WorkflowService {
     for (const attempt of this.store.attempts(workflow.id)) {
       const mission = await this.missions.find(record, attempt.id);
       for (const step of mission?.tasks ?? []) {
-        if (step.role === "executor" && step.task?.state === "completed" && step.task.resource?.worktreeId) completed.set(step.key, step.task);
+        const stepped = workflow.tasks.some((item) => item.key === step.key && item.component);
+        if ((stepped || step.role === "executor") && step.task?.state === "completed" && step.task.resource?.worktreeId) completed.set(step.key, step.task);
       }
     }
     const checkouts = new Map();
     workflow.tasks.forEach((step, index) => {
       const task = completed.get(step.key);
       if (!task) return;
+      // r3-missions: a fan-out component returns as the join of its last
+      // steps' recorded checkouts (each already holds its prerequisites' work).
+      if (step.component) {
+        const entry = checkouts.get("component:" + step.component) ?? { component: step.component, index, keys: [], workspaceIds: [], commits: [] };
+        entry.keys.push(step.key);
+        entry.workspaceIds.push(task.resource.worktreeId);
+        if (!workflow.tasks.some((other) => other.component === step.component && other.dependsOn.includes(step.key))) {
+          if (!task.result?.checkout?.commit) throw issue("integration_checkout_unavailable");
+          entry.commits.push({ label: step.key, commit: task.result.checkout.commit });
+        }
+        checkouts.set("component:" + step.component, entry);
+        return;
+      }
       const entry = checkouts.get(task.resource.worktreeId) ?? { workspaceId: task.resource.worktreeId, index, keys: [] };
       entry.keys.push(step.key);
       checkouts.set(entry.workspaceId, entry);
@@ -435,11 +449,15 @@ class WorkflowService {
     let base;
     const checkouts = [];
     for (const source of sources) {
-      const status = await this.integration.status(source.workspaceId);
-      if (!status?.exists || !status.registered || !status.branchMatches || status.locked) throw issue("integration_checkout_unavailable");
-      if (base && status.baseCommit !== base) throw issue("integration_base_mismatch");
-      base = status.baseCommit;
-      checkouts.push({ root: status.cwd, label: source.keys.join(", ") });
+      let root;
+      for (const workspaceId of source.workspaceIds ?? [source.workspaceId]) {
+        const status = await this.integration.status(workspaceId);
+        if (!status?.exists || !status.registered || !status.branchMatches || status.locked) throw issue("integration_checkout_unavailable");
+        if (base && status.baseCommit !== base) throw issue("integration_base_mismatch");
+        base = status.baseCommit;
+        root ??= status.cwd;
+      }
+      checkouts.push(source.commits ? { commits: source.commits, label: source.keys.join(", ") } : { root, label: source.keys.join(", ") });
     }
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     const integrationId = crypto.randomUUID();

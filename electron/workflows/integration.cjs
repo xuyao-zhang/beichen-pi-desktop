@@ -15,6 +15,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { isInside, pathKey } = require("../workspace/workspace-paths.cjs");
+const { joinCommits, squashOnto } = require("../orchestration/step-checkout.cjs");
 
 const OID = /^(?:[a-f\d]{40}|[a-f\d]{64})$/;
 const ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
@@ -98,7 +99,18 @@ function createWorkflowIntegration({ stateDirectory }) {
     await fs.mkdir(scratch, { recursive: true, mode: 0o700 });
     try {
       const snapshots = [];
-      for (const checkout of checkouts) snapshots.push(await snapshot({ checkout: checkout.root, base, label: checkout.label, scratch }));
+      for (const checkout of checkouts) {
+        if (!checkout.commits) { snapshots.push(await snapshot({ checkout: checkout.root, base, label: checkout.label, scratch })); continue; }
+        // r3-missions: a fan-out component: join its last steps on their real
+        // history, then take the whole component as one change on the base.
+        const joined = await joinCommits(repository, checkout.commits);
+        if (joined.conflicts) {
+          return { state: "conflicts", base, directory: undefined, conflicts: joined.conflicts.map((item) => ({ path: item.path, from: item.from.join(" + ") })),
+            snapshots: [] };
+        }
+        const squashed = await squashOnto(repository, base, joined.commit, checkout.label);
+        snapshots.push(squashed.commit ? { label: checkout.label, commit: squashed.commit } : { label: checkout.label, empty: true });
+      }
       // Keep the snapshot objects reachable while the integration is reviewed.
       for (const [index, item] of snapshots.entries()) {
         if (item.commit) await git(repository, ["update-ref", `refs/beichen/workflow-integrations/${id}/${index}`, item.commit]);

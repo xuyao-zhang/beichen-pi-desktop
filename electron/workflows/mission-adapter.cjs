@@ -11,8 +11,10 @@ function nativeDraft(body, layout) {
   } : undefined;
   return {
     id: body.activeAttemptId, cwd: body.cwd, title: body.title, createdAt: Date.now(),
-    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope, commands }) => ({
+    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope, commands, component, seeds }) => ({
       key, title, role, text, workspaceKey, dependsOn, model, fileScope, ...(commands?.length ? { commandAllowlist: commands } : {}),
+      // r3-missions: a fan-out step runs in its own checkout seeded with its prerequisites' results.
+      ...(component ? { stepCheckout: { seeds: seeds ?? [] } } : {}),
       ...(role === "executor" ? { workflowWriteScope: normalizeMissionWriteScope(writeScope ?? fileScope.map((file) => ({ path: file, kind: "file" }))) } : {}),
       ...(pinnedSource ? { workflowCheckoutPin: pinnedSource } : {}),
     })),

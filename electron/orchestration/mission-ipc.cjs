@@ -12,6 +12,7 @@ const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope
 const { worktreeBasePin } = require("../workspace/worktree-service.cjs");
 const { upstreamBlock } = require("./task-result.cjs");
 const { checkoutState, checkoutDelta } = require("./checkout-delta.cjs");
+const { seedStepCheckout, recordStepResult, stepSources } = require("./step-checkout.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -74,13 +75,27 @@ function taskDraft(task) {
   if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
   if (task.resultPolicy !== undefined && task.resultPolicy !== "required" && task.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
   const commands = commandAllowlist(task.commandAllowlist, task.role);
+  const step = stepCheckout(task.stepCheckout);
   return {
     ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
+    ...(step ? { stepCheckout: step } : {}),
     ...(commands ? { commandAllowlist: commands } : {}),
     key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
     workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
     ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
   };
+}
+
+// r3-missions: a fan-out step runs in its own checkout seeded with its
+// prerequisites' results (electron/orchestration/step-checkout.cjs). seeds:
+// results of prerequisites recorded in an earlier attempt (resume).
+function stepCheckout(value) {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((key) => key !== "seeds")) {
+    throw new Error("Invalid Mission step checkout");
+  }
+  try { return { seeds: stepSources(value.seeds) }; }
+  catch { throw new Error("Invalid Mission step checkout"); }
 }
 
 function isLocal(baseUrl) {
@@ -140,7 +155,10 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   // Structured results: a dependent task starts with its prerequisites'
   // recorded results, and the host measures the files each task changed.
   async function prepareWithResults(task, options) {
-    const upstream = upstreamBlock(scheduler.store.upstream(task.id));
+    const prerequisites = scheduler.store.upstream(task.id);
+    // r3-missions: a fan-out step starts from its prerequisites' joined results.
+    const step = task.payload.stepCheckout ? await seedStep(task, prerequisites) : undefined;
+    const upstream = upstreamBlock(prerequisites);
     const handle = await pi.prepare(upstream ? { ...task, payload: { ...task.payload, text: upstream + task.payload.text } } : task, options);
     // r3-missions: a revision prompt carries an artifact feedback attempt; Pi's
     // message_start for exactly that text is the delivery receipt.
@@ -155,12 +173,25 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     return {
       ...handle,
       async run(input) {
+        // A join whose prerequisites changed the same lines never starts its worker.
+        if (step?.conflicts) return { state: "failed", reason: "join-conflict", join: { conflicts: step.conflicts } };
         const before = await checkoutState(task.cwd).catch(() => undefined);
         const result = await handle.run({ ...input, report: report(input) });
         const after = before && await checkoutState(task.cwd).catch(() => undefined);
-        return after ? { ...result, changes: checkoutDelta(before, after) } : result;
+        const measured = after ? { ...result, changes: checkoutDelta(before, after) } : result;
+        if (!step || result.state !== "completed") return measured;
+        const recorded = await recordStepResult({ cwd: task.cwd, workspaceId: task.resource.worktreeId, label: task.key });
+        return { ...measured, checkout: { seed: recorded.seed, commit: recorded.commit, ...(step.joined ? { joined: step.joined } : {}) } };
       },
     };
+  }
+  async function seedStep(task, prerequisites) {
+    const recorded = prerequisites.map(({ key, state, result }) => {
+      if (state !== "completed" || !result?.checkout?.commit) throw new Error("Mission step prerequisite has no recorded checkout");
+      return { label: key, commit: result.checkout.commit };
+    });
+    const sources = [...task.payload.stepCheckout.seeds.map(({ key, commit }) => ({ label: key, commit })), ...recorded];
+    return seedStepCheckout({ cwd: task.cwd, workspaceId: task.resource.worktreeId, sources });
   }
   const adapter = {
     validate(input) {
@@ -172,7 +203,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       return { ...pi.validate(input), role: input.role, selection: input.selection,
         ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
         ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}),
-        ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}) };
+        ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}),
+        ...(input.stepCheckout !== undefined ? { stepCheckout: stepCheckout(input.stepCheckout) } : {}) };
     },
     prepare: prepareWithResults,
   };
@@ -325,7 +357,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: localModel ? WORKER_MEMORY.local : WORKER_MEMORY.remote },
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
               workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
-              ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}) } };
+              ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}),
+              ...(task.stepCheckout ? { stepCheckout: task.stepCheckout } : {}) } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {
