@@ -114,7 +114,14 @@ export default function workbenchRules(pi: ExtensionAPI) {
   const hooks = (createHookRuntime as (input: { stateDir: string; workspaceStateDir: string; sessionDatabase: string; helperPath: string;
     workspaceBinding?: { workspaceId: string } }) => ReturnType<typeof createHookRuntime>)({ stateDir: stateDir!, workspaceStateDir: workspaceStateDir!,
     sessionDatabase: sessionDatabase!, helperPath: helperPath!, ...(missionWorkspace ? { workspaceBinding: { workspaceId: missionWorkspace } } : {}) });
-  const mode = process.env.BEICHEN_WORKBENCH_PERMISSION_MODE;
+  // Hooks see the session's current permission mode: the desktop's mode channel when there is one.
+  const { effectiveMode } = require("../../electron/workbench/permission-mode-channel.cjs") as {
+    effectiveMode(file: string | undefined, sessionId: string, launchMode: string | undefined): { mode: string };
+  };
+  const launchMode = process.env.BEICHEN_WORKBENCH_PERMISSION_MODE;
+  const channelFile = process.env.BEICHEN_WORKBENCH_PERMISSION_CHANNEL || undefined;
+  const modeOf = (ctx: ExtensionContext) => launchMode || channelFile
+    ? effectiveMode(channelFile, ctx.sessionManager.getSessionId(), launchMode).mode : undefined;
   let ending: { stopped: boolean; outcome: "completed" | "error" } | undefined;
 
   pi.registerCommand(COMMAND, {
@@ -142,7 +149,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
     if (ctx.mode !== "rpc" || event.source !== "rpc") return;
     try {
-      const result = await hooks.dispatch({ ...nativeScope(ctx), mode, signal: ctx.signal, event: "UserPromptSubmit", prompt: event.text });
+      const result = await hooks.dispatch({ ...nativeScope(ctx), mode: modeOf(ctx), signal: ctx.signal, event: "UserPromptSubmit", prompt: event.text });
       if (result.decision === "cancel") return { action: "handled" };
       if (result.decision === "block") {
         ctx.ui.notify(result.reason, "warning");
@@ -161,7 +168,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
       const input = event.input as Record<string, unknown>;
       const patched = event.toolName === "apply_patch" ? patchedPaths(input) : [];
       for (const relativePath of patched.length ? patched : [relativeToolPath(ctx.cwd, input)]) {
-        const result = await hooks.dispatch({ ...nativeScope(ctx), mode, signal: ctx.signal, event: "PreToolUse", tool: event.toolName, relativePath });
+        const result = await hooks.dispatch({ ...nativeScope(ctx), mode: modeOf(ctx), signal: ctx.signal, event: "PreToolUse", tool: event.toolName, relativePath });
         if (result.decision === "block") return { block: true, reason: result.reason };
         if (result.decision === "cancel") return { block: true, reason: "已停止当前钩子。" };
       }
@@ -173,7 +180,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
   pi.on("tool_result", async (event, ctx) => {
     if (ctx.mode !== "rpc") return;
     try {
-      const result = await hooks.dispatch({ ...nativeScope(ctx), mode, signal: ctx.signal, event: "PostToolUse", tool: event.toolName,
+      const result = await hooks.dispatch({ ...nativeScope(ctx), mode: modeOf(ctx), signal: ctx.signal, event: "PostToolUse", tool: event.toolName,
         relativePath: relativeToolPath(ctx.cwd, event.input), resultText: collectText(event.content, MAX_EVENT_TEXT), isError: event.isError });
       if (result.decision === "allow" && result.text !== undefined) return { content: replaceText(event.content, result.text) };
     } catch {
@@ -190,7 +197,7 @@ export default function workbenchRules(pi: ExtensionAPI) {
     const end = ending;
     ending = undefined;
     if (ctx.mode !== "rpc" || !end) return;
-    try { await hooks.dispatch({ ...nativeScope(ctx), ...end, mode, signal: ctx.signal, event: "Stop" }); }
+    try { await hooks.dispatch({ ...nativeScope(ctx), ...end, mode: modeOf(ctx), signal: ctx.signal, event: "Stop" }); }
     catch { ctx.ui.notify("停止钩子无法完成。", "warning"); }
   });
 }
