@@ -47,6 +47,7 @@ const { createWebToolsNativeHost } = require("./web-tools/native.cjs");
 const { createOperatorBroker } = require("./operator-tools/broker.cjs");
 const { registerOperatorIpc } = require("./operator-tools/ipc.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
+const { createDelegation, composeBindings } = require("./orchestration/delegation.cjs");
 const { createCodeReviewRecordBinding, createCodeReviewRuntime } = require("./code-review/runtime.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
@@ -789,7 +790,9 @@ function makeBackend(record, config) {
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
-    bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config) ? projectEnvironment.bindBackend(record, backend) : undefined,
+    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs).
+    bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
+      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -3178,6 +3181,14 @@ const missionIpc = registerMissionIpc({
     settingsPath: path.join(app.getPath("userData"), "workbench", "mission-scheduler.json"),
     artifacts: lazyArtifactReader(),
   }),
+});
+
+// ---- delegate_task: read-only sub-tasks the main Agent hands to fresh Mission workers ----
+const delegation = createDelegation({
+  extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "delegate-tasks.ts")),
+  missions: () => missionIpc.service(),
+  isStopping: (record) => Boolean(getWorkbench().life(record)?.stop),
+  scopeOf: async (record, backend) => ({ sessionId: (await getWorkbench().readState(record, backend))?.sessionId, cwd: record.config.cwd }),
 });
 
 function lazyArtifactReader() {
