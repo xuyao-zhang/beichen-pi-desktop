@@ -88,6 +88,12 @@ test("T01 real Pi read returns stable line ranges and its pages reassemble a lar
   assert.deepEqual([longPage.result.details.range.endLine, longPage.result.details.range.nextOffset], [1, 2]);
   const past = await client.tool("read", { path: "docs/small.txt", offset: 99 });
   assert.match(past.error, /beyond end of file \(6 lines total\)/);
+  // Images keep Pi's attachment result (no text range).
+  await fs.writeFile(f.file("docs/pixel.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64"));
+  const image = await client.tool("read", { path: "docs/pixel.png" });
+  assert.match(text(image), /^Read image file \[image\/png\]/);
+  assert.equal(image.result.content.find((block) => block.type === "image")?.mimeType, "image/png");
+  assert.equal(image.result.details?.range, undefined);
 
   for (const target of ["../outside-canary/outside-private.txt", path.join(f.outside, "outside-private.txt"), "outside-link/outside-private.txt", "hard-source.txt", ".git"]) {
     const blocked = await client.tool("read", { path: target });
