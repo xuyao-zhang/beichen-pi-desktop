@@ -272,7 +272,13 @@ function installProjectEnvironmentDesktop({
   function bindBackend(record, backend) {
     if (disposed || !extensionPath) return undefined;
     const endpoint = startOutsideFileEndpoint({
-      async authorize({ sessionId, cwd }) {
+      async authorize({ sessionId, cwd }, { signal } = {}) {
+        // A tool call that reaches the broker during Stop is answered only
+        // after Pi's abort is in effect, so it cannot start another turn.
+        if (escalations.fenced(record)) {
+          await escalations.released(record, signal);
+          throw issue("escalation_cancelled");
+        }
         if (record.backend !== backend || life(record)?.stop) throw issue("escalation_scope_unavailable");
         const scope = await nativeScope(record);
         const actual = await fs.realpath(cwd).catch(() => undefined);
@@ -311,9 +317,15 @@ function installProjectEnvironmentDesktop({
       cancelRecord(record);
       send(record, RUN_PREFIX + "changed");
     },
+    onStopRequested(record) {
+      // Stop fences the window's outside-file approvals at once: a click that
+      // lands before Pi applies the abort cannot authorize a read or write.
+      try { escalations.fence(record); } catch { /* A disposed service has nothing pending. */ }
+      send(record, "outside-approval:changed");
+    },
     onStop(record) {
-      // Stop settles every pending outside-file card for this window and
-      // closes in-flight broker connections, so nothing runs after Stop.
+      // After Pi's abort: settle every pending outside-file card for this window
+      // and close in-flight broker connections, so nothing runs after Stop.
       cancelRecord(record);
       record.backend?.projectEnvBinding?.cancelCurrent();
     },

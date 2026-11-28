@@ -688,6 +688,8 @@ function getWorkbench() {
       onStopRequested(record, session) {
         // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
         fenceBackendOperator(record, "stop");
+        // Outside-file cards refuse decisions now and settle only in onStopAborted.
+        projectEnvironment.onStopRequested(record);
         // Git publication runs outside the Agent loop, so its pending commit or push stops immediately.
         gitPublishHost.stopScope({ cwd: record.config.cwd, sessionId: session?.id });
       },

@@ -38,6 +38,7 @@
 .wb-outside-approval code { font: 11px var(--wb-mono); }
 .wb-outside-approval summary { cursor: pointer; }
 .wb-outside-approval .wb-outside-error { color: var(--wb-fail); }
+.wb-outside-approval .wb-outside-stopping { color: var(--wb-wait); }
 .wb-outside-approval button {
   min-height: 28px;
   padding: 4px 7px;

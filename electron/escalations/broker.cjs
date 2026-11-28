@@ -104,7 +104,7 @@ function startOutsideFileEndpoint({ authorize, propose }) {
       controllers.add(controller);
       socket.setTimeout(REQUEST_MS);
       void (async () => {
-        const actor = await authorize({ sessionId: frame.sessionId, cwd: frame.cwd });
+        const actor = await authorize({ sessionId: frame.sessionId, cwd: frame.cwd }, { signal: controller.signal });
         controller.signal.throwIfAborted();
         const { request, result } = await propose(actor, frame.request, { signal: controller.signal });
         const outcome = await result;

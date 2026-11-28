@@ -98,6 +98,7 @@ const issues: Record<string, { zh: string; en: string }> = {
   reference_limit: { zh: "引用超过大小上限。", en: "The references exceed the size limit." },
   approval_unavailable: { zh: "此审批已处理或已失效。", en: "This approval was already handled or is no longer valid." },
   approval_expired: { zh: "此审批已过期。", en: "This approval has expired." },
+  stopped: { zh: "已请求停止，此次点击未授权任何文件操作。", en: "Stop was requested, so this click authorized no file action." },
   grant_revoked: { zh: "授权已撤回。", en: "The grant was revoked." },
   update_unavailable: { zh: "此宿主无法执行经核验的文件更新。", en: "Verified file updates are unavailable on this host." },
   busy: { zh: "另一项核验正在进行。", en: "Another verification is in progress." },

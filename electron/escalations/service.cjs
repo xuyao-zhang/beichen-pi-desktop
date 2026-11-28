@@ -20,7 +20,25 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
   const native = createWindowsFileReplacement({ helperPath });
   const requests = new Map();
   const jobs = new Set();
+  // Stop fences an actor at once: decisions and new requests are refused and
+  // nothing the actor's tool call is waiting for settles until the host calls
+  // cancel(actor) after Pi has applied its abort. Settling earlier would let
+  // the Agent loop start another model request.
+  const fences = new WeakMap();
   let disposed = false;
+
+  function fenced(actor) { return fences.has(actor); }
+
+  function released(actor, signal) {
+    const fence = fences.get(actor);
+    if (!fence) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { signal?.removeEventListener("abort", done); resolve(); };
+      fence.released.promise.then(done);
+      signal?.addEventListener("abort", done, { once: true });
+      if (signal?.aborted) done();
+    });
+  }
 
   async function getScope(actor) {
     if (disposed || actor == null) throw issue("scope_unavailable");
@@ -40,6 +58,15 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
   }
 
   function finish(item, state, options = {}, existingEvent) {
+    const fence = fences.get(item.actor);
+    if (fence) {
+      // Held until the Stop settlement; the outcome is recorded then.
+      clearTimeout(item.timer);
+      if (!item.held) fence.held.add(item);
+      item.held = [state, options, existingEvent];
+      return;
+    }
+    item.held = undefined;
     clearTimeout(item.timer);
     item.detach?.();
     requests.delete(item.public.id);
@@ -63,8 +90,10 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
 
   async function assertCurrent(item, grant) {
     if (item.controller.signal.aborted) throw issue("cancelled");
+    if (fenced(item.actor)) throw issue("stopped");
     const current = await getScope(item.actor);
     if (item.controller.signal.aborted) throw issue("cancelled");
+    if (fenced(item.actor)) throw issue("stopped");
     if (current.stamp !== item.scope.stamp) throw issue("scope_changed");
     if (item.input.action === "update" && current.mode === "plan") throw issue("plan_read_only");
     if (grant && store.activeGrant(current.projectKey, item.target, item.input.action)?.id !== grant.id) throw issue("grant_revoked");
@@ -96,7 +125,8 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
         }
       } catch (error) {
         const code = diagnostic(error);
-        const state = code === "escalation_recovery_required" ? "recovery-required" : item.controller.signal.aborted ? "cancelled" : "failed";
+        const state = code === "escalation_recovery_required" ? "recovery-required" :
+          item.controller.signal.aborted || code === "escalation_stopped" ? "cancelled" : "failed";
         finish(item, state, { reason: code });
       }
     })();
@@ -104,7 +134,16 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     void run.finally(() => jobs.delete(run));
   }
 
+  // A request that arrives while Stop is fenced is answered only after the
+  // settlement, so its tool call cannot resolve before Pi's abort.
+  async function refuseWhileFenced(actor, signal) {
+    if (!fenced(actor)) return;
+    await released(actor, signal);
+    throw issue("cancelled");
+  }
+
   async function propose(actor, input, { signal } = {}) {
+    await refuseWhileFenced(actor, signal);
     if (requests.size >= MAX_PENDING) throw issue("queue_full");
     signal?.throwIfAborted();
     const selected = await getScope(actor);
@@ -115,6 +154,7 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     }
     const target = await targetSnapshot(selected, normalized, roots);
     if ((await getScope(actor)).stamp !== selected.stamp) throw issue("scope_changed");
+    await refuseWhileFenced(actor, signal);
     signal?.throwIfAborted();
     if (requests.size >= MAX_PENDING) throw issue("queue_full");
     const id = randomBytes(16).toString("hex");
@@ -148,11 +188,15 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     if (typeof id !== "string" || !REQUEST_ID.test(id) || !APPROVE.has(decision)) throw issue("request_invalid");
     const item = requests.get(id);
     if (!item || item.actor !== actor || item.public.state !== "pending") throw issue("approval_unavailable");
+    // A click that lands after Stop never authorizes anything; the card is
+    // settled as cancelled once Pi has applied the abort.
+    if (fenced(actor)) throw issue("stopped");
     expire(item);
     if (!requests.has(id)) throw issue("approval_expired");
     await assertCurrent(item);
     expire(item);
     if (requests.get(id) !== item || item.public.state !== "pending") throw issue("approval_unavailable");
+    if (fenced(actor)) throw issue("stopped");
     if (decision === "deny") finish(item, "denied");
     else execute(item, decision);
     return item.public;
@@ -169,6 +213,8 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
       recovery: store.receipts(scope.projectKey).filter(({ id, ownerPid }) => !requests.has(id) &&
         (ownerPid === process.pid || !pidAlive(ownerPid))).map(({ id, state, target }) => ({ id, state, file: target.file })),
       updateAvailable,
+      // True between a Stop request and Pi's abort: decisions are refused.
+      stopping: fenced(actor),
     };
   }
 
@@ -196,13 +242,33 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     return true;
   }
 
+  // Stop request: refuse decisions and new requests for this actor without
+  // settling anything. Returns false when the actor was already fenced.
+  function fence(actor) {
+    if (disposed || actor == null || fences.has(actor)) return false;
+    fences.set(actor, { released: Promise.withResolvers(), held: new Set() });
+    return true;
+  }
+
+  // Ends the fence after Pi has applied its abort: held outcomes are recorded
+  // first, then every pending request of the actor is cancelled by the caller.
+  function unfence(actor) {
+    const fence = fences.get(actor);
+    if (!fence) return;
+    fences.delete(actor);
+    for (const item of fence.held) finish(item, ...item.held);
+    fence.released.resolve();
+  }
+
   return {
-    propose, decide, list, revoke, recover,
+    propose, decide, list, revoke, recover, fence, fenced, released,
     cancel(actor, id) {
+      if (id === undefined) unfence(actor);
       for (const item of requests.values()) if (item.actor === actor && (id === undefined || item.public.id === id)) cancelItem(item);
     },
     async dispose() {
       disposed = true;
+      for (const item of requests.values()) unfence(item.actor);
       for (const item of requests.values()) cancelItem(item);
       await Promise.allSettled(jobs);
     },

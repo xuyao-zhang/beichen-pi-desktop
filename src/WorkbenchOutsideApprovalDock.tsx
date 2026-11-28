@@ -10,6 +10,7 @@ const copy = {
     title: "工作树外文件审批", read: "读取文件", update: "更新文件", once: "允许一次", project: "授权此项目",
     deny: "拒绝", cancel: "停止", grants: "此项目的文件授权", revoke: "撤回", history: "执行记录",
     recovery: "待恢复的更新", recover: "恢复此更新", failed: "文件审批操作未完成。", running: "正在核验并执行…",
+    stopping: "正在停止：本次运行的审批已冻结，不会再读取或修改文件。",
     bytes: "字节", expected: "原文件 SHA-256", replacement: "新内容 SHA-256",
     scope: "项目授权只适用于这一个文件及所列操作，可在此撤回。",
     requested: "已申请", approved: "已批准", completed: "已完成", denied: "已拒绝", expired: "已过期", cancelled: "已取消",
@@ -23,6 +24,7 @@ const copy = {
     title: "Outside-worktree file approval", read: "Read file", update: "Update file", once: "Allow once", project: "Allow for this project",
     deny: "Deny", cancel: "Stop", grants: "Project file grants", revoke: "Revoke", history: "Execution history",
     recovery: "Updates awaiting recovery", recover: "Recover this update", failed: "File approval action could not finish.", running: "Verifying and applying…",
+    stopping: "Stopping: approvals for this run are frozen and no file will be read or changed.",
     bytes: "bytes", expected: "Current SHA-256", replacement: "Replacement SHA-256",
     scope: "Project approval covers this exact file and action. You can revoke it here.",
     requested: "Requested", approved: "Approved", completed: "Completed", denied: "Denied", expired: "Expired", cancelled: "Cancelled",
@@ -109,7 +111,8 @@ export function WorkbenchOutsideApprovalDock({ api, locale, scopeKey, placement 
     }
   }
 
-  const disabled = busy === scopeKey;
+  const stopping = data?.stopping === true;
+  const disabled = busy === scopeKey || stopping;
   const showPending = placement !== "panel";
   const showHistory = placement !== "composer";
   const visible = Boolean(error || (showPending && data?.pending.length) || data?.recovery.length ||
@@ -119,6 +122,7 @@ export function WorkbenchOutsideApprovalDock({ api, locale, scopeKey, placement 
   return <section aria-label={text.title} className="wb-outside-approval" data-placement={placement}>
     {issue ? <p className="wb-outside-error" role="alert" title={issue.code || undefined}>{issue.message}</p> : null}
     {!showPending && pendingCount ? <p role="status">{text.pendingElsewhere(pendingCount)}</p> : null}
+    {showPending && stopping && data?.pending.length ? <p className="wb-outside-stopping" role="status">{text.stopping}</p> : null}
     {showPending ? data?.pending.map((item) => <article key={item.id} aria-label={`${text.title} · ${text[item.action]}`}
       data-action={item.action} data-state={item.state} data-request={item.id}>
       <header><ShieldCheck size={16} aria-hidden="true" /><strong>{text[item.action]}</strong>
