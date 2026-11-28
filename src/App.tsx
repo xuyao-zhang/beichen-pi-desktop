@@ -100,6 +100,11 @@ import { adjacentTurn, turnKey } from "./turnNavigation";
 // r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
 import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
 import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
+// r3-ux composer: prompt history, per-message queue edits and undo notices.
+import { usePromptHistory } from "./composer/usePromptHistory.ts";
+import { UndoNotice, useUndoNotice } from "./composer/UndoNotice";
+import { composerCopy } from "./composer/composerCopy.ts";
+import { planQueueEdit, requeueCommand } from "./composer/steeringQueueEdit.ts";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -1154,6 +1159,13 @@ export default function App() {
   const rulesScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId,
     config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
   const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
+  // ---- r3-ux composer: Up/Down prompt history per workspace, undo notices ----
+  const promptHistory = usePromptHistory(bootstrap?.platform === "win32" ? (config?.cwd ?? "").toLowerCase() : config?.cwd ?? "", setInput);
+  const undoNotice = useUndoNotice();
+  const composerText = composerCopy(locale);
+  const streamingNow = useRef(false);
+  streamingNow.current = isStreaming;
+  // ---- end composer ----
   indexScopeRef.current = indexScope;
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
@@ -1915,6 +1927,7 @@ export default function App() {
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    if (message) promptHistory.record(message);
     const codeSurface = configRef.current?.surface === "codex";
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
@@ -2106,7 +2119,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, promptHistory, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Between compositionstart and compositionend no composer control acts, even when the IME's own
@@ -2115,6 +2128,7 @@ export default function App() {
     if (composerGhost && composerSuggestion.onKeyDown(event)) return;
     if (workspaceIndex && mentions.keyDown(event)) return;
     if (slash.keyDown(event)) return;
+    if (workbench && promptHistory.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
@@ -2281,6 +2295,38 @@ export default function App() {
       if (queuedCount(drafts)) setInput((current) => mergeQueuedIntoDraft(drafts, current));
       setToast(controls.queueEditDone);
       window.requestAnimationFrame(() => composerRef.current?.focus());
+    } catch {
+      setToast(controls.queueEditFailed);
+    }
+  };
+
+  const takeQueuedMessage = async (index: number, mode: "edit" | "remove") => {
+    const shown = steeringQueue;
+    try {
+      const plan = planQueueEdit(shown, index, steeringQueueFromEvent(await command({ type: "clear_queue" })));
+      for (const message of plan.requeue) await command(requeueCommand(message));
+      setSteeringQueue({ steering: plan.requeue.filter((item) => item.kind === "steer").map((item) => item.text),
+        followUp: plan.requeue.filter((item) => item.kind === "followUp").map((item) => item.text) });
+      const taken = plan.taken;
+      if (!taken) {
+        setToast(composerText.queueMoved);
+        return;
+      }
+      if (mode === "edit") {
+        setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n"));
+        setToast(composerText.queuedTaken);
+        window.requestAnimationFrame(() => composerRef.current?.focus());
+        return;
+      }
+      undoNotice.show(composerText.queuedRemoved, async () => {
+        if (streamingNow.current) {
+          await command(requeueCommand(taken)).catch(() => setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n")));
+        } else {
+          // The run ended meanwhile: the message comes back as a draft rather than starting a turn on its own.
+          setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n"));
+          setToast(composerText.queueRestoredToComposer);
+        }
+      });
     } catch {
       setToast(controls.queueEditFailed);
     }
@@ -2954,6 +3000,12 @@ export default function App() {
         case "turn-next": return jumpTurnBy("next");
         case "pane-next": return cyclePane(false);
         case "pane-previous": return cyclePane(true);
+        case "undo": {
+          const target = document.activeElement;
+          if (!undoNotice.pending || (target instanceof HTMLElement && (target.isContentEditable ||
+            target.closest("input, textarea, select, .xterm")))) return false;
+          return undoNotice.take();
+        }
       }
     };
     for (const id of matchShortcuts({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
@@ -3417,6 +3469,7 @@ export default function App() {
               }}
             >
               {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
+                onEditItem={(index) => void takeQueuedMessage(index, "edit")} onRemoveItem={(index) => void takeQueuedMessage(index, "remove")}
                 onEdit={() => void editQueuedMessages()} /> : null}
               {runContextApi ? <WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
                 onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /> : null}
@@ -3433,8 +3486,14 @@ export default function App() {
                       <button type="button" aria-label={`${locale === "zh" ? "移除附件" : "Remove attachment"} · ${attachment.name}`}
                         title={locale === "zh" ? "移除附件" : "Remove attachment"}
                         onClick={() => {
+                          const removed = attachmentsRef.current[index];
                           replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index));
                           composerRef.current?.focus({ preventScroll: true });
+                          if (removed) undoNotice.show(composerText.attachmentRemoved(removed.name), () => {
+                            const current = attachmentsRef.current;
+                            if (current.length + pendingAttachmentCountRef.current >= MAX_ATTACHMENTS) return setToast(t("attachmentLimit"));
+                            replaceAttachments([...current.slice(0, index), removed, ...current.slice(index)]);
+                          });
                         }}><X size={12} aria-hidden="true" /></button>
                     </div>
                   ))}
@@ -3693,6 +3752,8 @@ export default function App() {
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
+      {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys)}
+        onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
       {/* A polite live region: screen readers hear each toast without losing their place. */}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
         {toast ? <div className="toast"><Sparkles size={15} aria-hidden="true" />{toast}</div> : null}

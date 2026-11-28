@@ -82,6 +82,12 @@ const fixture = createScriptedOpenAI({
     if (last.includes("[SIDE]")) {
       return { label: "side", steps: [{ delay: 30, text: "Side answer [SIDE-OK]: the main task is still running." }] };
     }
+    // r3-ux: a turn held open while messages queue, and the queued messages once Pi delivers them.
+    if (last.includes("[QHOLD]")) {
+      return { label: "qhold", until: gates.get("qhold")?.promise ?? Promise.resolve(), holdInterval: 60,
+        holdText: "Holding while messages queue ", after: [{ text: "Held turn finished [QHOLD-OK]." }] };
+    }
+    if (/\[Q[123]\]/.test(last)) return { label: "queue-applied", steps: [{ text: "Queued message applied [Q-OK]." }] };
     if (last.includes("[STEER]")) {
       return { label: "steer-applied", steps: [{ delay: 20, text: "Steering applied [STEER-OK] after the write finished." }] };
     }
@@ -413,6 +419,72 @@ async function runPhase() {
     assert(!fixture.requests.some((request) => JSON.stringify(request.body).includes("[STEER-DRAFT]")), "the cleared draft never reached the provider");
     await typeComposer("");
     return { restoredDraft: draft, continuedWithout: continued.label };
+  });
+
+  await step("S09 one queued message can be edited or removed before delivery, and a removal can be undone", async () => {
+    const queueTexts = () => js("[...document.querySelectorAll('.wb-steer-queue li .wb-steer-text')].map((node) => node.textContent)");
+    gate("qhold");
+    await submit("Hold the turn while messages queue [QHOLD]");
+    const held = await until(() => lastRequest("qhold"), Boolean, "held turn request");
+    await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), Boolean, "streaming composer");
+    for (const tag of ["[Q1]", "[Q2]", "[Q3]"]) {
+      await submit("Queued message " + tag);
+      await until(queueTexts, (items) => items.some((text) => text.includes(tag)), "queued " + tag);
+    }
+    await until(state, (value) => value?.pendingMessageCount === 3, "Pi holds three queued messages");
+    // Remove Q2: Q1 and Q3 stay queued in Pi, in order.
+    await domClick('.wb-steer-queue li[data-queue-index="1"] .wb-steer-remove');
+    const afterRemove = await until(queueTexts, (items) => items.length === 2 && !items.some((text) => text.includes("[Q2]")), "Q2 removed");
+    await until(state, (value) => value?.pendingMessageCount === 2, "Pi queue without Q2");
+    const notice = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => text.includes("Removed a queued message"), "undo notice");
+    // Undo queues it again (now last).
+    await domClick(".wb-undo-notice button");
+    const afterUndo = await until(queueTexts, (items) => items.length === 3 && items[2].includes("[Q2]"), "Q2 queued again");
+    await until(state, (value) => value?.pendingMessageCount === 3, "Pi queue with Q2 again");
+    await until(() => js("!document.querySelector('.wb-undo-notice')"), Boolean, "undo notice closed");
+    // Edit Q1: it moves into the composer; Q3 and Q2 stay queued.
+    await domClick('.wb-steer-queue li[data-queue-index="0"] .wb-steer-edit');
+    const draft = await until(() => js("document.querySelector('.composer textarea').value"), (value) => value.includes("[Q1]"), "Q1 in the composer");
+    const afterEdit = await until(queueTexts, (items) => items.length === 2 && items[0].includes("[Q3]") && items[1].includes("[Q2]"), "Q3 and Q2 stay queued");
+    await until(state, (value) => value?.pendingMessageCount === 2, "Pi queue without Q1");
+    assert(!held.finishedAt, "the held turn was still running while the queue was edited");
+    gates.get("qhold").release();
+    await until(() => requestsFor("queue-applied").length >= 1, Boolean, "queued messages delivered");
+    await idle();
+    await composerIdle();
+    const delivered = fixture.requests.filter((request) => request.label === "queue-applied").map((request) => JSON.stringify(request.body));
+    assert(delivered.some((body) => body.includes("[Q3]")) && delivered.some((body) => body.includes("[Q2]")), "Q3 and Q2 reached the model");
+    assert(!fixture.requests.some((request) => JSON.stringify(request.body).includes("[Q1]")), "the edited Q1 never reached the provider");
+    const order = delivered.at(-1).indexOf("[Q3]") < delivered.at(-1).indexOf("[Q2]");
+    assert.equal(await js("document.querySelector('.composer textarea').value"), draft, "Q1 is still the draft");
+    await typeComposer("");
+    return { afterRemove, notice, afterUndo, afterEdit, draft, deliveredRequests: delivered.length, q3BeforeQ2: order };
+  });
+
+  await step("Prompt history: Up in an empty composer recalls sent prompts and Down returns to the empty draft", async () => {
+    const composerValue = () => js("document.querySelector('.composer textarea').value");
+    await typeComposer("");
+    await js("document.querySelector('.composer textarea').focus()");
+    const seen = [];
+    for (let index = 0; index < 3; index++) {
+      key("Up");
+      seen.push(await until(composerValue, (value) => value !== (seen.at(-1) ?? ""), "history step " + index));
+    }
+    assert.deepEqual(seen, ["Queued message [Q3]", "Queued message [Q2]", "Queued message [Q1]"]);
+    key("Down");
+    assert.equal(await until(composerValue, (value) => value === "Queued message [Q2]", "Down to a newer prompt"), "Queued message [Q2]");
+    key("Down");
+    key("Down");
+    await until(composerValue, (value) => value === "", "past the newest the composer is empty");
+    // A draft keeps its arrow keys.
+    await typeComposer("a draft of my own");
+    key("Up");
+    await settle();
+    assert.equal(await composerValue(), "a draft of my own");
+    await typeComposer("");
+    const stored = await js("Object.keys(localStorage).filter((key) => key.startsWith('beichen-prompt-history-v1:')).length");
+    assert.equal(stored, 1, "history is kept for this workspace");
+    return { recalled: seen };
   });
 
   await step("S18 every controlled write captures an incremental checkpoint (100 writes)", async () => {

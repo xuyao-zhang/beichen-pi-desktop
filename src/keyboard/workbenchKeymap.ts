@@ -10,7 +10,7 @@ import type { Locale } from "../types.ts";
 export type ShortcutId =
   | "command-center" | "shortcuts" | "new-session" | "terminal" | "side-chat" | "permission-mode" | "maximize"
   | "restore-pane" | "toggle-view" | "attention-next" | "mark-all-read" | "stop" | "restore-layout"
-  | "turn-previous" | "turn-next" | "pane-next" | "pane-previous";
+  | "turn-previous" | "turn-next" | "pane-next" | "pane-previous" | "undo";
 
 export type ShortcutGroup = "general" | "run" | "layout" | "navigation" | "composer" | "lists";
 
@@ -70,6 +70,9 @@ export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
     label: { zh: "打开命令中心", en: "Open the command center" } },
   { id: "shortcuts", group: "general", chords: [{ key: "/", code: "Slash", mod: true }],
     label: { zh: "显示键盘快捷键", en: "Show keyboard shortcuts" } },
+  { id: "undo", group: "general", chords: [{ key: "z", code: "KeyZ", mod: true }],
+    label: { zh: "撤销刚才的移除", en: "Undo the last removal" },
+    when: { zh: "显示“撤销”提示时，焦点不在输入框", en: "While the Undo notice shows, outside text fields" } },
   { id: "new-session", group: "general", chords: [{ key: "n", mod: true }],
     label: { zh: "新会话", en: "New session" }, when: { zh: "没有运行中的回合", en: "No turn running" } },
   { id: "stop", group: "run", chords: [{ key: "escape" }],

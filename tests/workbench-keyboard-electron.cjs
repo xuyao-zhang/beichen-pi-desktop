@@ -395,7 +395,27 @@ void (async () => {
     await delay(200);
     assert.equal(intercepted.length, before, "Enter that confirms an IME candidate never sends");
     assert.equal(await js(`document.querySelector(${JSON.stringify(composer)}).value`), "你好");
-    report.steps.ime = { committed: "你好", sent: intercepted.length - before };
+    // Prompt history: Up in an empty composer recalls the workspace's prompts, but never during an IME composition.
+    await js(`window.beichen.bootstrap().then(({ config, platform }) => localStorage.setItem('beichen-prompt-history-v1:' +
+      (platform === 'win32' ? config.cwd.toLowerCase() : config.cwd), JSON.stringify(['older prompt', 'newest prompt'])))`);
+    await setDraft("");
+    await cdp.sendCommand("Input.imeSetComposition", { text: "zh", selectionStart: 2, selectionEnd: 2 });
+    await cdp.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await cdp.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await s.settle();
+    const duringComposition = await js(`document.querySelector(${JSON.stringify(composer)}).value`);
+    assert(!/prompt/.test(duringComposition), "Up while composing is the input method's key: " + duringComposition);
+    await cdp.sendCommand("Input.insertText", { text: "中" });
+    await s.settle();
+    await setDraft("");
+    await press("Up");
+    const recalled = await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "newest prompt", "Up recalls the newest prompt");
+    await press("Up");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "older prompt", "Up again recalls the older one");
+    await press("Down");
+    await press("Down");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "", "Down past the newest empties the composer");
+    report.steps.ime = { committed: "你好", sent: intercepted.length - before, duringComposition, recalled };
   }
 
   // ---------------------------------------------------------------- V12 model menu by keyboard
@@ -642,6 +662,16 @@ void (async () => {
     await press("Return");
     await until(previews, (value) => value.join() === "add.png,paste.png", "dropped image removed by keyboard");
     assert.equal(await js(`document.activeElement === document.querySelector(${JSON.stringify(composer)})`), true, "focus returns to the composer");
+    // The removal offers Undo; Ctrl+Z outside a text field takes it, and the image returns to its place.
+    const undoText = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => text.includes("Removed drop.png"), "undo notice for the attachment");
+    await js("document.activeElement.blur()");
+    await press("Z", ["control"]);
+    await until(previews, (value) => value.join() === "add.png,drop.png,paste.png", "Ctrl+Z restores the removed image");
+    await until(() => js("!document.querySelector('.wb-undo-notice')"), Boolean, "the notice closes after undo");
+    await js("document.querySelectorAll('.composer .attachment-preview button')[1].focus()");
+    await press("Return");
+    await until(previews, (value) => value.join() === "add.png,paste.png", "dropped image removed again");
+    report.steps.attachmentUndo = { notice: undoText };
     // PDF through the same attach button: it opens the page preview, then the page text is attached explicitly.
     await setInputFiles(["notes.pdf"]);
     await until(() => js("document.querySelector('.wb-document-evidence')?.textContent.includes('Café')"), Boolean, "PDF opens in the document preview");
