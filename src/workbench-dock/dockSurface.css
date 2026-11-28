@@ -327,3 +327,16 @@ body[data-dock-dragging="true"] * { cursor: grabbing !important; }
   .wb-dock-menu,
   .wb-body > .wb-pane:not([hidden]) { animation: none; }
 }
+
+/* A pane whose lazy panel is still loading names what it is doing after a short delay,
+   so quick loads never flash a placeholder. */
+.wb-dock-pane:not([hidden]):empty::before {
+  content: attr(data-loading-label);
+  display: block;
+  padding: 16px;
+  color: var(--wb-meta, currentColor);
+  font-size: 12px;
+  opacity: 0;
+  animation: wb-dock-loading-in 1ms linear 180ms forwards;
+}
+@keyframes wb-dock-loading-in { to { opacity: 1; } }
