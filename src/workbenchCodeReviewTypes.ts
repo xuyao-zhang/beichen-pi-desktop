@@ -12,7 +12,12 @@ export interface CodeReviewPanelApi {
   onChange?(listener: () => void): () => void;
 }
 
-export type CodeReviewPanelIntent = CodeReviewCommand & { requestId: string; paths?: string[] };
+export interface CodeReviewDesktopApi extends CodeReviewPanelApi {
+  command(text: string): Promise<CodeReviewCommand | undefined>;
+}
+
+/** A `/code-review` request. `capture` freezes the selected Diff right away; starting the Reviewer stays explicit. */
+export type CodeReviewPanelIntent = CodeReviewCommand & { requestId: string; paths?: string[]; capture?: boolean };
 
 export type CodeReviewSource = { path: string; staged: boolean; revision: string } & (
   { line?: never; hunkId?: never; side?: never; quote?: never } |

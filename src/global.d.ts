@@ -37,6 +37,8 @@ import type { WorkspaceIndexApi } from "./workspaceIndexApi";
 import type { WorkbenchRulesApi } from "./workbenchRulesTypes";
 import type { WorktreeArchiveApi } from "./worktreeArchiveTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import type { WorkspaceDiffPoll, WorkspaceDiffPollInput, WorkspaceDiscardInput, WorkspaceReviewFollowUp } from "./reviewTypes";
+import type { CodeReviewDesktopApi } from "./workbenchCodeReviewTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
 } from "../electron/artifacts/contracts";
@@ -106,6 +108,12 @@ declare global {
       listWorkbenchReviewComments?(input: Pick<WorkspaceDiffInput, "path" | "staged">): Promise<WorkspaceReviewComment[]>;
       saveWorkbenchReviewComment?(input: WorkspaceReviewCommentInput): Promise<WorkspaceReviewComment>;
       removeWorkbenchReviewComment?(input: { id: string }): Promise<boolean>;
+      // Code Review domain: live Diff refresh, discard, follow-ups and the Reviewer.
+      pollWorkbenchDiff?(input: WorkspaceDiffPollInput): Promise<WorkspaceDiffPoll>;
+      discardWorkbenchChange?(input: WorkspaceDiscardInput): Promise<WorkspaceDiff>;
+      listAllWorkbenchReviewComments?(): Promise<WorkspaceReviewComment[]>;
+      createWorkbenchReviewFollowUp?(input: { ids: string[]; locale: "zh" | "en" }): Promise<WorkspaceReviewFollowUp>;
+      codeReview?: CodeReviewDesktopApi;
       listWorkbenchCheckpoints?(): Promise<WorkbenchCheckpoint[]>;
       previewWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointPreview>;
       restoreWorkbenchCheckpoint?(input: { id: string; mode: RewindMode; revision?: string }): Promise<WorkbenchCheckpointRestore>;

@@ -42,6 +42,7 @@ const { createWebToolsNativeHost } = require("./web-tools/native.cjs");
 const { createOperatorBroker } = require("./operator-tools/broker.cjs");
 const { registerOperatorIpc } = require("./operator-tools/ipc.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
+const { createCodeReviewRecordBinding, createCodeReviewRuntime } = require("./code-review/runtime.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
 const { createWorkflowMissionAdapter } = require("./workflows/mission-adapter.cjs");
@@ -2634,6 +2635,7 @@ const disposeReview = registerReviewIpc({
   withMutation: (record, operation) => getWorkbench().replace(record, () =>
     getWorkbench().withWorkspaceMutation(record, () => withNativeWorkspaceMutation(record, operation))),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
+  beforeDiscard: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state, "discard"),
 });
 const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
   ipcMain,
@@ -2978,7 +2980,7 @@ async function verifyWorkflowCheckout(scope) {
 const missionIpc = registerMissionIpc({
   ipcMain,
   recordForEvent,
-  isWorkflowAttempt: (id) => hasWorkflowAttempt(workflowDatabasePath(), id),
+  isWorkflowAttempt: (id) => hasWorkflowAttempt(workflowDatabasePath(), id) || codeReviewRuntime.ownsMission(id),
   createService: () => createMissionService({
     databasePath: missionDatabasePath(),
     workspace: createWorkflowWorkspaceBridge({
@@ -2996,8 +2998,22 @@ const missionIpc = registerMissionIpc({
     notify: notifyMissionChanged,
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
-    worker: backgroundWorkerOptions(),
+    worker: { ...backgroundWorkerOptions(), workerExtras: (task) => codeReviewRuntime.workerExtras(task) },
   }),
+});
+
+// Code Review: an explicitly started, read-only Reviewer Mission over an
+// immutable Git snapshot. Scope comes from the window's actual Pi session.
+const codeReviewRuntime = createCodeReviewRuntime({
+  ipcMain, recordForEvent, isEnabled: workspaceToolsEnabled, listWindows: () => windows.values(),
+  scopeForRecord: createCodeReviewRecordBinding({ getWorkbench, ensureBackend, isEnabled: workspaceToolsEnabled,
+    isShuttingDown: () => appShutdownStarted }),
+  databasePath: path.join(app.getPath("userData"), "workbench", "code-review.sqlite"),
+  commentsDatabasePath: path.join(app.getPath("userData"), "workbench", "review-comments.sqlite"),
+  stateDirectory: path.join(app.getPath("userData"), "workbench"),
+  missionDatabasePath: missionDatabasePath(),
+  getMissions: () => missionIpc.service(),
+  resolveReviewExtension: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "code-review-tools.ts")),
 });
 
 const disposeWorkflows = registerWorkflowIpc({
@@ -3276,6 +3292,7 @@ app.on("before-quit", (event) => {
 
   backendShutdownPromise = Promise.allSettled(stops).then(async () => {
     await worktreeArchiveIpc.dispose();
+    await codeReviewRuntime.dispose();
     disposeReview();
     workbenchRuntime?.store.close();
     allowQuitAfterBackendStop = true;

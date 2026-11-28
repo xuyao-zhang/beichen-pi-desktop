@@ -17,6 +17,7 @@ import { createMissionService } from "../electron/orchestration/mission-ipc.cjs"
 import { createMissionTransportFactory } from "../electron/orchestration/mission-transport.cjs";
 import { createCodeReviewMissionBridge } from "../electron/code-review/mission.cjs";
 import { registerCodeReviewIpc } from "../electron/code-review/ipc.cjs";
+import { createCodeReviewRecordBinding, createCodeReviewRuntime } from "../electron/code-review/runtime.cjs";
 
 const execute = promisify(execFile);
 
@@ -359,4 +360,94 @@ test("the installed readonly Pi review tools page actual captured hunks and publ
     delete globalThis[Symbol.for("beichen.code-review.worker-binding")];
     for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
+});
+
+test("the desktop binding follows the actual Pi session and rejects A -> B -> A, restarts and directory changes", async (t) => {
+  const f = await fixture(t);
+  const backend = { id: "backend" };
+  const life = { session: null, transition: null, scopeGeneration: 0 };
+  let session = "session-a";
+  const record = { closed: false, window: { isDestroyed: () => false }, backend,
+    config: { cwd: f.cwd, surface: "codex", routeTier: "full" } };
+  const workbench = {
+    assertOpen(target) { if (target.closed) throw new Error("closed"); },
+    life: () => life,
+    async readState() {
+      const previous = life.session;
+      life.session = { id: session };
+      if (previous && previous.id !== session) life.scopeGeneration++;
+      return { sessionId: session };
+    },
+  };
+  let shuttingDown = false;
+  const bind = createCodeReviewRecordBinding({ getWorkbench: () => workbench, ensureBackend: (target) => target.backend,
+    isEnabled: (config) => config.surface === "codex" && config.routeTier === "full", isShuttingDown: () => shuttingDown });
+  const scope = await bind(record);
+  assert.equal(scope.sessionId, "session-a");
+  assert.equal(scope.cwd, await fs.realpath(f.cwd));
+  scope.assertCurrent();
+  // A -> B -> A inside one await: the session ID matches again but the scope generation moved.
+  session = "session-b";
+  await workbench.readState();
+  session = "session-a";
+  await workbench.readState();
+  assert.throws(() => scope.assertCurrent(), /code_review_scope_unavailable/);
+  const again = await bind(record);
+  again.assertCurrent();
+  record.backend = { id: "restarted" };
+  assert.throws(() => again.assertCurrent(), /code_review_scope_unavailable/);
+  record.backend = backend;
+  const third = await bind(record);
+  record.config = { ...record.config, cwd: path.join(f.cwd, "..") };
+  assert.throws(() => third.assertCurrent(), /code_review_scope_unavailable/);
+  record.config = { ...record.config, cwd: f.cwd, routeTier: "light" };
+  await assert.rejects(bind(record), /code_review_scope_unavailable/);
+  record.config = { ...record.config, routeTier: "full" };
+  // A pending session switch settles before the scope is read.
+  const switching = Promise.withResolvers();
+  life.transition = switching.promise;
+  const waiting = bind(record);
+  session = "session-c";
+  await workbench.readState();
+  life.transition = null;
+  switching.resolve();
+  assert.equal((await waiting).sessionId, "session-c");
+  shuttingDown = true;
+  await assert.rejects(bind(record), /code_review_scope_unavailable/);
+});
+
+test("the app runtime never opens review storage for ordinary Missions and scopes change notices to the workspace", async (t) => {
+  const f = await fixture(t);
+  const handlers = new Map();
+  const sent = [];
+  const windowFor = (cwd, enabled = true) => ({ closed: false, config: { cwd, surface: "codex", routeTier: enabled ? "full" : "light" },
+    window: { isDestroyed: () => false, webContents: { send: (channel) => sent.push([cwd, channel]) } } });
+  const owner = windowFor(f.cwd);
+  const windows = [owner, windowFor(f.root), windowFor(f.cwd, false)];
+  const databasePath = path.join(f.stateDirectory, "runtime", "code-review.sqlite");
+  const runtime = createCodeReviewRuntime({
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: (channel) => handlers.delete(channel) },
+    recordForEvent: () => owner, scopeForRecord: async () => ({ ...f.scope, cwd: await fs.realpath(f.cwd) }),
+    databasePath, commentsDatabasePath: path.join(f.stateDirectory, "runtime", "comments.sqlite"),
+    stateDirectory: path.join(f.stateDirectory, "runtime"), missionDatabasePath: path.join(f.stateDirectory, "runtime", "missions.sqlite"),
+    getMissions: () => undefined, resolveReviewExtension: () => extension("code-review-tools.ts"), listWindows: () => windows,
+    isEnabled: (config) => config.surface === "codex" && config.routeTier === "full",
+  });
+  try {
+    const ordinary = { id: "ordinary-task", missionId: crypto.randomUUID(), payload: { role: "executor" }, resource: { worktreeId: "x" } };
+    assert.equal(runtime.workerExtras(ordinary), undefined);
+    assert.equal(runtime.ownsMission(ordinary.missionId), false);
+    assert.equal(runtime.ownsMission("not-a-uuid"), false);
+    await assert.rejects(fs.stat(databasePath), /ENOENT/);
+    assert.deepEqual([...handlers.keys()].toSorted(), ["code-review:attach-comment", "code-review:cancel", "code-review:command",
+      "code-review:create", "code-review:details", "code-review:list", "code-review:start"]);
+    const draft = await handlers.get("code-review:create")({ sender: 1 }, { mode: "unstaged" });
+    assert.equal(draft.state, "draft");
+    assert.deepEqual(sent, [[f.cwd, runtime.channel]]);
+    assert.equal(runtime.ownsMission(draft.id), false, "a draft has no Mission until an explicit Start");
+    assert.deepEqual((await handlers.get("code-review:list")({ sender: 1 })).map(({ id }) => id), [draft.id]);
+    assert.equal(sent.length, 1, "reads do not notify");
+  } finally { await runtime.dispose(); }
+  assert.equal(handlers.size, 0);
+  assert.equal(runtime.workerExtras({ missionId: crypto.randomUUID() }), undefined);
 });
