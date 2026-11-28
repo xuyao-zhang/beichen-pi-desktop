@@ -381,9 +381,11 @@ test("pi:raw reports asynchronous stdin write failures to the renderer", async (
   });
   const backend = new harness.PiBackend(backendOwner([]), backendConfig(harness.documents));
   const senderId = 41;
-  harness.windows.set(senderId, { backend, config: backendConfig(harness.documents) });
+  // The window answers a dialog Pi opened for it (main records each one it forwards).
+  harness.windows.set(senderId, { backend, config: backendConfig(harness.documents), openDialogs: { backend, ids: new Set(["approval"]) } });
   const raw = harness.handlers.get("pi:raw");
 
+  await assert.rejects(raw({ sender: { id: senderId } }, { type: "extension_ui_response", id: "forged" }), /no longer open/);
   await assert.rejects(raw({ sender: { id: senderId } }, { type: "extension_ui_response", id: "approval" }), /EPIPE while writing/);
 });
 

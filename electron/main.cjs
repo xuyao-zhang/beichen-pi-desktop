@@ -88,6 +88,7 @@ const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic 
 // r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
+const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -2607,6 +2608,8 @@ function settleOrphanedDialogs(record) {
 
 ipcMain.handle("pi:command", async (event, payload) => {
   const record = recordForEvent(event);
+  // r2-safety: a window may send only the Pi commands it needs, with their known fields.
+  assertRendererCommand(payload);
   if (record.config.surface === "codex" && payload?.type === "prompt" && workflowCommandIntent(payload.message)) {
     throw new Error("请在工作流面板中审核此工作流命令。");
   }
@@ -2618,7 +2621,13 @@ ipcMain.handle("pi:command", async (event, payload) => {
   }
   return getWorkbench().command(record, payload);
 });
-ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
+ipcMain.handle("pi:raw", async (event, payload) => {
+  const record = recordForEvent(event);
+  // r2-safety: raw input is only an answer to a dialog Pi opened for this window.
+  const pending = new Set([...(workbenchRuntime?.life(record).run?.waiting ?? []),
+    ...(record.openDialogs?.backend === record.backend ? record.openDialogs.ids : [])]);
+  return getWorkbench().raw(record, assertRendererRaw(payload, pending));
+});
 
 ipcMain.handle("backend:restart", async (event, patch) => {
   if (patch && Object.hasOwn(patch, "sessionPath")) throw new Error("请选择工作台中的 Pi 会话");
