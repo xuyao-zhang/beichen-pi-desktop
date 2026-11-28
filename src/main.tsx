@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 import "./styles.css";
 import "./workbench.css";
 import "./workbenchTheme.css";
@@ -9,8 +10,17 @@ import "./browser.css";
 import "./mission.css";
 import "./permissions.css";
 
-createRoot(document.getElementById("root")!).render(
+const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
+  console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");
+
+createRoot(document.getElementById("root")!, {
+  onUncaughtError: report("uncaught render error"),
+  onCaughtError: report("render error caught by a boundary"),
+  onRecoverableError: report("recoverable render error"),
+}).render(
   <StrictMode>
-    <App />
+    <WorkbenchErrorBoundary scope="window" variant="app">
+      <App />
+    </WorkbenchErrorBoundary>
   </StrictMode>,
 );

@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -23,6 +23,7 @@ const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
+const { attachRendererRecovery, crashLoopPrompt } = require("./window-recovery.cjs");
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
@@ -1311,8 +1312,13 @@ function createWindow(overrides = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Packaged builds ship without DevTools; development keeps them.
+      devTools: !app.isPackaged,
     },
   });
+  // A crashed renderer reloads into the same window record, Pi child and session (P0 crash recovery).
+  attachRendererRecovery(win, { confirmReload: crashLoopPrompt(dialog),
+    log: (event, details) => process.stderr.write("[beichen] " + event + " " + JSON.stringify(details) + "\n") });
 
   const webContentsId = win.webContents.id;
   const record = { window: win, config, backend: null, backendRestartPromise: null, closed: false,
@@ -3427,6 +3433,8 @@ const projectEnvironment = installProjectEnvironmentDesktop({
 // --- end project-env ---
 
 app.whenReady().then(async () => {
+  // Without an application menu a packaged build has no default reload or DevTools accelerators.
+  if (app.isPackaged) Menu.setApplicationMenu(null);
   let forkArgs;
   try {
     forkArgs = parseForkArgs(process.argv);

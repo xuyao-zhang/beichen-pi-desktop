@@ -10,6 +10,7 @@ import {
 import { dockFrame, measureDock, paneDropPlacement, type DockBounds, type DockSize } from "./dockGeometry.ts";
 import { dockViewLayout } from "./dockView.ts";
 import type { DockText } from "./dockCopy.ts";
+import { WorkbenchErrorBoundary } from "../WorkbenchErrorBoundary";
 import { DOCK_LAYOUT_EVENT } from "./dockEvents.ts";
 import "./dockSurface.css";
 
@@ -746,7 +747,9 @@ export function DockSurface({
         const shown = visible.has(pane.id) && Boolean(entry);
         return <DockPaneHost key={pane.id} id={pane.id} domId={paneDomId(pane.id)} labelledBy={tabDomId(pane.id)}
           className={pane.className} visible={shown} register={register} onFocusPane={onFocusPane}
-          style={entry ? boxStyle(entry.bounds, DOCK_RAIL) : undefined}>{pane.content}</DockPaneHost>;
+          style={entry ? boxStyle(entry.bounds, DOCK_RAIL) : undefined}>
+          <WorkbenchErrorBoundary scope={"inspector:" + pane.id} variant="pane">{pane.content}</WorkbenchErrorBoundary>
+        </DockPaneHost>;
       })}
       {!view.tree ? <div className="wb-dock-empty" role="status">
         <p>{text.empty}</p>

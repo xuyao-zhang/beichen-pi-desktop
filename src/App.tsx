@@ -114,6 +114,7 @@ import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { useSessionAttention } from "./useSessionAttention";
+import { useDraftRecovery } from "./draftRecovery";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -2484,6 +2485,8 @@ export default function App() {
   const setInput = useCallback((next: string | ((input: string) => string)) => {
     setComposerDraft((current) => reconcileReferences(current, typeof next === "function" ? next(current.text) : next, indexScopeRef.current));
   }, []);
+  // Unsent composer text survives a renderer reload or crash in this window (P0 crash recovery).
+  useDraftRecovery(input, setInput, Boolean(config && bootstrap));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting", message: "正在启动" });
