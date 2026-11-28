@@ -209,6 +209,31 @@ void (async () => {
     const side = await capture(toneName, "side-chat");
     assert.deepEqual(side.failures, [], toneName + " side chat contrast");
 
+    // Ctrl+/ cheat sheet: rows, key caps, conditions and group headings.
+    keyCombo("/", ["control"]);
+    await until(() => js("Boolean(document.querySelector('dialog[open].wb-shortcut-sheet .wb-shortcut-row'))"), Boolean, "shortcut sheet");
+    await delay(200);
+    const sheet = await capture(toneName, "shortcut-sheet", { contrastScope: "dialog[open].wb-shortcut-sheet" });
+    assert(sheet.measured >= 40, toneName + " shortcut sheet text measured (" + sheet.measured + ")");
+    assert.deepEqual(sheet.failures, [], toneName + " shortcut sheet contrast");
+    keyCombo("Escape");
+    await until(() => js("!document.querySelector('dialog[open].wb-shortcut-sheet')"), Boolean, "shortcut sheet closed");
+
+    // Session Details (W08) and the Undo notice a closed pane leaves.
+    await js("[...document.querySelectorAll('.wb-inspector-tabs [role=tab]')].find((tab) => /Session details|会话详情/.test(tab.textContent))?.click()");
+    await until(() => js("Boolean(document.querySelector('.wb-session-details:not([hidden]) [data-details-section=activity]'))"), Boolean, "session details");
+    await delay(150);
+    const details = await capture(toneName, "session-details", { contrastScope: ".wb-session-details:not([hidden])" });
+    assert(details.measured >= 12, toneName + " session details text measured (" + details.measured + ")");
+    assert.deepEqual(details.failures, [], toneName + " session details contrast");
+    await js("document.querySelector('[data-dock-tab=details]')?.closest('.wb-dock-tab')?.querySelector('.wb-dock-tab-close')?.click()");
+    await until(() => js("Boolean(document.querySelector('.wb-undo-notice'))"), Boolean, "undo notice after closing the pane");
+    const undoNotice = await capture(toneName, "undo-notice", { contrastScope: ".wb-undo-notice" });
+    assert(undoNotice.measured >= 3, toneName + " undo notice text measured");
+    assert.deepEqual(undoNotice.failures, [], toneName + " undo notice contrast");
+    await js("document.querySelector('.wb-undo-notice button').click()");
+    await until(() => js("Boolean(document.querySelector('.wb-session-details:not([hidden])')) && !document.querySelector('.wb-undo-notice')"), Boolean, "pane reopened by Undo");
+
     // Approval layer docked above the composer.
     s.emit({ type: "extension_ui_request", id: "visual-approval-" + toneName, method: "confirm", title: locale === "zh" ? "允许运行 PowerShell 命令？" : "Allow PowerShell command?",
       message: "npm test -- --runInBand\nWorking directory: project" });

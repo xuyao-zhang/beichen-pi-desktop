@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import { describePermissionError, parsePlanCard, permissionCopy } from "./permissionCopy";
+import { permissionDetailsCopy } from "./permissionDetailsCopy";
 
 export type PlanDecision = "accept-edits" | "manual" | "keep-planning";
 
@@ -16,7 +17,7 @@ export function WorkbenchPlanApproval({ dialog, locale, onDecide }: {
   locale: Locale;
   onDecide: (decision: PlanDecision, feedback: string) => Promise<void>;
 }) {
-  const text = permissionCopy[locale].planCard;
+  const text = permissionDetailsCopy[locale].planCard;
   const titleId = useId();
   const planId = useId();
   const feedbackId = useId();

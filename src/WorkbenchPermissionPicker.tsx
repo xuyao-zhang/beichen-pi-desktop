@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, ClipboardList, FilePen, Hand, ListChecks, ShieldAlert, Zap } from "lucide-react";
 import type { Locale } from "./types";
 import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { PERMISSION_MODES, permissionCopy } from "./permissionCopy";
 import { nextMenuIndex } from "./sessionControlsState";
-import { WorkbenchEffectiveRulesDialog } from "./WorkbenchEffectiveRules";
+// The effective-rules dialog opens on demand, so it stays out of the first-paint bundle.
+const WorkbenchEffectiveRulesDialog = lazy(() => import("./WorkbenchEffectiveRules").then((module) => ({ default: module.WorkbenchEffectiveRulesDialog })));
 
 const ICONS: Record<WorkbenchPermissionMode, (size: number) => ReactNode> = {
   manual: (size) => <Hand size={size} aria-hidden="true" />,
@@ -123,8 +124,8 @@ export function WorkbenchPermissionPicker({ status, locale, busy, describedBy, o
         </div>
       ) : null}
       {rulesOpen && loadRules ? (
-        <WorkbenchEffectiveRulesDialog locale={locale} load={loadRules}
-          onClose={() => { setRulesOpen(false); trigger.current?.focus({ preventScroll: true }); }} />
+        <Suspense fallback={null}><WorkbenchEffectiveRulesDialog locale={locale} load={loadRules}
+          onClose={() => { setRulesOpen(false); trigger.current?.focus({ preventScroll: true }); }} /></Suspense>
       ) : null}
     </>
   );

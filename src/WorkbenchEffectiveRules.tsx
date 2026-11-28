@@ -4,6 +4,7 @@ import { FolderLock, Globe, ListChecks, ShieldCheck, X } from "lucide-react";
 import type { Locale } from "./types";
 import type { WorkbenchEffectiveRules } from "./permissionTypes";
 import { describePermissionError, permissionCopy } from "./permissionCopy";
+import { permissionDetailsCopy } from "./permissionDetailsCopy";
 
 type Load = () => Promise<WorkbenchEffectiveRules>;
 
@@ -20,7 +21,7 @@ function Row({ title, source, icon, children }: { title: string; source?: string
 
 export function WorkbenchEffectiveRulesDialog({ locale, load, onClose }: { locale: Locale; load: Load; onClose: () => void }) {
   const text = permissionCopy[locale];
-  const copy = text.rules;
+  const copy = permissionDetailsCopy[locale].rules;
   const titleId = useId();
   const subtitleId = useId();
   const dialog = useRef<HTMLDivElement>(null);

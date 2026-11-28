@@ -237,6 +237,91 @@ void (async () => {
     report.steps.worktreeCheckout = { taskHead, originalHead, originalBranch, restored: true };
   }
 
+  // ---------------------------------------------------------------- V12 Ctrl+/ cheat sheet, Ctrl+Shift+M, W20 scopes
+  if (run("shortcuts")) {
+    await setDraft("keep this draft", 4);
+    const sheetOpen = () => js("Boolean(document.querySelector('dialog[open].wb-shortcut-sheet .wb-shortcut-row'))");
+    await press("/", ["control"]);
+    await until(sheetOpen, Boolean, "Ctrl+/ opens the shortcut cheat sheet");
+    const sheet = await js(`(() => {
+      const dialog = document.querySelector('dialog[open].wb-shortcut-sheet');
+      const row = (id) => { const node = dialog.querySelector('[data-shortcut="' + id + '"]');
+        return node ? [...node.querySelectorAll('dd > kbd')].map((chord) => [...chord.querySelectorAll('kbd')].map((cap) => cap.textContent)) : null; };
+      return { rows: dialog.querySelectorAll('.wb-shortcut-row').length, groups: [...dialog.querySelectorAll('.wb-shortcut-group h3')].map((node) => node.textContent),
+        filterFocused: document.activeElement === dialog.querySelector('.wb-shortcut-filter'), label: dialog.getAttribute('aria-label'),
+        maximize: row('maximize'), permission: row('permission-mode'), shortcuts: row('shortcuts'), rewind: row('rewind') };
+    })()`);
+    assert(sheet.rows >= 28, "every keymap entry is listed (" + sheet.rows + ")");
+    assert.deepEqual(sheet.groups, ["General", "Run", "Layout", "Navigation", "Composer", "Menus and the command center"]);
+    assert(sheet.filterFocused, "the filter takes focus");
+    assert.deepEqual(sheet.maximize, [["Ctrl", "Alt", "M"]]);
+    assert.deepEqual(sheet.permission, [["Ctrl", "Shift", "M"]]);
+    assert.deepEqual(sheet.shortcuts, [["Ctrl", "/"]]);
+    assert.deepEqual(sheet.rewind, [["Esc"], ["Esc"]], "a key sequence shows each step");
+    await typeChars("maxim");
+    const filtered = await until(() => js("[...document.querySelectorAll('dialog[open] .wb-shortcut-row')].map((node) => node.dataset.shortcut)"),
+      (ids) => ids.length && ids.length < 5, "the filter narrows the sheet");
+    assert(filtered.includes("maximize"), "filtered rows: " + filtered.join(", "));
+    await s.shot("shortcut-sheet");
+    await press("Escape");
+    await until(sheetOpen, (open) => !open, "Escape closes the cheat sheet");
+    const back = await active();
+    assert.equal(back.value, "keep this draft");
+    assert.deepEqual(back.selection, [4, 4], "focus and caret return to the composer");
+    // React sees focus come back: the composer's own menus work at once, without clicking it again.
+    await setDraft("");
+    await typeChars("/");
+    await until(() => js("Boolean(document.querySelector('.wb-slash-menu'))"), Boolean, "the slash menu opens right after a dialog closes");
+    await press("Escape");
+    await setDraft("keep this draft", 4);
+
+    // Ctrl+Shift+M is the permission-mode picker (Claude Desktop); it no longer maximizes.
+    const picker = await js("Boolean(document.querySelector('.wb-permission-control .wb-permission-trigger:not(:disabled)'))");
+    assert(picker, "the composer shows the permission-mode picker");
+    await press("M", ["control", "shift"]);
+    const afterPermission = await until(() => js("({ open: document.querySelector('.wb-permission-trigger')?.getAttribute('aria-expanded') === 'true', checked: document.activeElement?.getAttribute('aria-checked') === 'true' && document.activeElement?.getAttribute('role') === 'menuitemradio', focused: Boolean(document.activeElement?.closest('.wb-permission-control')), maxPane: document.querySelector('.app-body')?.dataset.maxPane || null })"),
+      (value) => value.open && value.checked, "Ctrl+Shift+M opens the permission menu on the current mode");
+    assert.equal(afterPermission.maxPane, null, "Ctrl+Shift+M does not maximize");
+    assert(afterPermission.focused, "Ctrl+Shift+M moves focus to the permission mode");
+    await press("Escape");
+    await until(() => js("document.activeElement?.classList.contains('wb-permission-trigger') && document.querySelector('.wb-permission-trigger').getAttribute('aria-expanded') === 'false'"),
+      Boolean, "Escape closes the permission menu and returns focus to its button");
+    // Ctrl+Alt+M maximizes from the composer and restores again.
+    await js(`document.querySelector(${JSON.stringify(composer)}).focus()`);
+    await press("M", ["control", "alt"]);
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M maximizes");
+    await press("M", ["control", "alt"]);
+    await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M restores");
+
+    // Command center scopes: Tab cycles All → Actions → Sessions → Worktrees; ">" and "#" prefixes pick a scope.
+    await press("K", ["control"]);
+    await until(commandCenterOpen, Boolean, "Ctrl+K for scopes");
+    const scopeState = () => js(`(() => ({ checked: document.querySelector('.wb-command-scopes [aria-checked=true]')?.dataset.scope,
+      headings: [...new Set([...document.querySelectorAll('.wb-command-heading')].map((node) => node.textContent))],
+      status: document.getElementById('wb-command-scope-status')?.textContent,
+      focused: document.activeElement === document.querySelector('dialog[open].wb-command-center input') }))()`);
+    const scopes = [await scopeState()];
+    for (let step = 0; step < 4; step++) { await press("Tab"); scopes.push(await scopeState()); }
+    await press("Tab", ["shift"]);
+    scopes.push(await scopeState());
+    assert.deepEqual(scopes.map((item) => item.checked), ["all", "actions", "sessions", "worktrees", "all", "worktrees"]);
+    assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
+    assert.deepEqual(scopes[1].headings, ["Actions"]);
+    assert.deepEqual(scopes[2].headings, ["Sessions"]);
+    assert.equal(scopes[2].status, "Showing: Sessions", "the scope change is announced");
+    await press("Tab");
+    await typeChars("> maxim");
+    const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");
+    assert.deepEqual(prefixed.headings, ["Actions"]);
+    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /Ctrl\+Alt\+M/.test(text || ""),
+      "the action lists its keymap shortcut");
+    await press("Return");
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "maximized from the actions scope");
+    await press("Escape");
+    await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Esc restores the layout");
+    report.steps.shortcuts = { sheet, filtered, permissionPicker: picker, afterPermission, scopes: scopes.map((item) => item.checked) };
+  }
+
   // ---------------------------------------------------------------- W17 slash menu
   if (run("slash")) {
     await js(`document.querySelector('.wb-inspector-tabs button')?.click()`);
@@ -313,7 +398,27 @@ void (async () => {
     await delay(200);
     assert.equal(intercepted.length, before, "Enter that confirms an IME candidate never sends");
     assert.equal(await js(`document.querySelector(${JSON.stringify(composer)}).value`), "你好");
-    report.steps.ime = { committed: "你好", sent: intercepted.length - before };
+    // Prompt history: Up in an empty composer recalls the workspace's prompts, but never during an IME composition.
+    await js(`window.beichen.bootstrap().then(({ config, platform }) => localStorage.setItem('beichen-prompt-history-v1:' +
+      (platform === 'win32' ? config.cwd.toLowerCase() : config.cwd), JSON.stringify(['older prompt', 'newest prompt'])))`);
+    await setDraft("");
+    await cdp.sendCommand("Input.imeSetComposition", { text: "zh", selectionStart: 2, selectionEnd: 2 });
+    await cdp.sendCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await cdp.sendCommand("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await s.settle();
+    const duringComposition = await js(`document.querySelector(${JSON.stringify(composer)}).value`);
+    assert(!/prompt/.test(duringComposition), "Up while composing is the input method's key: " + duringComposition);
+    await cdp.sendCommand("Input.insertText", { text: "中" });
+    await s.settle();
+    await setDraft("");
+    await press("Up");
+    const recalled = await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "newest prompt", "Up recalls the newest prompt");
+    await press("Up");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "older prompt", "Up again recalls the older one");
+    await press("Down");
+    await press("Down");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value`), (value) => value === "", "Down past the newest empties the composer");
+    report.steps.ime = { committed: "你好", sent: intercepted.length - before, duringComposition, recalled };
   }
 
   // ---------------------------------------------------------------- V12 model menu by keyboard
@@ -366,9 +471,9 @@ void (async () => {
     await typeChars("compact side question");
     assert.equal(await js("document.querySelector('.wb-sidechat textarea').value"), "compact side question");
     await js(`document.querySelector(${JSON.stringify(composer)}).focus()`);
-    await press("M", ["control", "shift"]);
-    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Shift+M in compact");
-    await press("M", ["control", "shift"]);
+    await press("M", ["control", "alt"]);
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M in compact");
+    await press("M", ["control", "alt"]);
     await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "restore in compact");
     // Persisted: reload the renderer and read the density back.
     web.reload();
@@ -560,6 +665,16 @@ void (async () => {
     await press("Return");
     await until(previews, (value) => value.join() === "add.png,paste.png", "dropped image removed by keyboard");
     assert.equal(await js(`document.activeElement === document.querySelector(${JSON.stringify(composer)})`), true, "focus returns to the composer");
+    // The removal offers Undo; Ctrl+Z outside a text field takes it, and the image returns to its place.
+    const undoText = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => text.includes("Removed drop.png"), "undo notice for the attachment");
+    await js("document.activeElement.blur()");
+    await press("Z", ["control"]);
+    await until(previews, (value) => value.join() === "add.png,drop.png,paste.png", "Ctrl+Z restores the removed image");
+    await until(() => js("!document.querySelector('.wb-undo-notice')"), Boolean, "the notice closes after undo");
+    await js("document.querySelectorAll('.composer .attachment-preview button')[1].focus()");
+    await press("Return");
+    await until(previews, (value) => value.join() === "add.png,paste.png", "dropped image removed again");
+    report.steps.attachmentUndo = { notice: undoText };
     // PDF through the same attach button: it opens the page preview, then the page text is attached explicitly.
     await setInputFiles(["notes.pdf"]);
     await until(() => js("document.querySelector('.wb-document-evidence')?.textContent.includes('Café')"), Boolean, "PDF opens in the document preview");

@@ -20,6 +20,10 @@ const APP_ID = /^[a-z\d][a-z\d._-]{0,159}$/i;
 const NOFOLLOW = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW || 0);
 const MiB = 1024 * 1024;
 const LINE_STATS_BYTES = 256 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Captures that name the paths about to change record only those paths (plus every path touched since
+// the turn's baseline) on top of the latest full baseline, instead of rescanning the project.
+const TARGETED = new Set(["tool", "editor", "discard"]);
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const GIT_CONTEXT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"];
 
@@ -108,20 +112,118 @@ async function diskPaths(root, maxFiles) {
   return files;
 }
 
-async function inspectFile(root, relative, strict) {
+/**
+ * Path inspection for one capture. Same rules as inspectWorkspacePath (no symlinked, junctioned or
+ * aliased parents, regular files only), but each parent directory is checked once per capture rather
+ * than once per file, and the file is stat'ed with nanosecond times so an unchanged file can be
+ * recognised without opening it.
+ */
+function createInspector(root) {
+  const parents = new Map();
+  const parentState = (prefix, absolute) => {
+    let state = parents.get(prefix);
+    if (!state) {
+      state = (async () => {
+        const info = await statIfPresent(absolute);
+        if (!info) return "missing";
+        if (info.isSymbolicLink() || !info.isDirectory()) return "unsafe";
+        if (process.platform === "win32" && pathKey(await fs.realpath(absolute)) !== pathKey(absolute)) return "alias";
+        return "present";
+      })();
+      parents.set(prefix, state);
+    }
+    return state;
+  };
+  return async (input, strict) => {
+    const relative = relativePath(input);
+    const absolute = path.resolve(root, relative);
+    if (!isInside(root, absolute)) throw new Error(`Path is outside the workspace: ${input}`);
+    let prefix = "";
+    let current = root;
+    for (const segment of relative.split("/").slice(0, -1)) {
+      prefix = prefix ? `${prefix}/${segment}` : segment;
+      current = path.join(current, segment);
+      const state = await parentState(prefix, current);
+      if (state === "missing") return { relative, absolute, info: undefined };
+      if (state === "alias") throw new Error(`Unsafe Windows directory alias: ${input}`);
+      if (state === "unsafe") {
+        if (!strict) return undefined;
+        throw new Error(`Unsafe parent for workspace path: ${input}`);
+      }
+    }
+    let info;
+    try {
+      info = await fs.lstat(absolute, { bigint: true });
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return { relative, absolute, info: undefined };
+    }
+    if (info.isSymbolicLink() || !info.isFile()) {
+      if (!strict) return undefined;
+      throw new Error(`Unsafe workspace file: ${input}`);
+    }
+    const checkAlias = async () => {
+      if (process.platform === "win32" && pathKey(await fs.realpath(absolute)) !== pathKey(absolute)) {
+        throw new Error(`Unsafe Windows file alias: ${input}`);
+      }
+    };
+    return { relative, absolute, info, checkAlias };
+  };
+}
+
+/**
+ * Records one file. A file whose stat fingerprint matches its previous record is reused without being
+ * opened; anything else is read through a handle that must still be the file that was inspected.
+ */
+async function snapshotFile(location, previous, { limits, keepBytes, data }) {
+  const { relative, absolute, info } = location;
+  const size = Number(info.size);
+  if (size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
+  const stamp = fingerprint(info);
+  // Unchanged since its last record: the digest (and stored bytes) of that record still hold.
+  if (previous?.fingerprint === stamp) return { path: relative, sha: previous.sha, size, mode: modeFor(info), fingerprint: stamp };
+  await location.checkAlias();
+  const handle = await fs.open(absolute, constants.O_RDONLY | NOFOLLOW);
   try {
-    return await inspectWorkspacePath(root, relative);
-  } catch (error) {
-    if (!strict && /^Unsafe (?:workspace file|parent for workspace path):/.test(error.message)) return undefined;
-    throw error;
+    const initial = await handle.stat({ bigint: true });
+    if (!initial.isFile() || initial.dev !== info.dev || initial.ino !== info.ino) {
+      throw new Error(`收集检查点期间文件被替换：${relative} · A file was replaced while the checkpoint was taken: ${relative}`);
+    }
+    const opened = Number(initial.size);
+    if (opened > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
+    const sealed = fingerprint(initial);
+    const content = await handle.readFile();
+    if (content.length !== opened || fingerprint(await handle.stat({ bigint: true })) !== sealed) {
+      throw new Error(`收集检查点期间文件已变更：${relative} · A file changed while the checkpoint was taken: ${relative}`);
+    }
+    const sha = digest(content);
+    if (keepBytes === true || (keepBytes === "small" && opened <= LINE_STATS_BYTES)) data.set(sha, content);
+    return { path: relative, sha, size: opened, mode: modeFor(initial), fingerprint: sealed };
+  } finally {
+    await handle.close();
   }
 }
 
-async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepBytes = false }) {
-  const strict = new Map(strictPaths.map((value) => {
+function revisionOf(files) {
+  return digest(JSON.stringify(files.map(({ path, sha, mode }) => [path, sha, mode])));
+}
+
+function strictMap(values) {
+  return new Map(values.map((value) => {
     const relative = checkpointPath(value);
     return [pathKey(relative), relative];
   }));
+}
+
+function byPathKey(left, right) {
+  const a = pathKey(left.path);
+  const b = pathKey(right.path);
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** A full image of the workspace: every listed file plus the strict paths (a baseline). */
+async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepBytes = false }) {
+  const strict = strictMap(strictPaths);
   const discovery = await gitPaths(root) ?? await diskPaths(root, limits.maxFiles);
   const paths = new Map(strict);
   for (const file of discovery) {
@@ -134,43 +236,52 @@ async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepB
   if (paths.size > limits.maxFiles) throw new Error("项目文件数量超过检查点容量 · The project has more files than checkpoints allow");
 
   const known = new Map(reuse.map((file) => [pathKey(file.path), file]));
+  const inspect = createInspector(root);
   const data = new Map();
   const files = [];
   let bytes = 0;
   for (const key of [...paths.keys()].sort()) {
     const relative = paths.get(key);
-    const location = await inspectFile(root, relative, strict.has(key));
+    const location = await inspect(relative, strict.has(key));
     if (!location?.info) continue;
-    if (location.info.size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
-    const handle = await fs.open(location.absolute, constants.O_RDONLY | NOFOLLOW);
-    try {
-      const initial = await handle.stat({ bigint: true });
-      if (!initial.isFile() || Number(initial.dev) !== location.info.dev || Number(initial.ino) !== location.info.ino) {
-        throw new Error(`收集检查点期间文件被替换：${relative} · A file was replaced while the checkpoint was taken: ${relative}`);
-      }
-      const size = Number(initial.size);
-      bytes += size;
-      if (size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
-      if (bytes > limits.maxWorkspaceBytes) throw new Error("项目文件总大小超过检查点容量 · The project is larger than checkpoints allow");
-      const stamp = fingerprint(initial);
-      const previous = known.get(key);
-      let sha;
-      if (previous?.fingerprint === stamp) {
-        sha = previous.sha;
-      } else {
-        const content = await handle.readFile();
-        if (content.length !== size || fingerprint(await handle.stat({ bigint: true })) !== stamp) {
-          throw new Error(`收集检查点期间文件已变更：${relative} · A file changed while the checkpoint was taken: ${relative}`);
-        }
-        sha = digest(content);
-        if (keepBytes === true || (keepBytes === "small" && size <= LINE_STATS_BYTES)) data.set(sha, content);
-      }
-      files.push({ path: relative, sha, size, mode: modeFor(initial), fingerprint: stamp });
-    } finally {
-      await handle.close();
-    }
+    // Paths named by a tool or the user are always checked for aliases; listed paths come from Git or
+    // the directory itself and are checked whenever their bytes are read.
+    if (strict.has(key)) await location.checkAlias();
+    const file = await snapshotFile(location, known.get(key), { limits, keepBytes, data });
+    bytes += file.size;
+    if (bytes > limits.maxWorkspaceBytes) throw new Error("项目文件总大小超过检查点容量 · The project is larger than checkpoints allow");
+    files.push(file);
   }
-  return { files, data, bytes, strictPaths: [...strict.values()].sort(), revision: digest(JSON.stringify(files.map(({ path, sha, mode }) => [path, sha, mode]))) };
+  const sortedStrict = [...strict.values()].sort();
+  return { files, data, bytes, strictPaths: sortedStrict, revision: revisionOf(files), manifest: { files, strictPaths: sortedStrict } };
+}
+
+/**
+ * A targeted image: the latest baseline with every path touched since that baseline, and the paths about
+ * to be touched now, read again. Nothing else in the project is listed, stat'ed or read; a file that only
+ * a shell command or another program changed since the baseline keeps its baseline image.
+ */
+async function scanTouched(root, { limits, latest, paths: requested }) {
+  const touched = strictMap([...latest.touched, ...requested]);
+  const strict = strictMap([...latest.strictPaths, ...requested]);
+  const inspect = createInspector(root);
+  const known = new Map(latest.files.map((file) => [pathKey(file.path), file]));
+  const data = new Map();
+  const overlay = [];
+  for (const key of [...touched.keys()].sort()) {
+    const location = await inspect(touched.get(key), true);
+    if (!location.info) continue;
+    await location.checkAlias();
+    overlay.push(await snapshotFile(location, known.get(key), { limits, keepBytes: true, data }));
+  }
+  const replaced = new Set(touched.keys());
+  const files = latest.baseFiles.filter((file) => !replaced.has(pathKey(file.path))).concat(overlay).sort(byPathKey);
+  if (files.length > limits.maxFiles) throw new Error("项目文件数量超过检查点容量 · The project has more files than checkpoints allow");
+  const bytes = files.reduce((total, file) => total + file.size, 0);
+  if (bytes > limits.maxWorkspaceBytes) throw new Error("项目文件总大小超过检查点容量 · The project is larger than checkpoints allow");
+  const strictPaths = [...strict.values()].sort();
+  return { files, data, bytes, strictPaths, revision: revisionOf(files),
+    manifest: { base: latest.baseSha, touched: [...touched.values()].sort(), files: overlay, strictPaths } };
 }
 
 function decodeLines(data) {
@@ -237,7 +348,24 @@ class WorkspaceCheckpoints {
     if (typeof stateDir !== "string" || !path.isAbsolute(stateDir)) throw new Error("检查点需要应用专用状态目录");
     this.stateDir = stateDir;
     this.limits = { maxFiles: 12_000, maxFileBytes: 32 * MiB, maxWorkspaceBytes: 256 * MiB, maxStoreBytes: 1_500 * MiB,
-      maxCheckpointsPerSession: 200, ...limits };
+      maxCheckpointsPerSession: 200, maxAgeMs: 30 * DAY_MS, ...limits };
+  }
+
+  /**
+   * The full image a stored manifest describes. A baseline is stored whole; a targeted capture stores the
+   * paths touched since its baseline and refers to the baseline by digest (one level, never a chain).
+   */
+  resolve(db, sha, entries) {
+    const manifest = JSON.parse(entries);
+    if (!manifest.base) {
+      return { files: manifest.files, strictPaths: manifest.strictPaths ?? [], touched: [], baseSha: sha, baseFiles: manifest.files };
+    }
+    const stored = db.prepare("SELECT entries FROM checkpoint_manifests WHERE sha = ?").get(manifest.base);
+    const baseline = stored ? JSON.parse(stored.entries) : undefined;
+    if (!baseline || baseline.base) throw new Error("检查点基线缺失 · The checkpoint baseline is missing");
+    const replaced = new Set(manifest.touched.map(pathKey));
+    const files = baseline.files.filter((file) => !replaced.has(pathKey(file.path))).concat(manifest.files).sort(byPathKey);
+    return { files, strictPaths: manifest.strictPaths, touched: manifest.touched, baseSha: manifest.base, baseFiles: baseline.files };
   }
 
   async scope(cwd, sessionId) {
@@ -267,7 +395,8 @@ class WorkspaceCheckpoints {
           reason TEXT NOT NULL, label TEXT NOT NULL, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL,
           manifest_sha TEXT NOT NULL REFERENCES checkpoint_manifests(sha)
         );
-        CREATE INDEX IF NOT EXISTS checkpoints_session ON checkpoints (session_id, scope_key, seq DESC);`);
+        CREATE INDEX IF NOT EXISTS checkpoints_session ON checkpoints (session_id, scope_key, seq DESC);
+        CREATE INDEX IF NOT EXISTS checkpoints_created ON checkpoints (created_at);`);
       return await operation(db);
     } finally {
       db.close();
@@ -275,7 +404,8 @@ class WorkspaceCheckpoints {
   }
 
   save(db, scoped, input, snapshot) {
-    const text = JSON.stringify({ files: snapshot.files, strictPaths: snapshot.strictPaths });
+    const manifest = snapshot.manifest?.base ? snapshot.manifest : { files: snapshot.files, strictPaths: snapshot.strictPaths };
+    const text = JSON.stringify(manifest);
     const sha = digest(text);
     const id = randomUUID();
     db.exec("BEGIN IMMEDIATE");
@@ -297,18 +427,31 @@ class WorkspaceCheckpoints {
     }
   }
 
-  // Bounded retention, inside the save transaction: each session keeps its newest
-  // checkpoints for this folder, and the store stays under its byte budget by
+  // Blobs and manifests no checkpoint refers to any more are removed; a baseline stays while a
+  // targeted capture over it is kept.
+  collect(db) {
+    db.exec(`DELETE FROM checkpoint_manifests WHERE sha NOT IN (SELECT manifest_sha FROM checkpoints) AND sha NOT IN (
+      SELECT json_extract(manifest.entries, '$.base') FROM checkpoint_manifests AS manifest
+      WHERE manifest.sha IN (SELECT manifest_sha FROM checkpoints) AND json_extract(manifest.entries, '$.base') IS NOT NULL)`);
+    db.exec(`DELETE FROM checkpoint_blobs WHERE sha NOT IN (
+      SELECT json_extract(file.value, '$.sha') FROM checkpoint_manifests AS manifest, json_each(manifest.entries, '$.files') AS file)`);
+  }
+
+  // Checkpoints older than the age limit (30 days by default) are removed from every session and folder.
+  expire(db, keepId) {
+    const removed = db.prepare("DELETE FROM checkpoints WHERE created_at < ? AND id IS NOT ?").run(Date.now() - this.limits.maxAgeMs, keepId ?? null);
+    if (removed.changes) this.collect(db);
+    return Number(removed.changes);
+  }
+
+  // Bounded retention, inside the save transaction: checkpoints past the age limit go, each session
+  // keeps its newest checkpoints for this folder, and the store stays under its byte budget by
   // dropping the oldest checkpoints of any session (never the one just saved).
-  // Blobs and manifests no checkpoint refers to any more are removed.
   retain(db, scoped, keepId) {
     const storeBytes = () => db.prepare(`SELECT (SELECT COALESCE(SUM(length(data)), 0) FROM checkpoint_blobs)
       + (SELECT COALESCE(SUM(length(CAST(entries AS BLOB))), 0) FROM checkpoint_manifests) AS bytes`).get().bytes;
-    const collect = () => {
-      db.exec("DELETE FROM checkpoint_manifests WHERE sha NOT IN (SELECT manifest_sha FROM checkpoints)");
-      db.exec(`DELETE FROM checkpoint_blobs WHERE sha NOT IN (
-        SELECT json_extract(file.value, '$.sha') FROM checkpoint_manifests AS manifest, json_each(manifest.entries, '$.files') AS file)`);
-    };
+    const collect = () => this.collect(db);
+    this.expire(db, keepId);
     const stale = db.prepare(`DELETE FROM checkpoints WHERE session_id = ? AND scope_key = ? AND seq NOT IN (
       SELECT seq FROM checkpoints WHERE session_id = ? AND scope_key = ? ORDER BY seq DESC LIMIT ?)`)
       .run(scoped.sessionId, pathKey(scoped.root), scoped.sessionId, pathKey(scoped.root), this.limits.maxCheckpointsPerSession);
@@ -329,13 +472,37 @@ class WorkspaceCheckpoints {
     }
     const scoped = await this.scope(input.cwd, input.sessionId);
     return withWorkspaceImageLease({ cwd: scoped.root, stateDir: scoped.storage }, () => this.withDb(scoped, async (db) => {
-      const latest = db.prepare(`SELECT m.entries FROM checkpoints c INNER JOIN checkpoint_manifests m ON m.sha = c.manifest_sha
+      const latest = db.prepare(`SELECT c.reason, m.sha, m.entries FROM checkpoints c INNER JOIN checkpoint_manifests m ON m.sha = c.manifest_sha
         WHERE c.session_id = ? AND c.scope_key = ? ORDER BY c.seq DESC LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root));
-      const previous = latest ? JSON.parse(latest.entries) : { strictPaths: [], files: [] };
-      const strictPaths = [...new Set([...previous.strictPaths, ...(input.paths ?? [])])];
-      const snapshot = await scanWorkspace(scoped.root, { limits: this.limits, strictPaths, keepBytes: true, reuse: previous.files });
+      const previous = latest ? this.resolve(db, latest.sha, latest.entries) : undefined;
+      const paths = Array.isArray(input.paths) ? input.paths : [];
+      // Before an edit only the paths it names (and those touched since the baseline) are read. A prompt,
+      // a turn seal, a capture with nothing earlier to build on, and the first capture after a Rewind
+      // (which rewrote files the latest record does not describe) take a full baseline.
+      const snapshot = previous && paths.length && TARGETED.has(input.reason) && latest.reason !== "before_restore"
+        ? await scanTouched(scoped.root, { limits: this.limits, latest: previous, paths })
+        : await scanWorkspace(scoped.root, { limits: this.limits, keepBytes: true, reuse: previous?.files ?? [],
+          strictPaths: [...new Set([...(previous?.strictPaths ?? []), ...paths])] });
       return this.save(db, scoped, input, snapshot);
     }));
+  }
+
+  /** Age cleanup without a new checkpoint (run when the app starts). Returns the number removed. */
+  async sweep() {
+    const storage = await projectedStorage(this.stateDir);
+    const info = await statIfPresent(path.join(storage, "file-checkpoints.sqlite"));
+    if (!info?.isFile()) return 0;
+    return this.withDb({ storage }, (db) => {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const removed = this.expire(db);
+        db.exec("COMMIT");
+        return removed;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    });
   }
 
   async list(input) {
@@ -358,10 +525,10 @@ class WorkspaceCheckpoints {
       const start = db.prepare(`${select} AND c.reason = 'prompt' ORDER BY c.seq DESC LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root));
       if (!start) return consumer(undefined);
       const end = db.prepare(`${select} AND c.reason = 'turn_end' AND c.seq > ? ORDER BY c.seq LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root), start.seq);
-      const before = JSON.parse(start.entries);
+      const before = this.resolve(db, start.manifest_sha, start.entries);
       const live = end ? undefined : await scanWorkspace(scoped.root, { limits: this.limits, keepBytes: "small", reuse: before.files,
         strictPaths: [...new Set([...before.strictPaths, ...before.files.map((file) => file.path)])] });
-      const after = end ? JSON.parse(end.entries) : live;
+      const after = end ? this.resolve(db, end.manifest_sha, end.entries) : live;
       const stored = db.prepare("SELECT data FROM checkpoint_blobs WHERE sha = ?");
       const read = async (file) => {
         if (!file) return Buffer.alloc(0);
@@ -383,7 +550,8 @@ class WorkspaceCheckpoints {
     const row = db.prepare(`SELECT c.*, m.entries FROM checkpoints c INNER JOIN checkpoint_manifests m ON m.sha = c.manifest_sha
       WHERE c.id = ? AND c.session_id = ? AND c.scope_key = ?`).get(id, scoped.sessionId, pathKey(scoped.root));
     if (!row) throw new Error("当前会话中没有此检查点");
-    return { checkpoint: publicCheckpoint(row), ...JSON.parse(row.entries) };
+    const { files, strictPaths } = this.resolve(db, row.manifest_sha, row.entries);
+    return { checkpoint: publicCheckpoint(row), files, strictPaths };
   }
 
   async get(input) {

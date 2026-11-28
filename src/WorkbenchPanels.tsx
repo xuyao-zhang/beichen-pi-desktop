@@ -1,13 +1,21 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
-import { Activity, ArrowDownRight, PanelLeft, PanelRight, X } from "lucide-react";
+import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
+import { ArrowDownRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
-import { DockSurface, type DockPaneDefinition } from "./workbench-dock/DockSurface";
+import type { DockPaneDefinition } from "./workbench-dock/DockSurface";
+import { eagerLazy } from "./app/eagerLazy.ts";
 import { dockText } from "./workbench-dock/dockCopy";
 import type { InspectorDockControls } from "./workbench-dock/useInspectorDock";
 import { workspaceLabel } from "./uiUtils";
 import type { Locale, SessionStats } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
+import type { SessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
 import { WORKBENCH_PANE_DRAG, type InspectorTab } from "./workbenchState";
+
+// The dock surface is its own chunk, off the entry bundle (tests/entry-bundle-budget.test.mjs). It starts
+// loading with this module, in parallel with the shell's first render, so the inspector rarely waits for it.
+const DockSurface = eagerLazy(() => import("./workbench-dock/DockSurface").then((module) => module.DockSurface));
+// Session Details (W08) loads when its pane is first shown.
+const SessionDetails = lazy(() => import("./sessionDetails/SessionDetails").then((module) => ({ default: module.SessionDetails })));
 
 export interface WorkbenchTurn {
   id: string;
@@ -32,13 +40,15 @@ const WorkbenchTurns = memo(function WorkbenchTurns({ turns, locale, onJump }: {
 });
 
 export function WorkbenchInspector({
-  text, locale, turns, stats, cwd, title, model, thinking, status, visible, side, worktrees, review, dock,
+  text, locale, turns, stats, telemetry, cwd, title, model, thinking, status, visible, side, worktrees, review, dock,
   onTab, onDock, onClose, onJump, onUsage,
 }: {
   text: WorkbenchText;
   locale: Locale;
   turns: WorkbenchTurn[];
   stats: SessionStats | null;
+  /** Real activity and usage of the session for the Details pane. */
+  telemetry: SessionTelemetry;
   cwd: string;
   title: string;
   model?: string;
@@ -55,28 +65,16 @@ export function WorkbenchInspector({
   onJump: (id: string) => void;
   onUsage: () => void;
 }) {
-  const numbers = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en");
   const panes: DockPaneDefinition[] = [
     { id: "overview", title: text.overview, className: "wb-pane-scroll wb-overview", content: <>
       <h3 title={title}>{title}</h3>
       {turns.length ? <WorkbenchTurns turns={turns} locale={locale} onJump={onJump} /> : <p className="wb-empty">{text.noTurns}</p>}
     </> },
-    { id: "details", title: text.details, className: "wb-pane-scroll wb-session-details", content: <>
-      <h3 title={title}>{title}</h3>
-      <dl>
-        <div><dt>{text.status}</dt><dd>{status}</dd></div>
-        <div><dt>{text.workspace}</dt><dd title={cwd}>{workspaceLabel(cwd)}</dd></div>
-        {model ? <div><dt>{text.model}</dt><dd>{model}</dd></div> : null}
-        <div><dt>{text.thinking}</dt><dd>{thinking}</dd></div>
-        {stats ? <>
-          <div><dt>{text.prompts}</dt><dd>{numbers.format(stats.userMessages)}</dd></div>
-          <div><dt>{text.toolCalls}</dt><dd>{numbers.format(stats.toolCalls)}</dd></div>
-          <div><dt>{text.tokens}</dt><dd>{numbers.format(stats.tokens.total)}</dd></div>
-          <div><dt>{text.sessionId}</dt><dd title={stats.sessionId}>{stats.sessionId}</dd></div>
-        </> : null}
-      </dl>
-      <button className="wb-usage-link" type="button" onClick={onUsage}><Activity size={15} />{text.openUsage}</button>
-    </> },
+    { id: "details", title: text.details, className: "wb-pane-scroll wb-session-details", content: <Suspense fallback={null}>
+      <SessionDetails locale={locale} title={title} status={status} workspace={workspaceLabel(cwd)} cwd={cwd} model={model} thinking={thinking}
+        sessionId={stats?.sessionId} telemetry={telemetry} onUsage={onUsage}
+        labels={{ status: text.status, workspace: text.workspace, model: text.model, thinking: text.thinking, sessionId: text.sessionId, openUsage: text.openUsage }} />
+    </Suspense> },
     ...(worktrees ? [{ id: "worktrees", title: text.worktrees, className: "wb-pane-scroll", content: worktrees }] : []),
     ...review.map((entry) => ({ id: entry.tab, title: entry.label, className: "wb-pane-scroll wb-review-surface",
       content: entry.panel, offered: entry.offered, minWidth: entry.minWidth ?? 236 })),
@@ -94,6 +92,7 @@ export function WorkbenchInspector({
   </div>;
   return (
     <aside id="wb-inspector" className="wb-inspector wb-pane" data-workbench-pane="inspector" aria-label={text.inspector} hidden={!visible}>
+      <Suspense fallback={<div className="wb-dock-surface-loading" data-loading-label={dockText(locale).loading} />}>
       <DockSurface layout={dock.layout} panes={panes} text={dockText(locale)} maximized={dock.maximized}
         label={text.inspector} railClassName="wb-inspector-tabs" cornerControls={corner}
         onActivate={(pane) => onTab(pane as InspectorTab)} onLayout={dock.onLayout}
@@ -102,9 +101,8 @@ export function WorkbenchInspector({
         onRestoreMinimized={(pane) => dock.onRestoreMinimized(pane as InspectorTab)}
         onMaximize={(pane) => dock.onMaximize(pane as InspectorTab)} onReset={dock.onReset}
         onFocusPane={(pane) => dock.onFocusPane(pane as InspectorTab)} onSplit={dock.onSplit} />
+      </Suspense>
     </aside>
   );
 }
 
-// Mission Control lives with the rest of the orchestration surface.
-export { MissionControl } from "./MissionControl";

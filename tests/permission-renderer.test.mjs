@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERMISSION_MODES, parseApprovalRequest, permissionCopy } from "../src/permissionCopy.ts";
+import { permissionDetailsCopy } from "../src/permissionDetailsCopy.ts";
 
 test("every permission mode has a label and a plain-language hint in both languages", () => {
   for (const locale of ["en", "zh"]) {
@@ -78,8 +79,13 @@ test("approval cards name themselves and the asking rule; plan cards and settled
   assert.equal(describePermissionError(new Error("permission_mode_stopping"), "zh"), "正在停止当前运行，停止后再切换权限模式。");
   // Every copy key exists in both languages.
   const keys = (value) => Object.keys(value).sort();
-  for (const group of ["planCard", "picker", "rules", "errors", "settled"]) {
+  for (const group of ["picker", "errors", "settled"]) {
     assert.deepEqual(keys(permissionCopy.zh[group]), keys(permissionCopy.en[group]), group);
   }
   assert.deepEqual(keys(permissionCopy.zh), keys(permissionCopy.en));
+  // The Plan card and effective-rules copy load with those components (src/permissionDetailsCopy.ts).
+  for (const group of ["planCard", "rules"]) {
+    assert.deepEqual(keys(permissionDetailsCopy.zh[group]), keys(permissionDetailsCopy.en[group]), group);
+    for (const value of Object.values(permissionDetailsCopy.zh[group])) if (typeof value === "string") assert.match(value, /[一-鿿]|^[A-Za-z0-9 .:+()\/-]*$/, group);
+  }
 });

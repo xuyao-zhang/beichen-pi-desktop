@@ -3,89 +3,70 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   memo,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
-  type FormEvent,
   type KeyboardEvent,
 } from "react";
 import {
   AppWindow,
   ArrowUp,
-  Bot,
-  BookOpen,
   BrainCircuit,
   Check,
   ChevronDown,
   ChevronRight,
   CircleStop,
   Command,
-  Copy,
   CornerDownLeft,
-  Cpu,
-  ExternalLink,
-  EyeOff,
   FileCode2,
   FlaskConical,
   Folder,
-  FolderOpen,
-  Gauge,
   GitFork,
   Ghost,
-  Image as ImageIcon,
-  KeyRound,
-  Layers,
-  LogOut,
-  Maximize2,
   MessageSquare,
   Mic,
   Minimize2,
   Moon,
-  Orbit,
   Palette,
   PanelLeft,
   Paperclip,
-  Pencil,
   Plus,
   Puzzle,
-  RefreshCw,
   Search,
-  Server,
   Settings,
-  SlidersHorizontal,
   Sparkles,
   Square,
   Sun,
   SquarePen,
   SquareTerminal,
-  Trash2,
   User,
   X,
   Zap,
 } from "lucide-react";
 import logoUrl from "../output/北辰标志_极简漩涡聚焦版_v10.png";
 import { shouldUseLightRoute } from "./autoRouter";
-import { applyAssistantStreamEvent } from "./liveMessage";
+// r3-ux streaming render pipeline: deltas reach the live row once per animation frame.
+import { createLiveMessageStore, type LiveMessageShape, type LiveMessageStore } from "./streaming/liveMessageStore";
+import { createToolUpdateBatcher } from "./streaming/toolUpdateBatcher";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
-import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
+import { PaneWindowControls, useWorkbenchLayout, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
-import { holdDialogFocus, trapTabKey } from "./dialogFocus";
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
-import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
+import { WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
 import { createConversationRows, type ConversationRow } from "./transcript/conversationRows";
 import { useTranscriptDisclosure, type TranscriptDisclosures } from "./transcript/TranscriptDisclosure";
 import { TranscriptMarkdown } from "./transcript/TranscriptMarkdown";
 import { TranscriptReasoningViewport } from "./transcript/TranscriptReasoningViewport";
 import type { TranscriptPosition, TranscriptRow, TranscriptViewportHandle } from "./transcript/WorkbenchTranscriptViewport";
-import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog, WorkbenchWorktrees } from "./WorkbenchWorktrees";
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
-import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
+import type { WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
 import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
 import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
@@ -96,38 +77,39 @@ import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget 
 import type { IndexHit } from "../electron/indexing/contracts";
 import { codeReviewCopy, codeReviewIssue } from "./workbenchCodeReviewCopy";
 import type { CodeReviewPanelIntent } from "./workbenchCodeReviewTypes";
-import { WorkbenchRewind } from "./WorkbenchRewind";
 import { artifactText } from "./artifactCopy";
 import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
-import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
 // r3-safety: the in-session Plan loop card and live permission-mode messages.
-import { WorkbenchPlanApproval, type PlanDecision } from "./WorkbenchPlanApproval";
+import type { PlanDecision } from "./WorkbenchPlanApproval";
 import { describePermissionError, parsePlanCard, parseSettledApproval, permissionCopy } from "./permissionCopy";
-// r2-safety: Settings → Safety.
-import { WorkbenchSafetySettings } from "./WorkbenchSafetySettings";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
-import { ShieldCheck as SafetyIcon } from "lucide-react";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { ProjectReferenceChips, useProjectReferences, useRunContext, WorkbenchRunContextBar } from "./WorkbenchRunContext";
-import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
 import { friendlyIssue, projectEnvironmentText } from "./projectEnvironmentCopy";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
 import { rewindText } from "./rewindCopy";
-import { reviewText } from "./reviewCopy";
+import { reviewLabels } from "./reviewLabels.ts";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
-import { ModalCard } from "./WorkbenchModal";
 import { blockedLocalCommand } from "./localCommandGuard";
 import { adjacentTurn, turnKey } from "./turnNavigation";
-import { WorkbenchNotificationSettings } from "./WorkbenchNotificationSettings";
+// r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
+import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
+import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
+// r3-ux composer: prompt history, per-message queue edits and undo notices.
+import { usePromptHistory } from "./composer/usePromptHistory.ts";
+import { UndoNotice, useUndoNotice } from "./composer/UndoNotice";
+import { composerCopy } from "./composer/composerCopy.ts";
+import { planQueueEdit, requeueCommand } from "./composer/steeringQueueEdit.ts";
+import { sessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -146,14 +128,13 @@ import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggesti
 import { quoteComposerHint, transcriptQuoteError, WorkbenchQuoteChips, WorkbenchSentQuotes, WorkbenchTranscriptQuote } from "./WorkbenchTranscriptQuote";
 import { projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
 import type { ComposerAssistApi, TranscriptQuote } from "./composerAssistTypes";
-import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
+import { accumulateReportedTokens, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, workspaceLabel } from "./uiUtils";
 import type {
   AgentMessage,
   Attachment,
   AuthPromptRequest,
   BootstrapData,
   ContentBlock,
-  ContextPolicy,
   ContextReport,
   CustomApiInfo,
   CustomApiInput,
@@ -189,8 +170,6 @@ const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then
   ({ default: WorkbenchWorkflowPanel })));
 const DeferredEcosystemPanel = lazy(() => import("./EcosystemPanel").then(({ EcosystemPanel }) =>
   ({ default: EcosystemPanel })));
-const DeferredReviewWorkspace = lazy(() => import("./WorkbenchReviewWorkspace").then(({ WorkbenchReviewWorkspace }) =>
-  ({ default: WorkbenchReviewWorkspace })));
 const DeferredDocumentPreview = lazy(() => import("./WorkbenchDocumentPreview").then(({ WorkbenchDocumentPreview }) =>
   ({ default: WorkbenchDocumentPreview })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
@@ -217,6 +196,11 @@ const DeferredSkillLibraryPanel = lazy(() => import("./WorkbenchSkillLibraryPane
   ({ default: WorkbenchSkillLibraryPanel })));
 const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironment").then(({ WorkbenchProjectEnvironmentPanel }) =>
   ({ default: WorkbenchProjectEnvironmentPanel })));
+// ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
+import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
+  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+import { formatPercent, formatTokenCount, profileSubtitle } from "./app/appFormat";
+// ---- end r3-ux entry budget ----
 
 function useVisitedInspector(visible: boolean, scope: string) {
   const [visitedScope, setVisitedScope] = useState<string>();
@@ -230,18 +214,6 @@ const MAX_ATTACHMENTS = 4;
 const MAX_TRANSCRIPT_QUOTES = 6;
 const MAX_TRANSCRIPT_QUOTE_BYTES = 16 * 1024;
 const NO_TRANSCRIPT_QUOTES: TranscriptQuote[] = [];
-const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
-const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
-
-const PROFILE_ICONS: Record<ProfileId, typeof BrainCircuit> = {
-  codex: BrainCircuit,
-  benchmark: FlaskConical,
-  efficiency: Zap,
-  ultra: Sparkles,
-  quantum: Orbit,
-  ghost: Ghost,
-};
-
 const UI = {
   zh: {
     settings: "设置",
@@ -249,16 +221,6 @@ const UI = {
     models: "模型与接入",
     plugins: "插件与技能",
     performance: "性能模式",
-    guide: "使用说明",
-    guideTitle: "模式与功能使用说明",
-    guideIntro: "这里说明每种工作模式和性能模式的真实行为、适用范围与权衡。所有模式都向用户实时展示模型返回的完整 thinking；右侧大括号会标出模型后续上下文实际采用的压缩摘要或删除状态。",
-    modeComparison: "模式快速对比",
-    detailedModes: "逐项详细说明",
-    suitableFor: "适合",
-    notSuitableFor: "不适合",
-    actualBehavior: "实际行为",
-    tradeoffs: "代价与权衡",
-    switchAdvice: "切换建议",
     newTask: "新任务",
     searchTasks: "搜索任务",
     perfLab: "性能实验室",
@@ -279,26 +241,7 @@ const UI = {
     contextReady: "上下文就绪",
     compacting: "正在压缩上下文",
     context: "上下文",
-    contextOptimization: "上下文优化",
-    contextSettingsDesc: "完整 Codex 路由会整理已完成回合中的大型工具结果。仍超出目标时，也会整理当前回合中较早的工具结果。设置会保存为下次启动的默认值。",
     contextPolicy: "结构化整理",
-    contextPolicyAuto: "自动 · 本地端点",
-    contextPolicyOn: "开启 · 所选端点",
-    contextPolicyOff: "关闭",
-    contextPolicyAutoHelp: "仅对环回或私有网络端点启用。",
-    contextPolicyOnHelp: "当前窗口的所选模型会启用此功能，包括远程端点。切换模型时保留设置。",
-    contextPolicyOffHelp: "继续使用现有性能模式和 Pi 原生上下文处理。",
-    contextTarget: "提示词 Token 目标",
-    contextTargetAuto: "自动 · 按模型容量",
-    contextTargetHelp: "较低的目标会更早触发整理，较高的目标允许保留更多工具结果细节。实际目标受模型容量限制。",
-    contextEngineEstimate: "引擎上下文估算",
-    contextLastRequest: "最近一次模型请求",
-    contextBefore: "整理前",
-    contextAfter: "整理后",
-    contextTargetRemaining: "距目标还可用",
-    contextTargetExceeded: "超出目标",
-    contextCompactedResults: "已整理工具结果",
-    contextOmittedThinking: "已省略思考块",
     tokenRate: "token 速率",
     justNow: "刚刚",
     minutesAgo: "分钟前",
@@ -313,85 +256,12 @@ const UI = {
     suggestionCode1: "扫描项目并给出改进建议",
     suggestionCode2: "实现一个完整功能并运行测试",
     suggestionCode3: "定位当前错误并修复",
-    workspaceWindows: "工作目录与窗口",
-    workspaceWindowsDesc: "每个窗口拥有独立的 Pi 进程、模型、推理强度和会话状态。",
-    currentWorkspace: "当前工作目录",
-    change: "更改",
-    independentWindow: "新建独立窗口",
-    independentWindowDesc: "允许不同项目同时使用不同模型",
-    uiEngine: "界面引擎",
-    connected: "已连接",
-    appearance: "外观",
-    appearanceTab: "外观与风格",
     appearanceDesc: "极简 Codex、水墨与原赛博科技版可即时切换。",
-    appearanceTitle: "选择界面风格",
-    appearanceHelp: "选择后立即生效，并在下次启动时保持。所有风格只改变视觉，不影响模型、提示词、会话或性能模式。",
-    themeCodex: "极简 Codex",
-    themeInk: "水墨",
-    themeCyber: "赛博科技",
-    themeWuxia: "武林剑客",
-    themeNekomimi: "温柔猫娘",
-    themeCream: "奶油治愈",
-    themeMidnight: "星夜玻璃",
-    descCodex: "克制、扁平，接近 Codex 桌面端",
-    descInk: "宣纸、墨晕与留白",
-    descCyber: "紫色辉光与科技质感",
-    descWuxia: "暗夜江湖、远山与剑客",
-    descNekomimi: "柔粉暖光与温柔猫耳少女",
-    descCream: "奶油暖色、自然低疲劳",
-    descMidnight: "深蓝星夜与轻玻璃质感",
-    modelAccess: "模型与接入",
-    modelAccessDesc: "可使用 API Key，也可通过 Pi OAuth 登录会员订阅。凭据不会进入聊天记录。",
-    customApiTitle: "自定义 API",
-    customApiDesc: "接入 OpenAI、Anthropic、Google 兼容接口或本地模型服务。密钥由 Windows 系统加密保存。",
-    addCustomApi: "添加自定义 API",
-    editCustomApi: "编辑接入",
-    customApiEmpty: "还没有自定义 API。可接入中转站、Ollama、LM Studio、vLLM 或企业代理。",
-    customApiName: "接入名称",
-    apiBaseUrl: "API 基础地址",
-    apiProtocol: "接口协议",
-    apiKey: "API Key",
-    noApiKey: "本地服务无需密钥",
-    modelId: "模型 ID",
-    modelName: "显示名称",
-    reasoningModel: "支持思考 / reasoning",
-    imageSupport: "支持图片输入",
-    extendedThinking: "支持 Extra High 与 Max",
-    thinkingProtocol: "思考参数格式",
-    developerRole: "支持 developer role",
-    authHeader: "强制 Authorization: Bearer",
-    saveAndApply: "保存并应用到当前窗口",
-    encryptedKey: "Windows 加密密钥",
-    keylessApi: "无密钥本地服务",
     customApiSaved: "自定义 API 已保存并应用",
     customApiDeleted: "自定义 API 已删除",
-    customApiPreset: "快速接入",
-    customApiPresetHint: "预设已填好地址与模型，填入 API Key 保存即可使用。",
-    advancedCompatibility: "模型能力与兼容性",
     subscription: "会员订阅",
     provider: "服务商",
-    modelCount: "个模型",
-    noProvider: "当前没有支持此接入方式的服务商。",
-    notConnected: "尚未连接",
-    localCredential: "凭据仅保存在本机",
-    disconnect: "断开",
-    connectSubscription: "连接订阅",
-    configureApi: "配置 API Key",
-    windowModel: "当前窗口模型",
-    applyWindow: "应用到当前窗口",
-    pluginTitle: "插件、技能与提示模板",
-    pluginDesc: "内容直接来自当前 Pi 运行时；点击即可插入对应斜杠命令。",
-    openPiRoot: "打开 Pi 资源目录",
-    noPlugins: "尚未发现插件命令。把扩展或技能放入 Pi 资源目录后重启窗口即可。",
-    perfTitle: "Codex 性能模式",
-    perfDesc: "性能模式只改变执行、反馈和回合完成后的上下文策略；当前回合始终按你选择的模型与思考强度完整运行。",
-    ghostBoundary: "Ghost Payload 的真实边界",
-    ghostBoundaryDesc: "只在回合完成后剔除其思考块；当前思考、工具链签名、最终结果及 Pi 原生自动压缩都完整保留。",
-    cancel: "取消",
     confirm: "确认",
-    continue: "继续",
-    pluginRequest: "插件请求",
-    inputPlaceholder: "请输入",
     silentWorking: "正在静默执行",
     style: "主题",
     language: "语言",
@@ -399,41 +269,11 @@ const UI = {
     contextUsed: "上下文已用",
     contextLimit: "上下文上限",
     contextRemaining: "上下文剩余",
-    sessionTokens: "会话累计 Token",
-    latestResponse: "最近回复 · 服务商用量",
-    currentRun: "当前运行",
-    inputTokens: "输入",
-    outputTokens: "输出",
-    cacheReadTokens: "缓存读取",
-    cacheWriteTokens: "缓存写入",
-    cacheWrite1hTokens: "1 小时缓存写入",
-    reasoningTokens: "推理 Token",
     totalTokens: "总 Token",
-    maxOutputTokens: "模型最大输出",
-    cacheHitRate: "缓存命中率",
-    tokenCost: "累计费用",
-    latestCost: "本次费用",
-    activity: "消息与工具",
-    userMessages: "用户消息",
-    assistantMessages: "助手消息",
-    toolCalls: "工具调用",
-    toolResults: "工具结果",
-    totalMessages: "消息总数",
     elapsed: "已运行",
-    dataSource: "数据来源",
-    providerReported: "服务商实际返回",
-    locallyEstimated: "流式本地估算",
     unavailable: "不可用",
-    tokensShort: "tokens",
     sessionId: "会话 ID",
-    compactionStatus: "上下文压缩",
     active: "进行中",
-    idle: "空闲",
-    autoEnabled: "自动启用",
-    reportedReasoningNote: "仅在服务商返回 reasoning 明细时显示；输出 Token 已包含推理 Token。",
-    contextEstimateNote: "上下文为 Pi 用于压缩判断的当前估算；压缩后需等待下一次回复刷新。",
-    costNote: "费用来自服务商模型目录与 usage；订阅方案可能不提供货币费用。",
-    sessionTotalsNote: "会话累计包含助手消息、工具内模型调用、上下文压缩和分支摘要，因此可能大于当前可见消息之和。",
   },
   en: {
     settings: "Settings",
@@ -441,16 +281,6 @@ const UI = {
     models: "Models & access",
     plugins: "Plugins & skills",
     performance: "Performance",
-    guide: "User guide",
-    guideTitle: "Modes and feature guide",
-    guideIntro: "This page explains every work and performance mode. All modes stream the complete provider-returned thinking to the user; a right brace shows the compressed digest or deletion state actually used in future model context.",
-    modeComparison: "Quick comparison",
-    detailedModes: "Detailed mode guide",
-    suitableFor: "Best for",
-    notSuitableFor: "Avoid for",
-    actualBehavior: "Actual behavior",
-    tradeoffs: "Cost and tradeoffs",
-    switchAdvice: "When to switch",
     newTask: "New thread",
     searchTasks: "Search threads",
     perfLab: "Performance lab",
@@ -471,26 +301,7 @@ const UI = {
     contextReady: "Context ready",
     compacting: "Compacting context",
     context: "Context",
-    contextOptimization: "Context optimization",
-    contextSettingsDesc: "The full Codex route compacts large tool results from completed turns. If the prompt is still over target, it can also compact earlier results from the current turn. Changes become the defaults for the next launch.",
     contextPolicy: "Structural optimization",
-    contextPolicyAuto: "Auto · Local endpoints",
-    contextPolicyOn: "On · Selected endpoint",
-    contextPolicyOff: "Off",
-    contextPolicyAutoHelp: "Applies to loopback and private network endpoints.",
-    contextPolicyOnHelp: "Applies to the selected model in this window, including remote endpoints. The setting stays active when you switch models.",
-    contextPolicyOffHelp: "Uses the existing performance profile and Pi’s native context handling.",
-    contextTarget: "Prompt token target",
-    contextTargetAuto: "Auto · Fit model capacity",
-    contextTargetHelp: "A lower target triggers optimization sooner. A higher target retains more detail in tool results. The model’s context capacity bounds the target.",
-    contextEngineEstimate: "Engine context estimate",
-    contextLastRequest: "Latest model request",
-    contextBefore: "Before",
-    contextAfter: "After",
-    contextTargetRemaining: "Headroom to target",
-    contextTargetExceeded: "Over target",
-    contextCompactedResults: "Tool results compacted",
-    contextOmittedThinking: "Reasoning blocks omitted",
     tokenRate: "Token rate",
     justNow: "Just now",
     minutesAgo: "m ago",
@@ -505,85 +316,12 @@ const UI = {
     suggestionCode1: "Review this project and suggest improvements",
     suggestionCode2: "Implement a complete feature and test it",
     suggestionCode3: "Find and fix the current error",
-    workspaceWindows: "Workspace & windows",
-    workspaceWindowsDesc: "Every window has its own Pi process, model, reasoning level, and session state.",
-    currentWorkspace: "Current workspace",
-    change: "Change",
-    independentWindow: "Open an independent window",
-    independentWindowDesc: "Use different models for different projects",
-    uiEngine: "Interface engine",
-    connected: "Connected",
-    appearance: "Appearance",
-    appearanceTab: "Appearance & themes",
     appearanceDesc: "Switch instantly between Minimal Codex, Ink Wash, and the original Cyber Tech theme.",
-    appearanceTitle: "Choose an interface theme",
-    appearanceHelp: "Changes apply instantly and persist across launches. Themes only affect visuals—not models, prompts, sessions, or performance modes.",
-    themeCodex: "Minimal Codex",
-    themeInk: "Ink Wash",
-    themeCyber: "Cyber Tech",
-    themeWuxia: "Wuxia Swordsman",
-    themeNekomimi: "Gentle Catgirl",
-    themeCream: "Creamy Cozy",
-    themeMidnight: "Midnight Glass",
-    descCodex: "Restrained and flat, close to Codex desktop",
-    descInk: "Rice paper, ink bloom, and negative space",
-    descCyber: "Violet glow and futuristic texture",
-    descWuxia: "Moonlit jianghu, mountains, and a swordsman",
-    descNekomimi: "Soft blush light and a gentle cat-eared heroine",
-    descCream: "Warm cream, nature, and low visual fatigue",
-    descMidnight: "Deep-blue night and subtle glass arcs",
-    modelAccess: "Models & access",
-    modelAccessDesc: "Use an API key or connect a subscription through Pi OAuth. Credentials never enter chat history.",
-    customApiTitle: "Custom API",
-    customApiDesc: "Connect OpenAI-, Anthropic-, or Google-compatible endpoints and local model servers. Keys are encrypted by Windows.",
-    addCustomApi: "Add custom API",
-    editCustomApi: "Edit connection",
-    customApiEmpty: "No custom API yet. Connect a gateway, Ollama, LM Studio, vLLM, or a corporate proxy.",
-    customApiName: "Connection name",
-    apiBaseUrl: "API base URL",
-    apiProtocol: "API protocol",
-    apiKey: "API key",
-    noApiKey: "Local server needs no key",
-    modelId: "Model ID",
-    modelName: "Display name",
-    reasoningModel: "Reasoning model",
-    imageSupport: "Image input",
-    extendedThinking: "Extra High and Max",
-    thinkingProtocol: "Thinking format",
-    developerRole: "Developer role support",
-    authHeader: "Force Authorization: Bearer",
-    saveAndApply: "Save and apply to this window",
-    encryptedKey: "Windows-encrypted key",
-    keylessApi: "Keyless local server",
     customApiSaved: "Custom API saved and applied",
     customApiDeleted: "Custom API deleted",
-    customApiPreset: "Quick setup",
-    customApiPresetHint: "The preset fills in the endpoint and model — just add your API key and save.",
-    advancedCompatibility: "Model capabilities & compatibility",
     subscription: "Subscription",
     provider: "Provider",
-    modelCount: "models",
-    noProvider: "No provider supports this access method.",
-    notConnected: "Not connected",
-    localCredential: "Credentials stay on this device",
-    disconnect: "Disconnect",
-    connectSubscription: "Connect subscription",
-    configureApi: "Configure API key",
-    windowModel: "Model for this window",
-    applyWindow: "Apply to this window",
-    pluginTitle: "Plugins, skills & prompt templates",
-    pluginDesc: "Loaded from the active Pi runtime. Click an entry to insert its slash command.",
-    openPiRoot: "Open Pi resources",
-    noPlugins: "No plugin commands found. Add extensions or skills to the Pi resources folder and restart.",
-    perfTitle: "Codex performance modes",
-    perfDesc: "Performance modes change execution, feedback, and post-turn context handling; the current turn always runs fully at the user-selected model and thinking level.",
-    ghostBoundary: "Ghost Payload boundary",
-    ghostBoundaryDesc: "Removes reasoning only after a turn completes, while preserving current reasoning, active tool signatures, final evidence, and Pi-native auto-compaction.",
-    cancel: "Cancel",
     confirm: "Confirm",
-    continue: "Continue",
-    pluginRequest: "Plugin request",
-    inputPlaceholder: "Type here",
     silentWorking: "Working silently",
     style: "Theme",
     language: "Language",
@@ -591,249 +329,16 @@ const UI = {
     contextUsed: "Context used",
     contextLimit: "Context limit",
     contextRemaining: "Context remaining",
-    sessionTokens: "Session token totals",
-    latestResponse: "Latest response · provider usage",
-    currentRun: "Current run",
-    inputTokens: "Input",
-    outputTokens: "Output",
-    cacheReadTokens: "Cache read",
-    cacheWriteTokens: "Cache write",
-    cacheWrite1hTokens: "1-hour cache write",
-    reasoningTokens: "Reasoning tokens",
     totalTokens: "Total tokens",
-    maxOutputTokens: "Model max output",
-    cacheHitRate: "Cache hit rate",
-    tokenCost: "Accumulated cost",
-    latestCost: "Response cost",
-    activity: "Messages & tools",
-    userMessages: "User messages",
-    assistantMessages: "Assistant messages",
-    toolCalls: "Tool calls",
-    toolResults: "Tool results",
-    totalMessages: "Total messages",
     elapsed: "Elapsed",
-    dataSource: "Data source",
-    providerReported: "Provider reported",
-    locallyEstimated: "Locally estimated while streaming",
     unavailable: "Unavailable",
-    tokensShort: "tokens",
     sessionId: "Session ID",
-    compactionStatus: "Context compaction",
     active: "Active",
-    idle: "Idle",
-    autoEnabled: "Auto enabled",
-    reportedReasoningNote: "Shown only when the provider reports a reasoning breakdown; output tokens already include reasoning tokens.",
-    contextEstimateNote: "Context is Pi's current estimate used for compaction. It refreshes after the next response following compaction.",
-    costNote: "Cost comes from provider model metadata and usage. Subscription plans may not expose monetary cost.",
-    sessionTotalsNote: "Session totals include assistant messages, model work reported by tools, compaction, and branch summaries, so they may exceed visible-message totals.",
   },
 } as const;
 
-type UIKey = keyof typeof UI.zh;
-type Translate = (key: UIKey) => string;
-
-function profileSubtitle(id: ProfileId, locale: Locale) {
-  const subtitles: Record<ProfileId, [string, string]> = {
-    codex: ["精简 Pi Codex", "Compact Pi Codex"],
-    benchmark: ["极致跑分与严苛验证", "Maximum benchmark performance"],
-    efficiency: ["低延迟高吞吐", "Low latency and high throughput"],
-    ultra: ["精简静默执行", "Compact silent execution"],
-    quantum: ["回合后思考压缩", "Post-turn reasoning compression"],
-    ghost: ["回合后思考剔除", "Post-turn reasoning removal"],
-  };
-  return subtitles[id][locale === "zh" ? 0 : 1];
-}
-
-interface ModeGuideEntry {
-  id: string;
-  name: string;
-  category: string;
-  summary: string;
-  facts: Array<[string, string]>;
-  behavior: string[];
-  suitable: string[];
-  avoid: string[];
-  tradeoffs: string[];
-  switchAdvice: string;
-}
-
-const MODE_GUIDE: Record<Locale, ModeGuideEntry[]> = {
-  zh: [
-    {
-      id: "chatgpt",
-      name: "ChatGPT",
-      category: "工作模式",
-      summary: "面向问答、写作、解释和方案讨论的通用对话模式。它保留模型推理能力，但主动关闭 Pi 的内置文件修改工具，避免普通对话误触项目。",
-      facts: [["思考强度", "自由选择"], ["中间过程", "可见"], ["工具", "关闭内置工具"], ["项目写入", "不会主动修改"]],
-      behavior: [
-        "启动独立的通用对话提示词，不向模型暴露 read、PowerShell、edit、write、grep、find、ls 等内置项目工具。",
-        "仍然保留当前会话、模型、图片输入和 Markdown 渲染；切回 Codex 后可以继续同一段对话。",
-        "输入框下方可以随时切换模型和该模型支持的思考强度；切换工作模式不会重置选择。",
-        "模型返回 thinking 时会实时完整展示；工作模式只改变工具和上下文行为，不再隐藏用户侧思考视图。",
-        "不会因为界面叫 ChatGPT 就自动获得 ChatGPT 网页版的专有工具、记忆或订阅能力，实际能力由当前 Pi 服务商和模型决定。",
-      ],
-      suitable: ["需求澄清、头脑风暴和技术解释", "文案、总结、翻译和结构化分析", "在改代码前讨论架构、边界和验收标准"],
-      avoid: ["需要读取仓库真实文件的审查", "需要执行命令、改代码或运行测试的任务", "需要插件依赖项目文件或 Codex 工具上下文的工作"],
-      tradeoffs: ["安全、干净、低副作用，但无法真正完成文件级交付", "复杂开发问题只能给建议，不能验证磁盘上的实际结果"],
-      switchAdvice: "当回复开始出现“你可以运行”“建议修改某文件”但没有实际执行时，切换到 Codex。",
-    },
-    {
-      id: "codex",
-      name: "CODEX",
-      category: "标准性能模式",
-      summary: "把精简后的 Pi 核心提示词、工具、技能、扩展和会话能力包装成 Codex 式桌面代理，是日常项目工作的默认档。",
-      facts: [["核心提示词", "精简 Pi 契约"], ["中间过程", "稀疏可见"], ["工具", "完整启用"], ["Pi 默认压缩", "保持启用"]],
-      behavior: [
-        "加载当前工作目录、项目说明、技能、扩展和 read/PowerShell/edit/write/grep/find/ls 工具。",
-        "基础系统提示只保留目标、工具策略、安全边界、验证和最终交付要求，减少每次请求的固定上下文。",
-        "只显示稀疏且有用的里程碑、工具调用和结果，便于观察并在必要时停止。",
-        "thinking 通过独立面板实时完整输出，默认展开且可以收起。",
-        "性能档不会修改思考强度。输入框下方只列出当前模型真实支持的档位，并显示最终生效值。",
-      ],
-      suitable: ["绝大多数功能开发、修 bug 和重构", "需要边做边观察的测试与排错", "中等长度、多轮但不需要极限推理的项目任务"],
-      avoid: ["只需要一句答案的低延迟请求", "希望完全静默直到结束的长任务", "以极限质量跑评测、允许显著增加延迟和成本的场景"],
-      tradeoffs: ["进度透明，但中间文本会占用界面空间", "速度、推理 token 与费用主要由你选择的模型和思考强度决定"],
-      switchAdvice: "不知道选哪档时先用 CODEX；只有出现明确的质量、速度或上下文问题再切换。",
-    },
-    {
-      id: "benchmark",
-      name: "BENCHMARK",
-      category: "极致跑分模式",
-      summary: "专门用于跑分、评测和极限性能验证。提示词围绕真实评分目标、可复现基线、测量瓶颈、边界样例和最终证据组织。",
-      facts: [["目标", "跑分最大化"], ["过程反馈", "可见"], ["思考强度", "自由选择/建议 Max"], ["Pi 默认压缩", "保持启用"]],
-      behavior: [
-        "先识别评分规则和真实测量目标，再建立可复现基线、定位瓶颈并针对性优化。",
-        "覆盖代表性样例、边界条件和反例，禁止通过破坏实际体验来刷虚假分数。",
-        "跑分过程中完整 thinking 同样实时可见，便于检查模型是否真正完成推导。",
-        "若追求质量上限可手动选择 Max；若需要严格控制变量，也可固定任意共同支持的档位做 A/B 对比。",
-      ],
-      suitable: ["模型/提示词 A-B 评测", "性能优化和基准测试", "需要完整证据链、边界测试和复现步骤的极限验证"],
-      avoid: ["普通日常开发", "对首 token 延迟敏感的互动", "预算或调用配额严格受限的工作"],
-      tradeoffs: ["基线、测量和严苛验证会增加工具调用与墙钟时间", "最高分策略不保证对所有模型和任务都有效，必须以真实指标判断"],
-      switchAdvice: "只有任务目标就是跑分、评测、极限优化或严苛对比时使用；普通开发使用 CODEX。",
-    },
-    {
-      id: "ultra",
-      name: "ULTRA MAX",
-      category: "精简静默模式",
-      summary: "使用与 CODEX 相同的精简 Pi 提示词和完整能力，但执行时埋头工作，不输出进度、状态、工具摘要或推测性半成品。",
-      facts: [["当前思考", "完整执行"], ["用户视图", "thinking 实时/进度隐藏"], ["最终输出", "结束后一次显示"], ["Pi 默认压缩", "保持启用"]],
-      behavior: [
-        "模型仍按手动档位完整思考、调用工具、修改文件和验证；静默绝不等于禁止或削弱思考。",
-        "提示词要求模型省略进度叙述，界面隐藏中间进度文字和工具时间线，但完整 thinking 仍实时展示。",
-        "任务完成后只显示该回合最终回答；减少的进度输出会降低输出 token 和后续上下文负担。",
-        "它不处理历史 thinking；上下文仍由 Pi 原生自动压缩管理。",
-      ],
-      suitable: ["可以离开电脑等待的复杂实现", "希望避免进度文字干扰的长任务", "难度高且最终结果比互动速度更重要的任务"],
-      avoid: ["需要实时观察并随时纠偏的操作", "可能触发需要人工确认的扩展工作流", "短问答或对延迟敏感的任务"],
-      tradeoffs: ["界面最安静、叙述 token 更少，但可观察性最低；方向错误时更晚才能发现", "提升主要来自精简提示与取消反馈，不会凭空提高服务商的模型解码速度"],
-      switchAdvice: "任务定义、权限边界和验收标准已经明确，并且你只关心最终交付时使用。",
-    },
-    {
-      id: "quantum",
-      name: "QUANTUM COLLAPSE",
-      category: "回合后思考压缩模式",
-      summary: "在 ULTRA MAX 基础上，当前回合先完整思考并产出结果；从下一次请求开始，才把已完成回合的 thinking 压缩成短摘要。",
-      facts: [["当前回合思考", "完整保留"], ["用户视图", "完整 thinking + 压缩摘要"], ["额外模型调用", "没有"], ["Pi 默认压缩", "叠加保留"]],
-      behavior: [
-        "运行中与 ULTRA MAX 完全一致：按所选强度完整思考、正常使用工具、静默到最终结果。",
-        "回合完成后，下一次构建模型上下文时才将该回合 thinking 本地提取为最多约 480 字符的 reasoning digest。",
-        "用户始终看到原始完整 thinking；完成后右侧大括号标记“已压缩”，并显示模型下一轮实际看到的 digest。",
-        "摘要优先保留开端、结论、根因、验证和下一步；最终回答、用户消息和工具证据保持原样。",
-        "处理不产生额外模型调用，也不触发整段 compact；Pi 原生自动压缩继续独立运行。",
-      ],
-      suitable: ["持续数十轮的长期重构和大型功能", "thinking 很长但仍希望保留关键推理线索的会话", "希望减轻后续输入又不想完全删除旧思考的工作"],
-      avoid: ["短会话", "必须逐字保留完整历史 thinking 的审计场景", "后续步骤高度依赖旧思考每个细节的研究任务"],
-      tradeoffs: ["比 Ultra 上下文更轻、比 Ghost 保留更多推理线索", "本地提取摘要不可避免会丢失探索细节，但不会影响已经完成的当前回合"],
-      switchAdvice: "长会话里 reasoning 开始占据大量上下文，但仍希望保留结论线索时使用。",
-    },
-    {
-      id: "ghost",
-      name: "GHOST PAYLOAD",
-      category: "旧思考卸载模式",
-      summary: "在 ULTRA MAX 基础上，当前回合照常完整思考并产出结果；从下一次请求开始，已完成回合的 thinking 直接不再进入模型上下文。",
-      facts: [["当前回合思考", "完整保留"], ["用户视图", "完整 thinking + 删除标记"], ["最终/工具证据", "保留"], ["Pi 默认压缩", "叠加保留"]],
-      behavior: [
-        "运行中与 ULTRA MAX 完全一致，不会阻止、缩短或降低当前回合思考。",
-        "只在下一次请求构建上下文时删除已完成回合的 thinking，不修改保存的会话文件。",
-        "用户始终看到原始完整 thinking；完成后右侧大括号标记“已删除”，提醒模型下一轮不再携带它。",
-        "当前工具循环的思考签名和调用保持原样，避免破坏服务商函数调用连续性。",
-        "最终回答、用户消息、工具证据以及 Pi 原生自动压缩全部保留。",
-        "它不能让服务商已经生成的 reasoning token 免费，也不能突破上下文、配额或计费规则。",
-      ],
-      suitable: ["多轮会话中旧思考很长但最终结论足够明确", "希望降低后续上下文输入载荷", "对最终证据和工具结果比探索过程更重视的任务"],
-      avoid: ["后续步骤依赖很早的隐含推理线索", "研究型讨论需要保留完整思维演进", "误以为该模式可以免除已生成 token 费用的场景"],
-      tradeoffs: ["输入上下文更轻，但可能失去旧回合中未写入最终答案的细微假设", "每个新回合仍会按当前手动档位生成新的推理 token"],
-      switchAdvice: "圆环增长主要来自多轮 reasoning，而目标、决策和证据已经稳定时使用；发现模型忘记隐含前提时改用 Quantum 或 CODEX。",
-    },
-  ],
-  en: [],
-};
-
-const EN_MODE_GUIDE_DETAILS: Record<string, Pick<ModeGuideEntry, "facts" | "behavior" | "suitable" | "avoid" | "tradeoffs" | "switchAdvice">> = {
-  chatgpt: {
-    facts: [["Thinking", "User selected"], ["Progress", "Visible"], ["Tools", "Built-in tools off"], ["Project writes", "No direct mutation"]],
-    behavior: ["Uses a general conversation prompt without exposing Pi's read, shell, edit, write, grep, find, or ls tools.", "Keeps the selected model, session, image input, and Markdown rendering; the same conversation can continue after switching to Codex.", "Model and supported thinking level can be changed below the composer without changing work mode.", "Provider-returned thinking streams in full to the user in every mode.", "The label does not grant proprietary ChatGPT web features—the effective capabilities still come from the configured Pi provider and model."],
-    suitable: ["Clarifying requirements and brainstorming", "Writing, summarization, translation, and explanation", "Discussing architecture and acceptance criteria before implementation"],
-    avoid: ["Repository-grounded review", "Tasks that must run commands, change files, or verify builds", "Project plugins that depend on Codex tools"],
-    tradeoffs: ["Clean and low-risk, but cannot finish file-level delivery", "Can recommend changes without being able to validate the real workspace"],
-    switchAdvice: "Switch to Codex when the answer starts describing commands or file changes instead of performing them.",
-  },
-  codex: {
-    facts: [["Core prompt", "Compact Pi contract"], ["Progress", "Sparse and visible"], ["Tools", "Full toolset"], ["Pi compaction", "Still enabled"]],
-    behavior: ["Wraps Pi's workspace, project instructions, skills, extensions, and full file/shell toolset as a Codex-style desktop agent.", "Keeps the fixed system contract small: outcome, tools, safety boundaries, verification, and handoff.", "Shows only useful milestones and tool evidence while streaming complete thinking in a separate panel.", "The profile never changes thinking; the composer reports the current model's real supported levels."],
-    suitable: ["Most feature work, bug fixes, and refactors", "Testing and debugging that benefits from visible progress", "Medium-length multi-turn project tasks"],
-    avoid: ["One-line latency-sensitive answers", "Long jobs where only the final outcome matters", "Evaluation work that explicitly needs maximum exploration"],
-    tradeoffs: ["Transparent but visually busier", "Latency, reasoning-token use, and cost primarily follow the selected model and thinking level"],
-    switchAdvice: "Start here when uncertain; change modes only after identifying a concrete quality, speed, or context problem.",
-  },
-  benchmark: {
-    facts: [["Goal", "Maximum real score"], ["Progress", "Visible"], ["Thinking", "User selected / Max advised"], ["Pi compaction", "Still enabled"]],
-    behavior: ["Identifies the scoring target, establishes a reproducible baseline, measures the bottleneck, and optimizes it directly.", "Tests representative and adversarial cases without gaming a synthetic metric at the expense of real usability.", "Streams complete thinking so benchmark work can be audited.", "Choose Max manually for ceiling tests, or hold a commonly supported level constant for controlled A/B comparisons."],
-    suitable: ["Model and prompt A/B evaluations", "Performance optimization and benchmarks", "Extreme validation requiring reproducible evidence"],
-    avoid: ["Ordinary daily development", "Fast conversational iteration", "Work under strict token or quota limits"],
-    tradeoffs: ["Baseline, measurement, and adversarial validation increase tool calls and wall time", "A highest-score strategy must still be judged by the actual metric"],
-    switchAdvice: "Use only when the objective is benchmarking, scoring, extreme optimization, or controlled comparison; use Codex for normal work.",
-  },
-  ultra: {
-    facts: [["Current reasoning", "Fully executed"], ["User view", "Live thinking / progress hidden"], ["Final output", "Shown once settled"], ["Pi compaction", "Still enabled"]],
-    behavior: ["Uses the same compact Pi contract and full capabilities as Codex.", "The model reasons at the selected level, uses tools, edits, and validates normally; silence never disables or weakens thinking.", "The UI hides intermediate progress prose and tools but streams complete thinking, then shows only the turn's final answer.", "It does not alter stored reasoning; Pi-native auto-compaction remains responsible for ordinary history management."],
-    suitable: ["Complex jobs that can run unattended", "Long tasks where progress narration is distracting", "Quality-first tasks with a clear specification"],
-    avoid: ["Work requiring frequent intervention", "Approval-heavy extension flows", "Short or latency-sensitive questions"],
-    tradeoffs: ["Less narration output and future context, but the least observability", "The gain comes from a compact prompt and no feedback; it cannot change the provider's raw decode speed"],
-    switchAdvice: "Use only after the objective, authority boundaries, and acceptance criteria are explicit.",
-  },
-  quantum: {
-    facts: [["Current-turn reasoning", "Fully preserved"], ["User view", "Full thinking + digest"], ["Extra model call", "None"], ["Pi compaction", "Still enabled"]],
-    behavior: ["Runs like Ultra Max while streaming complete thinking to the user.", "Only when the next request is built does the harness replace completed thinking with a local extractive digest of roughly 480 characters or less.", "A right brace keeps the original full thinking visible beside the exact digest the model sees next.", "The digest favors beginnings, conclusions, root causes, validation, and next actions while retaining final answers and tool evidence unchanged.", "It never invokes whole-history compact; Pi-native auto-compaction continues independently on top."],
-    suitable: ["Long-running refactors and large features", "Sessions with long reasoning where key clues should survive", "Reducing future input without deleting all prior reasoning"],
-    avoid: ["Short sessions", "Audits requiring verbatim historical thinking", "Research that depends on every exploratory detail"],
-    tradeoffs: ["Lighter than Ultra while retaining more reasoning clues than Ghost", "Extractive compression loses some detail but never changes the already completed turn"],
-    switchAdvice: "Use when completed reasoning is consuming context but its conclusions should remain available.",
-  },
-  ghost: {
-    facts: [["Current-turn reasoning", "Fully preserved"], ["User view", "Full thinking + deletion marker"], ["Final/tool evidence", "Preserved"], ["Pi compaction", "Still enabled"]],
-    behavior: ["Runs like Ultra Max while streaming complete thinking to the user and never weakens current reasoning.", "Only when the next request is built does it remove thinking from completed turns; stored session history is unchanged.", "A right brace marks the original full thinking as deleted from future model context.", "Preserves current tool-loop signatures, user messages, final answers, tool evidence, and Pi-native auto-compaction.", "Does not make generated reasoning free or bypass context and billing limits."],
-    suitable: ["Long multi-turn sessions where old reasoning dominates input", "Reducing future context payload after decisions stabilize", "Tasks that value final evidence over exploratory thought"],
-    avoid: ["Research depending on early implicit assumptions", "Work that must preserve the complete evolution of reasoning", "Any expectation of eliminating already generated token charges"],
-    tradeoffs: ["Lighter future input with a risk of losing assumptions never written into final answers", "Every new turn can still generate fresh reasoning tokens at the manually selected level"],
-    switchAdvice: "Use when objectives and decisions are stable; return to Quantum or Codex if the model forgets implicit premises.",
-  },
-};
-
-MODE_GUIDE.en = MODE_GUIDE.zh.map((entry) => ({
-  ...entry,
-  category: entry.id === "chatgpt" ? "Work mode" : "Performance mode",
-  summary: ({
-    chatgpt: "General conversation mode for questions, writing, explanation, and planning. Pi's built-in file mutation tools are disabled to avoid project side effects.",
-    codex: "A Codex-style desktop agent built from Pi's full runtime and a compact core prompt, with sparse visible progress and Pi-native compaction.",
-    benchmark: "A dedicated maximum-score mode organized around the real metric, reproducible baselines, measured bottlenecks, adversarial cases, and exact evidence.",
-    ultra: "The compact Pi contract with full current reasoning and tools, but no progress feedback; only the settled final answer is shown.",
-    quantum: "Ultra Max plus post-turn reasoning compression: completed thinking becomes a small local digest before future requests, while Pi compaction remains enabled.",
-    ghost: "Ultra Max plus post-turn reasoning removal: completed thinking is omitted from future requests while current reasoning, final evidence, and Pi compaction remain intact.",
-  } as Record<string, string>)[entry.id],
-  ...EN_MODE_GUIDE_DETAILS[entry.id],
-}));
+export type UIKey = keyof typeof UI.zh;
+export type Translate = (key: UIKey) => string;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -859,20 +364,6 @@ function thinkingFromContent(content: AgentMessage["content"]): string {
 function toolCallsFromContent(content: AgentMessage["content"]): ContentBlock[] {
   if (!Array.isArray(content)) return [];
   return content.filter((block) => block.type === "toolCall");
-}
-
-function formatContextWindow(value?: number) {
-  if (!value) return "—";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(value % 1_000_000 ? 1 : 0)}M`;
-  if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
-  return String(value);
-}
-
-function formatPercent(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  if (value > 0 && value < 1) return value.toFixed(2);
-  if (value < 10) return value.toFixed(1);
-  return String(Math.round(value));
 }
 
 function formatRelativeTime(timestamp: number, locale: Locale) {
@@ -1283,89 +774,6 @@ function ContextRing({
   );
 }
 
-function formatTokenCount(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat("en-US").format(Math.max(0, Math.round(value)));
-}
-
-function formatUsd(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  if (value === 0) return "$0.0000";
-  return `$${value < 0.01 ? value.toFixed(5) : value.toFixed(4)}`;
-}
-
-function TokenStack({
-  values,
-}: {
-  values: Array<{ value: number; color: string; label: string }>;
-}) {
-  const total = values.reduce((sum, entry) => sum + Math.max(0, entry.value), 0);
-  return (
-    <div className="token-stack" aria-label={values.map((entry) => `${entry.label}: ${formatTokenCount(entry.value)}`).join(", ")}>
-      {values.map((entry) => (
-        <span
-          key={entry.label}
-          title={`${entry.label}: ${formatTokenCount(entry.value)}`}
-          style={{
-            width: `${tokenSegmentWidth(entry.value, total)}%`,
-            background: entry.color,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-function RateSparkline({ values }: { values: number[] }) {
-  const points = values.length > 1 ? values : [0, ...(values || [0])];
-  const max = Math.max(1, ...points);
-  const polyline = points
-    .map((value, index) => `${(index / Math.max(1, points.length - 1)) * 220},${48 - (value / max) * 42}`)
-    .join(" ");
-  return (
-    <svg className="rate-sparkline" viewBox="0 0 220 52" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="rate-fill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="currentColor" stopOpacity="0.28" />
-          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={`0,52 ${polyline} 220,52`} fill="url(#rate-fill)" />
-      <polyline points={polyline} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
-function ContextReportCard({ report, t }: { report: ContextReport; t: Translate }) {
-  const remaining = report.targetTokens - report.estimatedAfter;
-  return (
-    <div className="token-panel-section context-report">
-      <div className="token-section-heading">
-        <strong>{t("contextEngineEstimate")}</strong><span>{t("contextLastRequest")}</span>
-      </div>
-      <dl className="context-report-metrics">
-        <div><dt>{t("contextBefore")}</dt><dd>{formatTokenCount(report.estimatedBefore)}</dd></div>
-        <div><dt>{t("contextAfter")}</dt><dd>{formatTokenCount(report.estimatedAfter)}</dd></div>
-        <div><dt>{t("contextTarget")}</dt><dd>{formatTokenCount(report.targetTokens)}</dd></div>
-        <div className={report.overBudget ? "over-target" : undefined}>
-          <dt>{t(report.overBudget ? "contextTargetExceeded" : "contextTargetRemaining")}</dt>
-          <dd>{formatTokenCount(Math.abs(remaining))}</dd>
-        </div>
-      </dl>
-      <progress
-        className={report.overBudget ? "over-target" : undefined}
-        aria-label={t("contextTarget")}
-        max={report.targetTokens}
-        value={Math.min(report.estimatedAfter, report.targetTokens)}
-      />
-      <div className="context-report-counts">
-        <span>{t("contextCompactedResults")} <strong>{formatTokenCount(report.compactedResults)}</strong></span>
-        <span>{t("contextOmittedThinking")} <strong>{formatTokenCount(report.omittedThinkingBlocks)}</strong></span>
-      </div>
-    </div>
-  );
-}
-
 function TokenInspector({
   stats,
   contextReport,
@@ -1402,25 +810,14 @@ function TokenInspector({
   onToggle: () => void;
 }) {
   const t = (key: UIKey) => UI[locale][key];
+  // The drawer body mounts on first open and stays mounted for the closing transition.
+  const [drawerMounted, setDrawerMounted] = useState(open);
+  if (open && !drawerMounted) setDrawerMounted(true);
   const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? contextReport?.contextWindow ?? null;
   const contextUsed = stats?.contextUsage?.tokens ?? null;
   const contextPercent = stats?.contextUsage?.percent ?? (contextUsed != null && contextWindow ? (contextUsed / contextWindow) * 100 : null);
   const contextRemaining = contextUsed != null && contextWindow != null ? Math.max(0, contextWindow - contextUsed) : null;
-  const percent = Math.max(0, Math.min(100, contextPercent ?? 0));
-  const largeCircumference = 2 * Math.PI * 42;
-  const sessionTokens = stats?.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-  const cacheBase = sessionTokens.input + sessionTokens.cacheRead;
-  const cacheHitRate = cacheBase > 0 ? (sessionTokens.cacheRead / cacheBase) * 100 : null;
-  const latestCacheBase = (latestUsage?.input || 0) + (latestUsage?.cacheRead || 0);
-  const latestCacheHitRate = latestCacheBase > 0 ? ((latestUsage?.cacheRead || 0) / latestCacheBase) * 100 : null;
   const formattedRate = `${tokenRate.toFixed(1)} tok/s`;
-  const sessionSegments = [
-    { value: sessionTokens.input, color: "#7da7ff", label: t("inputTokens") },
-    { value: sessionTokens.output, color: "#b17cff", label: t("outputTokens") },
-    { value: sessionTokens.cacheRead, color: "#59c8a5", label: t("cacheReadTokens") },
-    { value: sessionTokens.cacheWrite, color: "#e7a65a", label: t("cacheWriteTokens") },
-  ];
-
   return (
     <div className={`token-dock ${open ? "open" : ""}`}>
       <button className="token-dock-bar" onClick={onToggle} aria-expanded={open} aria-controls="token-dashboard-drawer">
@@ -1438,95 +835,12 @@ function TokenInspector({
       </button>
 
       <div className="token-drawer" id="token-dashboard-drawer" aria-hidden={!open}>
-        <section className="token-popover" role="region" aria-label={t("tokenDashboard")}>
-          <header className="token-popover-header">
-            <div>
-              <h3>{t("tokenDashboard")}</h3>
-              <small className="token-model-meta">{model ? `${model.provider}/${model.id}` : "—"}</small>
-            </div>
-            <div className={`token-run-status ${isStreaming ? "active" : ""}`}><i />{isStreaming ? t("active") : t("idle")}</div>
-          </header>
-
-          <div className="token-dashboard-grid">
-            <div className="token-context-column">
-              <div className="token-context-hero">
-                <div className="token-hero-ring">
-                  <svg viewBox="0 0 100 100" aria-hidden="true">
-                    <circle className="token-hero-track" cx="50" cy="50" r="42" />
-                    <circle className="token-hero-value" cx="50" cy="50" r="42" strokeDasharray={largeCircumference} strokeDashoffset={largeCircumference * (1 - percent / 100)} />
-                  </svg>
-                  <strong>{contextPercent == null ? "—" : `${formatPercent(contextPercent)}%`}</strong>
-                  <small>{t("contextUsed")}</small>
-                </div>
-                <div className="context-number-grid">
-                  <div><span>{t("contextUsed")}</span><strong>{formatTokenCount(contextUsed)}</strong><small>{t("tokensShort")}</small></div>
-                  <div><span>{t("contextRemaining")}</span><strong>{formatTokenCount(contextRemaining)}</strong><small>{t("tokensShort")}</small></div>
-                  <div><span>{t("contextLimit")}</span><strong>{formatTokenCount(contextWindow)}</strong><small>{t("tokensShort")}</small></div>
-                  <div><span>{t("maxOutputTokens")}</span><strong>{formatTokenCount(model?.maxTokens)}</strong><small>{t("tokensShort")}</small></div>
-                </div>
-              </div>
-              <div className="context-capacity-bar"><span style={{ width: `${percent}%` }} /><i style={{ left: `${percent}%` }} /></div>
-              {contextReport ? <ContextReportCard report={contextReport} t={t} /> : null}
-            </div>
-
-            <div className="token-panel-section session-section">
-              <div className="token-section-heading"><strong>{t("sessionTokens")}</strong><span>{formatTokenCount(sessionTokens.total)}</span></div>
-              <TokenStack values={sessionSegments} />
-              <div className="token-legend-grid">
-                {sessionSegments.map((entry) => <div key={entry.label}><i style={{ background: entry.color }} /><span>{entry.label}</span><strong>{formatTokenCount(entry.value)}</strong></div>)}
-              </div>
-              <div className="token-summary-row"><span>{t("cacheHitRate")}<strong>{cacheHitRate == null ? "—" : `${cacheHitRate.toFixed(1)}%`}</strong></span><span>{t("tokenCost")}<strong>{formatUsd(stats?.cost)}</strong></span></div>
-            </div>
-
-            <div className="token-panel-section latest-usage-section">
-              <div className="token-section-heading"><strong>{t("latestResponse")}</strong><span>{latestUsage ? formatTokenCount(latestUsage.totalTokens) : "—"}</span></div>
-              <div className="latest-usage-grid">
-                <div><span>{t("inputTokens")}</span><strong>{formatTokenCount(latestUsage?.input)}</strong></div>
-                <div><span>{t("outputTokens")}</span><strong>{formatTokenCount(latestUsage?.output)}</strong></div>
-                <div><span>{t("reasoningTokens")}</span><strong>{formatTokenCount(latestUsage?.reasoning)}</strong></div>
-                <div><span>{t("cacheReadTokens")}</span><strong>{formatTokenCount(latestUsage?.cacheRead)}</strong></div>
-                <div><span>{t("cacheWriteTokens")}</span><strong>{formatTokenCount(latestUsage?.cacheWrite)}</strong></div>
-                <div><span>{t("cacheHitRate")}</span><strong>{latestCacheHitRate == null ? "—" : `${latestCacheHitRate.toFixed(1)}%`}</strong></div>
-              </div>
-              <TokenStack values={[
-                { value: latestUsage?.input || 0, color: "#7da7ff", label: t("inputTokens") },
-                { value: latestUsage?.output || 0, color: "#b17cff", label: t("outputTokens") },
-                { value: latestUsage?.cacheRead || 0, color: "#59c8a5", label: t("cacheReadTokens") },
-                { value: latestUsage?.cacheWrite || 0, color: "#e7a65a", label: t("cacheWriteTokens") },
-              ]} />
-              <div className="token-summary-row latest-cost-row"><span>{t("latestCost")}<strong>{formatUsd(latestUsage?.cost?.total)}</strong></span><span>{t("cacheWrite1hTokens")}<strong>{formatTokenCount(latestUsage?.cacheWrite1h)}</strong></span></div>
-              <div className="cost-breakdown-grid">
-                <span>{t("inputTokens")}<strong>{formatUsd(latestUsage?.cost?.input)}</strong></span>
-                <span>{t("outputTokens")}<strong>{formatUsd(latestUsage?.cost?.output)}</strong></span>
-                <span>{t("cacheReadTokens")}<strong>{formatUsd(latestUsage?.cost?.cacheRead)}</strong></span>
-                <span>{t("cacheWriteTokens")}<strong>{formatUsd(latestUsage?.cost?.cacheWrite)}</strong></span>
-              </div>
-            </div>
-
-            <div className="token-panel-section run-section">
-              <div className="run-chart-copy"><span>{t("currentRun")}</span><strong>{tokenRate.toFixed(1)} <small>tok/s</small></strong><em>{formatTokenCount(runTokens)} tokens · {runElapsed.toFixed(1)}s</em></div>
-              <RateSparkline values={rateHistory} />
-              <div className="run-meta-row">
-                <span>{t("dataSource")}<strong>{usageSource === "reported" ? t("providerReported") : t("locallyEstimated")}</strong></span>
-                <span>{t("compactionStatus")}<strong>{isCompacting ? t("active") : autoCompactionEnabled ? t("autoEnabled") : t("idle")}</strong></span>
-                <span>Reasoning<strong>{thinkingLevel.toUpperCase()}</strong></span>
-              </div>
-            </div>
-
-            <div className="token-panel-section activity-section">
-              <div className="token-section-heading"><strong>{t("activity")}</strong><span>{stats?.sessionId ? `${stats.sessionId.slice(0, 8)}…` : "—"}</span></div>
-              <div className="activity-grid">
-                <div><User size={13} /><span>{t("userMessages")}</span><strong>{stats?.userMessages ?? 0}</strong></div>
-                <div><Bot size={13} /><span>{t("assistantMessages")}</span><strong>{stats?.assistantMessages ?? 0}</strong></div>
-                <div><SquareTerminal size={13} /><span>{t("toolCalls")}</span><strong>{stats?.toolCalls ?? 0}</strong></div>
-                <div><Check size={13} /><span>{t("toolResults")}</span><strong>{stats?.toolResults ?? 0}</strong></div>
-                <div className="activity-total"><MessageSquare size={13} /><span>{t("totalMessages")}</span><strong>{stats?.totalMessages ?? 0}</strong></div>
-              </div>
-            </div>
-          </div>
-
-          <footer className="token-popover-notes"><p>{t("reportedReasoningNote")}</p><p>{t("contextEstimateNote")}</p><p>{t("costNote")}</p><p>{t("sessionTotalsNote")}</p></footer>
-        </section>
+        {drawerMounted ? <Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
+          <DeferredTokenDrawer stats={stats} contextReport={contextReport} latestUsage={latestUsage} model={model} locale={locale}
+            tokenRate={tokenRate} runTokens={runTokens} runElapsed={runElapsed} rateHistory={rateHistory} usageSource={usageSource}
+            thinkingLevel={thinkingLevel} isStreaming={isStreaming} isCompacting={isCompacting}
+            autoCompactionEnabled={autoCompactionEnabled} open={open} t={t} />
+        </Suspense> : null}
       </div>
     </div>
   );
@@ -1672,6 +986,19 @@ const MessageCard = memo(function MessageCard({
   );
 });
 
+const NO_LIVE_SUBSCRIPTION = () => () => undefined;
+const NO_LIVE_SNAPSHOT = () => null;
+/**
+ * A transcript message. While live it re-renders once per published stream frame without re-rendering
+ * the shell; live and final use the same component so the settled Markdown DOM survives the promotion.
+ */
+const TranscriptMessage = memo(function TranscriptMessage({ store, message, live = false, ...props }:
+  ComponentProps<typeof MessageCard> & { store?: LiveMessageStore }) {
+  const streamed = useSyncExternalStore(live && store ? store.subscribe : NO_LIVE_SUBSCRIPTION, live && store ? store.getSnapshot : NO_LIVE_SNAPSHOT);
+  const shown = live && store ? streamed : message;
+  return shown ? <MessageCard {...props} message={shown} live={live} /> : null;
+});
+
 function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
   if (!runs.length) return null;
   return (
@@ -1688,735 +1015,6 @@ function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
           <pre>{stringifyCompact(run.result ?? run.partial ?? run.args)}</pre>
         </details>
       ))}
-    </div>
-  );
-}
-
-function AuthPromptModal({
-  request,
-  onSubmit,
-  onCancel,
-  t,
-}: {
-  request: AuthPromptRequest;
-  onSubmit: (value: string) => void;
-  onCancel: () => void;
-  t: Translate;
-}) {
-  const [value, setValue] = useState("");
-  const prompt = request.prompt;
-
-  if (prompt.type === "select") {
-    return (
-      <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}>
-          <div className="auth-options">
-            {prompt.options?.map((option) => (
-              <button key={option.id} onClick={() => onSubmit(option.id)}>
-                <strong>{option.label}</strong>
-                {option.description ? <span>{option.description}</span> : null}
-              </button>
-            ))}
-          </div>
-          <div className="modal-actions">
-            <button type="button" onClick={onCancel}>{t("cancel")}</button>
-          </div>
-      </ModalCard>
-    );
-  }
-
-  return (
-    <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit(value);
-      }}>
-        <input
-          autoFocus
-          type={prompt.type === "secret" ? "password" : "text"}
-          value={value}
-          placeholder={prompt.placeholder || t("inputPlaceholder")}
-          aria-label={prompt.message}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <div className="modal-actions">
-          <button type="button" onClick={onCancel}>{t("cancel")}</button>
-          <button className="primary-button" type="submit" disabled={!value.trim()}>
-            {t("continue")}
-            <ArrowUp size={15} />
-          </button>
-        </div>
-    </ModalCard>
-  );
-}
-
-function ExtensionModal({
-  dialog,
-  onRespond,
-  t,
-}: {
-  dialog: ExtensionDialog;
-  onRespond: (response: Record<string, unknown>) => Promise<void>;
-  t: Translate;
-}) {
-  const [value, setValue] = useState(extensionDialogInitialValue(dialog));
-  const [responding, setResponding] = useState(false);
-  const respondingRef = useRef(false);
-  const respond = async (response: Record<string, unknown>) => {
-    if (respondingRef.current) return;
-    respondingRef.current = true;
-    setResponding(true);
-    try {
-      await onRespond(response);
-    } finally {
-      respondingRef.current = false;
-      setResponding(false);
-    }
-  };
-  const messageId = useId();
-  return (
-    <ModalCard className="extension-modal" icon={<Puzzle size={20} />} title={dialog.title || t("pluginRequest")}
-      describedBy={dialog.message ? messageId : undefined} onEscape={responding ? undefined : () => void respond({ cancelled: true })}>
-        {dialog.message ? <p id={messageId}>{dialog.message}</p> : null}
-        {dialog.method === "select" ? (
-          <div className="auth-options">
-            {dialog.options?.map((option) => (
-              <button disabled={responding} key={option} onClick={() => void respond({ value: option })}>{option}</button>
-            ))}
-          </div>
-        ) : dialog.method === "input" || dialog.method === "editor" ? (
-          <textarea
-            autoFocus
-            disabled={responding}
-            value={value}
-            aria-label={dialog.title || t("pluginRequest")}
-            placeholder={dialog.placeholder}
-            onChange={(event) => setValue(event.target.value)}
-          />
-        ) : null}
-        <div className="modal-actions">
-          <button disabled={responding} onClick={() => void respond({ cancelled: true })}>{t("cancel")}</button>
-          <button
-            className="primary-button"
-            disabled={responding}
-            onClick={() => void respond(dialog.method === "confirm" ? { confirmed: true } : { value })}
-          >
-            {t("confirm")}
-          </button>
-        </div>
-    </ModalCard>
-  );
-}
-
-function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAccept: () => void }) {
-  const zh = locale === "zh";
-  const bodyId = useId();
-  return (
-    <ModalCard className="security-notice-modal" backdropClassName="security-notice-backdrop" icon={<EyeOff size={20} />}
-      title={zh ? "使用前请确认安全边界" : "Understand the security boundary"} describedBy={bodyId}>
-        <p id={bodyId}>{zh
-          ? "北辰 Pi 的 Agent 模式不是安全沙箱。确认后，它可以在你选择的工作目录中读取和修改文件、执行 PowerShell，并加载 Pi 技能与扩展。"
-          : "Beichen Pi Agent mode is not a security sandbox. It can read and modify files, execute PowerShell, and load Pi skills and extensions in the workspace you select."}</p>
-        <ul>
-          <li>{zh ? "只打开可信项目，不安装来源不明的技能或扩展。" : "Open only trusted projects and extensions."}</li>
-          <li>{zh ? "重要文件先使用 Git 或离线备份保护。" : "Protect important work with Git or offline backups."}</li>
-          <li>{zh ? "提示词、附件、文件内容和工具结果可能发送给所选模型服务商。" : "Prompts, attachments, file content, and tool results may be sent to the selected model provider."}</li>
-          <li>{zh ? "不要把密钥、隐私文件或无权上传的代码交给模型。" : "Do not provide secrets, private files, or code you are not authorized to upload."}</li>
-        </ul>
-        <div className="modal-actions">
-          <button type="button" onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
-          <button className="primary-button" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
-        </div>
-    </ModalCard>
-  );
-}
-
-const DEFAULT_CUSTOM_API: CustomApiInput = {
-  name: "",
-  baseUrl: "https://api.example.com/v1",
-  api: "openai-completions",
-  apiKey: "",
-  modelId: "",
-  modelName: "",
-  contextWindow: 128000,
-  maxTokens: 16384,
-  reasoning: false,
-  imageInput: false,
-  extendedThinking: false,
-  thinkingFormat: "auto",
-  supportsDeveloperRole: false,
-  authHeader: false,
-  useApiKey: true,
-};
-
-function CustomApiManager({
-  entries,
-  busy,
-  locale,
-  t,
-  onSave,
-  onDelete,
-  initiallyOpen = false,
-}: {
-  entries: CustomApiInfo[];
-  busy: boolean;
-  locale: Locale;
-  t: Translate;
-  onSave: (input: CustomApiInput) => Promise<boolean>;
-  onDelete: (providerId: string) => Promise<boolean>;
-  initiallyOpen?: boolean;
-}) {
-  const [formOpen, setFormOpen] = useState(initiallyOpen);
-  const [form, setForm] = useState<CustomApiInput>(DEFAULT_CUSTOM_API);
-  const [saving, setSaving] = useState(false);
-  const [activePreset, setActivePreset] = useState<CustomApiPreset | null>(null);
-  const pendingPresets = remainingCustomApiPresets(CUSTOM_API_PRESETS, entries);
-
-  const beginNew = () => {
-    setForm({ ...DEFAULT_CUSTOM_API });
-    setActivePreset(null);
-    setFormOpen(true);
-  };
-
-  const beginPreset = (preset: CustomApiPreset) => {
-    setForm({
-      ...DEFAULT_CUSTOM_API,
-      name: preset.name,
-      api: preset.api,
-      baseUrl: preset.baseUrl,
-      modelId: preset.modelId,
-      modelName: preset.modelName,
-    });
-    setActivePreset(preset);
-    setFormOpen(true);
-  };
-
-  const beginEdit = (entry: CustomApiInfo) => {
-    setForm({
-      providerId: entry.providerId,
-      name: entry.name,
-      baseUrl: entry.baseUrl,
-      api: entry.api,
-      apiKey: "",
-      modelId: entry.modelId,
-      modelName: entry.modelName,
-      contextWindow: entry.contextWindow,
-      maxTokens: entry.maxTokens,
-      reasoning: entry.reasoning,
-      imageInput: entry.imageInput,
-      extendedThinking: entry.extendedThinking,
-      thinkingFormat: entry.thinkingFormat,
-      supportsDeveloperRole: entry.supportsDeveloperRole,
-      authHeader: entry.authHeader,
-      useApiKey: entry.useApiKey,
-    });
-    setActivePreset(null);
-    setFormOpen(true);
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (saving || busy) return;
-    setSaving(true);
-    try {
-      if (await onSave(form)) {
-        setFormOpen(false);
-        setForm({ ...DEFAULT_CUSTOM_API });
-        setActivePreset(null);
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section className="custom-api-manager">
-      <div className="custom-api-heading">
-        <div>
-          <span className="field-label">CUSTOM ENDPOINTS</span>
-          <strong>{t("customApiTitle")}</strong>
-          <small>{t("customApiDesc")}</small>
-        </div>
-        <button type="button" className="outline-button" onClick={beginNew}><Plus size={14} />{t("addCustomApi")}</button>
-      </div>
-
-      {pendingPresets.length ? (
-        <div className="custom-api-presets">
-          <span className="field-label">{t("customApiPreset")}</span>
-          {pendingPresets.map((preset) => (
-            <button key={preset.presetId} type="button" className="outline-button custom-api-preset" title={preset.baseUrl} onClick={() => beginPreset(preset)}>
-              <Zap size={13} />{preset.name} · {preset.modelName}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {entries.length ? (
-        <div className="custom-api-list">
-          {entries.map((entry) => (
-            <article key={entry.providerId} className="custom-api-card">
-              <span className="custom-api-icon"><Server size={16} /></span>
-              <div>
-                <strong>{entry.name}</strong>
-                <small>{entry.modelName || entry.modelId} · {entry.api}</small>
-                <em>{entry.baseUrl}</em>
-              </div>
-              <span className="custom-api-key-state"><KeyRound size={11} />{entry.useApiKey ? t("encryptedKey") : t("keylessApi")}</span>
-              <div className="custom-api-actions">
-                <button type="button" title={t("editCustomApi")} onClick={() => beginEdit(entry)}><Pencil size={13} /></button>
-                <button
-                  type="button"
-                  className="danger"
-                  title={locale === "zh" ? "删除" : "Delete"}
-                  onClick={() => {
-                    const confirmed = window.confirm(locale === "zh" ? `删除自定义 API“${entry.name}”？` : `Delete custom API “${entry.name}”?`);
-                    if (confirmed) void onDelete(entry.providerId);
-                  }}
-                ><Trash2 size={13} /></button>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : <div className="empty-setting custom-api-empty">{t("customApiEmpty")}</div>}
-
-      {formOpen ? (
-        <form className="custom-api-form" onSubmit={submit}>
-          <div className="custom-form-title">
-            <span><Server size={15} /></span>
-            <strong>{form.providerId ? t("editCustomApi") : t("addCustomApi")}</strong>
-            <button type="button" onClick={() => setFormOpen(false)}><X size={14} /></button>
-          </div>
-          {activePreset ? <p className="custom-form-preset-hint">{t("customApiPresetHint")}</p> : null}
-          <div className="custom-form-grid">
-            <label><span>{t("customApiName")}</span><input required maxLength={80} value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="My API" /></label>
-            <label><span>{t("apiProtocol")}</span><select value={form.api} onChange={(event) => setForm((value) => ({ ...value, api: event.target.value as CustomApiInput["api"] }))}>
-              <option value="openai-completions">OpenAI Chat Completions</option>
-              <option value="openai-responses">OpenAI Responses</option>
-              <option value="anthropic-messages">Anthropic Messages</option>
-              <option value="google-generative-ai">Google Generative AI</option>
-            </select></label>
-            <label className="wide"><span>{t("apiBaseUrl")}</span><input required value={form.baseUrl} onChange={(event) => setForm((value) => ({ ...value, baseUrl: event.target.value }))} placeholder="https://api.example.com/v1" /></label>
-            <label><span>{t("modelId")}</span><input required value={form.modelId} onChange={(event) => setForm((value) => ({ ...value, modelId: event.target.value }))} placeholder="model-id" /></label>
-            <label><span>{t("modelName")}</span><input value={form.modelName} onChange={(event) => setForm((value) => ({ ...value, modelName: event.target.value }))} placeholder={form.modelId || "Model"} /></label>
-            <label className="wide"><span>{t("apiKey")}</span><input type="password" autoComplete="new-password" disabled={!form.useApiKey} value={form.apiKey || ""} onChange={(event) => setForm((value) => ({ ...value, apiKey: event.target.value }))} placeholder={form.providerId ? (locale === "zh" ? "留空则保留已加密密钥" : "Leave blank to keep encrypted key") : "sk-…"} /></label>
-          </div>
-          <label className="custom-check"><input type="checkbox" checked={!form.useApiKey} onChange={(event) => setForm((value) => ({ ...value, useApiKey: !event.target.checked, apiKey: "" }))} /><span>{t("noApiKey")}</span></label>
-
-          <details className="custom-api-advanced">
-            <summary>{t("advancedCompatibility")}<ChevronDown size={13} /></summary>
-            <div className="custom-form-grid advanced-grid">
-              <label><span>{t("contextLimit")}</span><input type="number" min={1024} max={10000000} value={form.contextWindow} onChange={(event) => setForm((value) => ({ ...value, contextWindow: Number(event.target.value) }))} /></label>
-              <label><span>{t("maxOutputTokens")}</span><input type="number" min={256} max={2000000} value={form.maxTokens} onChange={(event) => setForm((value) => ({ ...value, maxTokens: Number(event.target.value) }))} /></label>
-              {form.reasoning ? <label><span>{t("thinkingProtocol")}</span><select value={form.thinkingFormat} onChange={(event) => setForm((value) => ({ ...value, thinkingFormat: event.target.value as CustomApiInput["thinkingFormat"] }))}>
-                <option value="auto">Auto / standard</option><option value="openai">OpenAI reasoning_effort</option><option value="openrouter">OpenRouter</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option>
-              </select></label> : null}
-            </div>
-            <div className="custom-check-grid">
-              <label className="custom-check"><input type="checkbox" checked={form.reasoning} onChange={(event) => setForm((value) => ({ ...value, reasoning: event.target.checked, extendedThinking: event.target.checked ? value.extendedThinking : false }))} /><span>{t("reasoningModel")}</span></label>
-              <label className="custom-check"><input type="checkbox" checked={form.imageInput} onChange={(event) => setForm((value) => ({ ...value, imageInput: event.target.checked }))} /><span>{t("imageSupport")}</span></label>
-              <label className="custom-check"><input type="checkbox" disabled={!form.reasoning} checked={form.extendedThinking} onChange={(event) => setForm((value) => ({ ...value, extendedThinking: event.target.checked }))} /><span>{t("extendedThinking")}</span></label>
-              <label className="custom-check"><input type="checkbox" checked={form.supportsDeveloperRole} onChange={(event) => setForm((value) => ({ ...value, supportsDeveloperRole: event.target.checked }))} /><span>{t("developerRole")}</span></label>
-              <label className="custom-check"><input type="checkbox" checked={form.authHeader} onChange={(event) => setForm((value) => ({ ...value, authHeader: event.target.checked }))} /><span>{t("authHeader")}</span></label>
-            </div>
-          </details>
-          <div className="custom-form-actions">
-            <button type="button" className="outline-button" onClick={() => setFormOpen(false)}>{t("cancel")}</button>
-            <button type="submit" className="primary-button" disabled={busy || saving}>{saving ? <RefreshCw className="spin" size={14} /> : <Check size={14} />}{t("saveAndApply")}</button>
-          </div>
-        </form>
-      ) : null}
-    </section>
-  );
-}
-
-const CONTEXT_POLICY_COPY: Record<ContextPolicy, { label: UIKey; help: UIKey }> = {
-  auto: { label: "contextPolicyAuto", help: "contextPolicyAutoHelp" },
-  on: { label: "contextPolicyOn", help: "contextPolicyOnHelp" },
-  off: { label: "contextPolicyOff", help: "contextPolicyOffHelp" },
-};
-
-function ContextSettings({ config, busy, onContextPolicy, onContextTarget, t }: Pick<
-  SettingsPanelProps,
-  "config" | "busy" | "onContextPolicy" | "onContextTarget" | "t"
->) {
-  const { contextPolicy, contextTargetTokens } = config;
-  const targets = CONTEXT_TARGET_PRESETS.includes(contextTargetTokens)
-    ? CONTEXT_TARGET_PRESETS
-    : [...CONTEXT_TARGET_PRESETS, contextTargetTokens].sort((left, right) => left - right);
-
-  return (
-    <div className="settings-section context-settings">
-      <h3>{t("contextOptimization")}</h3>
-      <p>{t("contextSettingsDesc")}</p>
-      <div className="setting-card context-setting">
-        <label htmlFor="context-policy">{t("contextPolicy")}</label>
-        <select
-          id="context-policy"
-          aria-describedby="context-policy-help"
-          value={contextPolicy}
-          disabled={busy}
-          onChange={(event) => onContextPolicy(event.target.value as ContextPolicy)}
-        >
-          {CONTEXT_POLICIES.map((policy) => <option key={policy} value={policy}>{t(CONTEXT_POLICY_COPY[policy].label)}</option>)}
-        </select>
-        <small id="context-policy-help">{t(CONTEXT_POLICY_COPY[contextPolicy].help)}</small>
-      </div>
-      <div className="setting-card context-setting">
-        <label htmlFor="context-target">{t("contextTarget")}</label>
-        <select
-          id="context-target"
-          aria-describedby="context-target-help"
-          value={contextTargetTokens}
-          disabled={busy}
-          onChange={(event) => onContextTarget(Number(event.target.value))}
-        >
-          {targets.map((target) => <option key={target} value={target}>{target ? formatTokenCount(target) : t("contextTargetAuto")}</option>)}
-        </select>
-        <small id="context-target-help">{t("contextTargetHelp")}</small>
-      </div>
-    </div>
-  );
-}
-
-interface SettingsPanelProps {
-  open: boolean;
-  onClose: () => void;
-  activeTab: string;
-  setActiveTab: (tab: string) => void;
-  config: WindowConfig;
-  profiles: PerformanceProfile[];
-  providers: ProviderInfo[];
-  selectedProvider: string;
-  setSelectedProvider: (provider: string) => void;
-  authMode: "api" | "subscription";
-  setAuthMode: (mode: "api" | "subscription") => void;
-  models: ModelInfo[];
-  selectedModel: string;
-  setSelectedModel: (model: string) => void;
-  customApis: CustomApiInfo[];
-  customApiFormOpen?: boolean;
-  commands: PiCommandInfo[];
-  busy: boolean;
-  onPickDirectory: () => void;
-  onNewWindow: () => void;
-  onConnect: () => void;
-  onLogout: () => void;
-  onApplyModel: () => void;
-  onSaveCustomApi: (input: CustomApiInput) => Promise<boolean>;
-  onDeleteCustomApi: (providerId: string) => Promise<boolean>;
-  onProfile: (profile: ProfileId) => void;
-  onContextPolicy: (policy: ContextPolicy) => void;
-  onContextTarget: (tokens: number) => void;
-  onInsertCommand: (command: PiCommandInfo) => void;
-  onOpenPluginRoot: () => void;
-  locale: Locale;
-  theme: VisualTheme;
-  t: Translate;
-  onTheme: (theme: VisualTheme) => void;
-}
-
-function SettingsPanel(props: SettingsPanelProps) {
-  if (!props.open) return null;
-  const filteredProviders = props.providers.filter((provider) =>
-    props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey),
-  );
-  const activeProvider = props.providers.find((provider) => provider.id === props.selectedProvider);
-  const tabs = [
-    { id: "general", label: props.t("general"), icon: Settings },
-    { id: "appearance", label: props.t("appearanceTab"), icon: Palette },
-    { id: "models", label: props.t("models"), icon: Cpu },
-    { id: "plugins", label: props.t("plugins"), icon: Puzzle },
-    { id: "performance", label: props.t("performance"), icon: Gauge },
-    { id: "context", label: props.t("context"), icon: Layers },
-    ...(window.beichen.safety ? [{ id: "safety", label: props.locale === "zh" ? "安全" : "Safety", icon: SafetyIcon }] : []),
-    { id: "guide", label: props.t("guide"), icon: BookOpen },
-  ];
-  const themeOptions: Array<{ id: VisualTheme; label: UIKey; description: UIKey }> = [
-    { id: "codex", label: "themeCodex", description: "descCodex" },
-    { id: "ink", label: "themeInk", description: "descInk" },
-    { id: "wuxia", label: "themeWuxia", description: "descWuxia" },
-    { id: "nekomimi", label: "themeNekomimi", description: "descNekomimi" },
-    { id: "cream", label: "themeCream", description: "descCream" },
-    { id: "midnight", label: "themeMidnight", description: "descMidnight" },
-    { id: "cyber", label: "themeCyber", description: "descCyber" },
-  ];
-  const guideEntries = MODE_GUIDE[props.locale];
-
-  return (
-    <div className="settings-layer" onMouseDown={props.onClose}
-      onKeyDown={(event) => {
-        if (trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".settings-panel"))) return;
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
-        event.preventDefault();
-        event.stopPropagation();
-        props.onClose();
-      }}>
-      <section className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" tabIndex={-1}
-        ref={holdDialogFocus} onMouseDown={(event) => event.stopPropagation()}>
-        <header>
-          <div>
-            <span>北辰 Pi</span>
-            <h2 id="settings-panel-title">{props.t("settings")}</h2>
-          </div>
-          <button type="button" className="icon-button" aria-label={props.locale === "zh" ? "关闭设置" : "Close settings"} onClick={props.onClose}><X size={18} aria-hidden="true" /></button>
-        </header>
-        <div className="settings-body">
-          <nav className="settings-nav">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={props.activeTab === tab.id ? "active" : ""}
-                  aria-current={props.activeTab === tab.id ? "page" : undefined}
-                  onClick={() => props.setActiveTab(tab.id)}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
-          <div className="settings-content">
-            {props.activeTab === "general" ? (
-              <div className="settings-section">
-                <div className="section-kicker">WORKSPACE</div>
-                <h3>{props.t("workspaceWindows")}</h3>
-                <p>{props.t("workspaceWindowsDesc")}</p>
-                <div className="setting-card workspace-card">
-                  <div className="setting-card-icon"><Folder size={18} /></div>
-                  <div><span>{props.t("currentWorkspace")}</span><strong>{props.config.cwd}</strong></div>
-                  <button onClick={props.onPickDirectory}>{props.t("change")}</button>
-                </div>
-                <div className="setting-row">
-                  <div><strong>{props.t("independentWindow")}</strong><span>{props.t("independentWindowDesc")}</span></div>
-                  <button className="outline-button" onClick={props.onNewWindow}><Plus size={15} />{props.t("newWindow")}</button>
-                </div>
-                <div className="setting-row">
-                  <div><strong>{props.t("uiEngine")}</strong><span>Electron + Pi RPC · Local</span></div>
-                  <span className="status-pill ready"><Check size={13} />{props.t("connected")}</span>
-                </div>
-                <WorkbenchNotificationSettings locale={props.locale} />
-              </div>
-            ) : null}
-
-            {props.activeTab === "appearance" ? (
-              <div className="settings-section appearance-section">
-                <div className="section-kicker">APPEARANCE</div>
-                <h3>{props.t("appearanceTitle")}</h3>
-                <p>{props.t("appearanceHelp")}</p>
-                <div className="theme-gallery">
-                  {themeOptions.map((option) => (
-                    <button
-                      key={option.id}
-                      className={`theme-gallery-card theme-card-${option.id} ${props.theme === option.id ? "active" : ""}`}
-                      onClick={() => props.onTheme(option.id)}
-                    >
-                      <span className="theme-card-art"><i /><i /><i /></span>
-                      <span className="theme-card-copy">
-                        <strong>{props.t(option.label)}</strong>
-                        <small>{props.t(option.description)}</small>
-                      </span>
-                      <span className="theme-card-check">{props.theme === option.id ? <Check size={14} /> : null}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {props.activeTab === "models" ? (
-              <div className="settings-section">
-                <div className="section-kicker">MODEL ACCESS</div>
-                <h3>{props.t("modelAccess")}</h3>
-                <p>{props.t("modelAccessDesc")}</p>
-                <div className="segmented-control access-segment">
-                  <button className={props.authMode === "subscription" ? "active" : ""} onClick={() => props.setAuthMode("subscription")}>
-                    {props.t("subscription")}
-                  </button>
-                  <button className={props.authMode === "api" ? "active" : ""} onClick={() => props.setAuthMode("api")}>
-                    API
-                  </button>
-                </div>
-                <label className="field-label">{props.t("provider")}</label>
-                <div className="provider-grid">
-                  {filteredProviders.map((provider) => (
-                    <button
-                      key={provider.id}
-                      className={provider.id === props.selectedProvider ? "active" : ""}
-                      onClick={() => props.setSelectedProvider(provider.id)}
-                    >
-                      <span className="provider-mark">{provider.name.slice(0, 1).toUpperCase()}</span>
-                      <span><strong>{provider.name}</strong><small>{provider.modelCount} {props.t("modelCount")}</small></span>
-                      {provider.ready ? <Check className="provider-ready" size={14} /> : null}
-                    </button>
-                  ))}
-                </div>
-                {filteredProviders.length === 0 ? <div className="empty-setting">{props.t("noProvider")}</div> : null}
-                {activeProvider ? (
-                  <div className="auth-status-card">
-                    <div>
-                      <span>{props.authMode === "subscription" ? activeProvider.oauth?.name : activeProvider.apiKey?.name}</span>
-                      <strong>{activeProvider.ready ? props.t("connected") : props.t("notConnected")}</strong>
-                      <small>{activeProvider.authSource || props.t("localCredential")}</small>
-                    </div>
-                    {activeProvider.ready ? (
-                      <button className="outline-button danger" onClick={props.onLogout}><LogOut size={14} />{props.t("disconnect")}</button>
-                    ) : (
-                      <button className="primary-button" disabled={props.busy} onClick={props.onConnect}>
-                        {props.authMode === "subscription" ? props.t("connectSubscription") : props.t("configureApi")}
-                        <ExternalLink size={14} />
-                      </button>
-                    )}
-                  </div>
-                ) : null}
-                <label className="field-label">{props.t("windowModel")}</label>
-                <select value={props.selectedModel} onChange={(event) => props.setSelectedModel(event.target.value)}>
-                  <option value="">{props.t("chooseModel")}</option>
-                  {props.models.map((model) => (
-                    <option key={`${model.provider}/${model.id}`} value={model.id}>
-                      {model.name} · {formatContextWindow(model.contextWindow)} context
-                    </option>
-                  ))}
-                </select>
-                <button className="apply-model-button" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
-                  {props.busy ? <RefreshCw className="spin" size={16} /> : <Cpu size={16} />}
-                  {props.t("applyWindow")}
-                </button>
-                <CustomApiManager
-                  entries={props.customApis}
-                  busy={props.busy}
-                  locale={props.locale}
-                  t={props.t}
-                  onSave={props.onSaveCustomApi}
-                  onDelete={props.onDeleteCustomApi}
-                  initiallyOpen={props.customApiFormOpen}
-                />
-              </div>
-            ) : null}
-
-            {props.activeTab === "plugins" ? (
-              <div className="settings-section">
-                <div className="section-kicker">EXTENSIONS</div>
-                <h3>{props.t("pluginTitle")}</h3>
-                <p>{props.t("pluginDesc")}</p>
-                <button className="outline-button plugin-folder-button" onClick={props.onOpenPluginRoot}>
-                  <FolderOpen size={15} />{props.t("openPiRoot")}
-                </button>
-                <div className="plugin-list">
-                  {props.commands.map((command) => (
-                    <button key={`${command.source}:${command.name}`} onClick={() => props.onInsertCommand(command)}>
-                      <span className={`plugin-source source-${command.source}`}>
-                        {command.source === "skill" ? <Sparkles size={15} /> : command.source === "extension" ? <Puzzle size={15} /> : <Command size={15} />}
-                      </span>
-                      <span><strong>/{command.name}</strong><small>{command.description || command.path || command.source}</small></span>
-                      <ChevronRight size={15} />
-                    </button>
-                  ))}
-                  {props.commands.length === 0 ? (
-                    <div className="empty-setting"><span>{props.t("noPlugins")}</span></div>
-                  ) : null}
-                </div>
-              </div>
-            ) : null}
-
-            {props.activeTab === "performance" ? (
-              <div className="settings-section">
-                <div className="section-kicker">PERFORMANCE MATRIX</div>
-                <h3>{props.t("perfTitle")}</h3>
-                <p>{props.t("perfDesc")}</p>
-                <div className="profile-settings-grid">
-                  {props.profiles.map((profile) => {
-                    const Icon = PROFILE_ICONS[profile.id] || BrainCircuit;
-                    const active = props.config.profile === profile.id;
-                    return (
-                      <button
-                        key={profile.id}
-                        className={`profile-setting-card mode-${profile.id} ${active ? "active" : ""}`}
-                        onClick={() => props.onProfile(profile.id)}
-                      >
-                        <Icon size={19} />
-                        <span><strong>{profile.label}</strong><small>{profileSubtitle(profile.id, props.locale)}</small></span>
-                        <em>{props.locale === "zh" ? "自由" : "FREE"}</em>
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="truth-note">
-                  <EyeOff size={17} />
-                  <div>
-                    <strong>{props.t("ghostBoundary")}</strong>
-                    <span>{props.t("ghostBoundaryDesc")}</span>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            {props.activeTab === "context" ? <ContextSettings {...props} /> : null}
-            {props.activeTab === "safety" && window.beichen.safety ? <WorkbenchSafetySettings api={window.beichen.safety} locale={props.locale} /> : null}
-
-            {props.activeTab === "guide" ? (
-              <div className="settings-section guide-section">
-                <h3>{props.t("guideTitle")}</h3>
-                <p>{props.t("guideIntro")}</p>
-
-                <h4 className="guide-subheading">{props.t("modeComparison")}</h4>
-                <div className="mode-comparison-table">
-                  <div className="mode-comparison-head">
-                    <span>Mode</span><span>{props.locale === "zh" ? "核心策略" : "Core"}</span><span>{props.locale === "zh" ? "反馈 / 回合后" : "Feedback / post-turn"}</span><span>{props.locale === "zh" ? "定位" : "Purpose"}</span>
-                  </div>
-                  {guideEntries.map((entry) => (
-                    <div className="mode-comparison-row" key={`comparison-${entry.id}`}>
-                      <strong>{entry.name}</strong>
-                      <span>{entry.facts[0]?.[1] || "—"}</span>
-                      <span>{entry.facts[1]?.[1] || "—"}</span>
-                      <span>{entry.summary}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <h4 className="guide-subheading detailed-heading">{props.t("detailedModes")}</h4>
-                <div className="mode-guide-list">
-                  {guideEntries.map((entry, index) => (
-                    <details className="mode-guide-details" key={entry.id} open={index === 1}>
-                      <summary>
-                        <span className="mode-guide-index">{String(index + 1).padStart(2, "0")}</span>
-                        <span className="mode-guide-title"><strong>{entry.name}</strong><small>{entry.category}</small></span>
-                        <p>{entry.summary}</p>
-                        <ChevronDown size={15} />
-                      </summary>
-                      <div className="mode-guide-body">
-                        <div className="mode-fact-grid">
-                          {entry.facts.map(([label, value]) => <div key={`${entry.id}-${label}`}><span>{label}</span><strong>{value}</strong></div>)}
-                        </div>
-                        <div className="mode-guide-columns">
-                          <section><h5>{props.t("actualBehavior")}</h5><ul>{entry.behavior.map((item) => <li key={item}>{item}</li>)}</ul></section>
-                          <section><h5>{props.t("suitableFor")}</h5><ul>{entry.suitable.map((item) => <li key={item}>{item}</li>)}</ul></section>
-                          <section><h5>{props.t("notSuitableFor")}</h5><ul>{entry.avoid.map((item) => <li key={item}>{item}</li>)}</ul></section>
-                          <section><h5>{props.t("tradeoffs")}</h5><ul>{entry.tradeoffs.map((item) => <li key={item}>{item}</li>)}</ul></section>
-                        </div>
-                        <div className="mode-switch-advice"><span>{props.t("switchAdvice")}</span><p>{entry.switchAdvice}</p></div>
-                      </div>
-                    </details>
-                  ))}
-                </div>
-                <h4 className="guide-subheading detailed-heading">{props.t("customApiTitle")}</h4>
-                <div className="custom-api-guide">
-                  <span><Server size={18} /></span>
-                  <div>
-                    <strong>{props.locale === "zh" ? "Pi 原生自定义模型接入" : "Pi-native custom model access"}</strong>
-                    <p>{props.locale === "zh"
-                      ? "在“模型与接入”底部填写 API 地址、协议、密钥和模型 ID。支持 OpenAI Chat Completions / Responses、Anthropic Messages、Google Generative AI 与无密钥本地服务。保存后模型立即应用到当前窗口。"
-                      : "Enter the endpoint, protocol, key, and model ID at the bottom of Models & access. Supports OpenAI Chat Completions / Responses, Anthropic Messages, Google Generative AI, and keyless local servers, then applies the model to this window."}</p>
-                    <p>{props.locale === "zh"
-                      ? "API Key 由 Windows 系统加密；Pi models.json 只保存环境变量引用。自定义模型继续使用 Pi 工具、会话、Token 仪表、思考强度和所有性能模式。"
-                      : "Windows encrypts the API key; Pi models.json stores only an environment-variable reference. Custom models retain Pi tools, sessions, token telemetry, thinking controls, and every performance mode."}</p>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </section>
     </div>
   );
 }
@@ -2455,12 +1053,27 @@ export default function App() {
   const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
   const [managedSessionScope, setManagedSessionScope] = useState("");
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
+  const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false); // r3-ux: Ctrl+/ cheat sheet
   const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
   const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
-  const [liveMessage, setLiveMessage] = useState<AgentMessage | null>(null);
   const [toolRuns, setToolRuns] = useState<ToolRun[]>([]);
+  // ---- r3-ux streaming render pipeline (src/streaming) ----
+  // The live message lives in an external store published per animation frame; the shell only sees its
+  // shape (started, has reasoning, ended). Tool partial results are coalesced to one update per 100 ms.
+  const liveStore = useMemo(() => createLiveMessageStore(), []);
+  const [liveShape, setLiveShape] = useState<LiveMessageShape | null>(null);
+  const [liveUsage, setLiveUsage] = useState<MessageUsage | undefined>();
+  useEffect(() => liveStore.onShape(setLiveShape), [liveStore]);
+  const toolUpdates = useMemo(() => createToolUpdateBatcher((updates) => setToolRuns((runs) =>
+    runs.map((run) => updates.has(run.id) ? { ...run, partial: updates.get(run.id) } : run))), []);
+  const resetLiveOutput = useCallback(() => {
+    liveStore.clear();
+    toolUpdates.cancel();
+    setToolRuns([]);
+  }, [liveStore, toolUpdates]);
+  // ---- end streaming render pipeline ----
   const [commands, setCommands] = useState<PiCommandInfo[]>([]);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [engineModels, setEngineModels] = useState<ModelInfo[]>([]);
@@ -2496,6 +1109,7 @@ export default function App() {
   }, []);
   // Unsent composer text survives a renderer reload or crash in this window (P0 crash recovery).
   useDraftRecovery(input, setInput, Boolean(config && bootstrap));
+  useDeferredUiPrefetch(Boolean(config && bootstrap));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting", message: "正在启动" });
@@ -2553,6 +1167,15 @@ export default function App() {
   const rulesScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId,
     config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
   const indexScope = JSON.stringify([config?.surface, config?.routeTier, config?.cwd, sessionStats?.sessionId]);
+  // ---- r3-ux composer: Up/Down prompt history per workspace, undo notices ----
+  const promptHistory = usePromptHistory(bootstrap?.platform === "win32" ? (config?.cwd ?? "").toLowerCase() : config?.cwd ?? "", setInput);
+  const undoNotice = useUndoNotice();
+  const composerText = composerCopy(locale);
+  const streamingNow = useRef(false);
+  streamingNow.current = isStreaming;
+  // ---- end composer ----
+  // r3-ux: Session Details telemetry (W08) from Pi's session statistics and the transcript.
+  const detailsTelemetry = useMemo(() => sessionTelemetry(messages, sessionStats), [messages, sessionStats]);
   indexScopeRef.current = indexScope;
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
@@ -2690,7 +1313,7 @@ export default function App() {
     },
   });
   // ---- End skill library and composer assist ----
-  const review = reviewText(locale);
+  const review = reviewLabels(locale);
   const rewind = rewindText(locale);
   const controls = sessionControlsCopy(locale);
   useEffect(() => {
@@ -2813,7 +1436,7 @@ export default function App() {
 
   const historicalUsage = useMemo(() =>
     [...messages].reverse().find((message) => message.role === "assistant" && message.usage)?.usage, [messages]);
-  const latestUsage = liveMessage?.usage ?? historicalUsage;
+  const latestUsage = (liveShape ? liveUsage : undefined) ?? historicalUsage;
 
   const filteredSessions = useMemo(() => {
     const query = sessionSearch.trim().toLowerCase();
@@ -2896,12 +1519,11 @@ export default function App() {
       setSessions(nextSessions);
       setWorkbenchTree(tree);
       setWorkbenchRevision((value) => value + 1);
-      setLiveMessage(null);
-      setToolRuns([]);
+      resetLiveOutput();
     } catch (error) {
       setToast(error instanceof Error ? error.message : "刷新会话失败");
     }
-  }, [command, readWorkbenchTree]);
+  }, [command, readWorkbenchTree, resetLiveOutput]);
 
   useEffect(() => {
     const offPi = window.beichen.onPiEvent((payload) => {
@@ -2916,12 +1538,11 @@ export default function App() {
           setRateHistory([0]);
           setUsageSource("estimated");
           setIsStreaming(true);
-          setLiveMessage(null);
-          setToolRuns([]);
+          resetLiveOutput();
           break;
         case "message_start":
           if (event.message?.role === "assistant") {
-            setLiveMessage({
+            liveStore.start({
               ...event.message,
               content: Array.isArray(event.message.content)
                 ? event.message.content.map((block: ContentBlock) => ({ ...block }))
@@ -2937,7 +1558,7 @@ export default function App() {
           }
           break;
         case "message_update":
-          setLiveMessage((current) => applyAssistantStreamEvent(current, event.assistantMessageEvent, event.usage));
+          liveStore.push(event.assistantMessageEvent, event.usage);
           if (
             typeof event.assistantMessageEvent?.delta === "string" &&
             (event.assistantMessageEvent.type === "text_delta" || event.assistantMessageEvent.type === "thinking_delta")
@@ -2952,7 +1573,8 @@ export default function App() {
               if (responseId && current.some((message) => message.responseId === responseId)) return current;
               return [...current, event.message];
             });
-            setLiveMessage(null);
+            // Batched with the message append: the live row and the final message swap in one render.
+            liveStore.clear();
           }
           if (typeof event.message?.usage?.output === "number") {
             runMetricsRef.current.actualTokens = accumulateReportedTokens(
@@ -2969,9 +1591,10 @@ export default function App() {
           ]);
           break;
         case "tool_execution_update":
-          setToolRuns((runs) => runs.map((run) => (run.id === event.toolCallId ? { ...run, partial: event.partialResult } : run)));
+          toolUpdates.push(event.toolCallId, event.partialResult);
           break;
         case "tool_execution_end":
+          toolUpdates.drop(event.toolCallId);
           setToolRuns((runs) =>
             runs.map((run) =>
               run.id === event.toolCallId
@@ -3040,7 +1663,8 @@ export default function App() {
       setIsStreaming(false);
       setIsCompacting(false);
       setSteeringQueue(EMPTY_STEERING_QUEUE);
-      setLiveMessage(null);
+      liveStore.clear();
+      toolUpdates.cancel();
       setExtensionDialog(null);
       setToolRuns((runs) => runs.map((run) => run.status === "running"
         ? { ...run, status: "error", result: status.message || "Pi 引擎意外停止" }
@@ -3104,9 +1728,11 @@ export default function App() {
       setRunTokens(count);
       setRunElapsed(elapsed);
       setRateHistory((history) => [...history.slice(-39), rate]);
+      // The token dashboard samples the live usage with the other run metrics, not per delta.
+      setLiveUsage(liveStore.getShape() ? liveStore.getSnapshot()?.usage : undefined);
     }, 400);
     return () => window.clearInterval(timer);
-  }, [isStreaming]);
+  }, [isStreaming, liveStore]);
 
   useEffect(() => {
     if (!toast) return;
@@ -3118,7 +1744,12 @@ export default function App() {
     const transcript = transcriptRef.current;
     if (!transcript || !autoScrollRef.current) return;
     transcript.scrollTo({ top: transcript.scrollHeight, behavior: isStreaming ? "auto" : "smooth" });
-  }, [messages, liveMessage, toolRuns, isStreaming]);
+  }, [messages, liveShape, toolRuns, isStreaming]);
+  // The legacy transcript follows streamed text as each frame is published.
+  useEffect(() => workbench ? undefined : liveStore.subscribe(() => {
+    const transcript = transcriptRef.current;
+    if (transcript && autoScrollRef.current) transcript.scrollTo({ top: transcript.scrollHeight, behavior: "auto" });
+  }), [liveStore, workbench]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -3163,8 +1794,7 @@ export default function App() {
     if (!options.background) setSwitching(true);
     setIsStreaming(false);
     setIsCompacting(false);
-    setLiveMessage(null);
-    setToolRuns([]);
+    resetLiveOutput();
     setExtensionDialog(null);
     try {
       const next = await window.beichen.restartBackend(patch);
@@ -3178,7 +1808,7 @@ export default function App() {
     } finally {
       if (!options.background) setSwitching(false);
     }
-  }, [loadEngineState]);
+  }, [loadEngineState, resetLiveOutput]);
 
   useEffect(() => {
     restoreRouteRef.current = () => {
@@ -3316,6 +1946,7 @@ export default function App() {
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    if (message) promptHistory.record(message);
     const codeSurface = configRef.current?.surface === "codex";
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
@@ -3511,7 +2142,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, promptHistory, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // Between compositionstart and compositionend no composer control acts, even when the IME's own
@@ -3520,6 +2151,7 @@ export default function App() {
     if (composerGhost && composerSuggestion.onKeyDown(event)) return;
     if (workspaceIndex && mentions.keyDown(event)) return;
     if (slash.keyDown(event)) return;
+    if (workbench && promptHistory.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
@@ -3614,7 +2246,7 @@ export default function App() {
       if (!result?.cancelled) {
         autoScrollRef.current = true;
         await loadEngineState();
-        setLiveMessage(null);
+        liveStore.clear();
         setIsStreaming(false);
         setTokenRate(0);
         setRunTokens(0);
@@ -3686,6 +2318,52 @@ export default function App() {
       if (queuedCount(drafts)) setInput((current) => mergeQueuedIntoDraft(drafts, current));
       setToast(controls.queueEditDone);
       window.requestAnimationFrame(() => composerRef.current?.focus());
+    } catch {
+      setToast(controls.queueEditFailed);
+    }
+  };
+
+  const takeQueuedMessage = async (index: number, mode: "edit" | "remove") => {
+    const shown = steeringQueue;
+    try {
+      const plan = planQueueEdit(shown, index, steeringQueueFromEvent(await command({ type: "clear_queue" })));
+      // Pi has handed the whole queue back: whatever cannot be queued again goes to the composer, never lost.
+      const kept: typeof plan.requeue = [];
+      const returned: string[] = [];
+      for (const message of plan.requeue) {
+        try {
+          await command(requeueCommand(message));
+          kept.push(message);
+        } catch {
+          returned.push(message.text);
+        }
+      }
+      setSteeringQueue({ steering: kept.filter((item) => item.kind === "steer").map((item) => item.text),
+        followUp: kept.filter((item) => item.kind === "followUp").map((item) => item.text) });
+      if (returned.length) {
+        setInput((current) => [...returned, current].filter((part) => part.trim()).join("\n\n"));
+        setToast(composerText.requeueFailed);
+      }
+      const taken = plan.taken;
+      if (!taken) {
+        setToast(composerText.queueMoved);
+        return;
+      }
+      if (mode === "edit") {
+        setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n"));
+        setToast(composerText.queuedTaken);
+        window.requestAnimationFrame(() => composerRef.current?.focus());
+        return;
+      }
+      undoNotice.show(composerText.queuedRemoved, async () => {
+        if (streamingNow.current) {
+          await command(requeueCommand(taken)).catch(() => setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n")));
+        } else {
+          // The run ended meanwhile: the message comes back as a draft rather than starting a turn on its own.
+          setInput((current) => [taken.text, current].filter((part) => part.trim()).join("\n\n"));
+          setToast(composerText.queueRestoredToComposer);
+        }
+      });
     } catch {
       setToast(controls.queueEditFailed);
     }
@@ -3872,14 +2550,14 @@ export default function App() {
     value.kind === "message" && value.entry.message.role === "user" ?
       [{ id, label: workbenchTurnLabel(value.entry.message, wb.attachmentTurn), timestamp: value.entry.message.timestamp }] : [],
   ), [conversationRows, wb.attachmentTurn]);
-  const liveHasThinking = Boolean(liveMessage && thinkingFromContent(liveMessage.content));
-  const showLive = Boolean(liveMessage && (!silentProfileActive || liveHasThinking));
+  const liveHasThinking = Boolean(liveShape?.hasThinking);
+  const showLive = Boolean(liveShape && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
   const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
   const canForkMessage = Boolean(window.beichen.forkWorkbenchSession);
   const canShowFork = canForkMessage && !busy;
-  const liveRow = showLive && liveMessage ? conversationRows.live({ message: liveMessage,
+  const liveRow = showLive && liveShape ? conversationRows.live({ message: liveShape.message,
     thinkingOnly: silentProfileActive, contextSettled: false }) : undefined;
   const detachedToolActivity = Boolean(workbenchTools?.detached.length);
   const silentRunning = isStreaming && silentProfileActive;
@@ -3911,7 +2589,7 @@ export default function App() {
     return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`} data-entry-id={savedId}
       data-history-target={rowId === historyHighlight ? "true" : undefined}
       onContextMenu={(event) => {
-        const menuText = textFromContent(message.content);
+        const menuText = textFromContent((live ? liveStore.getSnapshot() ?? message : message).content);
         const menuEntry = canForkMessage ? savedId : undefined;
         if ((!menuEntry && !menuText) || window.getSelection()?.toString()) return;
         event.preventDefault();
@@ -3919,13 +2597,13 @@ export default function App() {
       }}>
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
-      <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
+      <TranscriptMessage store={live ? liveStore : undefined} message={message} locale={locale} profile={contextProfile} live={live}
         thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench
         projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
-  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
+  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, liveStore, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   // r3-safety: a beichen_submit_plan card is answered only through decideWorkbenchPlan.
@@ -3989,10 +2667,15 @@ export default function App() {
     setMaxPane(null);
     window.requestAnimationFrame(() => composerRef.current?.focus());
   };
+  const paneUndoRef = useRef<number | undefined>(undefined);
   const restorePanel = () => {
     setMaxPane(null);
     updateWorkbenchLayout(restoreWorkbenchPanel);
+    // Reopened some other way (Ctrl+Shift+T, the command center): the pane's Undo no longer applies.
+    undoNotice.dismissIf(paneUndoRef.current);
   };
+  const closedPanelsRef = useRef(workbenchLayout.closed);
+  closedPanelsRef.current = workbenchLayout.closed;
   const toggleNavigation = () => {
     setMaxPane(null);
     if (maxPane && maxPane !== "navigation" && workbenchLayout.navigation) return;
@@ -4181,6 +2864,16 @@ export default function App() {
     setCommandQuery("");
     setCommandCenterOpen(true);
   };
+  // Ctrl/Cmd+Shift+M opens the permission-mode picker in the composer toolbar (Claude Desktop's binding).
+  const openPermissionModeMenu = () => {
+    // The picker is a menu button (WorkbenchPermissionPicker); opening it moves focus to the checked mode.
+    const trigger = document.querySelector<HTMLButtonElement>(".wb-permission-control .wb-permission-trigger:not(:disabled)");
+    if (!trigger) return false;
+    trigger.focus();
+    if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+    return true;
+  };
+  const macKeys = bootstrap?.platform === "darwin";
   const openUsage = () => {
     setMaxPane(null);
     setTokenPanelOpen(true);
@@ -4203,7 +2896,7 @@ export default function App() {
   };
   const commandActions: WorkbenchCommand[] = [
     { id: "composer", label: wb.focusComposer, action: focusComposer },
-    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: `${primaryKey} N`, action: () => void newSession() }]),
+    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: shortcutText("new-session", macKeys), action: () => void newSession() }]),
     ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, action: requestManagedSession }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
@@ -4233,11 +2926,11 @@ export default function App() {
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, detail: "commit · push · PR · CI", action: () => openInspectorTab("publish") }] : []),
-    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
-    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
-    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
-    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
-    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
+    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", shortcut: shortcutText("side-chat", macKeys), action: () => showSideChat() }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: shortcutText("terminal", macKeys), action: focusTerminal }] : []),
+    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: shortcutText("maximize", macKeys), action: () => toggleMaxPane(focusedPaneRef.current) },
+    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: shortcutText("restore-pane", macKeys), action: restorePanel }] : []),
+    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: shortcutText("toggle-view", macKeys),
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
     ...(automationLabel ? [{ id: "automation", label: automationLabel, action: () => setView("automation") }] : []),
     ...(workflowLabel ? [{ id: "workflows", label: workflowLabel, detail: "/plan · /swarm · /run-workflow", action: () => setView("workflow") }] : []),
@@ -4246,14 +2939,15 @@ export default function App() {
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     ...(sessionAttention.items.length ? [
-      { id: "attention-next", label: attentionText.next, shortcut: `${primaryKey} Alt A`, action: () => jumpToAttention() },
-      { id: "attention-read", label: attentionText.markAll, shortcut: "Shift Esc", action: markAllSessionsRead },
+      { id: "attention-next", label: attentionText.next, shortcut: shortcutText("attention-next", macKeys), action: () => jumpToAttention() },
+      { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys), action: markAllSessionsRead },
     ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
     { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
     { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
       action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
-    ...(isStreaming ? [{ id: "stop", label: wb.stop, action: () => void stopRun() }] : []),
+    ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys), action: () => void stopRun() }] : []),
+    { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys), action: () => setShortcutSheetOpen(true) },
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
@@ -4262,7 +2956,7 @@ export default function App() {
   const commandWorktrees = useCommandWorktrees(lifecycleApi, commandCenterOpen, indexScope);
   const [checkoutRequest, setCheckoutRequest] = useState<CheckoutRequest | null>(null);
   const worktreeCommands = busy ? [] : commandWorktrees.map((item) => ({
-    id: `worktree-${item.workspaceId}`, group: wb.worktrees, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
+    id: `worktree-${item.workspaceId}`, group: wb.worktrees, scope: "worktrees" as const, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
     action: () => { setCheckoutRequest({ scope: indexScope, workspaceId: item.workspaceId, nonce: Date.now() }); openInspectorTab("worktrees"); },
   }));
   // Slash menu: composer commands grouped by function; Pi runtime commands are inserted and sent as typed.
@@ -4293,7 +2987,7 @@ export default function App() {
   const composerGhost = slash.open || (workspaceIndex && mentions.open) ? undefined : composerSuggestion.visible;
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
-      workbenchFork || document.querySelector("dialog[open]"));
+      shortcutSheetOpen || workbenchFork || document.querySelector("dialog[open]"));
     const tap = rewindEscapeTap(lastRewindEscape.current, performance.now(), {
       key: event.key,
       composerFocused: document.activeElement === composerRef.current,
@@ -4313,44 +3007,11 @@ export default function App() {
     }
     if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
     if (modal) return;
-    const primary = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (primary && !event.shiftKey && !event.altKey && key === "k") {
-      event.preventDefault();
-      openCommandCenter();
-    } else if (primary && !event.shiftKey && !event.altKey && terminalApi && (event.code === "Backquote" || key === "`")) {
-      event.preventDefault();
-      focusTerminal();
-    } else if (primary && !event.shiftKey && !event.altKey && key === "n" && !busy) {
-      event.preventDefault();
-      void newSession();
-    } else if (primary && event.shiftKey && !event.altKey && key === "m" && !secondaryViewVisible) {
-      event.preventDefault();
-      toggleMaxPane(focusedPaneRef.current);
-    } else if (primary && event.shiftKey && !event.altKey && key === "t") {
-      event.preventDefault();
-      restorePanel();
-    } else if (primary && event.shiftKey && !event.altKey && key === "l" && missionAvailable) {
-      event.preventDefault();
-      setView(missionVisible ? "code" : "mission");
-    } else if (primary && event.altKey && !event.shiftKey && event.code === "KeyA" && !event.getModifierState("AltGraph")) {
-      event.preventDefault();
-      jumpToAttention();
-    } else if (key === "escape" && event.shiftKey && !primary && !event.altKey) {
-      event.preventDefault();
-      markAllSessionsRead();
-    } else if (key === "escape" && !primary && !event.altKey && !event.shiftKey && isStreaming && !stopping &&
-      (document.activeElement === composerRef.current || document.activeElement === document.body)) {
-      // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
-      event.preventDefault();
-      void stopRun();
-    } else if (key === "escape" && maxPane) {
-      event.preventDefault();
-      setMaxPane(null);
-    } else if (turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
-      altGraph: event.getModifierState("AltGraph") }, document.activeElement) && conversationVisible && workbenchTurns.length) {
+    // ---- r3-ux: window shortcuts come from src/keyboard/workbenchKeymap.ts (also shown by the Ctrl+/ cheat sheet) ----
+    const jumpTurnBy = (direction: "previous" | "next") => {
+      if (!turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
+        altGraph: event.getModifierState("AltGraph") }, document.activeElement) || !conversationVisible || !workbenchTurns.length) return false;
       // "[" and "]" move between user turns while reading the transcript (W07).
-      const direction = event.key === "[" ? "previous" : "next";
       const rowIndex = new Map(conversationRows.rows.map((row, index) => [row.id, index]));
       const turnRows = workbenchTurns.map((turn) => rowIndex.get(turn.id)).filter((index): index is number => index !== undefined);
       // The reference is the focused transcript row, else the end when following new output, else the top visible row.
@@ -4359,20 +3020,59 @@ export default function App() {
       const anchor = focusedRow && rowIndex.has(focusedRow) ? { index: rowIndex.get(focusedRow) as number, offset: 0 }
         : position?.following ? { index: conversationRows.rows.length, offset: 0 } : position?.anchor;
       const target = adjacentTurn(turnRows, anchor, direction);
-      if (target === undefined) return;
-      event.preventDefault();
+      if (target === undefined) return false;
       jumpToTurn(conversationRows.rows[target].id);
-    } else if (key === "f6" && !primary && !event.altKey) {
+      return true;
+    };
+    const cyclePane = (backwards: boolean) => {
       const panes = [...document.querySelectorAll<HTMLElement>("[data-workbench-pane]")]
         .filter((pane) => !pane.hidden && pane.getClientRects().length)
         .sort((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left);
       const current = panes.findIndex((pane) => pane.contains(document.activeElement));
-      const next = current < 0 ? 0 : (current + panes.length + (event.shiftKey ? -1 : 1)) % panes.length;
-      const pane = panes[next];
-      if (!pane) return;
-      event.preventDefault();
+      const pane = panes[current < 0 ? 0 : (current + panes.length + (backwards ? -1 : 1)) % panes.length];
+      if (!pane) return false;
       pane.querySelector<HTMLElement>("textarea, input, button:not(:disabled)")?.focus();
+      return true;
+    };
+    const runShortcut = (id: ShortcutId): boolean => {
+      switch (id) {
+        case "command-center": openCommandCenter(); return true;
+        case "shortcuts": setShortcutSheetOpen(true); return true;
+        case "terminal": if (!terminalApi) return false; focusTerminal(); return true;
+        case "new-session": if (busy) return false; void newSession(); return true;
+        case "side-chat": if (!sideChatApi) return false; showSideChat(); return true;
+        case "permission-mode": return openPermissionModeMenu();
+        case "maximize": if (secondaryViewVisible) return false; toggleMaxPane(focusedPaneRef.current); return true;
+        case "restore-pane": restorePanel(); return true;
+        case "toggle-view": if (!missionAvailable) return false; setView(missionVisible ? "code" : "mission"); return true;
+        case "attention-next": jumpToAttention(); return true;
+        case "mark-all-read": markAllSessionsRead(); return true;
+        case "stop":
+          // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
+          if (!isStreaming || stopping || (document.activeElement !== composerRef.current && document.activeElement !== document.body)) return false;
+          void stopRun();
+          return true;
+        case "restore-layout": if (!maxPane) return false; setMaxPane(null); return true;
+        case "turn-previous": return jumpTurnBy("previous");
+        case "turn-next": return jumpTurnBy("next");
+        case "pane-next": return cyclePane(false);
+        case "pane-previous": return cyclePane(true);
+        case "undo": {
+          const target = document.activeElement;
+          if (!undoNotice.pending || (target instanceof HTMLElement && (target.isContentEditable ||
+            target.closest("input, textarea, select, .xterm")))) return false;
+          return undoNotice.take();
+        }
+      }
+    };
+    for (const id of matchShortcuts({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      shiftKey: event.shiftKey, altKey: event.altKey, altGraph: event.getModifierState("AltGraph") })) {
+      if (runShortcut(id)) {
+        event.preventDefault();
+        return;
+      }
     }
+    // ---- end window shortcuts ----
   };
   useEffect(() => {
     const handleKey = (event: globalThis.KeyboardEvent) => workbenchKeyHandler.current(event);
@@ -4393,12 +3093,12 @@ export default function App() {
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
       tab: "files" as const, label: review.files,
-      panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorShows("files")} busy={busy}
-        revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText}
+      panel: <Suspense fallback={null}><DeferredFileEditor cwd={config.cwd} active={inspectorShows("files")} busy={busy}
+        revision={workbenchRevision} locale={locale} onSaved={refreshWorkbenchViews} onQuote={insertReviewText}
         sourceRequest={sourceRequest} onDocument={documentsApi ? (path) => {
           setDocumentTarget({ scope: indexScope, source: { path } });
           openInspectorTab("documents");
-        } : undefined} />,
+        } : undefined} /></Suspense>,
     }] : []),
     ...(documentsApi ? [{
       tab: "documents" as const, label: documentTitle,
@@ -4418,7 +3118,7 @@ export default function App() {
       tab: "changes" as const, label: review.changes,
       panel: <Suspense fallback={null}><DeferredReviewWorkspace cwd={config.cwd} scopeKey={indexScope}
         active={inspectorShows("changes")} busy={busy}
-        revision={workbenchRevision} text={review} locale={locale} onChanged={refreshWorkbenchViews} onReview={insertReviewText}
+        revision={workbenchRevision} locale={locale} onChanged={refreshWorkbenchViews} onReview={insertReviewText}
         codeReview={window.beichen.codeReview} models={engineModels} allowedThinkingLevels={thinkingOptions}
         currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
         intent={codeReviewIntent?.scope === indexScope ? codeReviewIntent.request : undefined} /></Suspense>,
@@ -4462,10 +3162,10 @@ export default function App() {
     }] : []),
     ...(rewindAvailable ? [{
       tab: "rewind" as const, label: rewind.title,
-      panel: <WorkbenchRewind sessionId={sessionStats?.sessionId} tree={treeInView} locale={locale}
+      panel: <Suspense fallback={null}><DeferredRewind sessionId={sessionStats?.sessionId} tree={treeInView} locale={locale}
         active={inspectorShows("rewind")} busy={busy} revision={workbenchRevision}
         onRestoring={setRewinding} onRestored={(result) => refreshAfterRewind(result.conversationRestored ? result.session : undefined)}
-        onSummarized={refreshAfterRewind} />,
+        onSummarized={refreshAfterRewind} /></Suspense>,
     }] : []),
     ...(browserAvailable ? [{
       tab: "browser" as const, label: browser.title,
@@ -4516,8 +3216,8 @@ export default function App() {
     }] : []),
     ...(sideChatApi ? [{
       tab: "side-chat" as const, label: side.title, offered: sideChatOpen,
-      panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
-        scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} />,
+      panel: <Suspense fallback={null}><DeferredSideChat api={sideChatApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
+        scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} /></Suspense>,
     }] : []),
     ...(runContextApi ? [{
       tab: "project" as const, label: projectEnvLabel,
@@ -4618,8 +3318,8 @@ export default function App() {
             onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
             onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
             statusFor={sessionAttention.statusFor}
-            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={`${primaryKey} Alt A`}
-              markShortcut="Shift Esc" onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
+            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys)}
+              markShortcut={shortcutText("mark-all-read", macKeys)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
@@ -4678,7 +3378,8 @@ export default function App() {
 
         {missionVisible && (!maxPane || maxPane === "conversation") ? (
           <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
-            <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
+            <Suspense fallback={<p className="wb-empty" role="status">{deferredUiCopy(locale).missionControl}</p>}>
+            <DeferredMissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
               onOpen={openMissionTask} cwd={config.cwd}
               onOpenWorkflow={workflowApi ? (id) => { setWorkflowFocus({ scope: indexScope, request: { id, requestId: crypto.randomUUID() } }); setView("workflow"); } : undefined}
@@ -4687,6 +3388,7 @@ export default function App() {
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /></Suspense> : undefined}
             />
+            </Suspense>
           </main>
         ) : null}
         {automationVisible && automationApi && (!maxPane || maxPane === "conversation") ? (
@@ -4797,7 +3499,7 @@ export default function App() {
                 {conversationEntries.map(({ message, thinkingOnly, contextSettled }, index) =>
                   <MessageCard key={`${message.timestamp || 0}-${index}-${message.role}`} message={message} locale={locale}
                     thinkingOnly={thinkingOnly} contextSettled={contextSettled} />)}
-                {showLive && liveMessage ? <MessageCard message={liveMessage} locale={locale} live /> : null}
+                {showLive && liveShape ? <TranscriptMessage store={liveStore} message={liveShape.message} locale={locale} live /> : null}
                 {!silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
               </div>
             </div>;
@@ -4811,12 +3513,12 @@ export default function App() {
                 await window.beichen.denyWorkbenchApproval!({ id: dockedApproval.id, comment: note });
                 setExtensionDialog((current) => current?.id === dockedApproval.id ? null : current);
               } : undefined} /> : null}
-            {planDialog ? <WorkbenchPlanApproval key={planDialog.id} dialog={planDialog} locale={locale} onDecide={decidePlan} /> : null}
+            {planDialog ? <Suspense fallback={null}><DeferredPlanApproval key={planDialog.id} dialog={planDialog} locale={locale} onDecide={decidePlan} /></Suspense> : null}
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
-            {outsideApprovalApi ? <WorkbenchOutsideApprovalDock key={indexScope} api={outsideApprovalApi} locale={locale}
-              scopeKey={indexScope} placement="composer" /> : null}
+            {outsideApprovalApi ? <Suspense fallback={null}><DeferredOutsideApprovalDock key={indexScope} api={outsideApprovalApi} locale={locale}
+              scopeKey={indexScope} placement="composer" /></Suspense> : null}
             <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex || slashCodeSurface ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
@@ -4830,6 +3532,7 @@ export default function App() {
               }}
             >
               {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
+                onEditItem={(index) => void takeQueuedMessage(index, "edit")} onRemoveItem={(index) => void takeQueuedMessage(index, "remove")}
                 onEdit={() => void editQueuedMessages()} /> : null}
               {runContextApi ? <WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
                 onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /> : null}
@@ -4846,8 +3549,14 @@ export default function App() {
                       <button type="button" aria-label={`${locale === "zh" ? "移除附件" : "Remove attachment"} · ${attachment.name}`}
                         title={locale === "zh" ? "移除附件" : "Remove attachment"}
                         onClick={() => {
+                          const removed = attachmentsRef.current[index];
                           replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index));
                           composerRef.current?.focus({ preventScroll: true });
+                          if (removed) undoNotice.show(composerText.attachmentRemoved(removed.name), () => {
+                            const current = attachmentsRef.current;
+                            if (current.length + pendingAttachmentCountRef.current >= MAX_ATTACHMENTS) return setToast(t("attachmentLimit"));
+                            replaceAttachments([...current.slice(0, index), removed, ...current.slice(index)]);
+                          });
                         }}><X size={12} aria-hidden="true" /></button>
                     </div>
                   ))}
@@ -4979,17 +3688,26 @@ export default function App() {
               direction={workbenchLayout.inspectorSide === "end" ? -1 : 1}
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
-          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} cwd={config.cwd}
+          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
-            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={inspectorDock.controls}
-            worktrees={lifecycleApi ? <WorkbenchLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
+            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={{ ...inspectorDock.controls,
+              // r3-ux: closing a dock pane offers Undo (the same as Ctrl+Shift+T while it is the last one closed).
+              onClose: (pane, snapshot) => {
+                inspectorDock.controls.onClose(pane, snapshot);
+                const label = reviewPanels.find((entry) => entry.tab === pane)?.label
+                  ?? (pane === "overview" ? wb.overview : pane === "details" ? wb.details : pane === "worktrees" ? wb.worktrees : pane);
+                paneUndoRef.current = undoNotice.show(composerText.paneClosed(label), () => {
+                  if (closedPanelsRef.current.at(-1) === pane) restorePanel();
+                });
+              } }}
+            worktrees={lifecycleApi ? <Suspense fallback={null}><DeferredLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
               revision={workbenchRevision} active={inspectorShows("worktrees")}
               onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast}
-              checkoutRequest={checkoutRequest?.scope === indexScope ? checkoutRequest : undefined} /> :
-              worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
-                revision={workbenchRevision} active={inspectorShows("worktrees")} /> : undefined}
+              checkoutRequest={checkoutRequest?.scope === indexScope ? checkoutRequest : undefined} /></Suspense> :
+              worktreesAvailable ? <Suspense fallback={null}><DeferredWorktrees text={wb} cwd={config.cwd}
+                revision={workbenchRevision} active={inspectorShows("worktrees")} /></Suspense> : undefined}
             review={reviewPanels}
             onTab={selectInspectorTab}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
@@ -4998,8 +3716,15 @@ export default function App() {
       </div>
 
       {workbench && commandCenterOpen ? (
-        <WorkbenchCommandCenter text={wb} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
-          query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+        <Suspense fallback={<CommandCenterLoading label={wb.commands} locale={locale} close={() => setCommandCenterOpen(false)} />}>
+          <DeferredCommandCenter text={wb} locale={locale} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
+            query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+        </Suspense>
+      ) : null}
+      {workbench && shortcutSheetOpen ? (
+        <Suspense fallback={<CommandCenterLoading label={keyboardCopy(locale).title} locale={locale} close={() => setShortcutSheetOpen(false)} />}>
+          <DeferredShortcutSheet locale={locale} mac={macKeys} close={() => setShortcutSheetOpen(false)} />
+        </Suspense>
       ) : null}
       {workbench && messageMenu ? <WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
         onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /> : null}
@@ -5012,19 +3737,19 @@ export default function App() {
           }} />
       ) : null}
       {workbench && workbenchFork ? (
-        <WorkbenchForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}
           close={() => setWorkbenchFork(null)} fork={async (useWorktree, snapshot) => {
           const success = await forkFromNode(workbenchFork.entryId, useWorktree, snapshot);
           if (success) clearForkCommand(workbenchFork.clearInput);
           return success;
-        }} />
+        }} /></Suspense>
       ) : null}
       {workbench && managedDialogOpen && lifecycleApi ? (
-        <WorkbenchManagedSessionDialog text={wb} locale={locale} snapshotPreview={lifecycleApi.snapshotPreview}
-          close={() => setManagedDialogOpen(false)} create={newManagedSession} />
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredManagedSessionDialog text={wb} locale={locale} snapshotPreview={lifecycleApi.snapshotPreview}
+          close={() => setManagedDialogOpen(false)} create={newManagedSession} /></Suspense>
       ) : null}
 
-      <SettingsPanel
+      {settingsOpen ? <Suspense fallback={<SettingsLoading locale={locale} onClose={() => setSettingsOpen(false)} />}><DeferredSettingsPanel
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         activeTab={settingsTab}
@@ -5059,12 +3784,13 @@ export default function App() {
         theme={theme}
         t={t}
         onTheme={(next) => switchThemeAtomically(() => setTheme(next))}
-      />
+      /></Suspense> : null}
 
       {authPrompt ? (
-        <AuthPromptModal
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredAuthPromptModal
           request={authPrompt}
           t={t}
+          locale={locale}
           onSubmit={(value) => {
             void window.beichen.replyAuth(authPrompt.id, value);
             setAuthPrompt(null);
@@ -5073,30 +3799,33 @@ export default function App() {
             void window.beichen.cancelAuth(authPrompt.id);
             setAuthPrompt(null);
           }}
-        />
+        /></Suspense>
       ) : null}
 
       {!securityNoticeAccepted ? (
-        <SecurityNoticeModal
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredSecurityNoticeModal
           locale={locale}
           onAccept={() => {
             void window.beichen.acceptSecurityNotice().then(() => setSecurityNoticeAccepted(true));
           }}
-        />
+        /></Suspense>
       ) : null}
 
       {extensionDialog && !dockedApproval && !planDialog ? (
-        <ExtensionModal
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredExtensionModal
           key={extensionDialog.id}
           dialog={extensionDialog}
           t={t}
+          locale={locale}
           onRespond={respondToExtension}
-        />
+        /></Suspense>
       ) : null}
 
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
+      {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys)}
+        onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
       {/* A polite live region: screen readers hear each toast without losing their place. */}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
         {toast ? <div className="toast"><Sparkles size={15} aria-hidden="true" />{toast}</div> : null}

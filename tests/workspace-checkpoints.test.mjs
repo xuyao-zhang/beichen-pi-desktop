@@ -169,3 +169,189 @@ test("retention keeps each session's newest checkpoints and keeps the store unde
   await assert.rejects(f.storage.capture({ ...f.scope, reason: "prompt" }), /checkpoint store is full/);
   assert.deepEqual((await f.storage.list(f.scope)).map(({ id }) => id), before);
 });
+
+// ---- Targeted capture, cheap baselines and age cleanup ----
+
+/** Counts calls on paths inside the project (the store reads node:fs/promises at call time). */
+function countFs(t, cwd) {
+  const names = ["open", "lstat", "realpath", "readdir", "readFile"];
+  const counts = Object.fromEntries(names.map((name) => [name, 0]));
+  const originals = Object.fromEntries(names.map((name) => [name, fs[name]]));
+  const inside = (target) => typeof target === "string" && path.resolve(target).toLowerCase().startsWith(path.resolve(cwd).toLowerCase() + path.sep);
+  for (const name of names) {
+    fs[name] = function counted(target, ...rest) {
+      if (inside(target)) counts[name]++;
+      return originals[name].call(this, target, ...rest);
+    };
+  }
+  const restore = () => { for (const name of names) fs[name] = originals[name]; };
+  t.after(restore);
+  return { counts, reset: () => { for (const name of names) counts[name] = 0; }, restore };
+}
+
+async function project(f, count) {
+  for (let index = 0; index < count; index++) {
+    const directory = f.file(path.join("src", `area-${index % 12}`, `part-${index % 3}`));
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(path.join(directory, `module-${index}.ts`), `export const value${index} = ${index};\n`);
+  }
+}
+
+function manifestOf(f, id) {
+  const db = new DatabaseSync(path.join(f.stateDir, "file-checkpoints.sqlite"));
+  try {
+    return JSON.parse(db.prepare("SELECT m.entries FROM checkpoints c JOIN checkpoint_manifests m ON m.sha = c.manifest_sha WHERE c.id = ?").get(id).entries);
+  } finally {
+    db.close();
+  }
+}
+
+test("an edit checkpoint reads only the files the edit names and those touched since the turn's baseline", async (t) => {
+  const f = await fixture(t);
+  await project(f, 360);
+  const a = "src/area-0/part-0/module-0.ts";
+  const b = "src/area-1/part-1/module-1.ts";
+  const c = "src/area-2/part-2/module-2.ts";
+  const baseline = await f.storage.capture({ ...f.scope, entryId: "turn-1", reason: "prompt", label: "Refactor" });
+  assert.equal(baseline.fileCount, 360);
+
+  const calls = countFs(t, f.cwd);
+  const beforeA = await f.storage.capture({ ...f.scope, entryId: "step-1", reason: "tool", label: `edit ${a}`, paths: [a] });
+  const first = { ...calls.counts };
+  assert.equal(first.readdir, 0, "the project is not listed");
+  assert.equal(first.open, 0, "an unchanged target is recognised from its stat record without opening it");
+  assert.ok(first.lstat <= 6, `only the target and its parents are stat'ed (${first.lstat})`);
+  assert.equal(beforeA.fileCount, 360);
+
+  // The edit lands, a shell command rewrites another file, then the next edit is about to run.
+  await fs.writeFile(f.file(a), "export const value0 = 'edited';\n");
+  await fs.writeFile(f.file(c), "export const value2 = 'formatted by a shell command';\n");
+  calls.reset();
+  const beforeB = await f.storage.capture({ ...f.scope, entryId: "step-2", reason: "tool", label: `edit ${b}`, paths: [b] });
+  assert.equal(calls.counts.readdir, 0);
+  assert.equal(calls.counts.open, 1, "only the file changed since its record is read again");
+  calls.restore();
+
+  const stored = manifestOf(f, beforeB.id);
+  assert.equal(stored.files.length, 2, "the stored record holds the touched files, not the project");
+  assert.deepEqual(stored.touched, [a, b]);
+  assert.ok(/^[a-f\d]{64}$/.test(stored.base), "and refers to the baseline by digest");
+  assert.equal(manifestOf(f, baseline.id).files.length, 360);
+
+  await fs.writeFile(f.file(b), "export const value1 = 'edited';\n");
+  // Rewinding to "before step 2" keeps step 1's edit, undoes step 2's, and puts back the baseline image of
+  // the file only the shell changed (shell changes are captured at turn boundaries).
+  const preview = await f.storage.preview({ ...f.scope, id: beforeB.id });
+  assert.deepEqual(preview.changes.map(({ path: changed, action }) => [changed, action]), [[b, "update"], [c, "update"]]);
+  await f.storage.restore({ ...f.scope, id: beforeB.id, revision: preview.revision });
+  assert.equal(await fs.readFile(f.file(a), "utf8"), "export const value0 = 'edited';\n");
+  assert.equal(await fs.readFile(f.file(b), "utf8"), "export const value1 = 1;\n");
+  assert.equal(await fs.readFile(f.file(c), "utf8"), "export const value2 = 2;\n");
+
+  // A file an edit creates is removed again when rewinding to before that edit.
+  const created = "src/new/created.ts";
+  const beforeCreate = await f.storage.capture({ ...f.scope, entryId: "step-3", reason: "tool", label: "write", paths: [created] });
+  await fs.mkdir(f.file("src/new"));
+  await fs.writeFile(f.file(created), "export {};\n");
+  const undoCreate = await f.storage.preview({ ...f.scope, id: beforeCreate.id });
+  assert.deepEqual(undoCreate.changes.map(({ path: changed, action }) => [changed, action]), [[created, "delete"]]);
+  await f.storage.restore({ ...f.scope, id: beforeCreate.id, revision: undoCreate.revision });
+  await assert.rejects(fs.lstat(f.file(created)), { code: "ENOENT" });
+});
+
+test("a repeated baseline opens no unchanged file and checks each folder once", async (t) => {
+  const f = await fixture(t);
+  await project(f, 360);
+  await f.storage.capture({ ...f.scope, reason: "prompt", label: "first" });
+  await fs.writeFile(f.file("src/area-3/part-0/module-3.ts"), "export const value3 = 'changed';\n");
+  const calls = countFs(t, f.cwd);
+  const second = await f.storage.capture({ ...f.scope, reason: "turn_end", label: "" });
+  calls.restore();
+  assert.equal(second.fileCount, 360);
+  assert.equal(calls.counts.open, 1, "only the changed file is read");
+  // 360 files under 1 + 12 + 36 folders: one lstat per file and per folder, no per-file parent walk.
+  assert.ok(calls.counts.lstat <= 360 + 49 + 4, `lstat calls ${calls.counts.lstat}`);
+  if (process.platform === "win32") assert.ok(calls.counts.realpath <= 49 + 4, `alias checks ${calls.counts.realpath}`);
+});
+
+test("checkpoints older than 30 days are removed with their bytes; newer ones and live baselines stay", async (t) => {
+  const f = await fixture(t);
+  const other = { ...f.scope, sessionId: "older-session" };
+  await fs.writeFile(f.file("old.txt"), "only the expired checkpoints hold these bytes\n");
+  const expired = [];
+  for (let index = 0; index < 3; index++) expired.push((await f.storage.capture({ ...other, reason: "prompt", label: `old ${index}` })).id);
+  await fs.unlink(f.file("old.txt"));
+  await fs.writeFile(f.file("notes.txt"), "kept\n");
+  const recent = await f.storage.capture({ ...f.scope, reason: "prompt", label: "recent" });
+  const file = path.join(f.stateDir, "file-checkpoints.sqlite");
+  const age = (ids, days) => {
+    const db = new DatabaseSync(file);
+    try {
+      const update = db.prepare("UPDATE checkpoints SET created_at = ? WHERE id = ?");
+      for (const id of ids) update.run(Date.now() - days * 24 * 60 * 60 * 1000, id);
+    } finally { db.close(); }
+  };
+  const counts = () => {
+    const db = new DatabaseSync(file);
+    try {
+      return { checkpoints: db.prepare("SELECT count(*) AS n FROM checkpoints").get().n, blobs: db.prepare("SELECT count(*) AS n FROM checkpoint_blobs").get().n };
+    } finally { db.close(); }
+  };
+  age(expired.slice(0, 2), 31);
+  age(expired.slice(2), 29);
+  assert.equal(await f.storage.sweep(), 2, "the sweep at startup removes only checkpoints past 30 days");
+  assert.deepEqual((await f.storage.list(other)).map(({ id }) => id), [expired[2]]);
+  age(expired.slice(2), 45);
+  // A new checkpoint also sweeps, in its own transaction.
+  await f.storage.capture({ ...f.scope, reason: "prompt", label: "next" });
+  assert.deepEqual(await f.storage.list(other), []);
+  assert.deepEqual(counts(), { checkpoints: 2, blobs: 1 }, "the expired bytes are gone");
+  assert.ok((await f.storage.list(f.scope)).some(({ id }) => id === recent.id));
+  // A sweep with nothing stored yet creates nothing.
+  const empty = new WorkspaceCheckpoints({ stateDir: path.join(f.root, "unused") });
+  assert.equal(await empty.sweep(), 0);
+  await assert.rejects(fs.lstat(path.join(f.root, "unused", "file-checkpoints.sqlite")), { code: "ENOENT" });
+});
+
+test("150 edit checkpoints over one baseline stay restorable after reopen and after the baseline row is retired", async (t) => {
+  const f = await fixture(t, { maxCheckpointsPerSession: 120 });
+  await project(f, 60);
+  await f.storage.capture({ ...f.scope, entryId: "turn", reason: "prompt", label: "Turn" });
+  const ids = [];
+  for (let index = 0; index < 150; index++) {
+    const target = `src/area-${index % 12}/part-${index % 3}/module-${index % 60}.ts`;
+    ids.push((await f.storage.capture({ ...f.scope, entryId: `step-${index}`, reason: "tool", label: `edit ${target}`, paths: [target] })).id);
+    await fs.writeFile(f.file(target), `export const step = ${index};\n`);
+  }
+  const reopened = new WorkspaceCheckpoints({ stateDir: f.stateDir, limits: { maxCheckpointsPerSession: 120 } });
+  const listed = await reopened.list(f.scope);
+  assert.equal(listed.length, 120, "the per-session limit retired the oldest rows, including the baseline row");
+  assert.deepEqual(listed.map(({ id }) => id), ids.slice(-120).reverse());
+  assert.ok(!listed.some(({ reason }) => reason === "prompt"));
+  // The oldest kept checkpoint still resolves through its baseline and restores exactly.
+  const oldest = ids.at(-120);
+  const preview = await reopened.preview({ ...f.scope, id: oldest });
+  await reopened.restore({ ...f.scope, id: oldest, revision: preview.revision });
+  for (let index = 0; index < 60; index++) {
+    const target = `src/area-${index % 12}/part-${index % 3}/module-${index}.ts`;
+    // Step n rewrote module n % 60; restoring before step 30 leaves modules 0-29 at their step 0-29 images
+    // except where a later step (30-59) had not run yet, i.e. modules 30-59 are back to their originals.
+    const expected = index < 30 ? `export const step = ${index};\n` : `export const value${index} = ${index};\n`;
+    assert.equal(await fs.readFile(f.file(target), "utf8"), expected, target);
+  }
+  // A new baseline lets the old one go once no kept checkpoint needs it.
+  const db = () => new DatabaseSync(path.join(f.stateDir, "file-checkpoints.sqlite"));
+  let handle = db();
+  const baseSha = manifestOf(f, ids.at(-1)).base;
+  try {
+    assert.ok(handle.prepare("SELECT 1 FROM checkpoint_manifests WHERE sha = ?").get(baseSha));
+  } finally { handle.close(); }
+  const small = new WorkspaceCheckpoints({ stateDir: f.stateDir, limits: { maxCheckpointsPerSession: 2 } });
+  await small.capture({ ...f.scope, reason: "prompt", label: "next turn" });
+  await small.capture({ ...f.scope, reason: "turn_end", label: "" });
+  handle = db();
+  try {
+    assert.equal(handle.prepare("SELECT 1 FROM checkpoint_manifests WHERE sha = ?").get(baseSha), undefined);
+    assert.equal(handle.prepare("SELECT count(*) AS n FROM checkpoint_manifests").get().n, 1, "both baselines of the new turn share one manifest");
+  } finally { handle.close(); }
+});

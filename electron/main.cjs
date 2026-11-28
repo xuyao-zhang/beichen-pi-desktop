@@ -26,6 +26,7 @@ const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
 const { createMissionNotifier } = require("./orchestration/mission-notifications.cjs"); // r3-missions
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
+const { createRendererEventCoalescer } = require("./workbench/renderer-event-coalescer.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
@@ -794,6 +795,8 @@ function getWorkbench() {
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
+    // r3-ux: checkpoints older than 30 days are swept once per run (every new checkpoint also sweeps).
+    setTimeout(() => void workbenchRuntime?.checkpoints.sweep().catch(() => undefined), 20_000).unref?.();
   }
   return workbenchRuntime;
 }
@@ -924,7 +927,11 @@ class PiBackend {
       this.nativeEvents.emit("pi", { type: "worker_exit" });
     }
     if (!this.ownerWindow.isDestroyed()) {
-      this.ownerWindow.webContents.send(channel, payload);
+      // r3-ux: the renderer gets accumulated tool output at most 10 times a second per tool (observers above see every event).
+      this.rendererEvents ??= createRendererEventCoalescer((name, data) => {
+        if (!this.ownerWindow.isDestroyed()) this.ownerWindow.webContents.send(name, data);
+      });
+      this.rendererEvents.send(channel, payload);
     }
   }
 

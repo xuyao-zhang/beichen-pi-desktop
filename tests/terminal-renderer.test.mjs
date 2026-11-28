@@ -33,6 +33,12 @@ test("workbench chords and F6 leave the terminal while shell keys and clipboard 
     assert.equal(press(key, { metaKey: true, shiftKey: true }), "window", "Cmd+Shift+" + key);
     assert.equal(press(key, { ctrlKey: true, shiftKey: true, altKey: true }), "shell", "Ctrl+Alt+Shift+" + key + " stays with the shell");
   }
+  // Maximize moved to Ctrl/Cmd+Alt+M (Ctrl+Shift+M is the permission-mode menu); AltGr characters stay with the shell.
+  assert.equal(press("m", { ctrlKey: true, altKey: true, code: "KeyM" }), "window", "Ctrl+Alt+M maximizes from the terminal");
+  assert.equal(press("m", { metaKey: true, altKey: true, code: "KeyM" }), "window", "Cmd+Option+M");
+  assert.equal(press("µ", { ctrlKey: true, altKey: true, code: "KeyM", altGraph: true }), "shell", "AltGr+M types its character");
+  assert.equal(press("µ", { ctrlKey: true, altKey: true, code: "KeyM", getModifierState: (key) => key === "AltGraph" }), "shell",
+    "AltGr is read from the DOM event too");
   assert.equal(press("F6"), "window", "F6 cycles panes instead of trapping focus");
   assert.equal(press("F6", { shiftKey: true }), "window");
   assert.equal(press("F6", { ctrlKey: true }), "shell");

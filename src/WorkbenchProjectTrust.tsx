@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
 import { FileCode2, FileText, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { Locale } from "./types";
-import type { ProjectTrustState, ProjectTrustView, WorkbenchRunContextApi } from "./runContextTypes";
+import type { ProjectTrustView, WorkbenchRunContextApi } from "./runContextTypes";
+import { projectTrustChipCopy } from "./projectTrustChipCopy";
 
 export const projectTrustCopy = {
   zh: {
-    title: "项目信任", chip: "信任",
-    states: { none: "无需信任", undecided: "待决定", trusted: "已信任", untrusted: "未信任" } as Record<ProjectTrustState, string>,
+    title: "项目信任", ...projectTrustChipCopy.zh,
     intro: "北辰始终以关闭项目信任的方式启动 Pi（--no-approve）。此文件夹的 .pi 设置、软件包和扩展从不加载，也不会在本机运行任何命令。",
     noneBody: "此文件夹没有需要信任的 Pi 项目资源。",
     undecidedBody: "此文件夹带有 Pi 项目资源。信任后只会以文本方式加载其技能和提示模板；代码与设置仍不加载。",
@@ -23,8 +23,7 @@ export const projectTrustCopy = {
     } as Record<string, string>,
   },
   en: {
-    title: "Project trust", chip: "Trust",
-    states: { none: "Not needed", undecided: "Undecided", trusted: "Trusted", untrusted: "Not trusted" } as Record<ProjectTrustState, string>,
+    title: "Project trust", ...projectTrustChipCopy.en,
     intro: "Beichen always starts Pi with project trust off (--no-approve). This folder's .pi settings, packages and extensions are never loaded, and nothing from it runs on this computer.",
     noneBody: "This folder has no Pi project resources that need trust.",
     undecidedBody: "This folder has Pi project resources. Trusting it loads only its skills and prompt templates as text; code and settings stay unloaded.",
