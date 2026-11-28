@@ -431,3 +431,11 @@
 .wb-approval-note-field textarea::placeholder { color: var(--wb-meta); opacity: 1; }
 .wb-approval-note-field textarea:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-approval-note-field small { font-size: 10px; }
+.wb-rules-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.wb-rules-list li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wb-rules-list strong { flex: none; min-width: 48px; font-size: 11px; }
+.wb-rules-list [data-effect="deny"] strong { color: var(--wb-fail); }
+.wb-rules-list [data-effect="ask"] strong { color: var(--wb-wait); }
+.wb-rules-list [data-effect="allow"] strong { color: var(--wb-good); }
+.wb-rules-list code { min-width: 0; overflow-wrap: anywhere; font: 11px/1.45 var(--wb-mono); }
+.wb-approval-rule { margin: 4px 0 0; color: var(--wb-text); font-size: 11px; }

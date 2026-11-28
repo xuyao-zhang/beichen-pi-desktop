@@ -4,7 +4,7 @@ import safety from "../electron/workbench/safety-ipc.cjs";
 
 const { registerSafetyIpc, BYPASS_CONSENT } = safety;
 
-function harness({ health, trust, sandboxTools } = {}) {
+function harness({ health, trust, sandboxTools, onPermissionRules } = {}) {
   const handlers = new Map();
   let settings = { defaults: { cwd: "C:\\project" } };
   const records = [{ config: { permissionMode: "manual" } }];
@@ -19,6 +19,7 @@ function harness({ health, trust, sandboxTools } = {}) {
     notify: () => { notified++; },
     ...(trust ? { projectTrust: () => trust } : {}),
     ...(sandboxTools ? { sandboxTools } : {}),
+    ...(onPermissionRules ? { onPermissionRules } : {}),
   });
   const call = (name, input, event = { trusted: true }) => Promise.resolve().then(() => handlers.get("safety:" + name)(event, input));
   return { handlers, call, records, dispose, settings: () => settings, notified: () => notified };
@@ -26,8 +27,9 @@ function harness({ health, trust, sandboxTools } = {}) {
 
 test("Bypass unlocks only with the explicit consent token and cannot be locked while a window uses it", async () => {
   const h = harness();
-  assert.deepEqual([...h.handlers.keys()].sort(), ["safety:revoke-trust", "safety:set-bypass", "safety:status"]);
-  assert.deepEqual(await h.call("status"), { bypassUnlocked: false, bypassInUse: false, settings: { state: "ok" }, trust: [] });
+  assert.deepEqual([...h.handlers.keys()].sort(), ["safety:revoke-trust", "safety:set-bypass", "safety:set-permission-rules", "safety:status"]);
+  assert.deepEqual(await h.call("status"), { bypassUnlocked: false, bypassInUse: false, settings: { state: "ok" }, trust: [],
+    permissionRules: { deny: [], ask: [], allow: [] } });
   await assert.rejects(h.call("set-bypass", { unlocked: true }), /safety_bypass_consent_required/);
   await assert.rejects(h.call("set-bypass", { unlocked: true, consent: "yes" }), /safety_bypass_consent_required/);
   await assert.rejects(h.call("set-bypass", { unlocked: true, consent: BYPASS_CONSENT, extra: 1 }), /safety_request_invalid/);
@@ -106,4 +108,21 @@ test("sandbox tools: consent goes to the service, an administrator-only folder r
   // Without the Windows sandbox the routes report it plainly.
   const missing = harness({ sandboxTools: () => undefined });
   await assert.rejects(missing.call("sandbox-tools"), /safety_sandbox_unavailable/);
+});
+
+test("permission rules are validated, stored atomically through the settings writer and handed to running Pi processes", async () => {
+  const published = [];
+  const h = harness({ onPermissionRules: (rules) => published.push(rules) });
+  assert.deepEqual((await h.call("status")).permissionRules, { deny: [], ask: [], allow: [] });
+  const status = await h.call("set-permission-rules", { deny: ["Edit(./private/**)"], ask: ["PowerShell(git push*)"], allow: ["WebSearch", "WebSearch"] });
+  assert.deepEqual(status.permissionRules, { deny: ["Edit(private/**)"], ask: ["PowerShell(git push*)"], allow: ["WebSearch"] });
+  assert.deepEqual(h.settings().permissionRules, status.permissionRules);
+  assert.equal(h.settings().defaults.cwd, "C:\\project", "other settings are kept");
+  assert.deepEqual(published, [status.permissionRules]);
+  assert.equal(h.notified(), 1);
+  await assert.rejects(h.call("set-permission-rules", { allow: ["Bash(rm -rf)"] }), { code: "safety_permission_rule_invalid" });
+  await assert.rejects(h.call("set-permission-rules", { always: [] }), { code: "safety_request_invalid" });
+  await assert.rejects(h.call("set-permission-rules", { deny: [] }, { trusted: false }), { code: "safety_unavailable" });
+  assert.deepEqual(h.settings().permissionRules, status.permissionRules, "a refused change stores nothing");
+  assert.equal(published.length, 1);
 });

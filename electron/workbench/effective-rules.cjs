@@ -10,6 +10,7 @@
 
 const permissionPreferences = require("./permission-preferences.cjs");
 const { normalizePermissionMode, permissionFor, protectedPathCatalog, POWERSHELL_TOOL } = require("./permissions.cjs");
+const { readRules } = require("./permission-rules.cjs");
 
 // Representative calls for each kind of action. The workspace-relative paths never touch the disk.
 const ACTIONS = Object.freeze([
@@ -46,6 +47,7 @@ function buildEffectiveRules({ mode: requested, settings, cwd, workbench, sessio
     sessionId: sessionId ?? null,
     mode: { value: mode, source: modeSource(mode, settings, cwd), bypassUnlocked: permissionPreferences.bypassUnlocked(settings) },
     actions: workbench ? actionRows(mode) : [],
+    rules: { ...readRules(settings?.permissionRules), source: "settings" },
     protected: { source: "product", categories: protectedPathCatalog(), git: "denied",
       planBehavior: mode === "plan" ? "denied" : mode === "bypass" ? "allowed" : "asks" },
     network: network

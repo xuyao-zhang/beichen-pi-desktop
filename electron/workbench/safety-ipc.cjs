@@ -6,13 +6,14 @@
 
 const preferences = require("./permission-preferences.cjs");
 
+const { normalizeRules, readRules } = require("./permission-rules.cjs");
 const PREFIX = "safety:";
 const BYPASS_CONSENT = "bypass-permissions-risk-understood";
 
 function issue(code) { return Object.assign(new Error(code), { code }); }
 
 function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSettings, settingsHealth, windows, notify = () => {},
-  projectTrust = () => undefined, sandboxTools }) {
+  projectTrust = () => undefined, sandboxTools, onPermissionRules = () => {} }) {
   if (!ipcMain || ![recordForEvent, readSettings, writeSettings, settingsHealth, windows].every((value) => typeof value === "function")) {
     throw issue("safety_authority_required");
   }
@@ -27,6 +28,8 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
         ...(health.preserved ? { preserved: health.preserved } : {}) } : { state: "ok" },
       // Folders with a saved workspace-trust decision.
       trust: (() => { try { return projectTrust()?.list().slice(0, 100) ?? []; } catch { return []; } })(),
+      // r3-safety: the person's allow/ask/deny permission rules (electron/workbench/permission-rules.cjs).
+      permissionRules: readRules(settings?.permissionRules),
     };
   }
 
@@ -46,6 +49,18 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
       notify();
       return status();
     },
+  };
+
+  // r3-safety: rules apply to every folder, in every mode, from each running Pi's next tool call.
+  routes["set-permission-rules"] = (input) => {
+    let rules;
+    try { rules = normalizeRules(input); } catch (error) {
+      throw issue(error?.code === "permission_rule_invalid" ? "safety_permission_rule_invalid" : "safety_request_invalid");
+    }
+    writeSettings((current) => ({ ...(current ?? {}), permissionRules: rules }));
+    try { onPermissionRules(rules); } catch { /* Each Pi reads the stored rules again when it starts. */ }
+    notify();
+    return status();
   };
 
   routes["revoke-trust"] = (input) => {

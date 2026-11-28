@@ -343,9 +343,43 @@ void (async () => {
   assert.equal(acl().includes(toolsBefore.capabilitySid), false, "revoking removes the grant");
   await click(window, ".wb-sandbox-mode input[value=core]", null, "inherit core");
   await until(() => js(window, "window.beichen.safety.sandboxTools().then((value) => value.inherit)"), (value) => value === "core", "inherit core stored", 60_000);
+  step("sandbox-tools", { contrast: report.sandboxContrast.charcoal.ratio });
+
+  // --- r3-safety: permission rules, edited in Settings → Safety and applied to the running Pi's mode channel. ---
+  const rulesView = () => evaluate(window, () => {
+    const card = document.querySelector(".wb-permission-rules");
+    return card ? { groups: Object.fromEntries([...card.querySelectorAll(".wb-permission-rule-group")].map((group) =>
+      [group.dataset.effect, [...group.querySelectorAll("code")].map((code) => code.textContent)])),
+      message: card.querySelector("[role=alert], [role=status]")?.textContent ?? null,
+      busy: Boolean(card.querySelector("button[type=submit]")?.disabled) } : null;
+  });
+  const addRule = (effect, rule) => evaluate(window, (value) => {
+    const card = document.querySelector(".wb-permission-rules");
+    const select = card.querySelector("select");
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, value.effect);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const input = card.querySelector(".wb-permission-rule-form input");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value.rule);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  }, { effect, rule }).then(() => click(window, ".wb-permission-rule-form button[type=submit]", null, "add rule " + rule));
+  await until(rulesView, (value) => value && Object.values(value.groups).every((items) => items.length === 0), "empty rules card");
+  await addRule("deny", "Edit(./private/**)");
+  await until(rulesView, (value) => value?.groups.deny?.[0] === "Edit(private/**)", "deny rule listed");
+  await addRule("allow", "PowerShell(Get-Date*)");
+  await until(rulesView, (value) => value?.groups.allow?.[0] === "PowerShell(Get-Date*)", "allow rule listed");
+  await addRule("ask", "Bash(rm -rf /)");
+  const refusedRule = await until(rulesView, (value) => /not valid/.test(value?.message ?? ""), "invalid rule refused");
+  const storedRules = await js(window, "window.beichen.safety.status().then((value) => value.permissionRules)");
+  assert.deepEqual(storedRules, { deny: ["Edit(private/**)"], ask: [], allow: ["PowerShell(Get-Date*)"] });
+  report.rulesContrast = { charcoal: await contrast(window, ".wb-permission-rules") };
+  assert.ok(report.rulesContrast.charcoal.ratio >= 4.5, JSON.stringify(report.rulesContrast));
+  await capture(window, "permission-rules-charcoal-en.png", ".wb-permission-rules");
+  await click(window, ".wb-permission-rule-group button", null, "remove a rule");
+  await until(rulesView, (value) => value?.groups.deny?.length === 0, "deny rule removed");
   await evaluate(window, () => { document.querySelector(".settings-layer")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; });
   await until(() => evaluate(window, () => !document.querySelector(".settings-panel")), Boolean, "settings closed after sandbox tools");
-  step("sandbox-tools", { contrast: report.sandboxContrast.charcoal.ratio });
+  step("permission-rules", { invalidMessage: refusedRule.message, contrast: report.rulesContrast.charcoal.ratio });
 
   // --- Chinese copy and the Parchment palette for the same surfaces. ---
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");
@@ -366,6 +400,12 @@ void (async () => {
     (value) => value.includes("沙箱中的工具与环境") && value.includes("需要读取权限") && value.includes("基本（推荐）"), "Chinese sandbox tools", 60_000);
   report.sandboxContrast.parchment = await contrast(window, ".wb-sandbox-tools");
   assert.ok(report.sandboxContrast.parchment.ratio >= 4.5, JSON.stringify(report.sandboxContrast));
+  // r3-safety: the rules card in Chinese and Parchment.
+  await until(() => evaluate(window, () => document.querySelector(".wb-permission-rules")?.textContent ?? ""),
+    (value) => value.includes("权限规则") && value.includes("允许"), "Chinese rules card");
+  report.rulesContrast.parchment = await contrast(window, ".wb-permission-rules");
+  assert.ok(report.rulesContrast.parchment.ratio >= 4.5, JSON.stringify(report.rulesContrast));
+  await capture(window, "permission-rules-parchment-zh.png", ".wb-permission-rules");
   await capture(window, "sandbox-tools-parchment-zh.png", ".wb-sandbox-tools");
   await click(window, ".wb-safety-settings button", "重新锁定", "lock again");
   await until(() => evaluate(window, () => document.querySelector(".wb-safety-card[data-bypass]")?.dataset.bypass), (value) => value === "locked", "locked again");

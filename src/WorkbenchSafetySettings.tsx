@@ -3,6 +3,7 @@ import { FileWarning, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Locale } from "./types";
 import { BYPASS_CONSENT, type SafetyApi, type SafetyStatus } from "./safetyTypes";
 import { WorkbenchSandboxTools } from "./WorkbenchSandboxTools";
+import { WorkbenchPermissionRules } from "./WorkbenchPermissionRules";
 import "./workbenchSafetySettings.css";
 
 const copy = {
@@ -132,6 +133,8 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
       </ul> : null}
     </section>
 
+    {/* r3-safety: allow/ask/deny rules applied on top of the permission mode. */}
+    <WorkbenchPermissionRules api={api} locale={locale} status={status} onStatus={setStatus} />
     <WorkbenchSandboxTools api={api} locale={locale} />
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-settings`} data-settings={settings.state}>

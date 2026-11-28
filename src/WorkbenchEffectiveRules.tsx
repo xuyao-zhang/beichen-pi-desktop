@@ -96,6 +96,14 @@ export function WorkbenchEffectiveRulesDialog({ locale, load, onClose }: { local
                 </dl>
               </Row>
             ) : null}
+            <Row title={copy.rulesRow} source={source(rules.rules.source)} icon={<ListChecks size={14} aria-hidden="true" />}>
+              {(["deny", "ask", "allow"] as const).some((effect) => rules.rules[effect].length) ? (
+                <ul className="wb-rules-list">
+                  {(["deny", "ask", "allow"] as const).flatMap((effect) => rules.rules[effect].map((rule) =>
+                    <li key={effect + rule} data-effect={effect}><strong>{copy.effects[effect]}</strong> <code>{rule}</code></li>))}
+                </ul>
+              ) : <p>{copy.noRules}</p>}
+            </Row>
             <Row title={copy.protectedRow} source={source(rules.protected.source)} icon={<FolderLock size={14} aria-hidden="true" />}>
               <p>{copy.protectedIntro(rules.protected.planBehavior)} {copy.git}</p>
               <ul className="wb-rules-protected">

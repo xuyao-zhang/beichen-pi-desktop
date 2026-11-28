@@ -214,6 +214,7 @@ contextBridge.exposeInMainWorld("beichen", {
     recheckToolchain: (input) => ipcRenderer.invoke("safety:recheck-toolchain", input),
     revokeToolchain: (input) => ipcRenderer.invoke("safety:revoke-toolchain", input),
     setSandboxEnvironment: (input) => ipcRenderer.invoke("safety:set-sandbox-environment", input),
+    setPermissionRules: (input) => ipcRenderer.invoke("safety:set-permission-rules", input),
     onChanged: (callback) => subscribe("safety:changed", () => callback()),
   },
   operator: {

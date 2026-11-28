@@ -158,6 +158,7 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
           </li>)}
         </ul> : null}
         {request.network ? <p className="wb-approval-network">{request.network}</p> : null}
+        {request.rule ? <p className="wb-approval-rule">{text.askedByRule(request.rule)}</p> : null}
         {request.notes?.map((item) => <p key={item.note} className="wb-approval-note" data-note={item.note}>
           <FileWarning size={12} aria-hidden="true" />{item.label}</p>)}
         {request.diff ? <ApprovalDiff diff={request.diff} locale={locale} /> : null}

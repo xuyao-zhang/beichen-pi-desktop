@@ -3642,6 +3642,8 @@ require("./workbench/safety-ipc.cjs").registerSafetyIpc({
   projectTrust: () => projectEnvironment.trust,
   // r3-safety: Settings → Safety → Sandbox tools and environment.
   sandboxTools: () => (process.platform === "win32" && process.arch === "x64" ? getPowerShellHost().sandboxToolchains() : undefined),
+  // r3-safety: changed permission rules reach every running Pi through its mode channel.
+  onPermissionRules(rules) { for (const record of windows.values()) permissionModes().publishRules(record, rules); },
   notify() {
     for (const record of windows.values()) {
       if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");

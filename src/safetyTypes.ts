@@ -9,7 +9,12 @@ export type SafetyStatus = {
     | { state: "recovered"; recovered: "backup" | "defaults" | "none"; reason?: string; at: number; preserved?: string };
   /** Folders with a saved workspace-trust decision, newest first. */
   trust?: { decision: "trusted" | "untrusted"; path: string; at: number }[];
+  /** The person's allow/ask/deny permission rules, applied in every folder and mode. */
+  permissionRules?: PermissionRules;
 };
+
+export type PermissionRuleEffect = "deny" | "ask" | "allow";
+export type PermissionRules = Record<PermissionRuleEffect, string[]>;
 
 export type SandboxInherit = "core" | "none" | "all";
 
@@ -46,5 +51,6 @@ export type SafetyApi = {
   recheckToolchain?(input: { directory: string }): Promise<SandboxToolsStatus>;
   revokeToolchain?(input: { directory: string }): Promise<SandboxToolsStatus>;
   setSandboxEnvironment?(input: { inherit: SandboxInherit }): Promise<SandboxToolsStatus>;
+  setPermissionRules?(input: PermissionRules): Promise<SafetyStatus>;
   onChanged(listener: () => void): () => void;
 };

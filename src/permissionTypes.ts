@@ -21,6 +21,7 @@ export interface WorkbenchEffectiveRules {
   sessionId: string | null;
   mode: { value: WorkbenchPermissionMode; source: "session" | "folder" | "default" | "product" | "invalid"; bypassUnlocked: boolean };
   actions: { action: EffectiveRuleAction; decision: PermissionDecision }[];
+  rules: { deny: string[]; ask: string[]; allow: string[]; source: "settings" };
   protected: {
     source: "product";
     categories: { reason: ProtectedReason; names: string[]; directories?: string[]; except?: string[] }[];

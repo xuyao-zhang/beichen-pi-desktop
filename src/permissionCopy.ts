@@ -69,6 +69,7 @@ export const permissionCopy = {
       approval_comment_stopping: "The run is stopping; the card is answered as not approved.",
     } as Record<string, string>,
     planFailed: "The decision did not reach the agent. Try again.",
+    askedByRule: (rule: string) => `Your rule asks for this: ${rule}`,
     denyNote: "Deny with a note", denyNoteLabel: "What should the agent do instead?", denyNoteSend: "Deny and send",
     denyNoteHint: "Enter sends · Esc closes the note", denyNotePlaceholder: "For example: edit the test instead of the snapshot",
     picker: {
@@ -103,6 +104,8 @@ export const permissionCopy = {
         unavailable: "Native isolation is unavailable, so the isolated PowerShell is off." } as Record<string, string>,
       writable: "Writable", inherit: { core: "Core variables only", none: "No host variables", all: "All host variables except secrets" } as Record<string, string>,
       environment: "Environment", toolchains: "Toolchains", noToolchains: "None allowed",
+      rulesRow: "Your permission rules", noRules: "No rules. Add them in Settings → Safety.",
+      effects: { deny: "Deny", ask: "Ask", allow: "Allow" } as Record<string, string>,
     },
   },
   zh: {
@@ -167,6 +170,7 @@ export const permissionCopy = {
       approval_comment_stopping: "正在停止当前运行，卡片将按未批准处理。",
     } as Record<string, string>,
     planFailed: "决定未送达 Agent，请重试。",
+    askedByRule: (rule: string) => `你的规则要求询问：${rule}`,
     denyNote: "拒绝并说明", denyNoteLabel: "Agent 应该改做什么？", denyNoteSend: "拒绝并发送",
     denyNoteHint: "Enter 发送 · Esc 收起说明", denyNotePlaceholder: "例如：改测试，不要改快照",
     picker: {
@@ -201,6 +205,8 @@ export const permissionCopy = {
         unavailable: "原生隔离不可用，受控 PowerShell 已关闭。" } as Record<string, string>,
       writable: "可写", inherit: { core: "仅核心变量", none: "不传入主机变量", all: "除密钥外的全部主机变量" } as Record<string, string>,
       environment: "环境变量", toolchains: "工具链", noToolchains: "未允许任何工具链",
+      rulesRow: "你的权限规则", noRules: "没有规则。可在 设置 → 安全 中添加。",
+      effects: { deny: "拒绝", ask: "询问", allow: "允许" } as Record<string, string>,
     },
   },
 };
@@ -218,6 +224,8 @@ export interface ApprovalRequest {
   diff?: { text: string; truncatedLines?: number; additions: number; deletions: number };
   /** The card's own name; a mode change that decides the card announces it. */
   approvalId?: string;
+  /** The person's ask rule that made this card ask. */
+  rule?: string;
 }
 
 const TITLE_PREFIX = "工作台权限 · ";
@@ -228,6 +236,7 @@ const PREVIEW = /^预览 · Preview: ([a-z-]+)$/;
 const DIFF = "差异 · Diff:";
 const TRUNCATED = /^… 差异已截断 · Diff truncated \((\d+)\)$/;
 const APPROVAL = /^审批 · Approval: ([a-f0-9]{24})$/;
+const RULE_LINE = /^规则 · Rule: ask (.+)$/;
 export const PLAN_TITLE = "北辰计划 · Plan";
 
 /** A plan card's title → the stored plan artifact it shows ("北辰计划 · Plan · <id>#<revision>"). */
@@ -263,6 +272,7 @@ export function parseApprovalRequest(title: string | undefined, message: string 
   const notes: NonNullable<ApprovalRequest["notes"]> = [];
   let network: string | undefined;
   let approvalId: string | undefined;
+  let rule: string | undefined;
   // Everything after the diff marker is the diff, verbatim.
   const diffAt = tool ? lines.indexOf(DIFF) : -1;
   const diffLines = diffAt >= 0 ? lines.splice(diffAt).slice(1) : [];
@@ -273,8 +283,11 @@ export function parseApprovalRequest(title: string | undefined, message: string 
     const match = SENSITIVE.exec(line);
     const preview = tool ? PREVIEW.exec(line) : null;
     const named = tool ? APPROVAL.exec(line) : null;
+    const ruled = tool ? RULE_LINE.exec(line) : null;
     if (named) {
       approvalId = named[1];
+    } else if (ruled) {
+      rule = ruled[1];
     } else if (tool && line.startsWith(NETWORK)) {
       network = line.slice(NETWORK.length).trim();
     } else if (preview) {
@@ -293,5 +306,5 @@ export function parseApprovalRequest(title: string | undefined, message: string 
     additions: diffLines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length,
     deletions: diffLines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length } : undefined;
   return { tool, label, summary: summary.join("\n"), sensitive, ...(network ? { network } : {}), ...(notes.length ? { notes } : {}),
-    ...(diff ? { diff } : {}), ...(approvalId ? { approvalId } : {}) };
+    ...(diff ? { diff } : {}), ...(approvalId ? { approvalId } : {}), ...(rule ? { rule } : {}) };
 }
