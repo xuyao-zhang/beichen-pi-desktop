@@ -815,7 +815,9 @@ class PiBackend {
   buildArgs() {
     const profile = getProfile(this.config.profile);
     const lightRoute = this.config.routeTier === "light";
-    const args = ["--mode", "rpc", "--approve"];
+    // Never let an opened folder trust itself: a trusted project's .pi/settings.json can name an arbitrary
+    // package-manager executable that Pi runs on the host for missing project packages before any permission check.
+    const args = ["--mode", "rpc", "--no-approve"];
 
     if (!this.config.sessionPath || !this.config.inheritSessionSelection) {
       if (this.config.provider) args.push("--provider", this.config.provider);

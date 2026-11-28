@@ -117,7 +117,7 @@ async function fixture(t) {
 
   async function start(mode, session = bound, { cli = false, loadPolicy = true } = {}) {
     const args = cli ? [
-      path.join(piBundle, "cli.js"), "--mode", "rpc", "--offline", "--approve", "--session", session.file,
+      path.join(piBundle, "cli.js"), "--mode", "rpc", "--offline", "--no-approve", "--session", session.file,
       "--no-extensions", "--no-skills", "--no-context-files", "--tools", tools.join(","),
       ...(loadPolicy ? ["--extension", extension] : []),
     ] : [testDriver];

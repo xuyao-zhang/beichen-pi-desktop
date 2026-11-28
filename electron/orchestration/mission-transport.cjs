@@ -23,7 +23,8 @@ function validSelection(value) {
 function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
   const tools = ["read", "grep", "find", "ls"];
-  const args = ["--mode", "rpc", "--approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
+  // Workers never trust project-owned Pi settings, packages or resources (see PiBackend.buildArgs).
+  const args = ["--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
     "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role],
     "--extension", scopeExtension];
   if (role === "executor") {

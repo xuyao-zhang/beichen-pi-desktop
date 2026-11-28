@@ -29,7 +29,7 @@ function testPiRpcWithMode(t, contextMode, profilePrompt) {
     const args = [
       CLI_PATH,
       "--mode", "rpc",
-      "--approve",
+      "--no-approve",
       "--offline",
       "--no-session",
       "--provider", "test-local",
