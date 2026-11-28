@@ -89,9 +89,7 @@ import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { artifactText } from "./artifactCopy";
 import { WorkbenchMissions } from "./WorkbenchMissions";
-import { automationCopy } from "./automationPanelCopy";
-import { workflowCopy } from "./workbenchWorkflowCopy";
-import { ecosystemCopy } from "./ecosystemPanelCopy";
+import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
@@ -2416,7 +2414,7 @@ export default function App() {
   indexScopeRef.current = indexScope;
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
-  const ecosystem = ecosystemCopy(locale);
+  const ecosystem = { title: surfaceLabels(locale).ecosystem };
   const candidateOperator = fullCode && sessionStats?.sessionId ? window.beichen.operator : undefined;
   const operatorApi = candidateOperator && operatorReadyScope === indexScope ? candidateOperator : undefined;
   const operatorLabel = locale === "zh" ? "问答与任务" : "Questions and tasks";
@@ -2466,9 +2464,9 @@ export default function App() {
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const automationApi = fullCode ? window.beichen.automations : undefined;
-  const automationLabel = automationApi ? automationCopy(locale).heading : undefined;
+  const automationLabel = automationApi ? surfaceLabels(locale).automation : undefined;
   const workflowApi = fullCode ? window.beichen.workflows : undefined;
-  const workflowLabel = workflowApi ? workflowCopy(locale).title : undefined;
+  const workflowLabel = workflowApi ? surfaceLabels(locale).workflows : undefined;
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
@@ -3065,7 +3063,7 @@ export default function App() {
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
         setToast(attachments.length ? (locale === "zh" ? "请先从工作流命令中移除附件。" : "Remove attachments before opening a workflow command.") :
-          workflowCopy(locale).networkFailure);
+          surfaceLabels(locale).workflowFailure);
         return;
       }
       try {
@@ -3075,7 +3073,7 @@ export default function App() {
         setInput("");
         setWorkbenchView("workflow");
         setMaxPane(null);
-      } catch { setToast(workflowCopy(locale).networkFailure); }
+      } catch { setToast(surfaceLabels(locale).workflowFailure); }
       return;
     }
     if (codeSurface && /^\/grill-me(?:\s|$)/i.test(message)) {
