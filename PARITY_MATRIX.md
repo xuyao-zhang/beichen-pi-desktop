@@ -70,10 +70,10 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **G10 · Codex · U/V** Diff 可切换 Unified/Split，语法高亮与忽略空白可在同一份真实改动上验证。
 - [x] **G11 · Codex · I/U** 文件与单独 Hunk 可 Stage 和 Unstage，真实 Git index 反映所选范围。Windows 隔离 Electron 在 `155a8e3` 对一个有两个独立 Hunk 的文件做单块和整文件暂存及取消暂存，检查 Git index 的内容和 Blob ID，同时核对工作区字节。证据为本机 TEMP 中的 `beichen-review-bridge-qa-6b0268b0ea0845248e8d6fec5baec12d/report.json`。 [测试](tests/workbench-review.test.mjs)。
 - [ ] **G12 · Codex · I/U** 文件与单独 Hunk 可 Discard，所选范围恢复，其余变更保留。
-- [ ] **G13 · Codex · I/U/P** 提交消息由模型基于真实 Diff 形成并可编辑，确认后生成可核对的 Git 提交。
-- [ ] **G14 · Codex · I/U** 推送入口展示分支与目的地，获得授权时向真实测试 remote 推送目标提交。
-- [ ] **G15 · Claude/Codex · I/U/P** PR 创建返回真实评论与状态链接，CI 更新可同步到相应会话。
-- [ ] **G16 · Claude/Codex · I/U/P** 已授权 CI 失败进入修复循环，验证后的补丁与新一次检查关联。
+- [ ] **G13 · Codex · I/U/P** 提交消息由模型基于真实 Diff 形成并可编辑，确认后生成可核对的 Git 提交。已接入实际工作台检查器（Ctrl+K 懒加载）：消息预览使用当前所选模型与思考档且零请求，显式生成会启动只读 Pi 审阅角色，Stop 和 A→B 切换都会在请求前取消；编辑后须重新审阅，确认后经守护的 update-ref 生成可核对提交，未暂存改动保留，活跃 ConPTY 和受管工作树租约阻断提交。真实模型生成的提交消息待供应商授权后验收。 [实际应用测试](tests/workbench-git-publish-app-electron.cjs)。
+- [x] **G14 · Codex · I/U** 推送入口展示分支与目的地，获得授权时向真实测试 remote 推送目标提交。隔离 Electron 在 `claude/beichen-integration` 合并构建的 RTX 5080 ANGLE/D3D11 下，推送视图仅列出显式配置的本地裸仓库，预览显示目的地与 `refs/heads/verified/only`，此时裸仓库无引用。推送前 Stop 保持远端不变，重新预览并明确批准后报告新建分支，裸仓库 `show-ref` 为批准的提交。https 远端未被推送，模型请求为零。证据为本机 TEMP 中的 `beichen-git-publish-app-fVzw5Z` 与 `beichen-git-publish-app-siJGWY/report.json`。 [实际应用测试](tests/workbench-git-publish-app-electron.cjs)、[宿主测试](tests/git-publish-host.test.mjs)。
+- [ ] **G15 · Claude/Codex · I/U/P** PR 创建返回真实评论与状态链接，CI 更新可同步到相应会话。回环 GitHub REST 夹具下，PR 预览零调用，Stop 在首个请求挂起时阻止后续请求，确认后返回 PR 回执，链接仅在真实点击后打开，检查结果固定到批准的提交，凭据经 safeStorage 密封且不出现在渲染进程。真实 GitHub 与凭据配置界面待授权和后续实现。
+- [ ] **G16 · Claude/Codex · I/U/P** 已授权 CI 失败进入修复循环，验证后的补丁与新一次检查关联。回环夹具下，CI 证据预览零调用，批准后读取注解并丢弃越界路径，源码视图显示提交时的内容，生成并批准绑定该提交的修复工作流，现有 WorkflowService 经 verifyCiEvidence 复核来源。实际启动修复、生成补丁和关联新检查需真实模型与 CI。
 - [ ] **G17 · Codex · I/U/P** Diff 行级多条评论保存坐标及变更版本，送回 Agent 后逐条对应生成新的可审 Diff。
 - [ ] **G18 · Codex · I/U** `/code-review` 读取当前改动并把可复核的发现绑定到实际文件与行号。
 
