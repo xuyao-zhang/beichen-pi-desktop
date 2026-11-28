@@ -160,7 +160,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
         <strong title={directory || cwd}>{directory || text.files}</strong>
         <WorkbenchIconButton label={text.refresh} onClick={() => { setErrors(null); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
       </div>
-      <div className="wb-review-files">
+      <div className="wb-review-files" data-dock-scroll="file-list">
         {fileList?.entries.map((entry) => (
           <button type="button" key={entry.path} title={entry.path} aria-current={entry.path === selected ? "true" : undefined}
             disabled={saving} onClick={() => {
@@ -186,7 +186,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
             <strong title={selected}>{selected}</strong>
             <small>{document.base.readOnly ? text.readOnly : dirty ? text.unsaved : text.saved}</small>
           </div>
-          <textarea ref={editor} className="wb-file-editor" aria-label={text.editor}
+          <textarea ref={editor} className="wb-file-editor" aria-label={text.editor} data-dock-scroll="file-editor" data-dock-focus="file-editor"
             value={document.draft} spellCheck={false} wrap="off" readOnly={document.base.readOnly || saving}
             onSelect={(event) => setSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)}
             onChange={(event) => {

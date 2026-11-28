@@ -1,5 +1,7 @@
 import { textFromContent } from "./messageUtils.ts";
 import type { AgentMessage, ToolRun, WorkbenchSession, WorkbenchSessionTree } from "./types.ts";
+import { firstDockGroup, groupForPane, revealDockPane, type DockLayout } from "./workbench-dock/dockLayout.ts";
+import { defaultInspectorDock, parseInspectorDock } from "./workbench-dock/inspectorDock.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
 export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish";
@@ -8,7 +10,7 @@ export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
 export const PANEL_BOUNDS = {
   navigation: { min: 184, max: 400 },
-  inspector: { min: 224, max: 560 },
+  inspector: { min: 224, max: 960 },
 };
 
 export interface WorkbenchLayout {
@@ -19,6 +21,8 @@ export interface WorkbenchLayout {
   inspectorSide: "start" | "end";
   density: "comfortable" | "compact";
   closed: Array<"navigation" | InspectorTab>;
+  /** Inspector panel arrangement; absent until the first change, which keeps the default single tab group. */
+  dock?: DockLayout;
 }
 
 export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
@@ -61,6 +65,7 @@ export function parseWorkbenchLayout(serialized: string | null): WorkbenchLayout
       closed: Array.isArray(value.closed)
         ? value.closed.filter((pane) => pane === "navigation" || INSPECTOR_TABS.includes(pane)).slice(-7)
         : [],
+      ...parsedInspectorDock(value),
     };
   } catch {
     return DEFAULT_WORKBENCH_LAYOUT;
@@ -78,14 +83,15 @@ export function toggleWorkbenchNavigation(layout: WorkbenchLayout): WorkbenchLay
 export function setWorkbenchInspector(layout: WorkbenchLayout, inspector: InspectorTab | null): WorkbenchLayout {
   const closed = layout.closed.filter((pane) => pane !== inspector && pane !== layout.inspector);
   if (!inspector && layout.inspector) closed.push(layout.inspector);
-  return { ...layout, inspector, closed };
+  return { ...layout, inspector, closed, ...revealedInspectorDock(layout, inspector) };
 }
 
 export function restoreWorkbenchPanel(layout: WorkbenchLayout): WorkbenchLayout {
   const pane = layout.closed.at(-1);
   if (!pane) return layout;
   const closed = layout.closed.slice(0, -1);
-  return pane === "navigation" ? { ...layout, navigation: true, closed } : { ...layout, inspector: pane, closed };
+  return pane === "navigation" ? { ...layout, navigation: true, closed }
+    : { ...layout, inspector: pane, closed, ...revealedInspectorDock(layout, pane) };
 }
 
 export function matchesWorkbenchQuery(query: string, ...parts: string[]) {
@@ -190,4 +196,36 @@ export function organizeWorkbenchToolRuns(messages: AgentMessage[], live: ToolRu
   const detached = anchor || user ? [] : [...runs.values()];
   flush();
   return { groups, detached };
+}
+
+// ---- Inspector dock: flexible panel arrangement saved with the workspace layout ----
+// Tab order of the default single group; tabs added later join the end, so a saved arrangement is never reset.
+const INSPECTOR_DOCK_ORDER: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules",
+  "ecosystem", "archives", "rewind", "browser", "browser-verification", "operator", "web", "artifacts", "side-chat", "terminal"];
+const inspectorDockPanes = (): InspectorTab[] => [...INSPECTOR_DOCK_ORDER, ...INSPECTOR_TABS.filter((tab) => !INSPECTOR_DOCK_ORDER.includes(tab))];
+
+const defaultInspectorDocks = new Map<string, DockLayout>();
+/** The saved inspector arrangement, or the default single group that keeps every panel as a tab. */
+export function workbenchInspectorDock(layout: WorkbenchLayout): DockLayout {
+  if (layout.dock) return layout.dock;
+  const active = layout.inspector ?? "overview";
+  let dock = defaultInspectorDocks.get(active);
+  if (!dock) defaultInspectorDocks.set(active, dock = defaultInspectorDock(inspectorDockPanes(), active));
+  return dock;
+}
+
+function revealedInspectorDock(layout: WorkbenchLayout, pane: InspectorTab | null): Partial<WorkbenchLayout> {
+  if (!pane || !layout.dock) return {};
+  const dock = revealDockPane(layout.dock, pane).layout;
+  return dock === layout.dock ? {} : { dock };
+}
+
+function parsedInspectorDock(value: Partial<WorkbenchLayout>): Partial<WorkbenchLayout> {
+  if (value.dock === undefined || value.dock === null) return {};
+  const inspector = value.inspector && INSPECTOR_TABS.includes(value.inspector) ? value.inspector : undefined;
+  const dock = parseInspectorDock(value.dock, inspectorDockPanes(), inspector);
+  if (value.inspector === null || !inspector || groupForPane(dock.tree, inspector)) return { dock };
+  // A saved inspector tab that is no longer docked hands focus to the first docked panel.
+  const first = firstDockGroup(dock.tree)?.active as InspectorTab | undefined;
+  return { dock, inspector: first ?? null };
 }

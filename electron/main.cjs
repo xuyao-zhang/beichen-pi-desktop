@@ -33,7 +33,9 @@ const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolic
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 // Native tools: pinned ripgrep/fd for every Pi child (see electron/workspace/search-tools.cjs).
 const { searchToolsEnvironment } = require("./workspace/search-tools.cjs");
-const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
+const { assertPreviewWindow, registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
+const { createDevServerDiscovery } = require("./browser-discovery/service.cjs");
+const { registerDevServerDiscoveryIpc } = require("./browser-discovery/ipc.cjs");
 const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
 const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
 const { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval } = require("./browser-verifier/desktop-role-ipc.cjs");
@@ -652,6 +654,7 @@ function getWorkbench() {
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
+        devDiscoveryIpc.revoke(record);
         record.backend?.webBinding?.cancelCurrent();
       },
       onSessionChanged(record, previous) {
@@ -660,6 +663,7 @@ function getWorkbench() {
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
+        devDiscoveryIpc.revoke(record);
         record.backend?.webBinding?.cancelCurrent();
         record.backend?.mcpBinding?.invalidateScope();
         if (previous?.id) queueWorktreeSessionClose(previous.id);
@@ -756,6 +760,7 @@ function makeBackend(record, config) {
       closeSideChatForRecord(record);
       void browserVerificationIpc.revoke(record);
       webSettingsIpc.revoke(record);
+      devDiscoveryIpc.revoke(record);
     }
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
@@ -2139,6 +2144,7 @@ async function performBackendRestart(record, patch) {
   closeSideChatForRecord(record);
   await browserVerificationIpc.revoke(record);
   webSettingsIpc.revoke(record);
+  devDiscoveryIpc.revoke(record);
   if (record.backend) await record.backend.stop();
   if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
   if (appShutdownStarted) throw new Error("应用正在退出");
@@ -2685,6 +2691,16 @@ const disposeBrowserPreview = registerBrowserPreviewIpc({
   isCurrentSession: (record, sessionId) => workbenchRuntime?.life(record).session?.id === sessionId,
 });
 function desktopControlGeneration(record) { return getWorkbench().life(record).scopeGeneration; }
+// ---- Local dev server discovery (O15): Browser picker candidates under the preview's own window gate and
+// native session scope. It only fills the address field; opening a candidate still goes through browser:open.
+// Managed terminals carry no network capability, so candidates come from bounded project declarations.
+const devDiscoveryIpc = registerDevServerDiscoveryIpc({
+  ipcMain, recordForEvent,
+  scopeForRecord: async (record) => { assertPreviewWindow(record); return desktopEvidenceScope(record); },
+  scopeGenerationForRecord: desktopControlGeneration,
+  service: createDevServerDiscovery(),
+});
+// ---- end dev server discovery ----
 
 async function desktopEvidenceScope(record) {
   assertStableCodeScope(record, "workbench_control_scope_unavailable");
@@ -3352,6 +3368,7 @@ app.on("before-quit", (event) => {
   if (backendShutdownPromise) return;
   appShutdownStarted = true;
   disposeBrowserPreview();
+  devDiscoveryIpc.dispose();
   rulesIpc.dispose();
   webSettingsIpc.dispose();
   webNative.dispose();

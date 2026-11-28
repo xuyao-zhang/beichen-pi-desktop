@@ -4,6 +4,8 @@ import { WorkbenchIconButton } from "./WorkbenchControls";
 import { browserText } from "./browserCopy";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserRecordedStep, BrowserVerificationArtifact, PreviewViewport } from "./browserTypes";
 import type { Locale } from "./types";
+import { DOCK_LAYOUT_EVENT, workbenchOverlayActive } from "./workbench-dock/dockEvents";
+import { WorkbenchDevServerPicker } from "./WorkbenchDevServerPicker";
 
 const VIEWPORTS: PreviewViewport[] = [
   { width: 360, height: 640 },
@@ -55,7 +57,7 @@ function usePreviewBounds(host: React.RefObject<HTMLDivElement | null>, id: stri
         const y = Math.max(0, Math.round(rect.y), Math.round(container?.top ?? 0));
         const width = Math.min(window.innerWidth, Math.round(rect.right), Math.round(container?.right ?? window.innerWidth)) - x;
         const height = Math.min(window.innerHeight, Math.round(rect.bottom), Math.round(container?.bottom ?? window.innerHeight)) - y;
-        const covered = Boolean(document.querySelector("dialog[open]"));
+        const covered = workbenchOverlayActive();
         const bounds = { x, y, width, height, visible: !covered && width >= 40 && height >= 40 };
         const key = JSON.stringify(bounds);
         if (key !== previous) {
@@ -67,8 +69,9 @@ function usePreviewBounds(host: React.RefObject<HTMLDivElement | null>, id: stri
     const resize = new ResizeObserver(update);
     resize.observe(element);
     const overlay = new MutationObserver(update);
-    overlay.observe(document.body, { attributes: true, attributeFilter: ["open"], subtree: true });
+    overlay.observe(document.body, { attributes: true, attributeFilter: ["open", "data-workbench-overlay", "data-dock-dragging"], subtree: true });
     window.addEventListener("resize", update);
+    window.addEventListener(DOCK_LAYOUT_EVENT, update);
     document.addEventListener("scroll", update, true);
     update();
     return () => {
@@ -76,6 +79,7 @@ function usePreviewBounds(host: React.RefObject<HTMLDivElement | null>, id: stri
       resize.disconnect();
       overlay.disconnect();
       window.removeEventListener("resize", update);
+      window.removeEventListener(DOCK_LAYOUT_EVENT, update);
       document.removeEventListener("scroll", update, true);
       void setBounds({ visible: false }).catch(() => undefined);
     };
@@ -178,6 +182,14 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
           </WorkbenchIconButton>
         ) : null}
       </form>
+      {window.beichen.devServerDiscovery && !state?.recording && !state?.replay ? (
+        <WorkbenchDevServerPicker api={window.beichen.devServerDiscovery} scopeKey={JSON.stringify([cwd, sessionId ?? ""])} locale={locale}
+          onSelect={(url) => {
+            // The candidate only fills the field; Open preview remains the explicit origin approval.
+            setAddress(url);
+            window.requestAnimationFrame(() => field.current?.focus());
+          }} />
+      ) : null}
       {state && controls ? <div className="wb-review-actions wb-preview-actions">
         {window.beichen.setWorkbenchPreviewViewport ? <>
           <select aria-label={text.viewport} disabled={pending || Boolean(state.replay)} value={viewportLabel(state.viewport)}

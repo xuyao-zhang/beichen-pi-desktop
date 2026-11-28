@@ -1,0 +1,18 @@
+.dock-workspace{position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;background:var(--wb-canvas,#171716);color:var(--wb-text,#ecebe6);font:13px/1.45 Inter,"Segoe UI",sans-serif;--dock-border:rgba(255,255,255,.08);--dock-surface:var(--wb-panel,#1e1e1c);--dock-accent:var(--wb-accent,#d97757)}
+.dock-group{position:absolute;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--dock-border);background:var(--dock-surface)}
+.dock-tabs{height:34px;min-height:34px;display:flex;align-items:stretch;overflow:auto hidden;border-bottom:1px solid var(--dock-border);scrollbar-width:thin}
+.dock-tab{display:flex;align-items:center;flex:none;border-right:1px solid var(--dock-border)}
+.dock-tab.active{box-shadow:inset 0 2px var(--dock-accent)}
+.dock-tab button{height:100%;padding:0 9px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.dock-tab button:first-child{min-width:72px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.dock-tab button:not(:first-child){padding:0 6px;color:color-mix(in srgb,currentColor 65%,transparent)}
+.dock-tab button:hover{background:color-mix(in srgb,var(--dock-accent) 12%,transparent);color:inherit}
+.dock-pane-content{flex:1;min-width:0;min-height:0;overflow:auto}.dock-pane-content[hidden]{display:none}
+.dock-divider{position:absolute;z-index:5;touch-action:none;outline:none}.dock-divider.inline{cursor:col-resize}.dock-divider.block{cursor:row-resize}
+.dock-divider.inline:after,.dock-divider.block:after{content:"";position:absolute;background:var(--dock-border);transition:background 160ms cubic-bezier(.16,1,.3,1)}
+.dock-divider.inline:after{left:2px;right:2px;top:0;bottom:0}.dock-divider.block:after{top:2px;bottom:2px;left:0;right:0}
+.dock-divider:hover:after,.dock-divider:focus-visible:after{background:var(--dock-accent)}
+.dock-restore{position:absolute;z-index:8;right:8px;bottom:8px;display:flex;gap:5px;padding:5px;border:1px solid var(--dock-border);background:var(--dock-surface)}
+.dock-restore button{border:0;background:transparent;color:inherit;padding:5px 8px;cursor:pointer}.dock-restore button:hover{color:var(--dock-accent)}
+.dock-drop-status{position:absolute;left:-10000px}
+@media(prefers-reduced-motion:reduce){.dock-workspace *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
