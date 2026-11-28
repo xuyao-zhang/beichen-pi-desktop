@@ -391,10 +391,12 @@
   border-radius: 50%;
   background: var(--wb-strong-border);
 }
-.wb-session-row[data-session-color="clay"] i { background: var(--wb-accent); }
-.wb-session-row[data-session-color="olive"] i { background: var(--wb-good); }
-.wb-session-row[data-session-color="ochre"] i { background: var(--wb-wait); }
-.wb-session-row[data-session-color="slate"] i { background: #7c8e97; }
+.wb-session-row[data-session-color="clay"] { --wb-session-marker: var(--wb-accent); }
+.wb-session-row[data-session-color="olive"] { --wb-session-marker: var(--wb-good); }
+.wb-session-row[data-session-color="ochre"] { --wb-session-marker: var(--wb-wait); }
+.wb-session-row[data-session-color="slate"] { --wb-session-marker: #7c8e97; }
+.wb-session-open > i { background: var(--wb-session-marker, var(--wb-strong-border)); }
+.wb-session-open > .wb-session-fork { color: var(--wb-session-marker, var(--wb-meta)); }
 .wb-session-open time {
   flex: none;
   color: var(--wb-meta);

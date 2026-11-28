@@ -68,7 +68,7 @@ export function WorkbenchNavigation({
               key={session.id} style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
-                {session.parentSessionId ? <GitFork size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
+                {session.parentSessionId ? <GitFork className="wb-session-fork" size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
                 <span>{session.title}</span>
                 {session.pinned ? <Pin size={12} aria-label={text.pin} /> : null}
                 {Number.isFinite(session.updatedAt) ? <time dateTime={new Date(session.updatedAt).toISOString()}>{dateFormatter.format(session.updatedAt)}</time> : null}
