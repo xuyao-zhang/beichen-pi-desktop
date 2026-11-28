@@ -10,6 +10,7 @@ const SHELL_REASONS_EN: Record<string, string> = {
   "当前会话的工作树登记已失效": "This session's Worktree registration is no longer valid.",
   "当前会话目录与受控工作树不一致": "The session folder does not match its managed Worktree.",
   "PowerShell 命令无效或超过 Windows 启动长度": "The PowerShell command is invalid or exceeds the Windows launch length.",
+  "PowerShell 网络策略无效": "The PowerShell network policy is invalid.",
 };
 export function shellReasonText(reason: string | undefined, locale: Locale) {
   if (!reason || locale !== "en") return reason;

@@ -26,7 +26,9 @@ test("no desktop or worker launch path forces Pi project trust", async () => {
   await walk(path.join(repository, "resources", "pi-extensions"));
   for (const file of sources) {
     const text = await fs.readFile(file, "utf8");
-    assert.doesNotMatch(text, /["'](?:--approve|-a)["']/, path.relative(repository, file));
+    assert.doesNotMatch(text, /["']--approve["']/, path.relative(repository, file));
+    // Pi's short trust flag only matters where a file builds Pi RPC arguments (other tools, such as wslpath, use -a).
+    if (/["']--mode["']/.test(text)) assert.doesNotMatch(text, /["']-a["']/, path.relative(repository, file));
   }
   assert.match(await fs.readFile(path.join(repository, "electron", "main.cjs"), "utf8"), /\["--mode", "rpc", "--no-approve"\]/);
   const args = workerParams({ role: "planner", selection: { provider: "fixture", modelId: "model", thinkingLevel: "off" },
