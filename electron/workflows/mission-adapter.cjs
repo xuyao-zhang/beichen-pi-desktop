@@ -11,8 +11,8 @@ function nativeDraft(body, layout) {
   } : undefined;
   return {
     id: body.activeAttemptId, cwd: body.cwd, title: body.title, createdAt: Date.now(),
-    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope }) => ({
-      key, title, role, text, workspaceKey, dependsOn, model, fileScope,
+    tasks: (layout?.tasks ?? body.tasks).map(({ key, title, role, text, model, dependsOn, workspaceKey, fileScope, writeScope, commands }) => ({
+      key, title, role, text, workspaceKey, dependsOn, model, fileScope, ...(commands?.length ? { commandAllowlist: commands } : {}),
       ...(role === "executor" ? { workflowWriteScope: normalizeMissionWriteScope(writeScope ?? fileScope.map((file) => ({ path: file, kind: "file" }))) } : {}),
       ...(pinnedSource ? { workflowCheckoutPin: pinnedSource } : {}),
     })),

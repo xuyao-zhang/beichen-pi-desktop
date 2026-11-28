@@ -52,6 +52,68 @@ export default function missionScope(pi: ExtensionAPI) {
       },
     });
   }
+  // Sandboxed shell for Executors: PowerShell runs only inside this worker's
+  // managed worktree under Windows AppContainer isolation with the network
+  // blocked. The app binds the worktree when it launches the worker.
+  const SHELL_TOOL = "beichen_powershell";
+  const shellWorkspace = process.env.BEICHEN_MISSION_WORKSPACE_ID;
+  const shell = role === "executor" && process.env.BEICHEN_MISSION_SHELL === "1" && typeof shellWorkspace === "string" && shellWorkspace.length > 0;
+  if (shell) {
+    const stateDir = process.env.BEICHEN_WORKBENCH_WORKSPACE_STATE;
+    const helperPath = process.env.BEICHEN_WORKBENCH_SANDBOX_HELPER;
+    if (!stateDir || !path.isAbsolute(stateDir) || !helperPath || !path.isAbsolute(helperPath)) throw new Error("The Mission sandbox configuration is invalid");
+    let allowlist: string[] = [];
+    try {
+      const parsed = JSON.parse(process.env.BEICHEN_MISSION_COMMAND_ALLOWLIST || "[]");
+      allowlist = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0 && item.length <= 200 && !/[\r\n\0]/.test(item)).map((item) => item.trim()) : [];
+    } catch { allowlist = []; }
+    const unattended = process.env.BEICHEN_MISSION_DECISIONS !== "1";
+    const { createPowerShellHost } = require("../../electron/workbench/powershell-host.cjs") as {
+      createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string; workspaceBinding: { workspaceId: string } }): {
+        run(input: { sessionId: string; cwd: string; command: string; signal?: AbortSignal; network: "blocked"; permissionMode: string }): Promise<{
+          exitCode: number; cancelled: boolean; appContainer: boolean; jobAssigned: boolean; network?: string; auditId?: string;
+          stdout: string; stderr: string; stdoutBytes: number; stderrBytes: number; truncated: boolean;
+        }>;
+      };
+    };
+    const host = createPowerShellHost({ stateDir, helperPath, workspaceBinding: { workspaceId: shellWorkspace },
+      sessionDatabase: process.env.BEICHEN_WORKBENCH_SESSION_DATABASE || path.join(stateDir, "no-session-catalog.sqlite") });
+    // A reviewed prefix never covers a chained, piped, redirected or
+    // substituted command; those always go to the owner.
+    const allowed = (command: string) => !/[;|&<>`\r\n]|\$\(/.test(command) &&
+      allowlist.some((prefix) => command === prefix || command.startsWith(prefix + " "));
+    allowedNames.add(SHELL_TOOL);
+    pi.registerTool({
+      name: SHELL_TOOL,
+      label: "Sandboxed PowerShell",
+      description: "Run PowerShell inside this task's managed checkout under Windows AppContainer isolation. The network is blocked and files outside the checkout are unavailable. Reviewed commands run directly; any other command needs the owner's approval. stdout, stderr and the exit code are returned; cite this call's id in finish_task checks.",
+      promptSnippet: "Run commands such as tests in the sandboxed checkout",
+      executionMode: "sequential",
+      parameters: { type: "object", properties: { command: { type: "string", minLength: 1, maxLength: 6_000 } }, required: ["command"], additionalProperties: false },
+      async execute(_id, input, signal, _update, ctx) {
+        const command = typeof (input as { command?: unknown }).command === "string" ? (input as { command: string }).command.trim() : "";
+        if (!command || command.includes("\0") || command.length > 6_000) throw new Error("Provide one PowerShell command.");
+        const preapproved = allowed(command);
+        if (!preapproved) {
+          // Unattended workers never wait on a person: the request fails at once.
+          if (unattended || ctx.mode !== "rpc" || !ctx.hasUI) throw new Error("This command is not on the reviewed list and needs the owner's approval; unattended tasks cannot wait for it.");
+          const approved = await ctx.ui.confirm("Mission PowerShell · approval",
+            ["Run this command in the task's sandboxed checkout?", "", command, "", "Network: blocked"].join("\n"), { signal });
+          if (!approved) throw new Error("The owner did not approve this command.");
+        }
+        signal?.throwIfAborted();
+        const result = await host.run({ sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd, command, signal, network: "blocked", permissionMode: "auto" });
+        const output = [result.stdout, result.stderr].filter(Boolean).join("\n");
+        return {
+          content: [{ type: "text", text: [result.cancelled ? "Sandboxed PowerShell stopped." : `Sandboxed PowerShell exit code ${result.exitCode}`,
+            output, result.truncated ? "Output exceeded the retained limit." : ""].filter(Boolean).join("\n") }],
+          details: { exitCode: result.exitCode, cancelled: result.cancelled, kernelIsolation: result.appContainer && result.jobAssigned,
+            network: result.network ?? "blocked", auditId: result.auditId, stdoutBytes: result.stdoutBytes, stderrBytes: result.stderrBytes,
+            truncated: result.truncated, approval: preapproved ? "reviewed-list" : "owner" },
+        };
+      },
+    });
+  }
   const decisions = process.env.BEICHEN_MISSION_DECISIONS === "1";
   if (decisions) {
     allowedNames.add(DECISION_TOOL);
@@ -120,6 +182,7 @@ export default function missionScope(pi: ExtensionAPI) {
     if (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact")) return;
     if (decisions && event.toolName === DECISION_TOOL) return;
     if (results && event.toolName === "finish_task") return;
+    if (shell && event.toolName === SHELL_TOOL) return;
     const requested = args.path ?? args.file_path ?? ".";
     if (typeof requested !== "string" || !requested || requested.includes("\0")) return { block: true, reason: "Use a path inside this managed checkout." };
     const expanded = /^~[/\\]/.test(requested) ? path.join(os.homedir(), requested.slice(2)) : requested;

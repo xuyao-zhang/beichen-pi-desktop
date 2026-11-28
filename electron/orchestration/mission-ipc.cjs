@@ -56,6 +56,15 @@ function id(value, field) {
   return value;
 }
 
+// Exact command prefixes an Executor may run in its sandbox without asking.
+function commandAllowlist(value, role) {
+  if (value === undefined) return undefined;
+  if (role !== "executor" || !Array.isArray(value) || value.length > 20) throw new Error("Invalid Mission command list");
+  const entries = [...new Set(value.map((item) => typeof item === "string" ? item.trim() : ""))];
+  if (entries.some((item) => !item || item.length > 200 || /[\r\n\0]/.test(item))) throw new Error("Invalid Mission command list");
+  return entries.length ? entries : undefined;
+}
+
 function taskDraft(task) {
   if (!ROLE.has(task?.role)) throw new Error("Invalid Mission task role");
   const taskKey = id(task.key, "task key");
@@ -65,8 +74,10 @@ function taskDraft(task) {
   if (!Array.isArray(dependency) || dependency.length > 50) throw new Error("Invalid Mission task dependencies");
   if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
   if (task.resultPolicy !== undefined && task.resultPolicy !== "required" && task.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
+  const commands = commandAllowlist(task.commandAllowlist, task.role);
   return {
     ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
+    ...(commands ? { commandAllowlist: commands } : {}),
     key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
     workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
     ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
@@ -119,7 +130,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     assertWorkflowCheckout(scope);
   }
   // Mission workers answer owner decisions through this dispatcher's inbox.
-  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout, decisions: true, results: true });
+  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout, decisions: true, results: true, shell: true });
   const pi = createPiTaskAdapter({
     async open(task, { signal }) {
       await verifyWorkflowTask(task, signal);
@@ -151,7 +162,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (input.resultPolicy !== undefined && input.resultPolicy !== "required" && input.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
       return { ...pi.validate(input), role: input.role, selection: input.selection,
         ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
-        ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}) };
+        ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}),
+        ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}) };
     },
     prepare: prepareWithResults,
   };
@@ -300,7 +312,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: localModel ? WORKER_MEMORY.local : WORKER_MEMORY.remote },
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
-              workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}) } };
+              workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
+              ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}) } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {

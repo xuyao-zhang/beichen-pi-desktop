@@ -29,6 +29,8 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
 }) {
   const [title, setTitle] = useState("");
   const [tasks, setTasks] = useState<MissionTaskDraft[]>(() => [newTask(1)]);
+  // Executor command prefixes, edited as text and saved as a list.
+  const [commands, setCommands] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nextKey = useRef(2);
@@ -49,7 +51,10 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
         setBusy(true);
         setError("");
         try {
-          await save({ title: title.trim(), tasks });
+          await save({ title: title.trim(), tasks: tasks.map((task) => {
+            const allowlist = task.role === "executor" ? [...new Set((commands[task.key] ?? "").split("\n").map((line) => line.trim()).filter(Boolean))] : [];
+            return allowlist.length ? { ...task, commandAllowlist: allowlist } : task;
+          }) });
         } catch (failure) {
           setError(errorText(failure));
           setBusy(false);
@@ -78,6 +83,10 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
               </div>
               <label>{text.instructions}<textarea required rows={3} maxLength={32_000} value={task.text}
                 onChange={(event) => change(task.key, { text: event.currentTarget.value })} /></label>
+              {task.role === "executor" ? <label>{text.commands}<textarea rows={2} spellCheck={false} value={commands[task.key] ?? ""}
+                aria-describedby={`wb-mission-commands-${task.key}`}
+                onChange={(event) => { const value = event.currentTarget.value; setCommands((current) => ({ ...current, [task.key]: value })); }} />
+                <small id={`wb-mission-commands-${task.key}`}>{text.commandsHelp}</small></label> : null}
               <div className="wb-mission-form-row">
                 <label>{text.checkout}<input required maxLength={128} value={task.workspaceKey}
                   onChange={(event) => change(task.key, { workspaceKey: event.currentTarget.value })} /></label>

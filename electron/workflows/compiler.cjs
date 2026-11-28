@@ -62,6 +62,16 @@ function fileClaims(value) {
   return [...normalized.values()];
 }
 
+// Exact command prefixes an Executor may run in its sandbox without asking.
+// They are part of the reviewed content, so they are covered by contentHash.
+function reviewedCommands(value, role) {
+  if (value === undefined) return [];
+  if (role !== "executor" || !Array.isArray(value) || value.length > 20) throw issue("commands_invalid");
+  const entries = [...new Set(value.map((item) => typeof item === "string" ? item.trim() : ""))];
+  if (entries.some((item) => !item || item.length > 200 || /[\r\n\0]/.test(item))) throw issue("commands_invalid");
+  return entries;
+}
+
 function normalizedStep(input, models) {
   if (!input || !ROLES.has(input.role)) throw issue("task_role_invalid");
   const key = identifier(input.key, "task_key_invalid");
@@ -75,7 +85,9 @@ function normalizedStep(input, models) {
   const fileScope = fileClaims(input.fileScope);
   if (input.role === "executor" && !fileScope.length) throw issue("executor_scope_required");
   const model = configuredSelection(input.model ?? models[input.role]);
+  const commands = reviewedCommands(input.commands, input.role);
   return { key, title, role: input.role, text: taskText, dependsOn, fileScope, model,
+    ...(commands.length ? { commands } : {}),
     ...(input.workspaceKey ? { workspaceKey: identifier(input.workspaceKey, "checkout_invalid") } : {}) };
 }
 
@@ -98,7 +110,7 @@ function planSteps(artifact, models, overrides) {
     const step = normalizedStep({
       key: section.id, title: section.title, text: planText(section, artifact.content.overview), role: override.role ?? "executor",
       dependsOn: section.dependsOn, fileScope: section.files.map((file) => file.path),
-      model: override.model, workspaceKey: override.workspaceKey,
+      model: override.model, workspaceKey: override.workspaceKey, commands: override.commands,
     }, models);
     // The reviewed blueprint keeps each module's checks as structured data.
     return section.verification.length ? { ...step, verification: [...section.verification] } : step;

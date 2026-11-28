@@ -13,6 +13,8 @@ const REVIEW_TOOLS = ["read_review_diff", "record_review_finding"];
 const REVIEW_ENV = new Set(["BEICHEN_CODE_REVIEW_DB", "BEICHEN_CODE_REVIEW_ID", "BEICHEN_CODE_REVIEW_TASK_ID", "BEICHEN_CODE_REVIEW_TOKEN"]);
 const DECISION_TOOL = "request_decision";
 const RESULT_TOOL = "finish_task";
+const SHELL_TOOL = "beichen_powershell";
+const SHELL_PROMPT = " Run commands such as tests with beichen_powershell inside this checkout's sandbox (network blocked); commands outside the reviewed list wait for the owner's approval.";
 const FINISH_PROMPT = " When the work is done, call finish_task exactly once as your last action: a short summary, the files you changed, the checks you ran (cite the toolCallId of the call that proves each one) and any open issues.";
 const ROLE_PROMPTS = {
   planner: "Read this checkout and the project instructions. Produce a practical implementation plan with risks and verification steps. The checkout is read-only for this role.",
@@ -26,17 +28,20 @@ function validSelection(value) {
     && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
 }
 
-function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview = false, decisions = false, results = false }) {
+function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview = false, decisions = false, results = false, shell = false }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
-  if (codeReview && (role !== "reviewer" || artifactExtension || decisions || results)) throw new Error("Invalid Code Review role or tools");
+  if (codeReview && (role !== "reviewer" || artifactExtension || decisions || results || shell)) throw new Error("Invalid Code Review role or tools");
+  if (shell && role !== "executor") throw new Error("Only Executors get the sandboxed shell");
   const tools = codeReview ? [...REVIEW_TOOLS] : ["read", "grep", "find", "ls"];
   // A host that can route answers back to this worker may let it pause for
   // a structured owner decision. Unattended dispatchers leave it out.
   if (decisions) tools.push(DECISION_TOOL);
   // A host that persists structured results lets the worker report one.
   if (results) tools.push(RESULT_TOOL);
+  // An Executor bound to its managed worktree may run sandboxed commands.
+  if (shell) tools.push(SHELL_TOOL);
   const prompt = codeReview ? "Review the approved local Git Diff snapshot. Use its scoped tools to read exact evidence and record grounded findings."
-    : ROLE_PROMPTS[role] + (results ? FINISH_PROMPT : "");
+    : ROLE_PROMPTS[role] + (shell ? SHELL_PROMPT : "") + (results ? FINISH_PROMPT : "");
   // Workers never trust project-owned Pi settings, packages or resources (see PiBackend.buildArgs).
   const args = ["--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
     "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", prompt,
@@ -163,7 +168,7 @@ function piRpcTransport(child) {
 
 function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
   resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
-  childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras, decisions = false, results = false }) {
+  childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras, decisions = false, results = false, shell = false }) {
   return async (task, { signal }) => {
     const { role, selection, workflowWriteScope } = task.payload;
     if (!ROLES.has(role) || !validSelection(selection)) throw new Error("Invalid Pi Mission worker settings");
@@ -180,8 +185,11 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const artifactExtension = review ? undefined : resolveArtifactExtension?.();
     const databasePath = artifactExtension ? resolveArtifactDatabase?.() : "";
     if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
+    const base = Object.fromEntries(Object.entries(childEnvironment()).filter(([key]) => !/^BEICHEN_CODE_REVIEW_/i.test(key)));
+    // The sandboxed shell needs the native Windows isolation helper.
+    const sandboxed = shell && !review && role === "executor" && process.platform === "win32" && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? "");
     const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview: Boolean(review),
-      decisions: decisions && !review, results: results && !review });
+      decisions: decisions && !review, results: results && !review, shell: sandboxed });
     await fs.access(scopeExtension);
     if (role === "executor") await fs.access(workspaceExtension);
     if (artifactExtension) await fs.access(artifactExtension);
@@ -190,7 +198,6 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const directory = sessionDirectory?.(task);
     if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
     if (directory) args.push("--session-dir", directory);
-    const base = Object.fromEntries(Object.entries(childEnvironment()).filter(([key]) => !/^BEICHEN_CODE_REVIEW_/i.test(key)));
     const env = {
       ...base, ...review?.environment, BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
       BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,
@@ -198,6 +205,9 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",
       BEICHEN_MISSION_DECISIONS: decisions ? "1" : "",
       BEICHEN_MISSION_RESULT: results && !review ? "1" : "",
+      BEICHEN_MISSION_SHELL: sandboxed ? "1" : "",
+      BEICHEN_MISSION_WORKSPACE_ID: sandboxed ? task.resource.worktreeId : "",
+      BEICHEN_MISSION_COMMAND_ALLOWLIST: sandboxed ? JSON.stringify(task.payload.commandAllowlist ?? []) : "",
     };
     if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";
     const child = spawn(runtime, [resolvePiCli(), ...args], { cwd: task.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -231,4 +241,4 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
   };
 }
 
-module.exports = { createMissionTransportFactory, validSelection, workerParams, DECISION_TOOL, RESULT_TOOL };
+module.exports = { createMissionTransportFactory, validSelection, workerParams, DECISION_TOOL, RESULT_TOOL, SHELL_TOOL };

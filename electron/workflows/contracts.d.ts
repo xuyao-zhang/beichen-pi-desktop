@@ -23,6 +23,8 @@ export type WorkflowStep = {
   model: WorkflowModel; workspaceKey: string; fileScope: string[];
   writeScope?: { path: string; kind: "file" | "directory" }[];
   verification?: string[];
+  /** Reviewed command prefixes an Executor may run in its sandbox without asking. */
+  commands?: string[];
 };
 export interface WorkflowGuardrailPolicy {
   pauseAfter: number; escalate: boolean; maxReasoning: string; source: "GUARDRAILS.md" | null;

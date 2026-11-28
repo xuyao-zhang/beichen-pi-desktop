@@ -19,6 +19,8 @@ const require = createRequire(import.meta.url);
 const { startScriptedProvider } = require("./fixtures/scripted-provider.cjs");
 const { checkoutState, checkoutDelta } = require("../electron/orchestration/checkout-delta.cjs");
 const { normalizeReport, bindChecks, normalizeLedger, upstreamBlock } = require("../electron/orchestration/task-result.cjs");
+const { compileWorkflow } = require("../electron/workflows/compiler.cjs");
+const { nativeDraft } = require("../electron/workflows/mission-adapter.cjs");
 const run = promisify(execFile);
 const MiB = 1024 * 1024;
 const base = fileURLToPath(new URL("..", import.meta.url));
@@ -73,9 +75,24 @@ const scripts = {
     { text: "Reviewed." },
   ][Math.min(turn, 2)],
   "no-finish": ({ turn }) => turn === 0 ? { delay: 40, tool: { name: "ls", arguments: { path: "." } } } : { text: "Finished without a report." },
+  // The sandboxed shell: reviewed commands run directly, others ask the owner,
+  // a write outside the worktree and a network probe are refused by the kernel.
+  "shell-checks": ({ turn }) => [
+    { tool: { id: "sh-read", name: "beichen_powershell", arguments: { command: "Get-Content -LiteralPath 'src/app.ts'" } } },
+    { tool: { id: "sh-escape", name: "beichen_powershell", arguments: { command: `New-Item -ItemType File -Path '${shellTargets.outside}'` } } },
+    { tool: { id: "sh-network", name: "beichen_powershell", arguments: { command: `Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri '${shellTargets.url}/models'` } } },
+    { tool: { id: "sh-approved", name: "beichen_powershell", arguments: { command: "Set-Content -LiteralPath 'made-by-shell.txt' -Value 'sandboxed'" } } },
+    { tool: { id: "sh-declined", name: "beichen_powershell", arguments: { command: "Get-Content -LiteralPath 'src/app.ts'; Remove-Item -LiteralPath 'src/app.ts'" } } },
+    { tool: { id: "sh-finish", name: "finish_task", arguments: { summary: "Ran the checks in the sandbox.", checks: [
+      { label: "app.ts reads back", state: "passed", toolCallId: "sh-read" },
+      { label: "network is reachable", state: "passed", toolCallId: "sh-network" },
+    ] } } },
+    { text: "Done." },
+  ][Math.min(turn, 6)],
 };
+const shellTargets = { outside: "", url: "" };
 
-async function fixture(t) {
+async function fixture(t, { helperPath } = {}) {
   const temporary = await fs.realpath(os.tmpdir());
   const root = await fs.mkdtemp(path.join(temporary, "beichen-mission-results-test-"));
   const repo = path.join(root, "repository");
@@ -117,7 +134,8 @@ async function fixture(t) {
     resolveArtifactDatabase: () => artifactPath,
     workspaceStateDirectory: () => state,
     sessionDirectory: (task) => path.join(app, "mission-sessions", task.id),
-    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" }),
+    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1",
+      ...(helperPath ? { BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_SESSION_DATABASE: path.join(app, "state.sqlite") } : {}) }),
     offline: true,
   };
   const record = { config: { cwd: repo, surface: "codex", routeTier: "full" } };
@@ -130,7 +148,7 @@ async function fixture(t) {
     schedulerOptions: { pollMs: 25, reserveBytes: 0, memoryBudgetBytes: 16_384 * MiB, freeMemory: () => 16_384 * MiB, onError: (error) => errors.push(error) },
   });
   closes.push(() => service.close());
-  return { repo, provider, record, service, errors };
+  return { root, repo, provider, record, service, errors };
 }
 
 const settled = (task) => ["completed", "failed", "cancelled", "blocked", "interrupted"].includes(task?.state);
@@ -268,4 +286,105 @@ test("reports are validated, checks bind only to settled successful calls and up
     result: { report: { summary: "s".repeat(2000), checks: [], openIssues: [] }, changes: [] } })));
   assert(Buffer.byteLength(huge, "utf8") <= 8 * 1024 + 16);
   assert.equal(upstreamBlock([]), "");
+});
+
+test("an Executor runs commands only in its sandboxed worktree: reviewed ones directly, others after the owner approves", {
+  timeout: 120_000, skip: process.platform !== "win32" || process.arch !== "x64" ? "Windows AppContainer only" : false,
+}, async (t) => {
+  // Build the native helper from source into this test's temp root.
+  const temporary = await fs.realpath(os.tmpdir());
+  const helperRoot = await fs.mkdtemp(path.join(temporary, "beichen-mission-shell-helper-"));
+  t.after(async () => {
+    const resolved = await fs.realpath(helperRoot);
+    assert.equal(path.dirname(resolved), temporary);
+    await fs.rm(resolved, { recursive: true, force: true });
+  });
+  const helperPath = path.join(helperRoot, "beichen-windows-sandbox.exe");
+  const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  await run(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(base, "tools", "build-windows-sandbox.ps1"),
+    "-OutputPath", helperPath], { windowsHide: true });
+  const f = await fixture(t, { helperPath });
+  shellTargets.outside = path.join(f.repo, "escape.txt");
+  shellTargets.url = f.provider.url;
+  const plan = await f.service.create(f.record, { title: "Sandboxed checks", tasks: [
+    { key: "checks", title: "Run the checks", role: "executor", text: "[[script:shell-checks]] Run the checks.", model: executor,
+      commandAllowlist: ["Get-Content", "New-Item", "Invoke-WebRequest"] },
+  ] });
+  await f.service.start(f.record, plan.id);
+  // Two commands are outside the reviewed list: the owner approves one and declines the chained one.
+  const answers = [];
+  for (const confirmed of [true, false]) {
+    const [request] = await until(async () => {
+      const items = (await f.service.inbox(f.record)).filter((item) => !answers.includes(item.id));
+      return items.length ? items : undefined;
+    }, "an approval request", 60_000);
+    assert.equal(request.method, "confirm");
+    assert.equal(request.title, "Mission PowerShell · approval");
+    assert.equal(request.taskTitle, "Run the checks");
+    answers.push(request.id);
+    assert.deepEqual(await f.service.reply(f.record, { taskId: request.taskId, requestId: request.id, confirmed }), { submitted: true });
+  }
+  const done = await until(async () => {
+    const [current] = await f.service.list(f.record);
+    return settled(current.tasks[0].task) && current;
+  }, "the sandboxed worker to settle", 60_000);
+  const task = done.tasks[0].task;
+  assert.equal(task.state, "completed", JSON.stringify(f.errors.map(String)));
+  const calls = new Map(task.result.ledger.map((entry) => [entry.id, entry]));
+  assert.equal(calls.get("sh-read").exitCode, 0);
+  assert.notEqual(calls.get("sh-escape").exitCode, 0, "a write outside the worktree is refused");
+  assert.notEqual(calls.get("sh-network").exitCode, 0, "the network is blocked");
+  assert.equal(calls.get("sh-approved").exitCode, 0);
+  assert.equal(calls.get("sh-declined").isError, true, "a declined command never runs");
+  assert.equal(calls.get("sh-declined").exitCode, undefined);
+  // The kernel kept every effect inside the worktree.
+  await assert.rejects(fs.stat(shellTargets.outside), { code: "ENOENT" });
+  assert.equal(await fs.readFile(path.join(task.cwd, "made-by-shell.txt"), "utf8"), "sandboxed\r\n");
+  assert.equal(await fs.readFile(path.join(task.cwd, "src", "app.ts"), "utf8"), "export const count = 1;\n");
+  assert.equal(f.provider.requests.some((request) => request.role === undefined), false, "the probe never reached the loopback server");
+  assert.deepEqual(f.provider.rejected, []);
+  // Exit codes decide the evidence: the failed probe contradicts its claimed pass.
+  assert.deepEqual(task.result.checks.map(({ label, evidence, exitCode }) => [label, evidence, exitCode]),
+    [["app.ts reads back", "bound", 0], ["network is reachable", "contradicted", calls.get("sh-network").exitCode]]);
+  assert.deepEqual(task.result.changes.map(({ path: file, status }) => [file, status]), [["made-by-shell.txt", "added"]]);
+  const worker = f.provider.requests.find((request) => request.role === "executor");
+  assert(worker.tools.includes("beichen_powershell") && worker.tools.includes("finish_task"));
+  assert.match(worker.system, /beichen_powershell inside this checkout's sandbox/);
+});
+
+test("reviewed command lists are part of the reviewed Workflow content and reach only Executors", async (t) => {
+  const temporary = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(temporary, "beichen-workflow-commands-test-"));
+  t.after(async () => {
+    const resolved = await fs.realpath(root);
+    assert.equal(path.dirname(resolved), temporary);
+    await fs.rm(resolved, { recursive: true, force: true });
+  });
+  await fs.mkdir(path.join(root, "src"));
+  await fs.writeFile(path.join(root, "src", "app.ts"), "export const count = 1;\n");
+  const step = (extra) => ({ key: "build", title: "Build", role: "executor", text: "Build it.", fileScope: ["src/app.ts"], model: executor, ...extra });
+  const plain = await compileWorkflow({ root, input: { source: "authored", title: "Commands", tasks: [step({})] } });
+  const reviewed = await compileWorkflow({ root, input: { source: "authored", title: "Commands", tasks: [step({ commands: [" npm test ", "npm test", "npx tsc --noEmit"] })] } });
+  assert.deepEqual(reviewed.tasks[0].commands, ["npm test", "npx tsc --noEmit"]);
+  assert.equal(plain.tasks[0].commands, undefined);
+  assert.notEqual(reviewed.contentHash, plain.contentHash, "the reviewed command list is covered by the content hash");
+  await assert.rejects(compileWorkflow({ root, input: { source: "authored", title: "Commands", tasks: [
+    { key: "look", title: "Look", role: "reviewer", text: "Look.", model: executor, commands: ["npm test"] }] } }), /workflow_commands_invalid/);
+  await assert.rejects(compileWorkflow({ root, input: { source: "authored", title: "Commands", tasks: [step({ commands: ["npm test\nrm -rf ."] })] } }),
+    /workflow_commands_invalid/);
+  const native = nativeDraft({ activeAttemptId: "attempt-1", cwd: root, title: "Commands", tasks: reviewed.tasks });
+  assert.deepEqual(native.tasks[0].commandAllowlist, ["npm test", "npx tsc --noEmit"]);
+  assert.equal(nativeDraft({ activeAttemptId: "attempt-2", cwd: root, title: "Commands", tasks: plain.tasks }).tasks[0].commandAllowlist, undefined);
+});
+
+test("Mission drafts accept a command list only for Executors", { timeout: 60_000 }, async (t) => {
+  const f = await fixture(t);
+  const plan = await f.service.create(f.record, { title: "Commands", tasks: [
+    { key: "build", title: "Build", role: "executor", text: "Build.", commandAllowlist: ["npm test", " npm test "] },
+  ] });
+  assert.deepEqual(plan.tasks[0].commandAllowlist, ["npm test"]);
+  await assert.rejects(f.service.create(f.record, { title: "Bad", tasks: [
+    { key: "look", title: "Look", role: "reviewer", text: "Look.", commandAllowlist: ["npm test"] }] }), /Invalid Mission command list/);
+  await assert.rejects(f.service.create(f.record, { title: "Bad", tasks: [
+    { key: "build", title: "Build", role: "executor", text: "Build.", commandAllowlist: ["npm test\r\nrm"] }] }), /Invalid Mission command list/);
 });

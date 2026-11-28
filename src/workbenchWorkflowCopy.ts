@@ -24,6 +24,7 @@ const copy = {
     policySource: "来自 GUARDRAILS.md", policyDefault: "默认策略", pauseAfter: "相同失败连续出现以下次数后暂停：",
     policyCeiling: "推理上限", policyIgnored: "已忽略无效设置：", repeated: "重复失败的任务", streak: "连续次数",
     escalateUnavailable: "所选模型没有更高的可用推理档位，或策略禁止升级。", impact: "影响范围", checks: "验证动作",
+    commands: "无需询问即可运行的命令", commandsHelp: "每行一个命令前缀，在执行者的沙盒检出中运行（网络已阻止）；其他命令需要你批准。",
     modules: "模块", liveStep: "实时进度", openInbox: "打开决策收件箱",
     issues: {
       workflow_stale_plan_artifact: "计划版本已更新。请选用当前版本并重新审阅。",
@@ -61,6 +62,7 @@ const copy = {
     policySource: "From GUARDRAILS.md", policyDefault: "Default policy", pauseAfter: "Pauses after this many matching failures in a row:",
     policyCeiling: "Reasoning ceiling", policyIgnored: "Ignored invalid settings:", repeated: "Repeated failures", streak: "In a row",
     escalateUnavailable: "No higher reasoning level is available for these models, or the policy disallows escalation.", impact: "Impact",
+    commands: "Commands that run without asking", commandsHelp: "One command prefix per line. Runs in the Executor's sandboxed checkout with the network blocked; any other command needs your approval.",
     checks: "Verification", modules: "Modules", liveStep: "Live progress", openInbox: "Open decision inbox",
     issues: {
       workflow_stale_plan_artifact: "The Plan changed. Choose the current revision and review it.",

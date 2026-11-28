@@ -17,6 +17,8 @@ export interface MissionTaskDraft {
   dependsOn: string[];
   workspaceKey: string;
   model?: MissionModel;
+  /** Command prefixes an Executor may run in its sandbox without asking. */
+  commandAllowlist?: string[];
 }
 
 export interface MissionWorkerTask {

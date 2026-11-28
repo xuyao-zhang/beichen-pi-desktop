@@ -139,3 +139,5 @@ ul.wb-workflow-checks { margin: 0; padding-inline-start: 18px; }
 .wb-workflow-evidence-checks li[data-evidence="bound"] small { color: var(--wb-good); }
 .wb-workflow-evidence-checks li[data-evidence="claimed"] small { color: var(--wb-wait); }
 .wb-workflow-evidence-checks li[data-evidence="contradicted"] small { color: var(--wb-fail); }
+.wb-workflow-commands { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; padding: 0; list-style: none; }
+.wb-workflow-commands code { padding: 1px 5px; border: 1px solid var(--wb-border); border-radius: 3px; color: var(--wb-text); }
