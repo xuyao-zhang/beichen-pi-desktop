@@ -13,6 +13,9 @@ output/*
 resources/runtime/node.exe
 resources/runtime/node-*.zip
 
+# Pinned search executables (copied and verified by npm run prepare:search-tools)
+resources/search-tools/
+
 # Credentials and local configuration
 .env
 .env.*

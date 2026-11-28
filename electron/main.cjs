@@ -30,6 +30,8 @@ const { runNativeBranchSummary } = require("./workbench/summary.cjs");
 const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
+// Native tools: pinned ripgrep/fd for every Pi child (see electron/workspace/search-tools.cjs).
+const { searchToolsEnvironment } = require("./workspace/search-tools.cjs");
 const { registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
 const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
@@ -426,7 +428,7 @@ function missionSessionDirectory(task) {
 
 function configuredChildEnvironment() {
   applyCustomApiEnvironment();
-  const env = { ...withoutWorkbenchBrokerEnvironment(process.env), PI_CODING_AGENT_DIR: PI_AGENT_DIR,
+  const env = { ...searchToolsEnvironment({ ...withoutWorkbenchBrokerEnvironment(process.env), PI_CODING_AGENT_DIR: PI_AGENT_DIR }),
     BEICHEN_WORKBENCH_SESSION_DATABASE: sessionDatabasePath(),
     BEICHEN_WORKBENCH_SANDBOX_HELPER: resolveSandboxHelper(),
   };
@@ -869,7 +871,7 @@ class PiBackend {
     try { this.operatorBinding = this.bindOperator?.(this); }
     catch { process.stderr.write("Operator broker binding unavailable.\n"); }
     const env = {
-      ...(this.filterEnvironment?.(process.env) ?? process.env),
+      ...searchToolsEnvironment(this.filterEnvironment?.(process.env) ?? process.env, { exclude: [this.config.cwd] }),
       ...this.mcpBinding?.environment,
       ...this.webBinding?.environment,
       ...this.operatorBinding?.environment,
