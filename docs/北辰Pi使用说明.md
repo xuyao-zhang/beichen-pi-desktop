@@ -843,7 +843,7 @@ npm run dist:dir
 
 `dist:dir` 依次准备固定版本的 Node 运行时、构建两个原生助手（`npm run prepare:sandbox`：Windows 沙箱与工作树外文件审批助手）、获取固定版本的 ripgrep 和 fd、运行 `npm run check`，然后打包 `release/win-unpacked`。
 
-桌面测试是 `tests/*-electron.cjs` 下的 Electron 脚本。先运行 `npm run build`，再用 `node_modules/electron/dist/electron.exe tests/<名称>-electron.cjs --require-RTX5080` 运行，并按脚本开头注明的环境变量传入一个全新的空目录 `%TEMP%\beichen-<名称>-qa-*`。测试失败时以非零退出码结束，证据（`report.json`、截图）写在该目录中。打包产物用 `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` 与 `node tests/packaged-launch-smoke.mjs` 检查，后者以独立配置和回环模型启动 `北辰 Pi.exe`。
+桌面测试是 `tests/*-electron.cjs` 下的 Electron 脚本。先运行 `npm run build`，再用 `npm run test:desktop` 逐个运行全部测试（可传入名称只运行其中几项）；单独运行某一项时用 `node_modules/electron/dist/electron.exe tests/<名称>-electron.cjs --require-RTX5080` 运行，并按脚本开头注明的环境变量传入一个全新的空目录 `%TEMP%\beichen-<名称>-qa-*`。测试失败时以非零退出码结束，证据（`report.json`、截图）写在该目录中。打包产物用 `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` 与 `node tests/packaged-launch-smoke.mjs` 检查，后者以独立配置和回环模型启动 `北辰 Pi.exe`。
 
 ## 24. 项目目录
 

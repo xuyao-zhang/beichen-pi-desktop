@@ -831,7 +831,7 @@ npm run dist:dir
 
 `dist:dir` prepares the pinned Node runtime, builds the two native helpers (`npm run prepare:sandbox`: the Windows sandbox and the outside-file approval helper), fetches the pinned ripgrep and fd, runs `npm run check`, and then packages `release/win-unpacked`.
 
-Desktop tests are Electron scripts under `tests/*-electron.cjs`. After `npm run build`, run one with `node_modules/electron/dist/electron.exe tests/<name>-electron.cjs --require-RTX5080`, giving it a fresh empty `%TEMP%\beichen-<name>-qa-*` folder through the environment variable named in its header. Each test exits non-zero on failure and writes its evidence (`report.json`, screenshots) to that folder. The packaged build is checked with `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` and `node tests/packaged-launch-smoke.mjs`, which starts `北辰 Pi.exe` with its own profile and a loopback model.
+Desktop tests are Electron scripts under `tests/*-electron.cjs`. After `npm run build`, `npm run test:desktop` runs all of them one at a time (pass names to run a subset); to run one by hand, use `node_modules/electron/dist/electron.exe tests/<name>-electron.cjs --require-RTX5080`, giving it a fresh empty `%TEMP%\beichen-<name>-qa-*` folder through the environment variable named in its header. Each test exits non-zero on failure and writes its evidence (`report.json`, screenshots) to that folder. The packaged build is checked with `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` and `node tests/packaged-launch-smoke.mjs`, which starts `北辰 Pi.exe` with its own profile and a loopback model.
 
 ## 24. Project structure
 
