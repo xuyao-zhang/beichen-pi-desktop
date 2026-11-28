@@ -122,3 +122,12 @@ dialog.wb-workflow-dialog { width: min(680px, calc(100vw - 28px)); }
   .wb-workflow-layout { grid-template-columns: minmax(0, 1fr); }
   .wb-workflow-nav { display: flex; flex-wrap: wrap; padding-inline-end: 0; padding-bottom: 6px; border-inline-end: 0; border-bottom: 1px solid var(--wb-border); }
 }
+
+.wb-workflow-guardrail-policy { display: grid; gap: 4px; }
+.wb-workflow-guardrail-policy ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.wb-workflow-guardrail-policy li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--wb-size); }
+.wb-workflow-guardrail-policy code { font: 11px var(--wb-mono); color: var(--wb-accent); }
+.wb-workflow-impact, .wb-workflow-checks { display: block; color: var(--wb-meta); font-size: 11px; overflow-wrap: anywhere; }
+ul.wb-workflow-checks { margin: 0; padding-inline-start: 18px; }
+.wb-workflow-step h5 { margin: 8px 0 3px; color: var(--wb-meta); font-size: 11px; font-weight: 600; }
+.wb-workflow-tasks .wb-mission-telemetry { margin-top: 3px; }

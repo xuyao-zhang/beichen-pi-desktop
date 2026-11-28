@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, FileText, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { missionText, type MissionText } from "./missionCopy";
-import { canCancelMissionTask, canOpenMissionTask, missionDraftIssue } from "./missionState";
-import type { MissionApproval, MissionApprovalReply, MissionModel, MissionRole, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
+import {
+  canCancelMissionTask, canOpenMissionTask, missionDraftIssue, missionPlanProgress, missionThinkingLevels, recallMissionView,
+  rememberMissionView,
+} from "./missionState";
+import { MissionArtifactsDialog, MissionRunLog, MissionTelemetry, useMissionClock } from "./MissionDeck";
+import type { MissionModel, MissionRole, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { Locale, ModelInfo } from "./types";
 
 const ROLES: MissionRole[] = ["planner", "executor", "reviewer"];
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const LIVE = new Set(["starting", "running", "awaiting_input", "cancelling"]);
+const errorText = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : String(error);
 const modelKey = (provider: string, id: string) => JSON.stringify([provider, id]);
 const newTask = (index: number): MissionTaskDraft => ({
   key: `task-${index}`, title: "", text: "", role: "executor", dependsOn: [], workspaceKey: "main",
@@ -32,7 +37,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
     .map((task) => ({ ...task, dependsOn: task.dependsOn.filter((parent) => parent !== key) })));
   return (
     <WorkbenchDialog label={text.newPlan} className="wb-mission-draft" close={() => { if (!busy) cancel(); }}>
-      <form className="wb-session-editor" onSubmit={async (event) => {
+      <form className="wb-session-editor" aria-busy={busy || undefined} onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
         const issue = missionDraftIssue(title, tasks);
@@ -55,10 +60,9 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
         {tasks.map((task) => {
           const configured = task.model;
           const id = configured ? modelKey(configured.provider, configured.modelId) : "";
-          const usesCurrent = configured && currentModel?.provider === configured.provider && currentModel.modelId === configured.modelId;
-          const levels = usesCurrent ? [...new Set(["off", ...allowedLevels])] : ["off"];
+          const levels = configured ? missionThinkingLevels(configured, models, currentModel, allowedLevels) : [];
           return (
-            <fieldset className="wb-mission-task-draft" key={task.key}>
+            <fieldset className="wb-mission-task-draft" key={task.key} data-task-key={task.key}>
               <legend>{task.title.trim() || text.task}</legend>
               <div className="wb-mission-form-row">
                 <label>{text.taskTitle}
@@ -87,7 +91,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
                 </select></label>
                 {configured && levels.length > 1 ? <label>{text.thinking}<select value={configured.thinkingLevel}
                   onChange={(event) => change(task.key, { model: { ...configured, thinkingLevel: event.currentTarget.value } })}>
-                  {levels.map((level) => <option key={level}>{level}</option>)}
+                  {levels.map((level) => <option key={level} value={level}>{level}</option>)}
                 </select></label> : null}
               </div>
               {tasks.length > 1 ? <details className="wb-mission-dependencies">
@@ -118,56 +122,6 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
   );
 }
 
-function MissionApprovalDialog({ approval, text, close, send }: {
-  approval: MissionApproval;
-  text: MissionText;
-  close: () => void;
-  send: (reply: MissionApprovalReply) => Promise<void>;
-}) {
-  const [value, setValue] = useState(approval.method === "select" ? approval.options?.[0] ?? "" : approval.prefill ?? "");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (reply: Omit<MissionApprovalReply, "taskId" | "requestId">) => {
-    if (pending || approval.state !== "pending") return;
-    setPending(true);
-    try {
-      await send({ ...reply, taskId: approval.taskId, requestId: approval.id });
-    } catch (failure) {
-      setError(errorText(failure));
-      setPending(false);
-    }
-  };
-  return (
-    <WorkbenchDialog label={approval.title} close={() => { if (!pending) close(); }}>
-      <form className="wb-session-editor" onSubmit={(event) => {
-        event.preventDefault();
-        void submit(approval.method === "confirm" ? { confirmed: true } : { value });
-      }}>
-        <h2>{approval.title}</h2>
-        {approval.message ? <p className="wb-mission-request-text">{approval.message}</p> : null}
-        {approval.method === "input" ? <label>{text.response}<input autoFocus value={value}
-          onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
-        {approval.method === "editor" ? <label>{text.response}<textarea autoFocus rows={6} value={value}
-          onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
-        {approval.method === "select" ? <label>{text.response}<select value={value}
-          onChange={(event) => setValue(event.currentTarget.value)}>
-          {approval.options?.map((option, index) => <option key={index}>{option}</option>)}
-        </select></label> : null}
-        {error ? <p className="wb-error" role="alert">{error}</p> : null}
-        <div className="wb-modal-actions">
-          <button type="button" disabled={pending} onClick={close}>{text.close}</button>
-          <button type="button" disabled={pending || approval.state !== "pending"} onClick={() => void submit(
-            approval.method === "confirm" ? { confirmed: false } : { cancelled: true },
-          )}>{approval.method === "confirm" ? text.deny : text.dismissRequest}</button>
-          <button type="submit" disabled={pending || approval.state !== "pending" || (approval.method === "select" && !value)}>
-            {approval.method === "confirm" ? text.approve : text.submit}
-          </button>
-        </div>
-      </form>
-    </WorkbenchDialog>
-  );
-}
-
 export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLevels, onOpenTask }: {
   cwd: string;
   locale: Locale;
@@ -178,39 +132,40 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
 }) {
   const text = missionText(locale);
   const [plans, setPlans] = useState<WorkbenchMission[]>([]);
-  const [selected, setSelected] = useState("");
-  const [approvalSnapshot, setApprovalSnapshot] = useState<{ planId?: string; items: MissionApproval[] }>({ items: [] });
+  const [selected, setSelectedState] = useState(() => recallMissionView(cwd).plan ?? "");
   const [draftOpen, setDraftOpen] = useState(false);
-  const [pendingApproval, setPendingApproval] = useState<MissionApproval | null>(null);
+  const [artifacts, setArtifacts] = useState<{ taskId: string; title: string } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const loadSequence = useRef(0);
   const plan = plans.find((item) => item.id === selected) ?? plans[0];
-  const planId = plan?.id;
-  const approvals = approvalSnapshot.planId === planId ? approvalSnapshot.items : [];
+  const setSelected = useCallback((id: string) => {
+    setSelectedState(id);
+    rememberMissionView(cwd, { plan: id });
+  }, [cwd]);
   const refresh = useCallback(async () => {
     const seq = ++loadSequence.current;
-    const [list, requests] = await Promise.all([
-      window.beichen.listWorkbenchMissions?.(),
-      planId ? window.beichen.listWorkbenchMissionApprovals?.(planId) : undefined,
-    ]);
+    const list = await window.beichen.listWorkbenchMissions?.();
     if (loadSequence.current !== seq) return;
     setPlans(list ?? []);
-    setApprovalSnapshot({ planId, items: requests ?? [] });
-  }, [planId]);
+    setLoaded(true);
+    setRevision((value) => value + 1);
+  }, []);
 
   useEffect(() => {
-    setSelected("");
-    setApprovalSnapshot({ items: [] });
+    setSelectedState(recallMissionView(cwd).plan ?? "");
     setPlans([]);
+    setLoaded(false);
     setDraftOpen(false);
-    setPendingApproval(null);
+    setArtifacts(null);
   }, [cwd]);
 
   useEffect(() => {
     let timer: ReturnType<typeof window.setTimeout>;
-    const load = () => { void refresh().catch((failure) => setError(errorText(failure))); };
+    const load = () => { void refresh().then(() => setError(""), (failure) => setError(errorText(failure))); };
     const remove = window.beichen.onWorkbenchTasks?.(() => {
       window.clearTimeout(timer);
       timer = window.setTimeout(load, 70);
@@ -232,10 +187,10 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
     catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   };
-  const activeRequests = approvals.filter((item) => item.state === "pending" || item.state === "sending");
-  const liveApproval = pendingApproval && approvals.find((item) => item.id === pendingApproval.id && item.taskId === pendingApproval.taskId);
+  const progress = plan ? missionPlanProgress(plan.tasks) : undefined;
+  const now = useMissionClock(Boolean(plan?.tasks.some(({ task }) => task && LIVE.has(task.state))));
   return (
-    <section className="wb-project-missions" aria-label={text.plans}>
+    <section className="wb-project-missions" aria-label={text.plans} aria-busy={busy || undefined}>
       <div className="wb-review-toolbar">
         <strong>{text.plans}</strong>
         <WorkbenchIconButton label={text.refresh} onClick={() => void action(refresh)}><RefreshCw size={14} /></WorkbenchIconButton>
@@ -248,8 +203,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
       {plan ? (
         <>
           <div className="wb-mission-plan-picker">
-            <select aria-label={text.selectPlan} value={plan.id}
-              onChange={(event) => { setApprovalSnapshot({ items: [] }); setPendingApproval(null); setSelected(event.currentTarget.value); }}>
+            <select aria-label={text.selectPlan} value={plan.id} onChange={(event) => setSelected(event.currentTarget.value)}>
               {plans.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
             <span>{text[plan.state]} · {plan.tasks.length} {text.tasks}</span>
@@ -263,41 +217,48 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
               ) : null}
             </div>
           </div>
-          {activeRequests.length ? <div className="wb-mission-approval-inbox">
-            <h2>{text.waitingInputs}</h2>
-            {activeRequests.map((request) => (
-              <button type="button" key={`${request.taskId}-${request.id}`}
-                disabled={request.state !== "pending" || !window.beichen.replyWorkbenchMissionApproval}
-                onClick={() => setPendingApproval(request)}>
-                <strong>{request.title}</strong><span>{plan.tasks.find(({ task }) => task?.id === request.taskId)?.title}</span>
-                <span>{text.reviewApproval}</span>
-              </button>
-            ))}
+          {progress && plan.state !== "draft" ? <div className="wb-mission-plan-progress" data-completed={progress.completed}
+            data-failed={progress.failed} data-active={progress.active}>
+            <progress aria-label={`${text.progress} · ${plan.title}`} value={progress.completed} max={progress.total} />
+            <span>{progress.completed}/{progress.total} {text.done}{progress.failed ? ` · ${progress.failed} ${text.failed}` : ""}</span>
           </div> : null}
           <ol className="wb-mission-plan-tasks">
-            {plan.tasks.map((row) => (
-              <li key={row.key} data-state={row.task?.state}>
-                <div>
-                  <strong>{row.title}</strong>
-                  <span>{text[row.role]}{row.model ? ` · ${row.model.provider}/${row.model.modelId}` : ""}</span>
-                  <code title={row.task?.cwd}><GitBranch size={13} />{row.workspaceKey}</code>
-                  {row.dependsOn.length ? <span>{text.dependencies} {row.dependsOn.map((id) => plan.tasks.find((task) => task.key === id)?.title || id).join(", ")}</span> : null}
-                </div>
-                {row.task ? <div className="wb-mission-observed">
-                  <span>{text[row.task.state]}{row.task.activeTool ? ` · ${row.task.activeTool}` : ""}</span>
-                  {row.task.reason ? <span>{row.task.reason}</span> : null}
-                  {canOpenMissionTask(row.task) && window.beichen.openWorkbenchTask ? (
-                    <WorkbenchIconButton label={text.openTask} onClick={() => void action(() => onOpenTask(row.task!.id))}><ExternalLink size={14} /></WorkbenchIconButton>
-                  ) : null}
-                  {canCancelMissionTask(row.task) && window.beichen.cancelWorkbenchMissionTask ? (
-                    <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMissionTask?.(row.task!.id))}>{text.stopTask}</button>
-                  ) : null}
-                </div> : null}
-              </li>
-            ))}
+            {plan.tasks.map((row) => {
+              const observed = row.task;
+              const assigned = observed?.run?.model ?? row.model;
+              return (
+                <li key={row.key} data-state={observed?.state} data-task-key={row.key}>
+                  <div>
+                    <strong>{row.title}</strong>
+                    <span className="wb-mission-role" data-role={row.role}>{text[row.role]}</span>
+                    {assigned ? <span className="wb-mission-assigned" title={`${assigned.provider}/${assigned.modelId}`}>
+                      {assigned.modelId}<em>{assigned.thinkingLevel}</em></span> : <span>{text.inherited}</span>}
+                    <code title={observed?.cwd}><GitBranch size={13} aria-hidden="true" />{row.workspaceKey}</code>
+                    {row.dependsOn.length ? <span>{text.dependencies} {row.dependsOn.map((id) => plan.tasks.find((task) => task.key === id)?.title || id).join(", ")}</span> : null}
+                  </div>
+                  {observed ? <div className="wb-mission-observed">
+                    <span className="wb-mission-observed-state">{text[observed.state]}</span>
+                    <MissionTelemetry run={observed.run} state={observed.state} activeTool={observed.activeTool}
+                      startedAt={observed.startedAt} finishedAt={observed.finishedAt} now={now} locale={locale} />
+                    {observed.reason ? <span className="wb-mission-reason">{observed.reason}</span> : null}
+                    {observed.sessionId && window.beichen.missionControl ? (
+                      <WorkbenchIconButton label={`${text.openArtifacts} · ${row.title}`}
+                        onClick={() => setArtifacts({ taskId: observed.id, title: row.title })}><FileText size={14} /></WorkbenchIconButton>
+                    ) : null}
+                    {canOpenMissionTask(observed) && window.beichen.openWorkbenchTask ? (
+                      <WorkbenchIconButton label={text.openTask} onClick={() => void action(() => onOpenTask(observed.id))}><ExternalLink size={14} /></WorkbenchIconButton>
+                    ) : null}
+                    {canCancelMissionTask(observed) && window.beichen.cancelWorkbenchMissionTask ? (
+                      <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMissionTask?.(observed.id))}>{text.stopTask}</button>
+                    ) : null}
+                  </div> : null}
+                </li>
+              );
+            })}
           </ol>
+          {plan.state !== "draft" && window.beichen.missionControl ? <MissionRunLog missionId={plan.id} locale={locale} revision={revision} /> : null}
         </>
-      ) : !error ? <p className="wb-empty">{text.none}</p> : null}
+      ) : !error ? <p className="wb-empty" role="status">{loaded ? text.none : text.loading}</p> : null}
       {draftOpen ? <MissionDraftForm text={text} models={models} currentModel={currentModel} allowedLevels={allowedLevels}
         cancel={() => setDraftOpen(false)} save={async (input) => {
           const created = await window.beichen.createWorkbenchMission?.(input);
@@ -305,16 +266,10 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
           setPlans((current) => [created, ...current.filter((item) => item.id !== created.id)]);
           setSelected(created.id);
           setDraftOpen(false);
+          setNotice(text.draftSaved);
         }} /> : null}
-      {liveApproval && window.beichen.replyWorkbenchMissionApproval ? (
-        <MissionApprovalDialog approval={liveApproval} text={text} close={() => setPendingApproval(null)} send={async (reply) => {
-          const result = await window.beichen.replyWorkbenchMissionApproval?.(reply);
-          if (result?.submitted !== true) throw new Error(text.waiting);
-          setPendingApproval(null);
-          setNotice(text.responseSent);
-          await refresh();
-        }} />
-      ) : null}
+      {artifacts ? <MissionArtifactsDialog taskId={artifacts.taskId} title={artifacts.title} locale={locale}
+        close={() => setArtifacts(null)} /> : null}
     </section>
   );
 }

@@ -2302,6 +2302,8 @@ export default function App() {
   const [workbenchLayout, updateWorkbenchLayout] = useWorkbenchLayout(config?.cwd ?? "");
   const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
   const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
+  // Mission Control inbox: open the Workflow that owns a waiting decision.
+  const [workflowFocus, setWorkflowFocus] = useState<{ scope: string; id: string; requestId: string }>();
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
   const [documentReadyScope, setDocumentReadyScope] = useState<string>();
@@ -4123,7 +4125,9 @@ export default function App() {
           <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
             <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
-              onOpen={openMissionTask}
+              onOpen={openMissionTask} cwd={config.cwd}
+              onOpenWorkflow={workflowApi ? (id) => { setWorkflowFocus({ scope: indexScope, id, requestId: crypto.randomUUID() }); setView("workflow"); } : undefined}
+              onOpenAutomation={automationApi ? () => setView("automation") : undefined}
               planPanel={missionPlansAvailable ? <WorkbenchMissions cwd={config.cwd} locale={locale} models={engineModels}
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /> : undefined}
@@ -4146,7 +4150,8 @@ export default function App() {
                 allowedThinkingLevels={thinkingOptions}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
                 planArtifacts={workflowPlans?.scope === indexScope ? workflowPlans.items : undefined}
-                intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined} />
+                intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined}
+                focus={workflowFocus?.scope === indexScope ? workflowFocus : undefined} />
             </Suspense>
           </main>
         ) : null}

@@ -178,11 +178,15 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
       <code className="wb-workflow-hash">{workflow.contentHash}</code>
       {workflow.origin.kind === "plan" ? <p className="wb-workflow-meta">{copy.sourceRevision} {workflow.origin.artifact.revision}
         <code className="wb-workflow-hash">{workflow.origin.artifact.contentHash}</code></p> : null}
-      {workflow.tasks.map((step) => <details key={step.key} className="wb-workflow-step">
+      {workflow.origin.kind === "plan" ? <p className="wb-workflow-meta">{copy.modules} · {workflow.tasks.length}</p> : null}
+      {workflow.tasks.map((step) => <details key={step.key} className="wb-workflow-step" data-task-key={step.key}>
         <summary>{step.title} · {copy[step.role]} · {step.model.modelId} · {step.model.thinkingLevel}</summary>
         {step.dependsOn.length ? <code>{step.dependsOn.join(", ")}</code> : null}
         <p>{step.text}</p>
-        {step.fileScope.length ? <code>{(step.writeScope?.map(({ path, kind }) => kind === "directory" ? path + "/" : path) ?? step.fileScope).join("\n")}</code> : null}
+        {step.fileScope.length ? <><h5>{copy.impact}</h5>
+          <code>{(step.writeScope?.map(({ path, kind }) => kind === "directory" ? path + "/" : path) ?? step.fileScope).join("\n")}</code></> : null}
+        {step.verification?.length ? <><h5>{copy.checks}</h5><ul className="wb-workflow-checks">
+          {step.verification.map((check, index) => <li key={index}>{check}</li>)}</ul></> : null}
       </details>)}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>

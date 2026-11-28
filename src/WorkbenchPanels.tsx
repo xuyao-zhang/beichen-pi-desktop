@@ -1,11 +1,10 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Activity, ArrowDownRight, PanelLeft, PanelRight } from "lucide-react";
+import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Activity, PanelLeft, PanelRight } from "lucide-react";
 import { PaneWindowControls, WorkbenchIconButton } from "./WorkbenchControls";
 import { workspaceLabel } from "./uiUtils";
-import type { Locale, SessionStats, WorkbenchTask } from "./types";
+import type { Locale, SessionStats } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import { WORKBENCH_PANE_DRAG, type InspectorTab } from "./workbenchState";
-import { missionText } from "./missionCopy";
 
 export interface WorkbenchTurn {
   id: string;
@@ -115,92 +114,5 @@ export function WorkbenchInspector({
   );
 }
 
-function taskLabel(task: WorkbenchTask, text: WorkbenchText) {
-  return task.state === "awaiting_input" ? text.waiting : text[task.state];
-}
-
-type TaskFilter = "all" | "active" | "waiting" | "finished";
-const TASK_FILTERS: TaskFilter[] = ["all", "active", "waiting", "finished"];
-const TASK_ORDER: Record<WorkbenchTask["state"], number> = {
-  awaiting_input: 0, running: 1, queued: 2, failed: 3, completed: 4, cancelled: 5, idle: 6,
-};
-
-function inTaskFilter(task: WorkbenchTask, filter: TaskFilter) {
-  if (filter === "all") return true;
-  if (filter === "waiting") return task.state === "awaiting_input";
-  if (filter === "active") return task.state === "running" || task.state === "queued";
-  return task.state === "completed" || task.state === "failed" || task.state === "cancelled";
-}
-
-export function MissionControl({ text, locale, tasks, loading, error, onRetry, onOpen, planPanel }: {
-  text: WorkbenchText;
-  locale: Locale;
-  tasks: WorkbenchTask[];
-  loading: boolean;
-  error: string;
-  onRetry: () => void;
-  onOpen: (id: string) => Promise<void>;
-  planPanel?: ReactNode;
-}) {
-  const [filter, setFilter] = useState<TaskFilter>("all");
-  const [opening, setOpening] = useState<string | null>(null);
-  const [openError, setOpenError] = useState("");
-  const ordered = useMemo(() => [...tasks].sort((left, right) =>
-    TASK_ORDER[left.state] - TASK_ORDER[right.state] || right.updatedAt - left.updatedAt), [tasks]);
-  const visible = ordered.filter((task) => inTaskFilter(task, filter));
-  const labels = { all: text.allTasks, active: text.active, waiting: text.waiting, finished: text.finished };
-  const missionLabels = missionText(locale);
-  const date = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return (
-    <section className="wb-mission" aria-label={text.mission}>
-      <header><h1>{text.mission}</h1></header>
-      {planPanel}
-      <div className="wb-mission-filters" aria-label={text.tasks}>
-        {TASK_FILTERS.map((category) => (
-          <button type="button" key={category} aria-pressed={category === filter} onClick={() => setFilter(category)}>
-            {labels[category]} <span>{tasks.filter((task) => inTaskFilter(task, category)).length}</span>
-          </button>
-        ))}
-      </div>
-      {error || openError ? <p className="wb-error" role="alert">{error || openError}
-        {error ? <button type="button" onClick={onRetry}>{text.retry}</button> : null}</p> : null}
-      {visible.length ? (
-        <ol className="wb-mission-tasks">
-          {visible.map((task) => {
-            const TaskRow = task.missionState ? "div" : "button";
-            return (
-              <li key={task.id}>
-                <TaskRow type={task.missionState ? undefined : "button"} className="wb-mission-task" data-state={task.state}
-                  disabled={task.missionState ? undefined : opening !== null}
-                  onClick={task.missionState ? undefined : async () => {
-                    setOpening(task.id);
-                    setOpenError("");
-                    try {
-                      await onOpen(task.id);
-                    } catch (failure) {
-                      setOpenError(failure instanceof Error ? failure.message : String(failure));
-                    } finally {
-                      setOpening(null);
-                    }
-                  }}>
-                  <span className="wb-task-state"><i />{task.missionState ? missionLabels[task.missionState] : taskLabel(task, text)}</span>
-                  <strong>{task.title}</strong>
-                  <span className="wb-task-workspace" title={task.cwd}>{workspaceLabel(task.cwd)}</span>
-                  {task.activeTool ? <code>{task.activeTool}</code> : null}
-                  {task.progress && task.progress.total > 0 && task.progress.completed >= 0 && task.progress.completed <= task.progress.total ? (
-                    <progress aria-label={task.title} value={task.progress.completed} max={task.progress.total} />
-                  ) : null}
-                  {typeof task.artifactCount === "number" && task.artifactCount > 0 ? (
-                    <span className="wb-task-artifacts">{text.artifacts} {task.artifactCount}</span>
-                  ) : null}
-                  {Number.isFinite(task.updatedAt) ? <time>{date.format(task.updatedAt)}</time> : null}
-                  {!task.missionState && <ArrowDownRight size={15} aria-hidden="true" />}
-                </TaskRow>
-              </li>
-            );
-          })}
-        </ol>
-      ) : <p className="wb-empty" role="status">{loading ? text.loadingTasks : text.noTasks}</p>}
-    </section>
-  );
-}
+// Mission Control lives with the rest of the orchestration surface.
+export { MissionControl } from "./MissionControl";

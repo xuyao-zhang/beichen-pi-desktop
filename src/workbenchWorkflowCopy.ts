@@ -20,6 +20,11 @@ const copy = {
     approver: "待处理批准", allow: "允许", deny: "拒绝", send: "提交", cancel: "取消",
     plannerUnavailable: "需要能发布计划产物的原生架构师任务。", formInvalid: "请填写任务名称、模型和有效的依赖路径。",
     networkFailure: "未完成该工作流操作。",
+    escalate: "提高推理档位", escalated: "已提高推理档位。请选择重试或恢复未完成任务。", policy: "重复失败策略",
+    policySource: "来自 GUARDRAILS.md", policyDefault: "默认策略", pauseAfter: "相同失败连续出现以下次数后暂停：",
+    policyCeiling: "推理上限", policyIgnored: "已忽略无效设置：", repeated: "重复失败的任务", streak: "连续次数",
+    escalateUnavailable: "所选模型没有更高的可用推理档位，或策略禁止升级。", impact: "影响范围", checks: "验证动作",
+    modules: "模块", liveStep: "实时进度", openInbox: "打开决策收件箱",
     issues: {
       workflow_stale_plan_artifact: "计划版本已更新。请选用当前版本并重新审阅。",
       workflow_stale_intent: "工作流已更新。请查看最新状态后重试。",
@@ -29,6 +34,8 @@ const copy = {
       workflow_resume_checkout_unavailable: "原工作树不可用。已有改动和记录已保留。",
       workflow_checkout_authority_unavailable: "工作树仍有打开的窗口或占用记录，或暂时无法核验占用状态。",
       workflow_guardrail_confirmation_required: "请先处理重复失败的决策。",
+      workflow_escalation_unavailable: "所选模型没有更高的可用推理档位，或策略禁止升级。",
+      workflow_guardrail_decision_invalid: "该决策已失效。请查看最新状态。",
     } as Record<string, string>,
   },
   en: {
@@ -50,6 +57,11 @@ const copy = {
     approver: "Pending approval", allow: "Allow", deny: "Deny", send: "Submit", cancel: "Cancel",
     plannerUnavailable: "Planner runs require a native worker that can publish Plan artifacts.", formInvalid: "Enter task names, model assignments, and valid dependency paths.",
     networkFailure: "The workflow action did not complete.",
+    escalate: "Raise reasoning", escalated: "Reasoning raised. Choose whether to retry or resume the remaining tasks.", policy: "Repeated-failure policy",
+    policySource: "From GUARDRAILS.md", policyDefault: "Default policy", pauseAfter: "Pauses after this many matching failures in a row:",
+    policyCeiling: "Reasoning ceiling", policyIgnored: "Ignored invalid settings:", repeated: "Repeated failures", streak: "In a row",
+    escalateUnavailable: "No higher reasoning level is available for these models, or the policy disallows escalation.", impact: "Impact",
+    checks: "Verification", modules: "Modules", liveStep: "Live progress", openInbox: "Open decision inbox",
     issues: {
       workflow_stale_plan_artifact: "The Plan changed. Choose the current revision and review it.",
       workflow_stale_intent: "The workflow changed. Review the latest state.",
@@ -59,6 +71,8 @@ const copy = {
       workflow_resume_checkout_unavailable: "The original checkout is unavailable. Its changes and receipts were retained.",
       workflow_checkout_authority_unavailable: "Close any windows using the checkout and wait for its lease to be released.",
       workflow_guardrail_confirmation_required: "Resolve the repeated-failure decision first.",
+      workflow_escalation_unavailable: "No higher reasoning level is available for these models, or the policy disallows escalation.",
+      workflow_guardrail_decision_invalid: "This decision is no longer current. Review the latest state.",
     } as Record<string, string>,
   },
 };
