@@ -3,6 +3,10 @@ import { Search, X } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import { matchesWorkbenchQuery } from "./workbenchState";
+import type { Locale } from "./types";
+import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
+import { COMMAND_SCOPES, nextCommandScope, parseCommandQuery, type CommandScope } from "./keyboard/commandScopes.ts";
+import "./keyboard/keyboard.css";
 
 export interface WorkbenchCommand {
   id: string;
@@ -11,24 +15,38 @@ export interface WorkbenchCommand {
   group?: string;
   detail?: string;
   shortcut?: string;
+  /** The command center scope the entry belongs to (actions by default; results are sessions). */
+  scope?: Exclude<CommandScope, "all">;
   action: () => void;
 }
 
 export function WorkbenchCommandCenter({
-  text, actions, results, query, busy, onQuery, close,
+  text, locale = "en", actions, results, query, busy, onQuery, close,
 }: {
   text: WorkbenchText;
+  locale?: Locale;
   actions: WorkbenchCommand[];
   results: WorkbenchCommand[];
   query: string;
   busy: boolean;
+  /** Receives the search text without a scope prefix (it drives the session search). */
   onQuery: (query: string) => void;
   close: () => void;
 }) {
+  const keys = keyboardCopy(locale);
   const [activeId, setActiveId] = useState("");
-  const matchingActions = actions.filter((action) => matchesWorkbenchQuery(query, action.label, action.detail ?? ""))
+  const [raw, setRaw] = useState(query);
+  const [chosenScope, setChosenScope] = useState<CommandScope>("all");
+  const parsed = parseCommandQuery(raw);
+  const scope = parsed.scope ?? chosenScope;
+  const inScope = (entryScope: Exclude<CommandScope, "all">) => scope === "all" || scope === entryScope;
+  const matchingActions = actions.filter((action) => inScope(action.scope ?? "actions") &&
+    matchesWorkbenchQuery(parsed.text, action.label, action.detail ?? ""))
     .map((action) => ({ ...action, group: action.group ?? text.commandActions }));
-  const entries = [...matchingActions, ...results.map((result) => ({ ...result, group: result.group ?? text.navigation }))];
+  const matchingResults = inScope("sessions") ? results.map((result) => ({ ...result, group: result.group ?? text.navigation })) : [];
+  // Worktree checkouts follow the actions so the list reads actions, sessions, Worktrees.
+  const entries = [...matchingActions.filter((entry) => entry.scope !== "worktrees"), ...matchingResults,
+    ...matchingActions.filter((entry) => entry.scope === "worktrees")];
   const groups: { label: string; items: { entry: WorkbenchCommand; index: number }[] }[] = [];
   entries.forEach((entry, index) => {
     const label = entry.group ?? "";
@@ -42,6 +60,17 @@ export function WorkbenchCommandCenter({
     close();
     entry.action();
   };
+  const changeQuery = (value: string) => {
+    setActiveId("");
+    setRaw(value);
+    onQuery(parseCommandQuery(value).text);
+  };
+  const changeScope = (next: CommandScope) => {
+    setActiveId("");
+    setChosenScope(next);
+    // A typed prefix would override the chosen scope, so it is dropped when the scope changes.
+    if (parsed.scope) changeQuery(parsed.text);
+  };
   return (
     <WorkbenchDialog label={text.commands} close={close} className="wb-command-center">
       <div className="wb-command-input">
@@ -52,13 +81,21 @@ export function WorkbenchCommandCenter({
           aria-expanded={true}
           aria-controls="wb-command-results"
           aria-autocomplete="list"
+          aria-describedby="wb-command-scope-status"
           aria-activedescendant={selected ? `wb-command-${selectedIndex}` : undefined}
           aria-label={text.find}
           placeholder={text.find}
-          value={query}
-          onChange={(event) => { setActiveId(""); onQuery(event.currentTarget.value); }}
+          value={raw}
+          onChange={(event) => changeQuery(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (!entries.length || event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+              // Tab and Shift+Tab switch the scope; Esc (or the close button) leaves the dialog.
+              event.preventDefault();
+              changeScope(nextCommandScope(scope, event.shiftKey ? -1 : 1));
+              return;
+            }
+            if (!entries.length) return;
             if (event.key === "Enter") {
               event.preventDefault();
               choose(selected);
@@ -75,6 +112,15 @@ export function WorkbenchCommandCenter({
           }}
         />
         <WorkbenchIconButton label={text.cancel} onClick={close}><X size={17} /></WorkbenchIconButton>
+      </div>
+      <div className="wb-command-scopes" role="radiogroup" aria-label={keys.scopeLabel}>
+        {COMMAND_SCOPES.map((item) => (
+          <button key={item} type="button" role="radio" aria-checked={scope === item} tabIndex={-1} data-scope={item}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => changeScope(item)}>
+            {keys.scopes[item]}
+          </button>
+        ))}
+        <span id="wb-command-scope-status" className="wb-visually-hidden" role="status">{keys.scopeShown(keys.scopes[scope])}</span>
       </div>
       <div className="wb-command-results" id="wb-command-results" role="listbox" aria-label={text.commands}>
         {groups.map((group, groupIndex) => (
@@ -93,8 +139,8 @@ export function WorkbenchCommandCenter({
           </div>
         ))}
       </div>
-      {entries.length ? <p className="wb-command-hint" aria-hidden="true">{text.commandHint}</p> : null}
-      {busy || !entries.length ? <p className="wb-empty" role="status">{busy ? text.loadingSessions : text.noMatches}</p> : null}
+      {entries.length ? <p className="wb-command-hint" aria-hidden="true">{keys.commandHint}</p> : null}
+      {busy || !entries.length ? <p className="wb-empty" role="status">{busy && inScope("sessions") ? text.loadingSessions : text.noMatches}</p> : null}
     </WorkbenchDialog>
   );
 }

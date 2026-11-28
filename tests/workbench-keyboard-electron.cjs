@@ -237,6 +237,88 @@ void (async () => {
     report.steps.worktreeCheckout = { taskHead, originalHead, originalBranch, restored: true };
   }
 
+  // ---------------------------------------------------------------- V12 Ctrl+/ cheat sheet, Ctrl+Shift+M, W20 scopes
+  if (run("shortcuts")) {
+    await setDraft("keep this draft", 4);
+    const sheetOpen = () => js("Boolean(document.querySelector('dialog[open].wb-shortcut-sheet .wb-shortcut-row'))");
+    await press("/", ["control"]);
+    await until(sheetOpen, Boolean, "Ctrl+/ opens the shortcut cheat sheet");
+    const sheet = await js(`(() => {
+      const dialog = document.querySelector('dialog[open].wb-shortcut-sheet');
+      const row = (id) => { const node = dialog.querySelector('[data-shortcut="' + id + '"]');
+        return node ? [...node.querySelectorAll('dd > kbd')].map((chord) => [...chord.querySelectorAll('kbd')].map((cap) => cap.textContent)) : null; };
+      return { rows: dialog.querySelectorAll('.wb-shortcut-row').length, groups: [...dialog.querySelectorAll('.wb-shortcut-group h3')].map((node) => node.textContent),
+        filterFocused: document.activeElement === dialog.querySelector('.wb-shortcut-filter'), label: dialog.getAttribute('aria-label'),
+        maximize: row('maximize'), permission: row('permission-mode'), shortcuts: row('shortcuts'), rewind: row('rewind') };
+    })()`);
+    assert(sheet.rows >= 28, "every keymap entry is listed (" + sheet.rows + ")");
+    assert.deepEqual(sheet.groups, ["General", "Run", "Layout", "Navigation", "Composer", "Menus and the command center"]);
+    assert(sheet.filterFocused, "the filter takes focus");
+    assert.deepEqual(sheet.maximize, [["Ctrl", "Alt", "M"]]);
+    assert.deepEqual(sheet.permission, [["Ctrl", "Shift", "M"]]);
+    assert.deepEqual(sheet.shortcuts, [["Ctrl", "/"]]);
+    assert.deepEqual(sheet.rewind, [["Esc"], ["Esc"]], "a key sequence shows each step");
+    await typeChars("maxim");
+    const filtered = await until(() => js("[...document.querySelectorAll('dialog[open] .wb-shortcut-row')].map((node) => node.dataset.shortcut)"),
+      (ids) => ids.length && ids.length < 5, "the filter narrows the sheet");
+    assert(filtered.includes("maximize"), "filtered rows: " + filtered.join(", "));
+    await s.shot("shortcut-sheet");
+    await press("Escape");
+    await until(sheetOpen, (open) => !open, "Escape closes the cheat sheet");
+    const back = await active();
+    assert.equal(back.value, "keep this draft");
+    assert.deepEqual(back.selection, [4, 4], "focus and caret return to the composer");
+    // React sees focus come back: the composer's own menus work at once, without clicking it again.
+    await setDraft("");
+    await typeChars("/");
+    await until(() => js("Boolean(document.querySelector('.wb-slash-menu'))"), Boolean, "the slash menu opens right after a dialog closes");
+    await press("Escape");
+    await setDraft("keep this draft", 4);
+
+    // Ctrl+Shift+M is the permission-mode picker (Claude Desktop); it no longer maximizes.
+    const picker = await js("Boolean(document.querySelector('.wb-permission-control select:not(:disabled)'))");
+    await press("M", ["control", "shift"]);
+    await delay(150);
+    const afterPermission = await js("({ focused: Boolean(document.activeElement?.closest('.wb-permission-control')), maxPane: document.querySelector('.app-body')?.dataset.maxPane || null })");
+    assert.equal(afterPermission.maxPane, null, "Ctrl+Shift+M does not maximize");
+    if (picker) assert(afterPermission.focused, "Ctrl+Shift+M moves focus to the permission mode");
+    await press("Escape");
+    // Ctrl+Alt+M maximizes from the composer and restores again.
+    await js(`document.querySelector(${JSON.stringify(composer)}).focus()`);
+    await press("M", ["control", "alt"]);
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M maximizes");
+    await press("M", ["control", "alt"]);
+    await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M restores");
+
+    // Command center scopes: Tab cycles All → Actions → Sessions → Worktrees; ">" and "#" prefixes pick a scope.
+    await press("K", ["control"]);
+    await until(commandCenterOpen, Boolean, "Ctrl+K for scopes");
+    const scopeState = () => js(`(() => ({ checked: document.querySelector('.wb-command-scopes [aria-checked=true]')?.dataset.scope,
+      headings: [...new Set([...document.querySelectorAll('.wb-command-heading')].map((node) => node.textContent))],
+      status: document.getElementById('wb-command-scope-status')?.textContent,
+      focused: document.activeElement === document.querySelector('dialog[open].wb-command-center input') }))()`);
+    const scopes = [await scopeState()];
+    for (let step = 0; step < 4; step++) { await press("Tab"); scopes.push(await scopeState()); }
+    await press("Tab", ["shift"]);
+    scopes.push(await scopeState());
+    assert.deepEqual(scopes.map((item) => item.checked), ["all", "actions", "sessions", "worktrees", "all", "worktrees"]);
+    assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
+    assert.deepEqual(scopes[1].headings, ["Actions"]);
+    assert.deepEqual(scopes[2].headings, ["Sessions"]);
+    assert.equal(scopes[2].status, "Showing: Sessions", "the scope change is announced");
+    await press("Tab");
+    await typeChars("> maxim");
+    const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");
+    assert.deepEqual(prefixed.headings, ["Actions"]);
+    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /Ctrl\+Alt\+M/.test(text || ""),
+      "the action lists its keymap shortcut");
+    await press("Return");
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "maximized from the actions scope");
+    await press("Escape");
+    await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Esc restores the layout");
+    report.steps.shortcuts = { sheet, filtered, permissionPicker: picker, afterPermission, scopes: scopes.map((item) => item.checked) };
+  }
+
   // ---------------------------------------------------------------- W17 slash menu
   if (run("slash")) {
     await js(`document.querySelector('.wb-inspector-tabs button')?.click()`);
@@ -366,9 +448,9 @@ void (async () => {
     await typeChars("compact side question");
     assert.equal(await js("document.querySelector('.wb-sidechat textarea').value"), "compact side question");
     await js(`document.querySelector(${JSON.stringify(composer)}).focus()`);
-    await press("M", ["control", "shift"]);
-    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Shift+M in compact");
-    await press("M", ["control", "shift"]);
+    await press("M", ["control", "alt"]);
+    await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "Ctrl+Alt+M in compact");
+    await press("M", ["control", "alt"]);
     await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "restore in compact");
     // Persisted: reload the renderer and read the density back.
     web.reload();

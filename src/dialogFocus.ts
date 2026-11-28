@@ -11,8 +11,28 @@ export function holdDialogFocus(node: HTMLElement | null) {
   if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
   return () => {
     const current = document.activeElement;
-    if (previous?.isConnected && (!current || current === document.body || node.contains(current))) previous.focus({ preventScroll: true });
+    if (previous?.isConnected && (!current || current === document.body || node.contains(current))) restoreFocusAfterCommit(previous);
   };
+}
+
+/**
+ * Gives focus back to `target` once React has finished committing.
+ *
+ * A dialog closes in an effect cleanup, while React is committing, and React ignores DOM events
+ * dispatched during a commit. Focus moved then (by `previous.focus()` or by a modal <dialog> closing,
+ * which hands focus back itself) reaches the element, but not its onFocus handlers: the composer would
+ * look focused while its slash and @ menus believe it is not. After the commit the element is focused
+ * again (blurred first if the browser already restored it) so its handlers run; `after` runs once it
+ * has focus, for example to put the caret back.
+ */
+export function restoreFocusAfterCommit(target: HTMLElement, after?: () => void) {
+  queueMicrotask(() => {
+    if (!target.isConnected) return;
+    if (document.activeElement === target) target.blur();
+    if (document.activeElement && document.activeElement !== document.body) return;
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) after?.();
+  });
 }
 
 /** Keeps Tab and Shift+Tab cycling inside the container. Returns true when it moved focus. */

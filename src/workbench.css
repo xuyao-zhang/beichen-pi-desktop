@@ -892,3 +892,16 @@ button.wb-mission-task:hover { background: var(--wb-hover); }
   .workbench-shell { --wb-motion: 0ms; }
   .workbench-shell .token-dock { transition: none; }
 }
+
+/* r3-ux: the inspector while its dock chunk loads names what it is doing after a short delay (no flash on quick loads). */
+.wb-dock-surface-loading { flex: 1; min-height: 0; }
+.wb-dock-surface-loading::before {
+  content: attr(data-loading-label);
+  display: block;
+  padding: 16px;
+  color: var(--wb-meta);
+  font-size: 12px;
+  opacity: 0;
+  animation: wb-dock-surface-loading-in 1ms linear 180ms forwards;
+}
+@keyframes wb-dock-surface-loading-in { to { opacity: 1; } }

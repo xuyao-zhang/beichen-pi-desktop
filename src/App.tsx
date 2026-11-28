@@ -97,6 +97,9 @@ import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
 import { blockedLocalCommand } from "./localCommandGuard";
 import { adjacentTurn, turnKey } from "./turnNavigation";
+// r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
+import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
+import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -185,7 +188,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredExtensionModal, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredExtensionModal, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent, formatTokenCount, profileSubtitle } from "./app/appFormat";
 // ---- end r3-ux entry budget ----
 
@@ -1037,6 +1040,7 @@ export default function App() {
   const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
   const [managedSessionScope, setManagedSessionScope] = useState("");
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
+  const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false); // r3-ux: Ctrl+/ cheat sheet
   const [commandQuery, setCommandQuery] = useState("");
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
   const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
@@ -2759,6 +2763,15 @@ export default function App() {
     setCommandQuery("");
     setCommandCenterOpen(true);
   };
+  // Ctrl/Cmd+Shift+M opens the permission-mode picker in the composer toolbar (Claude Desktop's binding).
+  const openPermissionModeMenu = () => {
+    const picker = document.querySelector<HTMLSelectElement>(".wb-permission-control select:not(:disabled)");
+    if (!picker) return false;
+    picker.focus();
+    try { picker.showPicker(); } catch { /* focus alone is enough where the picker cannot open */ }
+    return true;
+  };
+  const macKeys = bootstrap?.platform === "darwin";
   const openUsage = () => {
     setMaxPane(null);
     setTokenPanelOpen(true);
@@ -2781,7 +2794,7 @@ export default function App() {
   };
   const commandActions: WorkbenchCommand[] = [
     { id: "composer", label: wb.focusComposer, action: focusComposer },
-    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: `${primaryKey} N`, action: () => void newSession() }]),
+    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: shortcutText("new-session", macKeys), action: () => void newSession() }]),
     ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, action: requestManagedSession }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
@@ -2811,11 +2824,11 @@ export default function App() {
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, detail: "commit · push · PR · CI", action: () => openInspectorTab("publish") }] : []),
-    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", action: () => showSideChat() }] : []),
-    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: primaryKey + " `", action: focusTerminal }] : []),
-    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: `${primaryKey} Shift M`, action: () => toggleMaxPane(focusedPaneRef.current) },
-    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: `${primaryKey} Shift T`, action: restorePanel }] : []),
-    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: `${primaryKey} Shift L`,
+    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", shortcut: shortcutText("side-chat", macKeys), action: () => showSideChat() }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: shortcutText("terminal", macKeys), action: focusTerminal }] : []),
+    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: shortcutText("maximize", macKeys), action: () => toggleMaxPane(focusedPaneRef.current) },
+    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: shortcutText("restore-pane", macKeys), action: restorePanel }] : []),
+    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: shortcutText("toggle-view", macKeys),
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
     ...(automationLabel ? [{ id: "automation", label: automationLabel, action: () => setView("automation") }] : []),
     ...(workflowLabel ? [{ id: "workflows", label: workflowLabel, detail: "/plan · /swarm · /run-workflow", action: () => setView("workflow") }] : []),
@@ -2824,14 +2837,15 @@ export default function App() {
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     ...(sessionAttention.items.length ? [
-      { id: "attention-next", label: attentionText.next, shortcut: `${primaryKey} Alt A`, action: () => jumpToAttention() },
-      { id: "attention-read", label: attentionText.markAll, shortcut: "Shift Esc", action: markAllSessionsRead },
+      { id: "attention-next", label: attentionText.next, shortcut: shortcutText("attention-next", macKeys), action: () => jumpToAttention() },
+      { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys), action: markAllSessionsRead },
     ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
     { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
     { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
       action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
-    ...(isStreaming ? [{ id: "stop", label: wb.stop, action: () => void stopRun() }] : []),
+    ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys), action: () => void stopRun() }] : []),
+    { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys), action: () => setShortcutSheetOpen(true) },
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
@@ -2840,7 +2854,7 @@ export default function App() {
   const commandWorktrees = useCommandWorktrees(lifecycleApi, commandCenterOpen, indexScope);
   const [checkoutRequest, setCheckoutRequest] = useState<CheckoutRequest | null>(null);
   const worktreeCommands = busy ? [] : commandWorktrees.map((item) => ({
-    id: `worktree-${item.workspaceId}`, group: wb.worktrees, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
+    id: `worktree-${item.workspaceId}`, group: wb.worktrees, scope: "worktrees" as const, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
     action: () => { setCheckoutRequest({ scope: indexScope, workspaceId: item.workspaceId, nonce: Date.now() }); openInspectorTab("worktrees"); },
   }));
   // Slash menu: composer commands grouped by function; Pi runtime commands are inserted and sent as typed.
@@ -2870,7 +2884,7 @@ export default function App() {
   const composerGhost = slash.open || (workspaceIndex && mentions.open) ? undefined : composerSuggestion.visible;
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
-      workbenchFork || document.querySelector("dialog[open]"));
+      shortcutSheetOpen || workbenchFork || document.querySelector("dialog[open]"));
     const tap = rewindEscapeTap(lastRewindEscape.current, performance.now(), {
       key: event.key,
       composerFocused: document.activeElement === composerRef.current,
@@ -2890,44 +2904,11 @@ export default function App() {
     }
     if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
     if (modal) return;
-    const primary = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (primary && !event.shiftKey && !event.altKey && key === "k") {
-      event.preventDefault();
-      openCommandCenter();
-    } else if (primary && !event.shiftKey && !event.altKey && terminalApi && (event.code === "Backquote" || key === "`")) {
-      event.preventDefault();
-      focusTerminal();
-    } else if (primary && !event.shiftKey && !event.altKey && key === "n" && !busy) {
-      event.preventDefault();
-      void newSession();
-    } else if (primary && event.shiftKey && !event.altKey && key === "m" && !secondaryViewVisible) {
-      event.preventDefault();
-      toggleMaxPane(focusedPaneRef.current);
-    } else if (primary && event.shiftKey && !event.altKey && key === "t") {
-      event.preventDefault();
-      restorePanel();
-    } else if (primary && event.shiftKey && !event.altKey && key === "l" && missionAvailable) {
-      event.preventDefault();
-      setView(missionVisible ? "code" : "mission");
-    } else if (primary && event.altKey && !event.shiftKey && event.code === "KeyA" && !event.getModifierState("AltGraph")) {
-      event.preventDefault();
-      jumpToAttention();
-    } else if (key === "escape" && event.shiftKey && !primary && !event.altKey) {
-      event.preventDefault();
-      markAllSessionsRead();
-    } else if (key === "escape" && !primary && !event.altKey && !event.shiftKey && isStreaming && !stopping &&
-      (document.activeElement === composerRef.current || document.activeElement === document.body)) {
-      // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
-      event.preventDefault();
-      void stopRun();
-    } else if (key === "escape" && maxPane) {
-      event.preventDefault();
-      setMaxPane(null);
-    } else if (turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
-      altGraph: event.getModifierState("AltGraph") }, document.activeElement) && conversationVisible && workbenchTurns.length) {
+    // ---- r3-ux: window shortcuts come from src/keyboard/workbenchKeymap.ts (also shown by the Ctrl+/ cheat sheet) ----
+    const jumpTurnBy = (direction: "previous" | "next") => {
+      if (!turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
+        altGraph: event.getModifierState("AltGraph") }, document.activeElement) || !conversationVisible || !workbenchTurns.length) return false;
       // "[" and "]" move between user turns while reading the transcript (W07).
-      const direction = event.key === "[" ? "previous" : "next";
       const rowIndex = new Map(conversationRows.rows.map((row, index) => [row.id, index]));
       const turnRows = workbenchTurns.map((turn) => rowIndex.get(turn.id)).filter((index): index is number => index !== undefined);
       // The reference is the focused transcript row, else the end when following new output, else the top visible row.
@@ -2936,20 +2917,53 @@ export default function App() {
       const anchor = focusedRow && rowIndex.has(focusedRow) ? { index: rowIndex.get(focusedRow) as number, offset: 0 }
         : position?.following ? { index: conversationRows.rows.length, offset: 0 } : position?.anchor;
       const target = adjacentTurn(turnRows, anchor, direction);
-      if (target === undefined) return;
-      event.preventDefault();
+      if (target === undefined) return false;
       jumpToTurn(conversationRows.rows[target].id);
-    } else if (key === "f6" && !primary && !event.altKey) {
+      return true;
+    };
+    const cyclePane = (backwards: boolean) => {
       const panes = [...document.querySelectorAll<HTMLElement>("[data-workbench-pane]")]
         .filter((pane) => !pane.hidden && pane.getClientRects().length)
         .sort((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left);
       const current = panes.findIndex((pane) => pane.contains(document.activeElement));
-      const next = current < 0 ? 0 : (current + panes.length + (event.shiftKey ? -1 : 1)) % panes.length;
-      const pane = panes[next];
-      if (!pane) return;
-      event.preventDefault();
+      const pane = panes[current < 0 ? 0 : (current + panes.length + (backwards ? -1 : 1)) % panes.length];
+      if (!pane) return false;
       pane.querySelector<HTMLElement>("textarea, input, button:not(:disabled)")?.focus();
+      return true;
+    };
+    const runShortcut = (id: ShortcutId): boolean => {
+      switch (id) {
+        case "command-center": openCommandCenter(); return true;
+        case "shortcuts": setShortcutSheetOpen(true); return true;
+        case "terminal": if (!terminalApi) return false; focusTerminal(); return true;
+        case "new-session": if (busy) return false; void newSession(); return true;
+        case "side-chat": if (!sideChatApi) return false; showSideChat(); return true;
+        case "permission-mode": return openPermissionModeMenu();
+        case "maximize": if (secondaryViewVisible) return false; toggleMaxPane(focusedPaneRef.current); return true;
+        case "restore-pane": restorePanel(); return true;
+        case "toggle-view": if (!missionAvailable) return false; setView(missionVisible ? "code" : "mission"); return true;
+        case "attention-next": jumpToAttention(); return true;
+        case "mark-all-read": markAllSessionsRead(); return true;
+        case "stop":
+          // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
+          if (!isStreaming || stopping || (document.activeElement !== composerRef.current && document.activeElement !== document.body)) return false;
+          void stopRun();
+          return true;
+        case "restore-layout": if (!maxPane) return false; setMaxPane(null); return true;
+        case "turn-previous": return jumpTurnBy("previous");
+        case "turn-next": return jumpTurnBy("next");
+        case "pane-next": return cyclePane(false);
+        case "pane-previous": return cyclePane(true);
+      }
+    };
+    for (const id of matchShortcuts({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      shiftKey: event.shiftKey, altKey: event.altKey, altGraph: event.getModifierState("AltGraph") })) {
+      if (runShortcut(id)) {
+        event.preventDefault();
+        return;
+      }
     }
+    // ---- end window shortcuts ----
   };
   useEffect(() => {
     const handleKey = (event: globalThis.KeyboardEvent) => workbenchKeyHandler.current(event);
@@ -3195,8 +3209,8 @@ export default function App() {
             onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
             onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
             statusFor={sessionAttention.statusFor}
-            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={`${primaryKey} Alt A`}
-              markShortcut="Shift Esc" onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
+            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys)}
+              markShortcut={shortcutText("mark-all-read", macKeys)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
@@ -3572,8 +3586,13 @@ export default function App() {
 
       {workbench && commandCenterOpen ? (
         <Suspense fallback={<CommandCenterLoading label={wb.commands} locale={locale} close={() => setCommandCenterOpen(false)} />}>
-          <DeferredCommandCenter text={wb} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
+          <DeferredCommandCenter text={wb} locale={locale} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
             query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+        </Suspense>
+      ) : null}
+      {workbench && shortcutSheetOpen ? (
+        <Suspense fallback={<CommandCenterLoading label={keyboardCopy(locale).title} locale={locale} close={() => setShortcutSheetOpen(false)} />}>
+          <DeferredShortcutSheet locale={locale} mac={macKeys} close={() => setShortcutSheetOpen(false)} />
         </Suspense>
       ) : null}
       {workbench && messageMenu ? <WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}

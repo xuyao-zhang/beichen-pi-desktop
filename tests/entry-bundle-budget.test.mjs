@@ -40,10 +40,15 @@ test("the Vite plugin fails the build when the entry graph is over budget", () =
   const context = { error: (message) => { errors.push(message); throw new Error(message); } };
   const plugin = bundleBudget({ budget: 100 });
   assert.equal(plugin.apply, "build");
-  plugin.generateBundle.call(context, {}, { "index.js": chunk("index.js", 100, { isEntry: true }) });
+  plugin.writeBundle.call(context, {}, { "index.js": chunk("index.js", 100, { isEntry: true }) });
   assert.equal(errors.length, 0);
-  assert.throws(() => plugin.generateBundle.call(context, {}, { "index.js": chunk("index.js", 101, { isEntry: true }) }),
+  assert.throws(() => plugin.writeBundle.call(context, {}, { "index.js": chunk("index.js", 101, { isEntry: true }) }),
     /over the 0 kB budget/);
+  // The source-map comment Vite appends is not counted as code.
+  const mapped = chunk("index.js", 100, { isEntry: true });
+  mapped.code += "\n//# sourceMappingURL=index.js.map";
+  plugin.writeBundle.call(context, {}, { "index.js": mapped });
+  assert.equal(errors.length, 1);
 });
 
 test("the production renderer entry graph stays under 500 kB and keeps deferred UI out of it", { timeout: 240_000 }, async () => {
@@ -61,13 +66,14 @@ test("the production renderer entry graph stays under 500 kB and keeps deferred 
     "src/WorkspaceLifecyclePanel.tsx", "src/WorkbenchRewind.tsx", "src/SideChatPane.tsx", "src/WorkbenchFileEditor.tsx",
     "src/reviewCopy.ts", "src/WorkbenchSafetySettings.tsx", "src/WorkbenchNotificationSettings.tsx",
     "src/WorkbenchOutsideApprovalDock.tsx", "src/WorkbenchHistoryHits.tsx", "src/MarkdownRenderer.tsx",
-    "src/transcript/WorkbenchTranscriptViewport.tsx", "src/WorkbenchTerminalPanel.tsx"];
+    "src/transcript/WorkbenchTranscriptViewport.tsx", "src/WorkbenchTerminalPanel.tsx", "src/workbench-dock/DockSurface.tsx",
+    "src/keyboard/ShortcutSheet.tsx"];
   const modules = graph.modules.map((id) => path.relative(root, id).split(path.sep).join("/"));
   for (const id of deferred) assert.ok(!modules.includes(id), `${id} is statically reachable from the entry`);
   assert.ok(modules.includes("src/App.tsx") && modules.includes("src/main.tsx"), "module ids are resolved against the repository");
   // Every deferred surface still builds into its own chunk.
   const lazyNames = Object.keys(bundle).filter((name) => name.endsWith(".js"));
-  for (const name of ["SettingsPanel", "TokenDrawer", "AppModals", "WorkbenchCommandCenter", "MissionControl"]) {
+  for (const name of ["SettingsPanel", "TokenDrawer", "AppModals", "WorkbenchCommandCenter", "MissionControl", "DockSurface", "ShortcutSheet"]) {
     assert.ok(lazyNames.some((file) => path.basename(file).startsWith(`${name}-`)), `${name} chunk missing`);
   }
 });

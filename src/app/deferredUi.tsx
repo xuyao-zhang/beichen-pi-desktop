@@ -21,6 +21,7 @@ const loadTokenDrawer = () => import("./TokenDrawer");
 const loadModals = () => import("./AppModals");
 const loadCommandCenter = () => import("../WorkbenchCommandCenter");
 const loadOutsideApprovals = () => import("../WorkbenchOutsideApprovalDock");
+const loadShortcutSheet = () => import("../keyboard/ShortcutSheet");
 
 export const DeferredSettingsPanel = lazy(loadSettings);
 export const DeferredMissionControl = lazy(() => loadMissionControl().then((module) => ({ default: module.MissionControl })));
@@ -46,9 +47,11 @@ export const DeferredSecurityNoticeModal = lazy(() => loadModals().then((module)
 export const DeferredCommandCenter = lazy(() => loadCommandCenter().then((module) => ({ default: module.WorkbenchCommandCenter })));
 // Shown only while an outside-Worktree approval is pending; the chunk loads with the session.
 export const DeferredOutsideApprovalDock = lazy(() => loadOutsideApprovals().then((module) => ({ default: module.WorkbenchOutsideApprovalDock })));
+// The Ctrl+/ cheat sheet, generated from the keymap (src/keyboard/workbenchKeymap.ts).
+export const DeferredShortcutSheet = lazy(() => loadShortcutSheet().then((module) => ({ default: module.ShortcutSheet })));
 export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) => ({ default: module.TokenDrawer })));
 
-const PREFETCH: Array<() => Promise<unknown>> = [loadCommandCenter, loadSettings, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals];
+const PREFETCH: Array<() => Promise<unknown>> = [loadCommandCenter, loadShortcutSheet, loadSettings, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals];
 
 /** Register more deferred chunks to warm after first paint (each loader is called at most once). */
 export function prefetchWhenIdle(...loaders: Array<() => Promise<unknown>>) {

@@ -336,14 +336,14 @@ void (async () => {
       const restoredTop = await until(() => js("document.querySelector('#wb-inspector .wb-file-editor')?.scrollTop"), (top) => Math.abs(top - savedTop) <= 1, "scroll restored");
       report.reopenClosedTab = { savedTop, restoredTop, scrolledByWheel: scrolled, snapshot: savedSnapshot, panes: groupOf(reopened, "files").panes };
 
-      // W12: type an unsaved draft, maximize with Ctrl+Shift+M, restore, keep draft, scroll and arrangement.
+      // W12: type an unsaved draft, maximize with Ctrl+Alt+M (Ctrl+Shift+M is the permission menu), restore, keep draft, scroll and arrangement.
       const textarea = await rect("#wb-inspector .wb-file-editor");
       await click(textarea.x + 60, textarea.y + 20);
       await type("DOCKDRAFT");
       const draft = await until(() => js("document.querySelector('#wb-inspector .wb-file-editor').value.includes('DOCKDRAFT')"), Boolean, "editor draft typed");
       const normal = await dock();
       const editorTop = await js("document.querySelector('#wb-inspector .wb-file-editor').scrollTop");
-      await key("M", ["control", "shift"]);
+      await key("M", ["control", "alt"]);
       const maximized = await until(dock, (state) => state.maxPane === "inspector" && state.groups.length === 1, "files maximized");
       const body = await rect(".wb-body");
       const area = await rect("#wb-inspector .wb-dock");
@@ -355,7 +355,7 @@ void (async () => {
       assert(Math.abs(filled.bounds[2] - area.width) <= 2 && Math.abs(filled.bounds[3] - area.height) <= 2, JSON.stringify([filled.bounds, area]));
       assert.equal(await js("document.getElementById('wb-navigation')?.hidden"), true);
       const maximizedShot = await shot("dock-maximized.png");
-      await key("M", ["control", "shift"]);
+      await key("M", ["control", "alt"]);
       const restored = await until(dock, (state) => state.maxPane === null && state.groups.length === 3, "maximize restored");
       await delay(300);
       const restoredState = await dock();

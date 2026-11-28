@@ -92,15 +92,17 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 
 | 按键 / Keys | 作用 / Action |
 | --- | --- |
-| `Ctrl+K` | 命令中心：操作、工作树检出、会话导航；`↑↓`、`PageUp/PageDown`、`Ctrl+Home/End`、`Enter`、`Esc` |
+| `Ctrl+K` | 命令中心：操作、工作树检出、会话导航；`Tab`/`Shift+Tab` 切换范围（全部、操作、会话、工作树），`>` 只看操作、`#` 只看会话；`↑↓`、`PageUp/PageDown`、`Ctrl+Home/End`、`Enter`、`Esc` |
+| `Ctrl+/` | 键盘快捷键速查表，由 `src/keyboard/workbenchKeymap.ts` 的键位表生成（窗口快捷键、终端放行的组合键与命令中心提示都读同一张表） |
 | `/` | 输入舱斜杠菜单，按会话、协作、规划与编排、工作区、扩展分组；`Enter` 执行，`Tab` 补全，`Esc` 关闭 |
 | `@` | 引用文件、目录、符号、分支和会话 |
 | `Esc Esc`（空输入框） | 打开回退时间轴 |
 | `Esc`（运行中，焦点在输入舱） | 停止当前回合（菜单、建议与对话框先处理 `Esc`） |
 | `Ctrl+Alt+A` · `Shift+Esc` | 打开下一个需要处理的会话 · 全部标为已读 |
 | `[` · `]`（焦点不在输入框时） | 跳到上一个 · 下一个用户回合 |
-| `Ctrl+N` · ``Ctrl+` `` | 新会话 · 聚焦终端 |
-| `Ctrl+Shift+M` · `Ctrl+Shift+T` · `Ctrl+Shift+L` | 最大化/还原面板 · 恢复最近关闭的面板 · 编码视图与 Mission Control 切换 |
+| `Ctrl+N` · ``Ctrl+` `` · `Ctrl+;` | 新会话 · 聚焦终端 · 打开侧聊 |
+| `Ctrl+Shift+M` | 权限模式选择（与 Claude Desktop 一致） |
+| `Ctrl+Alt+M` · `Ctrl+Shift+T` · `Ctrl+Shift+L` | 最大化/还原面板 · 恢复最近关闭的面板 · 编码视图与 Mission Control 切换 |
 | `F6` / `Shift+F6` | 在导航、对话和检视器之间移动焦点（终端内同样有效） |
 
 对话框关闭后焦点和光标回到打开前的位置；输入法组合期间，`Enter` 只用于确认候选词。

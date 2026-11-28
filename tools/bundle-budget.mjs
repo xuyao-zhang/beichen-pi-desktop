@@ -8,7 +8,8 @@
 /** Bytes, as Vite reports kB (1 kB = 1000 bytes). */
 export const ENTRY_BUDGET_BYTES = 500_000;
 
-const byteLength = (text) => Buffer.byteLength(text, "utf8");
+// The trailing source-map comment is not code the window evaluates.
+const byteLength = (text) => Buffer.byteLength(text.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, ""), "utf8");
 
 /**
  * Sizes the static import graph of every entry chunk in a Rollup/Vite output bundle.
@@ -46,12 +47,16 @@ export function budgetFailures(bundle, budget = ENTRY_BUDGET_BYTES) {
     `${(budget / 1000).toFixed(0)} kB budget. Load non-first-paint UI with React.lazy (see src/app/deferredUi.tsx).`);
 }
 
-/** Vite plugin: fails the production build when an entry graph exceeds the budget. */
+/**
+ * Vite plugin: fails the production build when an entry graph exceeds the budget. It checks the written
+ * bundle: Vite fills in the preload lists of dynamic imports after every plugin's generateBundle, which
+ * adds a few kB to the entry that an earlier hook would not see.
+ */
 export function bundleBudget({ budget = ENTRY_BUDGET_BYTES } = {}) {
   return {
     name: "beichen-entry-bundle-budget",
     apply: "build",
-    generateBundle(_options, bundle) {
+    writeBundle(_options, bundle) {
       const failures = budgetFailures(bundle, budget);
       if (failures.length) this.error(failures.join("\n"));
     },

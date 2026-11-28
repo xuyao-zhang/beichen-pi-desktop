@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { Columns2, Maximize2, Minimize2, PanelLeft, PanelRight, Search, X } from "lucide-react";
 import type { WorkbenchText } from "./workbenchCopy";
+import { restoreFocusAfterCommit } from "./dialogFocus";
 import {
   clampPaneWidth,
   PANEL_BOUNDS,
@@ -213,10 +214,15 @@ export function WorkbenchDialog({ children, label, close, className = "" }: {
     return () => {
       dialog?.close();
       if (!(previous instanceof HTMLElement) || !previous.isConnected) return;
+      const restoreCaret = () => {
+        if (field && caret && document.activeElement === field && field.value.length >= caret[1]) {
+          field.setSelectionRange(caret[0], caret[1], caret[2]);
+        }
+      };
       if (document.activeElement === document.body) previous.focus({ preventScroll: true });
-      if (field && caret && document.activeElement === field && field.value.length >= caret[1]) {
-        field.setSelectionRange(caret[0], caret[1], caret[2]);
-      }
+      restoreCaret();
+      // React did not see that focus moved (this runs during its commit); hand it back once more after it.
+      restoreFocusAfterCommit(previous, restoreCaret);
     };
   }, []);
   return (
