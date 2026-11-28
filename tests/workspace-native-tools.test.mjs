@@ -359,6 +359,13 @@ test("permission modes classify every native tool, sensitive edit and shell comm
   assert.deepEqual(sensitiveEdits("apply_patch", { patch: "*** Begin Patch\n*** Update File: a.txt\n*** Move to: .env\n@@\n-a\n+b\n*** End Patch" }),
     [{ path: ".env", reason: "secrets" }]);
   assert.deepEqual(sensitiveEdits("apply_patch", { patch: "not a patch" }), []);
+  // Lockfiles, CI definitions outside .github and tool wiring keep asking in Accept Edits and Auto.
+  assert.deepEqual(["package-lock.json", "web/pnpm-lock.yaml", "Cargo.lock", "go.sum", ".gitlab-ci.yml", "ci/Jenkinsfile",
+    ".circleci/config.yml", ".gitattributes", ".envrc", ".mcp.json", ".idea/workspace.xml", ".devcontainer/devcontainer.json", "src/lock.ts"]
+    .map(sensitiveEditReason),
+  ["dependencies", "dependencies", "dependencies", "dependencies", "automation", "automation", "automation", "configuration",
+    "configuration", "configuration", "configuration", "configuration", undefined]);
+  for (const mode of ["accept-edits", "auto"]) assert.equal(permissionFor(mode, "write", { path: "yarn.lock", content: "x" }), "confirm");
   // Absolute targets are classified by their place inside the session directory, not by folders above it.
   const nested = path.join(os.tmpdir(), ".vscode", "project");
   assert.deepEqual(sensitiveEdits("write", { path: path.join(nested, "src", "a.ts") }, nested), []);

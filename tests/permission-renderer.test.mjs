@@ -34,3 +34,26 @@ test("the approval card reads the permission extension layout and keeps unknown 
   assert.equal(parseApprovalRequest(undefined, undefined, "zh").label, "等待审批");
   assert.equal(parseApprovalRequest("工作台权限 · custom_tool", "允许这一次操作？\n\nx", "en").label, "custom_tool");
 });
+
+test("the approval card separates the network token, preview notes and the exact diff in both languages", () => {
+  const message = ["允许这一次操作？", "", "src/a.ts", "", "预览 · Preview: encoding", "", "差异 · Diff:",
+    "diff --git a/src/a.ts b/src/a.ts", "--- a/src/a.ts", "+++ b/src/a.ts", "@@ -1 +1,2 @@", "-old", "+new", "+next",
+    "… 差异已截断 · Diff truncated (812)"].join("\n");
+  for (const locale of ["en", "zh"]) {
+    const card = parseApprovalRequest("工作台权限 · write", message, locale);
+    assert.equal(card.summary, "src/a.ts");
+    assert.deepEqual(card.diff, { text: ["diff --git a/src/a.ts b/src/a.ts", "--- a/src/a.ts", "+++ b/src/a.ts", "@@ -1 +1,2 @@", "-old", "+new", "+next"].join("\n"),
+      truncatedLines: 812, additions: 2, deletions: 1 });
+    assert.deepEqual(card.notes.map(({ note }) => note), ["encoding"]);
+    assert.equal(card.notes[0].label, permissionCopy[locale].previewNotes.encoding);
+  }
+  const shell = parseApprovalRequest("工作台权限 · PowerShell", "允许这一次操作？\n\nGet-ChildItem -Name src\n\n网络 · Network: 已阻止 / Blocked", "en");
+  assert.equal(shell.summary, "Get-ChildItem -Name src");
+  assert.equal(shell.network, "已阻止 / Blocked");
+  // A diff marker in a request that is not from the permission extension stays plain text.
+  assert.equal(parseApprovalRequest("Other", "差异 · Diff:\n+x", "en").diff, undefined);
+  assert.deepEqual(Object.keys(permissionCopy.en.previewNotes).sort(), Object.keys(permissionCopy.zh.previewNotes).sort());
+  for (const key of ["diff", "keys"]) assert.ok(permissionCopy.zh[key] && permissionCopy.en[key]);
+  assert.match(permissionCopy.zh.diffTruncated(5), /5/);
+  assert.equal(permissionCopy.en.reasons.dependencies, "Dependency lockfile");
+});

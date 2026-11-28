@@ -64,6 +64,26 @@ export function WorkbenchShellRestriction({ status, locale, busy = false, onMode
   </p>;
 }
 
+// The exact change, as a scrollable unified diff the keyboard can reach.
+function ApprovalDiff({ diff, locale }: { diff: NonNullable<ReturnType<typeof parseApprovalRequest>["diff"]>; locale: Locale }) {
+  const text = permissionCopy[locale];
+  const labelId = useId();
+  const rows = useMemo(() => diff.text.split("\n").map((line, index) => {
+    const kind = line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ") ||
+      line.startsWith("new file") || line.startsWith("deleted file") || line.startsWith("rename ") || line.startsWith("similarity") ? "meta"
+      : line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "context";
+    return <span key={index} className="wb-approval-diff-line" data-kind={kind}>{line || " "}</span>;
+  }), [diff.text]);
+  return <div className="wb-approval-diff">
+    <div className="wb-approval-diff-head">
+      <strong id={labelId}>{text.diff}</strong>
+      <span className="wb-approval-diff-stat"><ins>+{diff.additions}</ins> <del>−{diff.deletions}</del></span>
+    </div>
+    <pre role="region" aria-labelledby={labelId} tabIndex={0}>{rows}</pre>
+    {diff.truncatedLines ? <small>{text.diffTruncated(diff.truncatedLines)}</small> : null}
+  </div>;
+}
+
 export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
   dialog: ExtensionDialog;
   locale: Locale;
@@ -94,7 +114,14 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
     <section className="wb-approval-dock" role="group" aria-labelledby={titleId} aria-busy={pending}
       data-tool={request.tool || undefined} data-sensitive={request.sensitive.length ? "true" : undefined}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing) return;
+        // Enter allows only while focus is inside the card and not on a button (buttons handle Enter themselves).
+        if (event.key === "Enter" && !event.shiftKey && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          void respond(true);
+          return;
+        }
+        if (event.key !== "Escape") return;
         event.preventDefault();
         void respond(false);
       }}>
@@ -109,7 +136,12 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
             <FileWarning size={12} aria-hidden="true" /><code>{item.path}</code><span>{item.label}</span>
           </li>)}
         </ul> : null}
+        {request.network ? <p className="wb-approval-network">{request.network}</p> : null}
+        {request.notes?.map((item) => <p key={item.note} className="wb-approval-note" data-note={item.note}>
+          <FileWarning size={12} aria-hidden="true" />{item.label}</p>)}
+        {request.diff ? <ApprovalDiff diff={request.diff} locale={locale} /> : null}
         {failed ? <p className="wb-approval-error" role="alert">{text.retry}</p> : null}
+        <small className="wb-approval-keys">{text.keys}</small>
       </div>
       <div className="wb-review-actions">
         <button type="button" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>

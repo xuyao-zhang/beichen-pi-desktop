@@ -37,7 +37,17 @@ function hasNativePermissionPolicy(commands, extensionPath) {
 
 const SENSITIVE_NAMES = new Set([".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc", ".netrc", ".gitmodules",
   "agents.md", "agents.override.md", "claude.md", "claude.local.md", "gemini.md", "guardrails.md"]);
-const SENSITIVE_DIRECTORIES = new Set([".claude", ".codex", ".gemini", ".agents", ".pi", ".beichen", ".husky", ".githooks", ".vscode"]);
+const SENSITIVE_DIRECTORIES = new Set([".claude", ".codex", ".gemini", ".agents", ".pi", ".beichen", ".husky", ".githooks", ".vscode",
+  ".idea", ".devcontainer", ".cursor", ".windsurf"]);
+// Files a tool reads or runs on its own: editor/agent wiring, Git filter drivers, direnv, MCP servers.
+for (const name of [".gitattributes", ".envrc", ".mcp.json", ".pre-commit-config.yaml", ".cursorrules", ".windsurfrules"]) SENSITIVE_NAMES.add(name);
+// Dependency lockfiles: a changed resolution or integrity hash can pull different code on the next install.
+const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "cargo.lock",
+  "poetry.lock", "pipfile.lock", "uv.lock", "composer.lock", "gemfile.lock", "go.sum", "packages.lock.json", "flake.lock"]);
+// CI definitions outside .github/workflows.
+const AUTOMATION_NAMES = new Set([".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".travis.yml", "bitbucket-pipelines.yml",
+  "appveyor.yml", ".drone.yml"]);
+const AUTOMATION_DIRECTORIES = new Set([".circleci", ".buildkite"]);
 const PLAN_BLOCK = "Plan 模式只允许读取、检索与发布规划产物；批准实施蓝图后才能修改文件或运行命令。 · " +
   "Plan mode is read-only: read, search and publish the plan, then wait for the blueprint to be approved before editing files or running commands.";
 const MODE_BLOCK = "当前权限模式不允许此工具操作。 · The current permission mode does not allow this tool.";
@@ -50,6 +60,9 @@ function sensitiveEditReason(value) {
   const name = segments.at(-1) ?? "";
   if (/^\.env(?:\..+)?$/.test(name) && !/^\.env\.(?:example|sample|template)$/.test(name)) return "secrets";
   if (SENSITIVE_NAMES.has(name)) return name.endsWith(".md") ? "instructions" : "configuration";
+  if (LOCKFILES.has(name)) return "dependencies";
+  if (AUTOMATION_NAMES.has(name)) return "automation";
+  if (segments.slice(0, -1).some((segment) => AUTOMATION_DIRECTORIES.has(segment))) return "automation";
   const workflows = segments.findIndex((segment, index) => segment === ".github" && segments[index + 1] === "workflows");
   if (workflows >= 0 && workflows < segments.length - 2) return "automation";
   if (segments.slice(0, -1).some((segment) => SENSITIVE_DIRECTORIES.has(segment))) return "configuration";

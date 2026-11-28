@@ -359,6 +359,60 @@ test("E08 Manual asks for every operation and a rejection leaves disk and Git un
   assert.equal(changed.index, baseline.index);
 });
 
+test("Manual cards carry the exact diff, and an approved change refuses bytes that changed after the card", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\r\nexport const b = 2;\r\n", "src/c.ts": "c\n" } });
+  const client = await f.start("manual");
+  const diffOf = (prompt) => prompt.message.split("\n差异 · Diff:\n")[1] ?? "";
+  // edit: the card shows the change in the file's own CRLF lines; allowing it writes exactly that.
+  const edited = await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "export const b = 2;", newText: "export const b = 20;" }] }, { answer: true });
+  assert.match(diffOf(edited.prompt), /^-export const b = 2;\r$/m);
+  assert.match(diffOf(edited.prompt), /^\+export const b = 20;\r$/m);
+  assert.equal(await fs.readFile(f.file("src/a.ts"), "utf8"), "export const a = 1;\r\nexport const b = 20;\r\n");
+  // write and apply_patch: a change to the file while the card is open is refused and the bytes stay as the other writer left them.
+  const racedWrite = await client.tool("write", { path: "src/c.ts", content: "approved\n" },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\n") });
+  assert.match(diffOf(racedWrite.prompt), /^-c$/m);
+  assert.match(racedWrite.error ?? JSON.stringify(racedWrite), /changed after it was approved/);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\n");
+  const racedPatch = await client.tool("apply_patch", { patch: document("*** Update File: src/c.ts", "@@", "-changed by the user", "+patched") },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\nagain\n") });
+  assert.match(diffOf(racedPatch.prompt), /^\+patched$/m);
+  assert.match(racedPatch.error ?? JSON.stringify(racedPatch), /changed after the patch was approved/);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\nagain\n");
+  // multi_edit carries the approved revision itself.
+  const racedMulti = await client.tool("multi_edit", { files: [{ path: "src/c.ts", edits: [{ oldText: "again", newText: "once" }] }] },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\nagain\nand again\n") });
+  assert.match(racedMulti.error ?? JSON.stringify(racedMulti), /stale|revision/i);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\nagain\nand again\n");
+});
+
+test("replacing a non-UTF-8 file or writing U+FFFD asks in every mode but Bypass, and lockfiles are protected", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const gbk = Buffer.from([0x5b, 0xd6, 0xd0, 0xce, 0xc4, 0x5d, 0x0d, 0x0a]);
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "a\n", "package-lock.json": "{}\n" } });
+  await fs.writeFile(f.file("legacy.ini"), gbk);
+  const auto = await f.start("auto");
+  await auto.tool("write", { path: "src/b.ts", content: "ordinary text runs at once\n" });
+  const legacy = await auto.tool("write", { path: "legacy.ini", content: "[en]\r\n" }, { answer: false });
+  assert.match(legacy.prompt.message, /^预览 · Preview: encoding$/m);
+  assert.deepEqual(await fs.readFile(f.file("legacy.ini")), gbk, "a denied replacement leaves the GBK bytes intact");
+  const damaged = await auto.tool("write", { path: "src/c.ts", content: "broken � text\n" }, { answer: false });
+  assert.match(damaged.prompt.message, /^预览 · Preview: replacement-character$/m);
+  // Pi's edit refuses non-UTF-8 files outright instead of rewriting them.
+  const refused = await auto.tool("edit", { path: "legacy.ini", edits: [{ oldText: "[", newText: "(" }] });
+  assert.match(refused.error ?? JSON.stringify(refused), /not UTF-8/);
+  const lock = await auto.tool("write", { path: "package-lock.json", content: "{\"lockfileVersion\": 3}\n" }, { answer: false });
+  assert.match(lock.prompt.message, /敏感文件 · Sensitive: package-lock\.json \(dependencies\)/);
+  assert.equal(await fs.readFile(f.file("package-lock.json"), "utf8"), "{}\n");
+  await auto.close();
+  const bypass = await f.start("bypass");
+  await bypass.tool("write", { path: "legacy.ini", content: "[en]\r\n" });
+  assert.equal(await fs.readFile(f.file("legacy.ini"), "utf8"), "[en]\r\n");
+});
+
 test("E09 Accept Edits applies ordinary edits at once while commands and sensitive files still ask", {
   skip: !windowsOnly, timeout: 60_000,
 }, async (t) => {

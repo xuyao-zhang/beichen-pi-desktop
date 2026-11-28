@@ -83,7 +83,7 @@ export default function workbenchTools(pi: ExtensionAPI) {
       required: ["patch"],
       additionalProperties: false,
     },
-    async execute(_id, { patch }, signal, _onUpdate, ctx) {
+    async execute(id, { patch }, signal, _onUpdate, ctx) {
       if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(TOOL_NAME) || !await host.available(ctx.cwd)) {
         throw new Error("Transactional patching is unavailable in this workspace.");
       }
@@ -91,7 +91,19 @@ export default function workbenchTools(pi: ExtensionAPI) {
         throw new Error("Provide patch text up to 1 MiB in UTF-8.");
       }
       signal?.throwIfAborted();
+      // A patch approved on its exact diff applies only to the bytes that diff was computed from.
+      const approved = (globalThis as typeof globalThis & { [key: symbol]: Map<string, { path: string; sha: string | null }[]> | undefined })[
+        Symbol.for("beichen.approved-preimages")];
+      const preimages = approved?.get(id);
+      approved?.delete(id);
       const apply = async () => {
+        if (preimages) {
+          const { preimagesUnchanged } = require("../../electron/workspace/approval-preview.cjs") as {
+            preimagesUnchanged(items: { path: string; sha: string | null }[]): Promise<{ changed?: string }>;
+          };
+          const { changed } = await preimagesUnchanged(preimages);
+          if (changed) throw new Error(`The file changed after the patch was approved, so nothing was written: ${changed}. Read it again and propose the patch anew.`);
+        }
         if (missionScope) await assertMissionPatchScope(ctx.cwd, patch, missionScope);
         signal?.throwIfAborted();
         return host.apply(ctx.cwd, patch);
