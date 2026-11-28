@@ -28,7 +28,7 @@ const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require(
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
 const { runNativeBranchSummary } = require("./workbench/summary.cjs");
-const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
+const { normalizePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 // Native tools: pinned ripgrep/fd for every Pi child (see electron/workspace/search-tools.cjs).
@@ -83,6 +83,10 @@ const { bindDesktopSkillLibrary } = require("./skill-library/desktop.cjs");
 const { createNativeAssistScope } = require("./skill-library/native-scope.cjs");
 const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assist/desktop.cjs");
 const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
+// r2-safety: crash-safe settings files.
+const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
+// r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
+const permissionPreferences = require("./workbench/permission-preferences.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -204,16 +208,29 @@ function readJson(filePath, fallback = {}) {
   }
 }
 
-function writeAppSettings(updater) {
-  const filePath = appSettingsPath();
-  const current = readJson(filePath, {});
-  const next = typeof updater === "function" ? updater(current) : updater;
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  return next;
+// r2-safety: app settings are written atomically (temp file, fsync, rename). An unreadable file is moved
+// aside and the last good copy restored instead of being overwritten from an empty object.
+let appSettingsRecovery;
+function noteSettingsRecovery(read) {
+  if (read.status !== "corrupt") return;
+  appSettingsRecovery = { recovered: read.recovered ?? "none", reason: read.reason, at: Date.now(),
+    ...(read.preserved ? { preserved: read.preserved } : {}), ...(read.locked ? { locked: true } : {}) };
+  process.stderr.write(`App settings were unreadable (${read.reason}); recovered from ${appSettingsRecovery.recovered}.\n`);
 }
 
-function customApiEntries(settings = readJson(appSettingsPath(), {})) {
+function readAppSettings() {
+  const read = readStateFile(appSettingsPath());
+  noteSettingsRecovery(read);
+  return read.value;
+}
+
+function writeAppSettings(updater) {
+  const { value, read } = updateStateFile(appSettingsPath(), updater);
+  noteSettingsRecovery(read);
+  return value;
+}
+
+function customApiEntries(settings = readAppSettings()) {
   return Array.isArray(settings.customApis)
     ? settings.customApis.filter((entry) => entry && typeof entry.providerId === "string" && entry.providerId.startsWith(CUSTOM_PROVIDER_PREFIX))
     : [];
@@ -270,18 +287,18 @@ function readModelsConfig() {
   }
 }
 
-function syncCustomModelsFile(settings = readJson(appSettingsPath(), {})) {
+function syncCustomModelsFile(settings = readAppSettings()) {
   const entries = customApiEntries(settings);
   const managedProviderIds = Array.isArray(settings.managedCustomProviderIds) ? settings.managedCustomProviderIds : [];
   const filePath = path.join(PI_AGENT_DIR, "models.json");
   if (!entries.length && !managedProviderIds.length && !fs.existsSync(filePath)) return entries;
   const next = mergeManagedProviders(readModelsConfig(), entries, managedProviderIds);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  // The user's own models.json: replaced atomically, never backed up next to it.
+  writeJsonAtomic(filePath, next, { backup: false });
   return entries;
 }
 
-function applyCustomApiEnvironment(settings = readJson(appSettingsPath(), {})) {
+function applyCustomApiEnvironment(settings = readAppSettings()) {
   for (const envName of activeCustomApiEnvNames) delete process.env[envName];
   activeCustomApiEnvNames.clear();
   for (const entry of customApiEntries(settings)) {
@@ -1260,7 +1277,7 @@ class PiBackend {
 }
 
 function createInitialConfig(overrides = {}) {
-  const appSettings = readJson(appSettingsPath(), {});
+  const appSettings = readAppSettings();
   const piDefaults = getPiDefaults();
   const stored = appSettings.defaults || {};
   // createInitialConfig is only called from createWindow after app.whenReady(),
@@ -1285,7 +1302,9 @@ function createInitialConfig(overrides = {}) {
     provider: overrides.provider || stored.provider || piDefaults.provider,
     modelId: overrides.modelId || stored.modelId || piDefaults.modelId,
     thinkingLevel: overrides.thinkingLevel || stored.thinkingLevel || getProfile(profile).recommendedThinking,
-    permissionMode: normalizePermissionMode(overrides.permissionMode ?? stored.permissionMode),
+    // r2-safety: an explicit override (a fork of this window) keeps its mode; a fresh window or restart uses the folder's remembered mode.
+    permissionMode: overrides.permissionMode && (overrides.permissionMode !== "bypass" || permissionPreferences.bypassUnlocked(appSettings))
+      ? normalizePermissionMode(overrides.permissionMode) : permissionPreferences.resolveStartupMode(appSettings, cwd).mode,
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     composerSuggestions: (overrides.composerSuggestions ?? stored.composerSuggestions) === true,
@@ -2156,7 +2175,7 @@ async function performBackendRestart(record, patch) {
   const preferencePatch = {
     ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
     ...(Object.hasOwn(patch, "contextTargetTokens") ? { contextTargetTokens: normalizeContextTarget(patch.contextTargetTokens) } : {}),
-    ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: requirePermissionMode(patch.permissionMode) } : {}),
+    ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: permissionPreferences.requireSelectableMode(readAppSettings(), patch.permissionMode) } : {}),
     ...(Object.hasOwn(patch, "composerSuggestions") ? { composerSuggestions: patch.composerSuggestions === true } : {}),
   };
   const preferenceKeys = Object.keys(preferencePatch);
@@ -2197,6 +2216,9 @@ async function performBackendRestart(record, patch) {
   const nextConfig = {
     ...record.config,
     ...(model?.provider && model?.id ? { provider: model.provider, modelId: model.id } : {}),
+    // r2-safety: a different folder opens in its own remembered mode unless this change picks one.
+    ...(cwdChanged && !Object.hasOwn(patch, "permissionMode")
+      ? { permissionMode: permissionPreferences.resolveStartupMode(readAppSettings(), patch.cwd).mode } : {}),
     ...patch,
     thinkingLevel,
     inheritSessionSelection: false,
@@ -2207,21 +2229,26 @@ async function performBackendRestart(record, patch) {
   const nextBackend = makeBackend(record, nextConfig);
   nextBackend.start();
   try {
-    writeAppSettings((current) => ({
-      ...current,
-      defaults: {
-        ...(current.defaults || {}),
-        ...(preferencesOnly ? {} : {
-          cwd: nextConfig.cwd,
-          surface: nextConfig.surface,
-          profile: nextConfig.profile,
-          provider: nextConfig.provider,
-          modelId: nextConfig.modelId,
-          thinkingLevel: nextConfig.thinkingLevel,
-        }),
-        ...preferencePatch,
-      },
-    }));
+    const { permissionMode: chosenMode, ...storedPreferences } = preferencePatch;
+    writeAppSettings((current) => {
+      const next = {
+        ...current,
+        defaults: {
+          ...(current.defaults || {}),
+          ...(preferencesOnly ? {} : {
+            cwd: nextConfig.cwd,
+            surface: nextConfig.surface,
+            profile: nextConfig.profile,
+            provider: nextConfig.provider,
+            modelId: nextConfig.modelId,
+            thinkingLevel: nextConfig.thinkingLevel,
+          }),
+          ...storedPreferences,
+        },
+      };
+      // r2-safety: never store Plan or Bypass; remember the others for this folder.
+      return permissionPreferences.rememberMode(next, nextConfig.cwd, chosenMode);
+    });
   } catch (error) {
     await nextBackend.stop();
     throw error;
@@ -2306,7 +2333,7 @@ async function restartWindowsForRegistryChange(targetRecord, patchForRecord) {
 }
 
 async function saveCustomApi(record, input) {
-  const currentSettings = readJson(appSettingsPath(), {});
+  const currentSettings = readAppSettings();
   const entries = customApiEntries(currentSettings);
   const requestedProviderId = typeof input?.providerId === "string" ? input.providerId : undefined;
   const existing = requestedProviderId ? entries.find((entry) => entry.providerId === requestedProviderId) : undefined;
@@ -2368,7 +2395,7 @@ async function deleteCustomApi(record, providerId) {
   if (typeof providerId !== "string" || !providerId.startsWith(CUSTOM_PROVIDER_PREFIX)) {
     throw new Error("自定义 API 标识无效");
   }
-  const currentSettings = readJson(appSettingsPath(), {});
+  const currentSettings = readAppSettings();
   const entries = customApiEntries(currentSettings);
   const removed = entries.find((entry) => entry.providerId === providerId);
   if (!removed) throw new Error("自定义 API 已不存在");
@@ -2486,7 +2513,7 @@ async function beginAuthFlow(record, providerId, type) {
 ipcMain.handle("app:bootstrap", async (event) => {
   const record = recordForEvent(event);
   ensureBackend(record);
-  const settings = readJson(appSettingsPath(), {});
+  const settings = readAppSettings();
   const visualThemeArg = process.argv.find((arg) => arg.startsWith("--capture-theme="));
   const localeArg = process.argv.find((arg) => arg.startsWith("--capture-locale="));
   const settingsTabArg = process.argv.find((arg) => arg.startsWith("--capture-settings="));
@@ -2617,13 +2644,17 @@ ipcMain.handle("workbench:permissions", async (event) => {
     backend.nativePermissionPolicyAvailable(),
   ]);
   const native = await getPowerShellHost().inspect({ sessionId: state?.sessionId, cwd: record.config.cwd });
+  // r2-safety: the picker offers Bypass only after the Settings unlock and leaves Plan for the folder's mode.
+  const preferences = readAppSettings();
+  Object.assign(native, { bypassUnlocked: permissionPreferences.bypassUnlocked(preferences),
+    rememberedMode: permissionPreferences.resolveStartupMode(preferences, record.config.cwd).mode });
   if (!verified) return { ...native, mode, shell: { available: false, reason: POLICY_REQUIRED } };
   if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。 · Plan mode allows reading and searching only." } };
   return { ...native, mode };
 });
 ipcMain.handle("workbench:permissions-mode", (event, mode) => {
   const record = recordForEvent(event);
-  return restartBackend(record, { permissionMode: requirePermissionMode(mode) });
+  return restartBackend(record, { permissionMode: permissionPreferences.requireSelectableMode(readAppSettings(), mode) });
 });
 ipcMain.handle("workbench:capabilities", async (event) => {
   const record = recordForEvent(event);
@@ -3379,7 +3410,8 @@ ipcMain.handle("app:accept-security-notice", () => {
 
 ipcMain.handle("window:new", (event) => {
   const record = recordForEvent(event);
-  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined });
+  // r2-safety: a new window starts in the folder's remembered mode, never in this window's Plan or Bypass.
+  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
   return win.webContents.id;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
@@ -3390,6 +3422,17 @@ ipcMain.handle("window:toggle-maximize", (event) => {
   return win.isMaximized();
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
+
+// --- r2-safety: Settings → Safety (Bypass unlock, settings file health) ---
+require("./workbench/safety-ipc.cjs").registerSafetyIpc({
+  ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
+  settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
+  notify() {
+    for (const record of windows.values()) {
+      if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");
+    }
+  },
+});
 
 // --- project-env: multi-folder projects, execution environments, network policy, outside-file approvals ---
 const { installProjectEnvironmentDesktop } = require("./project-env/desktop.cjs");
@@ -3427,7 +3470,7 @@ app.whenReady().then(async () => {
     return;
   }
   try {
-    const settings = readJson(appSettingsPath(), {});
+    const settings = readAppSettings();
     syncCustomModelsFile(settings);
     applyCustomApiEnvironment(settings);
   } catch (error) {
