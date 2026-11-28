@@ -50,3 +50,12 @@
 .wb-outside-approval button:disabled { opacity: .5; }
 .wb-outside-approval button:not(:disabled):hover { border-color: var(--wb-accent); }
 .wb-outside-approval :is(button, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-outside-approval article header .wb-outside-expiry { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.wb-outside-approval[data-placement="composer"] { max-height: 34vh; border-color: var(--wb-strong-border); }
+.wb-outside-approval[data-placement="composer"] article { border-inline-start: 3px solid var(--wb-wait); }
+.wb-outside-approval[data-placement="panel"] { max-height: none; overflow: visible; padding: 0; border: 0; background: transparent; }
+.wb-outside-empty { margin: 0; color: var(--wb-meta); font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .wb-outside-approval[data-placement="composer"] article[data-state="pending"] { animation: wb-outside-enter var(--wb-motion, 160ms ease-out); }
+}
+@keyframes wb-outside-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

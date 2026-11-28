@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { Box, Cable, Monitor, RefreshCw, TerminalSquare } from "lucide-react";
 import type { Locale } from "./types";
 import type { EnvironmentDraft, EnvironmentKind, EnvironmentProfile, EnvironmentState, WorkbenchEnvironmentApi, WorkbenchEnvironmentView } from "./environmentTypes";
+import { friendlyIssue } from "./projectEnvironmentCopy";
 import "./workbenchEnvironment.css";
 
 const copy = {
@@ -15,6 +16,7 @@ const copy = {
     confirmedConfig: "Local configuration verified", profileOnly: "Saved configuration", failed: "Verification failed", loading: "Reading actual capabilities…",
     localScope: "Managed Git Worktree and scratch only", net: "Network isolated", toolsOnly: "A native verification checks filesystem scope and cancellation.",
     confirmHost: "Connect to the selected host using its pinned key and verify the remote Workbench scope.", approve: "Confirm verification",
+    internet: "Internet client allowed for this session", routeOnly: "Verification only on this build. Commands are not routed to this environment.",
   },
   zh: {
     title: "执行环境", host: "宿主系统", local: "本机", wsl: "WSL 2", container: "Docker 容器", ssh: "SSH", refresh: "刷新",
@@ -26,6 +28,7 @@ const copy = {
     confirmedConfig: "本地配置已核验", profileOnly: "配置已保存", failed: "核验失败", loading: "正在读取实际能力…",
     localScope: "仅受管 Git Worktree 与临时目录", net: "网络已隔离", toolsOnly: "原生核验会检查文件系统作用域和取消行为。",
     confirmHost: "使用已确认的主机公钥连接，并核验远端的工作台作用域。", approve: "确认核验",
+    internet: "此会话已允许 Internet 客户端访问", routeOnly: "此版本只提供核验，命令不会路由到该环境。",
   },
 };
 
@@ -55,7 +58,9 @@ function draft(form: Form): EnvironmentDraft {
     hostKey: form.hostKey.trim(), identityFile: form.identityFile.trim() } };
 }
 
-export function WorkbenchEnvironmentPanel({ api, locale, scopeKey }: { api: WorkbenchEnvironmentApi; locale: Locale; scopeKey: string }) {
+export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork }: {
+  api: WorkbenchEnvironmentApi; locale: Locale; scopeKey: string; localNetwork?: "blocked" | "internet-client";
+}) {
   const text = copy[locale];
   const [current, setCurrent] = useState<{ scope: string; value: WorkbenchEnvironmentView }>();
   const [error, setError] = useState<{ scope: string; issue: string }>();
@@ -115,7 +120,7 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey }: { api: Work
   return <section className="wb-environment-panel" aria-label={text.title}>
     <header><strong>{text.title}</strong><button type="button" aria-label={text.refresh} title={text.refresh} disabled={pending}
       onClick={() => { setError(undefined); refresh(); }}><RefreshCw size={14} /></button></header>
-    {problem ? <p className="wb-environment-error" role="alert">{problem}</p> : null}
+    {problem ? <p className="wb-environment-error" role="alert" title={problem}>{friendlyIssue(locale, problem, problem).message}</p> : null}
     {!cap && !problem ? <p role="status">{text.loading}</p> : null}
     {cap && data ? <>
       <div className="wb-environment-host"><span>{text.host}</span><code>{cap.host.platform} · {cap.host.arch} · {cap.host.release}</code></div>
@@ -126,7 +131,7 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey }: { api: Work
           <dt><Icon size={14} />{text[key]}</dt><dd className={observed.verified ? "wb-environment-good" : ""} title={observed.reason}>{stateName(observed, text)}</dd>
           {observed.backend || observed.version ? <small>{observed.backend ?? observed.version}</small> : null}
           {key === "local" && observed.verified ? <div className="wb-environment-boundary"><span>{text.localScope}</span>
-            <span>{text.net}{data.selection.id === "local" ? ` · ${text.selected}` : ""}</span></div> : null}
+            <span>{localNetwork === "internet-client" ? text.internet : text.net}{data.selection.id === "local" ? ` · ${text.selected}` : ""}</span></div> : null}
         </div>)}
       </dl>
       {data.selection.id !== "local" ? <button type="button" disabled={pending || !cap.local.verified}
@@ -148,12 +153,14 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey }: { api: Work
               {selected && data.selection.verified ? <small>{text.selected}</small> : null}
               {latest?.networking && profile.verifiedNow ? <small>{text.net}</small> : null}
               {profile.kind === "ssh" && !data.remoteScopeSupported ? <small>{text.noRemote}</small> : null}
+              {data.nonLocalExecution === false ? <small>{text.routeOnly}</small> : null}
               <div className="wb-environment-actions">
                 {profile.kind === "ssh" ? <button type="button" disabled={pending || cap.ssh.state !== "detected"}
                   onClick={() => void mutate(() => api.verifyConfig({ id: profile.id, revision: profile.revision }))}>{text.config}</button> : null}
                 <button type="button" disabled={pending || !canProbe} title={profile.kind === "ssh" && !data.remoteScopeSupported ? text.noRemote : undefined}
                   onClick={() => setConfirmation({ scope: scopeKey, profile })}>{profile.kind === "ssh" ? text.connect : text.verify}</button>
-                <button type="button" disabled={pending || !profile.verifiedNow || selected}
+                <button type="button" disabled={pending || !profile.verifiedNow || selected || data.nonLocalExecution === false}
+                  title={data.nonLocalExecution === false ? text.routeOnly : undefined}
                   onClick={() => void mutate(() => api.activate({ id: profile.id, revision: profile.revision }))}>{text.active}</button>
               </div>
             </div>

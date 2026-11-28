@@ -21,6 +21,8 @@ export type WorkbenchEnvironmentView = {
   profiles: EnvironmentProfile[];
   selection: { id: string; verified: boolean };
   remoteScopeSupported: boolean;
+  /** False when this build routes shell operations to Local only. */
+  nonLocalExecution?: boolean;
 };
 export type WorkbenchEnvironmentApi = {
   view(): Promise<WorkbenchEnvironmentView>;
