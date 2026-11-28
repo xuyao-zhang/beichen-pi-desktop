@@ -4529,7 +4529,9 @@ export default function App() {
           <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
             <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
-              onOpen={openMissionTask}
+              onOpen={openMissionTask} cwd={config.cwd}
+              onOpenWorkflow={workflowApi ? (id) => { setWorkflowFocus({ scope: indexScope, request: { id, requestId: crypto.randomUUID() } }); setView("workflow"); } : undefined}
+              onOpenAutomation={automationApi ? () => setView("automation") : undefined}
               planPanel={missionPlansAvailable ? <Suspense fallback={null}><DeferredMissions cwd={config.cwd} locale={locale} models={engineModels}
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
                 currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /></Suspense> : undefined}

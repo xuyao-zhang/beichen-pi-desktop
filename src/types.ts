@@ -222,6 +222,13 @@ export interface WorkbenchTask {
   activeTool?: string;
   artifactCount?: number;
   progress?: { completed: number; total: number };
+  missionId?: string;
+  missionTitle?: string;
+  kind?: string;
+  reason?: string;
+  startedAt?: number;
+  finishedAt?: number;
+  run?: import("./missionTypes").MissionRun;
 }
 
 export interface WorkbenchWorktree {

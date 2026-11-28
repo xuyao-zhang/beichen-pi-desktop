@@ -5,6 +5,7 @@ const { compileWorkflow, compilePlanner, artifactPointer, identifier, issue, has
 const { WorkflowStore, workflowRow } = require("./store.cjs");
 const { failureReceipts } = require("./failures.cjs");
 const { resumeLayout } = require("./resume.cjs");
+const { policyOf, nextReasoning } = require("./guardrails.cjs");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 
@@ -37,7 +38,8 @@ async function authorizedRoot(record) {
 }
 
 class WorkflowService {
-  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false }) {
+  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false, resolveModel }) {
+    this.resolveModel = resolveModel;
     this.store = new WorkflowStore(databasePath);
     this.missions = missionAdapter;
     this.artifacts = artifactStore;
@@ -213,8 +215,31 @@ class WorkflowService {
     const observed = await this.observe(record, body, mission);
     const resumeAvailable = this.missions.resume && observed.state === "failed" &&
       Boolean(await this.resumeFrom(record, observed, mission).catch(() => undefined));
-    return { workflow: observed, attempts: this.store.attempts(id), events: this.store.events(id), verification: this.store.verifications(id),
-      failures: this.store.failures(id), mission, resumeAvailable };
+    const events = this.store.events(id);
+    const guardrail = observed.state === "paused_for_decision" ? await this.escalation(observed, events) : undefined;
+    return { workflow: observed, attempts: this.store.attempts(id), events, verification: this.store.verifications(id),
+      failures: this.store.failures(id), mission, resumeAvailable, ...(guardrail ? { guardrail } : {}) };
+  }
+
+  // The structured decision offered at a Guardrail pause: the reviewed policy,
+  // the repeated steps and the next reasoning level each model supports.
+  async escalation(workflow, events = this.store.events(workflow.id)) {
+    const policy = policyOf(workflow);
+    const paused = [...events].reverse().find((event) => event.kind === "paused_for_decision" && Array.isArray(event.detail?.repeated));
+    const keys = [...new Set((paused?.detail.repeated ?? []).map(({ taskKey }) => taskKey))];
+    const steps = [];
+    for (const key of keys) {
+      const step = workflow.tasks.find((item) => item.key === key);
+      if (!step) continue;
+      let to;
+      if (policy.escalate && this.resolveModel) {
+        const model = await this.resolveModel(step.model).catch(() => undefined);
+        to = nextReasoning(step.model.thinkingLevel, policy, model);
+      }
+      const streak = paused.detail.repeated.find((item) => item.taskKey === key)?.streak;
+      steps.push({ taskKey: key, title: step.title, from: step.model.thinkingLevel, ...(to ? { to } : {}), ...(streak ? { streak } : {}) });
+    }
+    return { policy, steps, canEscalate: steps.some((step) => step.to) };
   }
 
   async resumeFrom(record, workflow, current) {
@@ -286,6 +311,17 @@ class WorkflowService {
 
   async resolveGuardrail(record, id, input) {
     const root = await authorizedRoot(record);
+    if (input?.decision === "escalate") {
+      const current = this.store.verifyRevision(this.store.scoped(id, root), input.revision, input.contentHash);
+      if (current.state !== "paused_for_decision") throw issue("guardrail_decision_invalid");
+      const { steps } = await this.escalation(current);
+      const changes = steps.filter((step) => step.to).map(({ taskKey, from, to }) => ({ taskKey, from, to }));
+      if (!changes.length) throw issue("escalation_unavailable");
+      if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
+      const escalated = this.store.escalate(id, root, input, changes);
+      this.changed(root);
+      return escalated;
+    }
     const body = this.store.resolveGuardrail(id, root, input);
     this.changed(root);
     return body;

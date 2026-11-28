@@ -33,6 +33,10 @@ export interface MissionWorkerTask {
   activeTool?: string;
   resourcesHeld?: boolean;
   resource: { memoryBytes: number; localModel: boolean; worktreeId?: string };
+  startedAt?: number;
+  finishedAt?: number;
+  missionTitle?: string;
+  run?: MissionRun;
 }
 
 export interface WorkbenchMission {
@@ -58,3 +62,49 @@ export interface MissionApproval {
 }
 
 export type MissionApprovalReply = { taskId: string; requestId: string; confirmed?: boolean; value?: string; cancelled?: boolean };
+
+/** Telemetry recorded from the worker's own Pi events. */
+export interface MissionRun {
+  role?: MissionRole;
+  model?: MissionModel;
+  toolCalls: number;
+  turns: number;
+  tokens: { input: number; output: number };
+  lastTool?: string;
+}
+
+export interface MissionInboxItem extends MissionApproval {
+  missionId: string;
+  taskKey: string;
+  taskTitle: string;
+  planTitle: string;
+  /** The answer channel belongs to this app instance's dispatcher. */
+  connected: boolean;
+  /** Workflow-owned requests are answered from the Workflow panel. */
+  workflowAttempt: boolean;
+}
+
+export interface MissionEvent {
+  sequence: number;
+  taskId: string;
+  taskKey: string;
+  at: number;
+  kind: string;
+  state: MissionTaskState;
+  data?: {
+    role?: MissionRole; provider?: string; modelId?: string; thinkingLevel?: string;
+    activeTool?: string; toolCalls?: number; turn?: number; input?: number; output?: number;
+    requestId?: string; prerequisiteId?: string; exitCode?: number; resourcesHeld?: boolean;
+  };
+}
+
+export interface MissionSchedulerLimits { concurrency: number; localModelConcurrency: number }
+
+export interface MissionControlApi {
+  inbox(): Promise<MissionInboxItem[]>;
+  events(input: string | { missionId: string; after?: number; limit?: number }): Promise<MissionEvent[]>;
+  scheduler(): Promise<MissionSchedulerLimits>;
+  configureScheduler(input: MissionSchedulerLimits): Promise<MissionSchedulerLimits>;
+  taskArtifacts(taskId: string): Promise<import("../electron/artifacts/contracts").ArtifactMetadata[]>;
+  taskArtifact(input: { taskId: string; id: string; revision?: number }): Promise<import("../electron/artifacts/contracts").ArtifactRecord>;
+}

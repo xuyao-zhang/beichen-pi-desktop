@@ -9,6 +9,20 @@ const { MissionStore } = require("./mission-store.cjs");
 const MiB = 1024 * 1024;
 const IDENTIFIER = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const AFFINITY = /^[a-z\d][a-z\d:._-]{0,127}$/i;
+const ROLES = new Set(["planner", "executor", "reviewer"]);
+const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const TOKEN_LIMIT = 1e12;
+
+function reportedModel(value) {
+  if (!value || typeof value.provider !== "string" || !IDENTIFIER.test(value.provider) || typeof value.modelId !== "string"
+    || !value.modelId || value.modelId.length > 240 || /[\x00-\x1f]/.test(value.modelId) || !LEVELS.has(value.thinkingLevel)) return undefined;
+  return { provider: value.provider, modelId: value.modelId, thinkingLevel: value.thinkingLevel };
+}
+
+function reportedUsage(value) {
+  const count = (item) => Number.isSafeInteger(item) && item >= 0 && item < TOKEN_LIMIT ? item : 0;
+  return { input: count(value?.input), output: count(value?.output) };
+}
 
 function integer(value, min, max, name) {
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`Invalid ${name}`);
@@ -78,6 +92,22 @@ class MissionScheduler {
     this.lastEvent = 0;
   }
 
+  limits() {
+    return { concurrency: this.concurrency, localModelConcurrency: this.localModelConcurrency };
+  }
+
+  // Changes take effect at the next dispatch decision. Running workers keep
+  // their claims; a lower limit only delays further admissions.
+  configure({ concurrency = this.concurrency, localModelConcurrency = this.localModelConcurrency } = {}) {
+    if (this.closing) throw new Error("Mission scheduler is closing");
+    const nextConcurrency = integer(concurrency, 1, 10, "concurrency limit");
+    const nextLocal = integer(localModelConcurrency, 1, nextConcurrency, "local-model concurrency limit");
+    this.concurrency = nextConcurrency;
+    this.localModelConcurrency = nextLocal;
+    this.tick();
+    return this.limits();
+  }
+
   async enqueue({ id = undefined, title: workflowTitle, tasks }, { beforePublish, afterPublish } = {}) {
     if (this.closing) throw new Error("Mission scheduler is closing");
     const mission = { id: id === undefined ? randomUUID() : identifier(id, "mission ID"), title: title(workflowTitle, "workflow title") };
@@ -100,7 +130,9 @@ class MissionScheduler {
       const localModel = resource.localModel === true;
       const memoryBytes = integer(resource.memoryBytes ?? (localModel ? 0 : 64 * MiB), 1, this.memoryBudgetBytes, "task memory estimate");
       const worktreeId = resource.worktreeId === undefined ? undefined : identifier(resource.worktreeId, "worktree ID").toLowerCase();
-      const affinity = resource.affinity === undefined ? (localModel ? "local-model:default" : undefined) : identifier(resource.affinity, "affinity", AFFINITY).toLowerCase();
+      // Local endpoints are limited by localModelConcurrency at every claim.
+      // An implicit shared affinity would serialize them regardless of it.
+      const affinity = resource.affinity === undefined ? undefined : identifier(resource.affinity, "affinity", AFFINITY).toLowerCase();
       const payload = await adapter.validate?.(task.payload, { cwd, resource: { localModel, memoryBytes, worktreeId, affinity } }) ?? task.payload;
       const payloadJson = JSON.stringify(payload ?? null);
       if (typeof payloadJson !== "string" || Buffer.byteLength(payloadJson, "utf8") > 256 * 1024) throw new Error("Task data is too large");
@@ -207,13 +239,17 @@ class MissionScheduler {
         return send();
       });
       outcome = executionResult(await job.handle.run({ signal, launch, report: (update) => {
-        if (!update || !["started", "tool", "awaiting_input", "resumed"].includes(update.kind)) return;
+        if (!update || !["started", "tool", "turn", "awaiting_input", "resumed"].includes(update.kind)) return;
         const sessionId = typeof update.sessionId === "string" && IDENTIFIER.test(update.sessionId) ? update.sessionId : undefined;
         const activeTool = typeof update.activeTool === "string" && IDENTIFIER.test(update.activeTool) ? update.activeTool : undefined;
         const workerPid = Number.isSafeInteger(update.workerPid) && update.workerPid > 0 ? update.workerPid : undefined;
         const request = update.kind === "awaiting_input" ? approvalRequest(update.request) : undefined;
         if (update.kind === "awaiting_input" && !request) return;
-        if (this.store.observe(task.id, this.owner.id, { kind: update.kind, sessionId, activeTool, workerPid, request }, Date.now())) {
+        const telemetry = update.kind === "started"
+          ? { role: ROLES.has(update.role) ? update.role : undefined, model: reportedModel(update.model) }
+          : update.kind === "turn" ? { usage: reportedUsage(update.usage) }
+            : update.kind === "tool" ? { toolStarted: update.toolStarted === true } : {};
+        if (this.store.observe(task.id, this.owner.id, { kind: update.kind, sessionId, activeTool, workerPid, request, ...telemetry }, Date.now())) {
           if (update.kind === "started") started = true;
           this.notify();
         }
@@ -257,6 +293,18 @@ class MissionScheduler {
   list(missionId) { return this.store.list(missionId); }
 
   approvals(missionId) { return this.store.approvals(identifier(missionId, "mission ID")); }
+
+  pendingApprovals(missionIds) { return this.store.pendingApprovals(missionIds.map((id) => identifier(id, "mission ID"))); }
+
+  missionEvents(missionId, query = {}) {
+    return this.store.missionEvents(identifier(missionId, "mission ID"), {
+      after: integer(query.after ?? 0, 0, Number.MAX_SAFE_INTEGER, "event cursor"),
+      limit: integer(query.limit ?? 400, 1, 1000, "event limit"),
+    });
+  }
+
+  // Answers belong to the dispatcher that holds the live worker channel.
+  connected(taskId) { return typeof this.active.get(taskId)?.handle?.reply === "function"; }
 
   async replyApproval(taskId, requestId, value) {
     identifier(taskId, "task ID");

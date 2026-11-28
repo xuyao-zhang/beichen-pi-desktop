@@ -25,7 +25,7 @@ import type { BrowserVerificationDesktopApi } from "./browserVerificationTypes";
 import type { WebToolsSettingsApi } from "./webToolsSettingsTypes";
 import type { WorkbenchOperatorApi } from "./operatorTypes";
 import type { GitPublishPanelApi } from "./workbenchGitPublishTypes";
-import type { MissionApproval, MissionApprovalReply, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
+import type { MissionApproval, MissionApprovalReply, MissionControlApi, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
 import type { EcosystemPanelActions } from "./EcosystemPanel";
@@ -99,6 +99,7 @@ declare global {
       cancelWorkbenchMissionTask?(taskId: string): Promise<boolean>;
       listWorkbenchMissionApprovals?(missionId: string): Promise<MissionApproval[]>;
       replyWorkbenchMissionApproval?(input: MissionApprovalReply): Promise<{ submitted: true }>;
+      missionControl?: MissionControlApi;
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
       setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;

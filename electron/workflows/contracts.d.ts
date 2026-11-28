@@ -22,7 +22,17 @@ export type WorkflowStep = {
   key: string; title: string; role: WorkflowRole; text: string; dependsOn: string[];
   model: WorkflowModel; workspaceKey: string; fileScope: string[];
   writeScope?: { path: string; kind: "file" | "directory" }[];
+  verification?: string[];
 };
+export interface WorkflowGuardrailPolicy {
+  pauseAfter: number; escalate: boolean; maxReasoning: string; source: "GUARDRAILS.md" | null;
+  contentHash?: string; unreadable?: boolean; ignored?: string[];
+}
+export interface WorkflowGuardrailPreview {
+  policy: WorkflowGuardrailPolicy;
+  steps: Array<{ taskKey: string; title: string; from: string; to?: string; streak?: number }>;
+  canEscalate: boolean;
+}
 export type WorkflowStepInput = Omit<WorkflowStep, "dependsOn" | "model" | "workspaceKey" | "fileScope" | "writeScope"> & {
   dependsOn?: string[]; model?: WorkflowModel; workspaceKey?: string; fileScope?: string[];
 };
@@ -41,6 +51,7 @@ export interface Workflow {
   origin: WorkflowSource;
   contentHash: string;
   tasks: WorkflowStep[];
+  guardrails?: WorkflowGuardrailPolicy;
   revision: number;
   state: WorkflowState;
   activeAttemptId?: string;
@@ -89,4 +100,4 @@ export interface WorkflowFailure {
   evidence: { state: "failed" | "interrupted"; reason?: string; exitCode?: number; signal?: string };
   at: number;
 }
-export type WorkflowGuardrailDecision = WorkflowDecision & { decision: "retry" | "stop"; note?: string };
+export type WorkflowGuardrailDecision = WorkflowDecision & { decision: "retry" | "stop" | "escalate"; note?: string };

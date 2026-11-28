@@ -1,7 +1,8 @@
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import type {
   Workflow, WorkflowAdoptPlanInput, WorkflowAttempt, WorkflowCapabilities, WorkflowDecision, WorkflowDraftInput,
-  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowPlannerInput, WorkflowVerification, WorkflowVerificationInput,
+  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowGuardrailPreview, WorkflowPlannerInput, WorkflowVerification,
+  WorkflowVerificationInput,
 } from "../electron/workflows/contracts";
 import type { MissionApproval, MissionApprovalReply, WorkbenchMission } from "./missionTypes";
 
@@ -13,6 +14,8 @@ export interface WorkflowDetails {
   failures: WorkflowFailure[];
   mission?: WorkbenchMission;
   resumeAvailable: boolean;
+  /** Present while paused: the reviewed GUARDRAILS.md policy and the escalation each repeated step allows. */
+  guardrail?: WorkflowGuardrailPreview;
 }
 
 export interface WorkflowPanelActions {
