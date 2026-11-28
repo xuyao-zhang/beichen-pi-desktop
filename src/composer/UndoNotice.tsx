@@ -38,7 +38,7 @@ export function useUndoNotice() {
     const pending = current.current;
     if (!pending) return false;
     setOffer(null);
-    void Promise.resolve().then(pending.undo);
+    void Promise.resolve().then(pending.undo).catch(() => undefined);
     return true;
   }, []);
   return { offer, show, dismiss, dismissIf, take, pending: Boolean(offer) };

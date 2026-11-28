@@ -11,6 +11,7 @@ const COPY = {
     queueRestoredToComposer: "回合已结束，移除的消息已放回输入框。",
     attachmentRemoved: (name: string) => `已移除附件 ${name}。`,
     paneClosed: (name: string) => `已关闭面板“${name}”。`,
+    requeueFailed: "部分排队消息未能重新排队，已放回输入框。",
   },
   en: {
     editQueued: "Edit this message in the composer",
@@ -21,6 +22,7 @@ const COPY = {
     queueRestoredToComposer: "The turn has ended, so the removed message is back in the composer.",
     attachmentRemoved: (name: string) => `Removed ${name}.`,
     paneClosed: (name: string) => `Closed the ${name} panel.`,
+    requeueFailed: "Some queued messages could not be queued again; they are back in the composer.",
   },
 } as const;
 

@@ -2307,9 +2307,23 @@ export default function App() {
     const shown = steeringQueue;
     try {
       const plan = planQueueEdit(shown, index, steeringQueueFromEvent(await command({ type: "clear_queue" })));
-      for (const message of plan.requeue) await command(requeueCommand(message));
-      setSteeringQueue({ steering: plan.requeue.filter((item) => item.kind === "steer").map((item) => item.text),
-        followUp: plan.requeue.filter((item) => item.kind === "followUp").map((item) => item.text) });
+      // Pi has handed the whole queue back: whatever cannot be queued again goes to the composer, never lost.
+      const kept: typeof plan.requeue = [];
+      const returned: string[] = [];
+      for (const message of plan.requeue) {
+        try {
+          await command(requeueCommand(message));
+          kept.push(message);
+        } catch {
+          returned.push(message.text);
+        }
+      }
+      setSteeringQueue({ steering: kept.filter((item) => item.kind === "steer").map((item) => item.text),
+        followUp: kept.filter((item) => item.kind === "followUp").map((item) => item.text) });
+      if (returned.length) {
+        setInput((current) => [...returned, current].filter((part) => part.trim()).join("\n\n"));
+        setToast(composerText.requeueFailed);
+      }
       const taken = plan.taken;
       if (!taken) {
         setToast(composerText.queueMoved);
