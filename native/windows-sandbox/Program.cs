@@ -262,6 +262,44 @@ internal static class Program
         Directory.SetAccessControl(location, security);
     }
 
+    // The Worktree's .git pointer names the Git directory that host Git would trust (its config, hooks and filter
+    // drivers). A sandboxed command must never write, replace or delete it. Windows let such a write through both a
+    // deny ACE for the package SID and an explicit Medium no-write-up label (tested), so for the run the pointer stops
+    // inheriting from the Worktree root before the root is granted: no ACE on it then names the run's AppContainer, and
+    // the AppContainer cannot open it at all. Its original DACL is journaled first and restored exactly afterwards,
+    // also by crash recovery.
+    private static void GuardGitPointer(string workspace, string journal)
+    {
+        string pointer = Path.Combine(workspace, ".git");
+        if (Directory.Exists(pointer)) throw new InvalidOperationException("The Worktree Git pointer is a directory");
+        if (!File.Exists(pointer)) throw new InvalidOperationException("The Worktree Git pointer is missing");
+        if ((File.GetAttributes(pointer) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("The Worktree Git pointer is a link");
+        var security = File.GetAccessControl(pointer, AccessControlSections.Access);
+        using (var stream = new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            var data = new UTF8Encoding(false).GetBytes(security.GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+            stream.Write(data, 0, data.Length);
+            stream.Flush(true);
+        }
+        security.SetAccessRuleProtection(true, true);
+        File.SetAccessControl(pointer, security);
+    }
+
+    private static bool ReleaseGitPointer(string workspace, string journal)
+    {
+        if (!File.Exists(journal)) return false;
+        string pointer = Path.Combine(workspace, ".git");
+        if (File.Exists(pointer) && (File.GetAttributes(pointer) & FileAttributes.ReparsePoint) == 0)
+        {
+            var original = new FileSecurity();
+            original.SetSecurityDescriptorSddlForm(File.ReadAllText(journal, Encoding.UTF8), AccessControlSections.Access);
+            File.SetAccessControl(pointer, original);
+        }
+        File.Delete(journal);
+        return true;
+    }
+
     private static int VerifyToken(IntPtr process, Win32.SecurityCapabilities expected)
     {
         IntPtr token;
@@ -538,6 +576,7 @@ internal static class Program
                 try
                 {
                     var identifier = new SecurityIdentifier(sid);
+                    if (managed) ReleaseGitPointer(workspace, Path.Combine(parent, "pointer-" + runId + ".sddl"));
                     SetAccess(workspace, identifier, false);
                     SetAccess(temporary, identifier, false);
                 }
@@ -620,6 +659,8 @@ internal static class Program
         Task ownerMonitor = null;
         ManagedLabelLease labelLease = null;
         bool registered = false;
+        bool pointerGuarded = false;
+        string pointerJournal = Path.Combine(Path.GetDirectoryName(integrity), "pointer-" + runId + ".sddl");
         var granted = new List<string>();
         try
         {
@@ -659,6 +700,11 @@ internal static class Program
             security.AppContainerSid = sid;
             registered = true;
             var identifier = new SecurityIdentifier(sid);
+            if (managed)
+            {
+                pointerGuarded = true;
+                GuardGitPointer(workspace, pointerJournal);
+            }
             foreach (string directory in new[] { workspace, temporary })
             {
                 SetAccess(directory, identifier, true);
@@ -687,6 +733,15 @@ internal static class Program
                 {
                     aclCleanup = false;
                     outcome["error"] = "Remove AppContainer directory grant: " + error.GetBaseException().Message;
+                }
+            }
+            if (pointerGuarded)
+            {
+                try { ReleaseGitPointer(workspace, pointerJournal); }
+                catch (Exception error)
+                {
+                    aclCleanup = false;
+                    outcome["error"] = "Restore the Worktree Git pointer: " + error.GetBaseException().Message;
                 }
             }
             if (labelLease != null)

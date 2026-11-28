@@ -93,6 +93,13 @@ const permissionPreferences = require("./workbench/permission-preferences.cjs");
 // r3-safety: live permission modes and the in-session Plan loop, without restarting Pi.
 const { createPermissionModes } = require("./workbench/permission-modes.cjs");
 const { createEffectiveRules } = require("./workbench/effective-rules.cjs");
+// r3-safety: the Changes panel and code review reach app-managed Worktrees only through their registered Git
+// directory (electron/workspace/hardened-git.cjs); a Worktree whose .git pointer changed is frozen.
+const { setManagedWorktreeResolver } = require("./workspace/review-service.cjs");
+const { createWorktreeService: createManagedGitResolver } = require("./workspace/worktree-service.cjs");
+let managedGitResolver;
+setManagedWorktreeResolver((cwd) =>
+  (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd }));
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");

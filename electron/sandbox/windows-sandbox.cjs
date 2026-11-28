@@ -240,6 +240,11 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return { workspaceId, cwd: result.cwd, temporaryDir: result.temporaryDir };
   }
 
+  function frozenError(reason) {
+    return Object.assign(new Error(`工作树的 Git 指针已改变（${reason ?? "changed"}），工作树已冻结，不会再运行命令。 · ` +
+      `The Worktree's Git pointer changed (${reason ?? "changed"}), so the Worktree is frozen and runs nothing.`), { code: "worktree_frozen" });
+  }
+
   async function registeredWorktree(workspaceId, relativeCwd = "") {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
@@ -247,18 +252,15 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     await verifiedDirectory(worktreeRoot);
     const root = path.join(worktreeRoot, workspaceId);
     const status = await managedWorktrees.status({ workspaceId });
+    // r3-safety: a Worktree whose .git pointer changed is frozen; nothing runs there.
+    if (status?.frozen) throw frozenError(status.frozenReason);
     if (status?.workspaceId !== workspaceId || !status.exists || !status.registered || !status.branchMatches ||
       typeof status.cwd !== "string" || pathKey(path.resolve(status.cwd)) !== pathKey(root)) {
       throw new Error("The selected Worktree is not registered at its app-owned location");
     }
     await verifiedDirectory(root);
-    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "Never" };
-    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"]) {
-      delete env[key];
-    }
-    const check = await exec("git", ["-C", root, "rev-parse", "--show-toplevel"], { env, windowsHide: true, timeout: 5_000 });
-    const gitRoot = await fs.realpath(check.stdout.replace(/\r?\n$/, ""));
-    if (pathKey(gitRoot) !== pathKey(root)) throw new Error("Git returned a different Worktree root");
+    // The registry checked the .git pointer against the registered Git directory and ran Git with that directory
+    // explicitly; Git is not run here with a pointer a previous command could have written.
     const cwd = relativeCwd === "" ? root : path.resolve(root, relativePath(relativeCwd));
     if (cwd !== root && !isInside(root, cwd)) throw new Error("The sandbox working directory is outside its Worktree");
     await verifiedDirectory(cwd);
@@ -523,8 +525,11 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
         await recoverOwnedWorkspaces(workspaceId);
         const capsule = await createWorkspace();
         try {
-          return await launch({ workspaceId: capsule.workspaceId, executable, args, runId, operation, binding, terminal, hookEvent: envelope, network,
+          const result = await launch({ workspaceId: capsule.workspaceId, executable, args, runId, operation, binding, terminal, hookEvent: envelope, network,
             environment: extra });
+          // r3-safety: the kernel denies the run any write to .git; check the pointer again anyway and freeze on a change.
+          const after = await (managedWorktrees.checkPointer ?? managedWorktrees.status)({ workspaceId }).catch(() => undefined);
+          return after?.frozen && result && typeof result === "object" ? { ...result, frozen: true, frozenReason: after.frozenReason } : result;
         } finally {
           await cleanOwnedWorkspace(capsule);
         }

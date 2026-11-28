@@ -48,7 +48,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
   const runner = createSandboxRunner({
     stateDir: nativeState,
     helperPath,
-    managedWorktrees: { root: managedRoot, status: registry.status },
+    managedWorktrees: { root: managedRoot, status: registry.status, checkPointer: registry.checkPointer },
   });
   // Both stores live in app-owned workspace state. The desktop host writes the
   // explicit network grant; this host re-reads it immediately before launch.

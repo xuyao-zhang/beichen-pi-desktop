@@ -8,6 +8,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath } = require("./workspace-paths.cjs");
 const files = require("./workspace-file-service.cjs");
+const { HARDENED_CONFIG } = require("./hardened-git.cjs");
 
 const GIT_LIMIT = 8 * 1024 * 1024;
 const STATUS_LIMIT = 1500;
@@ -23,14 +24,32 @@ const UNTRACKED_STAT_BYTES = 4 * 1024 * 1024;
 const BINARY_PROBE_BYTES = 8000;
 const UNTRACKED_STAT_CACHE = new Map();
 
+// r3-safety: an app-managed Worktree is reached only through its registered Git directory (electron/workspace/
+// hardened-git.cjs), so a .git pointer a sandboxed command wrote never decides which config, hooks or filters run.
+// The desktop installs the resolver; without it every workspace is treated as an ordinary checkout.
+let managedResolver = async () => undefined;
+const managedBindings = new Map();
+function setManagedWorktreeResolver(resolver) {
+  managedResolver = typeof resolver === "function" ? resolver : async () => undefined;
+  managedBindings.clear();
+}
+function managedBindingFor(cwd) {
+  for (const binding of managedBindings.values()) {
+    if (pathKey(binding.root) === pathKey(cwd) || isInside(binding.root, cwd)) return binding;
+  }
+  return undefined;
+}
+
 function git(cwd, args, options = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_ENV_OVERRIDES.test(name)));
+  const binding = managedBindingFor(cwd);
+  const location = binding ? [`--git-dir=${binding.gitDir}`, `--work-tree=${binding.root}`] : [];
   env.GIT_LITERAL_PATHSPECS = "1";
   env.GIT_TERMINAL_PROMPT = "0";
   env.GIT_OPTIONAL_LOCKS = "0";
   env.LC_ALL = "C";
   return new Promise((resolve, reject) => {
-    const child = execFile("git", ["-c", "core.quotePath=false", ...args], {
+    const child = execFile("git", [...HARDENED_CONFIG, ...location, ...args], {
       cwd, env, windowsHide: true, timeout: 12000, maxBuffer: GIT_LIMIT, encoding: "buffer",
     }, (error, stdout, stderr) => {
       if (!error || options.accept?.includes(error.code)) {
@@ -51,6 +70,13 @@ function portablePath(value) {
 
 async function repositoryFor(cwd) {
   const workspace = await realDirectory(cwd);
+  const managed = await managedResolver(workspace);
+  for (const [key, binding] of managedBindings) if (pathKey(workspace) === key || isInside(binding.root, workspace)) managedBindings.delete(key);
+  if (managed) {
+    const root = await realDirectory(managed.root);
+    managedBindings.set(pathKey(root), { root, gitDir: managed.gitDir });
+    return { workspace, repository: root, scope: portablePath(path.relative(root, workspace)) };
+  }
   const found = await git(workspace, ["rev-parse", "--show-toplevel"], { accept: [128] });
   if (found.code !== 0) {
     if (/not a git repository|must be run in a work tree/i.test(found.diagnostic)) return { workspace, repository: null, scope: "" };
@@ -580,5 +606,6 @@ class WorkspaceReviewComments {
 }
 
 module.exports = {
+  setManagedWorktreeResolver,
   ...files, listWorkspaceChanges, readWorkspaceDiff, pollWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
 };
