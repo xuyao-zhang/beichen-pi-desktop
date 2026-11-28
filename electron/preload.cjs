@@ -293,6 +293,11 @@ contextBridge.exposeInMainWorld("beichen", {
     verify: (input) => ipcRenderer.invoke("environments:verify", input),
     activate: (input) => ipcRenderer.invoke("environments:activate", input),
   },
+  // Session notifications: which background events raise an OS notification.
+  notifications: {
+    get: () => ipcRenderer.invoke("notifications:get"),
+    set: (input) => ipcRenderer.invoke("notifications:set", input),
+  },
   outsideApprovals: {
     view: () => ipcRenderer.invoke("outside-approval:view"),
     decide: (input) => ipcRenderer.invoke("outside-approval:decide", input),

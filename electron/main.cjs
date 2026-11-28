@@ -25,6 +25,7 @@ const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { attachRendererRecovery, crashLoopPrompt } = require("./window-recovery.cjs");
 const { claimSingleInstance } = require("./single-instance.cjs");
+const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
@@ -492,7 +493,27 @@ function sessionRoots() {
   return [base, ...configured, ...missionRoots];
 }
 
+// --- session notifications: OS notifications for finished, waiting and failed runs in background windows ---
+const sessionNotifier = createSessionNotifier({
+  prefs: () => readJson(appSettingsPath(), {}).notifications,
+  ownerWindow: (sessionId) => workbenchRuntime?.ownerFor({ id: sessionId })?.window,
+  locale: async (win) => win && !win.isDestroyed()
+    ? (String(await win.webContents.executeJavaScript("document.documentElement.lang")).startsWith("zh") ? "zh" : "en") : "zh",
+});
+let notifyTimer;
+function scheduleSessionNotifications() {
+  if (notifyTimer || appShutdownStarted) return;
+  notifyTimer = setTimeout(() => {
+    notifyTimer = undefined;
+    try { if (workbenchRuntime) sessionNotifier.observe(workbenchRuntime.listTasks()); } catch { /* Notifications never affect a run. */ }
+  }, 60);
+}
+registerNotificationIpc(ipcMain, { read: () => readJson(appSettingsPath(), {}).notifications,
+  write: (notifications) => writeAppSettings((current) => ({ ...current, notifications })) });
+// --- end session notifications ---
+
 function invalidateWorkbenchTasks() {
+  scheduleSessionNotifications();
   indexSessionMetadata = undefined;
   for (const record of windows.values()) {
     if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);

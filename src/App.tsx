@@ -117,6 +117,7 @@ import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
 import { ModalCard } from "./WorkbenchModal";
+import { WorkbenchNotificationSettings } from "./WorkbenchNotificationSettings";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -2184,6 +2185,7 @@ function SettingsPanel(props: SettingsPanelProps) {
                   <div><strong>{props.t("uiEngine")}</strong><span>Electron + Pi RPC · Local</span></div>
                   <span className="status-pill ready"><Check size={13} />{props.t("connected")}</span>
                 </div>
+                <WorkbenchNotificationSettings locale={props.locale} />
               </div>
             ) : null}
 

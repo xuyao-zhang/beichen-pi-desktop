@@ -91,6 +91,11 @@ declare global {
       worktreeArchives?: WorktreeArchiveApi;
       projectSet?: ProjectSetApi;
       environments?: WorkbenchEnvironmentApi;
+      /** Which background session events raise an OS notification. */
+      notifications?: {
+        get(): Promise<{ finished: boolean; waiting: boolean; failed: boolean }>;
+        set(input: Partial<{ finished: boolean; waiting: boolean; failed: boolean }>): Promise<{ finished: boolean; waiting: boolean; failed: boolean }>;
+      };
       outsideApprovals?: OutsideApprovalApi;
       runContext?: WorkbenchRunContextApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;

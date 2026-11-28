@@ -56,6 +56,13 @@ delete process.env.VITE_DEV_SERVER_URL;
 process.argv.push("--capture-locale=en");
 
 const report = { phase: reopening ? "reopen" : "run", startedAt: new Date().toISOString(), steps: [], rendererErrors: [] };
+// OS notifications are recorded instead of shown on the desktop.
+const notifications = [];
+require("./../electron/session-notifications.cjs").setNotificationFactory((options) => {
+  const notification = new (require("node:events").EventEmitter)();
+  notification.show = () => notifications.push({ ...options, at: Date.now() });
+  return notification;
+});
 const carry = reopening ? JSON.parse(fs.readFileSync(ledger, "utf8")) : {};
 let releaseA;
 const holdA = new Promise((resolve) => { releaseA = resolve; });
@@ -193,6 +200,10 @@ async function runPhase(w1) {
     await w3.submit("Session C [FAIL-C]");
     await until(() => taskState(w1, carry.c), (value) => value === "failed", "C failed", 30_000);
 
+    // Hidden windows are never in front, so the approval wait and the failure raise OS notifications.
+    await until(() => notifications.length >= 2, Boolean, "notifications for B and C");
+    assert.deepEqual(notifications.map(({ title, body }) => [title, body]), [
+      ["Waiting for your approval or answer", "Session B [WRITE-B]"], ["Session failed", "Session C [FAIL-C]"]]);
     const shown = await until(() => w1.attention(), (value) => value?.rows.length === 2, "attention list in window 1");
     assert.deepEqual(shown.rows.map(({ id, status }) => [id, status]), [[carry.b, "waiting"], [carry.c, "failed"]], "waiting before failed");
     assert.equal(shown.count, 2);
@@ -214,10 +225,17 @@ async function runPhase(w1) {
     });
     assert(allow, "approve the write in window 2");
     await until(() => taskState(w1, carry.b), (value) => value === "completed", "B completed", 30_000);
+    await until(() => notifications.some(({ title, body }) => title === "Session finished" && body === "Session B [WRITE-B]"), Boolean, "B finished notification");
+    // Turning "A session finishes" off in Settings silences the next finish.
+    assert.deepEqual(await w1.js("window.beichen.notifications.set({ finished: false })"), { finished: false, waiting: true, failed: true });
+    const beforeA = notifications.length;
     await delay(50);
     releaseA();
     await until(() => taskState(w1, carry.a), (value) => value === "completed", "A completed", 30_000);
     const listed = await until(() => w1.attention(), (value) => value?.rows.length === 3, "three sessions need attention");
+    await delay(300);
+    assert.equal(notifications.length, beforeA, "no notification for A while finished notifications are off");
+    report.notifications = notifications.map(({ title, body, silent }) => ({ title, body, silent }));
     assert.deepEqual(listed.rows.map(({ id, status }) => [id, status]), [[carry.c, "failed"], [carry.b, "unread"], [carry.a, "unread"]]);
     assert.equal(await until(() => w1.rowStatus(carry.a), (value) => value === "unread", "A unread glyph"), "unread",
       "a run that finished in a hidden window stays unread");
@@ -272,6 +290,30 @@ async function reopenPhase(w1) {
     fs.writeFileSync(path.join(root, "attention-parchment.png"), parchment.toPNG());
     await w1.js("document.querySelector('.theme-toggle')?.click()");
     return { count: listed.count, rows: listed.rows, more: listed.more, parchment: contrast };
+  });
+
+  await step("Settings shows the saved notification choices", async () => {
+    w1.web.focus();
+    w1.key("K", ["control"]);
+    await until(() => w1.js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
+    assert(await w1.onPage(() => {
+      const option = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.trim() === "Settings");
+      option?.click();
+      return Boolean(option);
+    }), "settings command");
+    const group = await until(() => w1.onPage(() => {
+      const node = document.querySelector(".settings-panel .wb-notification-settings");
+      if (!node) return null;
+      return { label: document.getElementById(node.getAttribute("aria-labelledby"))?.textContent,
+        options: [...node.querySelectorAll("label")].map((label) => [label.textContent.trim(), label.querySelector("input").checked]) };
+    }), (value) => value?.options.length === 3, "notification settings");
+    assert.deepEqual(group, { label: "Notifications", options: [["A session finishes", false],
+      ["A session waits for an approval or answer", true], ["A session fails", true]] });
+    await w1.onPage(() => document.querySelector(".settings-panel .wb-notification-settings label input").click());
+    await until(() => w1.js("window.beichen.notifications.get()"), (value) => value.finished === true, "finished re-enabled from Settings");
+    w1.key("Escape");
+    await until(() => w1.js("!document.querySelector('.settings-panel')"), Boolean, "settings closed");
+    return group;
   });
 
   await step("O06 Shift+Esc marks every session read and the list disappears", async () => {

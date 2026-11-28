@@ -1,0 +1,5 @@
+/* Settings → General → Notifications */
+.wb-notification-settings { align-items: flex-start; gap: 16px; }
+.wb-notification-options { display: grid; gap: 6px; justify-items: start; }
+.wb-notification-options label { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
+.wb-notification-options input { width: 15px; height: 15px; margin: 0; accent-color: var(--wb-accent, currentColor); }
