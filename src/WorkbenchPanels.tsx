@@ -2,6 +2,7 @@ import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
 import { ArrowDownRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import type { DockPaneDefinition } from "./workbench-dock/DockSurface";
+import { eagerLazy } from "./app/eagerLazy.ts";
 import { dockText } from "./workbench-dock/dockCopy";
 import type { InspectorDockControls } from "./workbench-dock/useInspectorDock";
 import { workspaceLabel } from "./uiUtils";
@@ -12,8 +13,7 @@ import { WORKBENCH_PANE_DRAG, type InspectorTab } from "./workbenchState";
 
 // The dock surface is its own chunk, off the entry bundle (tests/entry-bundle-budget.test.mjs). It starts
 // loading with this module, in parallel with the shell's first render, so the inspector rarely waits for it.
-const dockSurfaceModule = import("./workbench-dock/DockSurface");
-const DockSurface = lazy(() => dockSurfaceModule.then((module) => ({ default: module.DockSurface })));
+const DockSurface = eagerLazy(() => import("./workbench-dock/DockSurface").then((module) => module.DockSurface));
 // Session Details (W08) loads when its pane is first shown.
 const SessionDetails = lazy(() => import("./sessionDetails/SessionDetails").then((module) => ({ default: module.SessionDetails })));
 

@@ -1,6 +1,7 @@
 import { lazy, useEffect, type ComponentProps, type KeyboardEvent } from "react";
 import type { Locale } from "../types";
 import { WorkbenchDialog } from "../WorkbenchControls";
+import { eagerLazy } from "./eagerLazy.ts";
 import type { WorkbenchFileEditor } from "../WorkbenchFileEditor";
 import type { WorkbenchReviewWorkspace } from "../WorkbenchReviewWorkspace";
 
@@ -44,7 +45,8 @@ export const DeferredReviewWorkspace = lazy(() => loadReviewWorkspace().then(([m
 export const DeferredAuthPromptModal = lazy(() => loadModals().then((module) => ({ default: module.AuthPromptModal })));
 export const DeferredExtensionModal = lazy(() => loadModals().then((module) => ({ default: module.ExtensionModal })));
 export const DeferredSecurityNoticeModal = lazy(() => loadModals().then((module) => ({ default: module.SecurityNoticeModal })));
-export const DeferredCommandCenter = lazy(() => loadCommandCenter().then((module) => ({ default: module.WorkbenchCommandCenter })));
+// Ctrl+K works from the first frame: the command center chunk loads with the shell and then renders without a fallback.
+export const DeferredCommandCenter = eagerLazy(() => loadCommandCenter().then((module) => module.WorkbenchCommandCenter));
 // Shown only while an outside-Worktree approval is pending; the chunk loads with the session.
 export const DeferredOutsideApprovalDock = lazy(() => loadOutsideApprovals().then((module) => ({ default: module.WorkbenchOutsideApprovalDock })));
 // The Ctrl+/ cheat sheet, generated from the keymap (src/keyboard/workbenchKeymap.ts).
