@@ -199,19 +199,34 @@ Changing the workspace restarts the Pi RPC for the current window only. Other wi
 
 ### 7.1 Permission modes and native tools
 
-In the Code workbench the shield selector beside the composer sets how the agent's tools are approved. The choice applies to the current session and restarts its Pi engine.
+In the Code workbench the shield button beside the composer (or **Ctrl+Shift+M**) opens the permission menu. Each mode has one line saying what it lets through; the folder's remembered mode carries a **Default** badge. A change takes effect at once in the running session: the Pi engine, its Side Chat and its grants stay as they are, and an approval card that is already open is decided again under the new mode.
 
 | Mode | What happens |
 | --- | --- |
-| Manual | Every read, search, edit and command shows an approval card first. Deny leaves files and Git untouched. |
+| Manual | Every edit and command shows an approval card first. Deny leaves files and Git untouched. |
 | Accept Edits | Edits inside the workspace apply at once. Commands and sensitive files still ask. |
-| Plan | Read-only. Edits and commands are blocked; approve the plan in the composer to continue in Accept Edits or with per-step approval. |
+| Plan | Read-only. The agent writes a plan and submits it; the plan card offers **Approve and accept edits**, **Approve, ask for each step**, or **Keep planning** with your notes, and the same turn continues. |
 | Auto | Safe read-only commands such as `Get-ChildItem` run. Risky commands and sensitive files ask. |
 | Bypass Permissions | Nothing asks. PowerShell still runs in the Windows AppContainer, which blocks writes outside the Worktree. |
 
-Sensitive files are secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI workflows and tool configuration folders such as `.vscode` or `.pi`; the approval card lists each one. Press **Esc** in the card to deny.
+How modes are remembered:
 
-The native tools stay inside the workspace: links, parent traversal, shared hard links and Git metadata are refused. Read pages long files and reports the exact line range; Edit refuses non-UTF-8 files and files that mix line endings (use `apply_patch` or `multi_edit`, which keep every line's ending); `apply_patch` is all-or-nothing and returns a diff that `git apply` reproduces. Grep and Find use the pinned ripgrep build shipped with the app, respect `.gitignore` and work offline.
+- Manual, Accept Edits and Auto are remembered per folder, and the last choice becomes the default for new folders.
+- Plan belongs to one session and is never stored; a new session leaves Plan.
+- Bypass Permissions is hidden until you unlock it in **Settings → Safety**. While it is on, a warm-amber banner offers **Return to Manual**. It is never stored, so Beichen always restarts outside Bypass.
+- An unreadable or unknown stored mode falls back to Manual.
+
+Approval cards show the exact change: write, edit, multi-edit and `apply_patch` cards carry a unified diff with its added and removed line counts, and a file that changes on disk after you approve is not overwritten. With the card focused, **Enter** allows and **Esc** denies; **Deny with a note** sends your note back to the agent so the turn continues with it. Reloading the window settles open cards as not approved.
+
+**View effective rules** in the permission menu shows, for the current session, what each mode does per action, the protected paths, your permission rules, the network policy, workspace trust and the sandbox. Permission rules are edited in **Settings → Safety** using `Tool(pattern)` entries such as `Edit(src/**)`, `PowerShell(npm test*)` or `WebFetch(domain:example.com)`: deny always wins (Bypass included), ask always asks, and allow only lets through calls the mode would otherwise ask about, never protected paths or Plan.
+
+Protected paths always ask in Accept Edits and Auto: secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI definitions, lockfiles, `.gitattributes`, `.envrc`, `.mcp.json` and tool folders such as `.vscode`, `.idea`, `.pi`, `.devcontainer` or `.cursor`. Replacing a non-UTF-8 file, or writing text that contains U+FFFD, asks in every mode except Bypass.
+
+The native tools stay inside the workspace: parent traversal, links and Git metadata are refused, and the Worktree's `.git` pointer cannot be changed from the sandbox (a Worktree whose pointer changed is frozen). Read pages long files and reports the exact line range; Write replaces an existing file only after it was read in full; Edit refuses non-UTF-8 files and files that mix line endings (use `apply_patch` or `multi_edit`, which keep every line's ending); `apply_patch` is all-or-nothing and returns a diff that `git apply` reproduces. Grep and Find use the pinned ripgrep build shipped with the app, respect `.gitignore` and work offline.
+
+Commands run in the isolated PowerShell with their own output and exit codes, including native programs such as `cmd.exe`. Toolchains installed outside the Worktree (for example Node, Git or Python) run only after you allow their folders in **Settings → Safety**, and variables that look like credentials (`*KEY*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and similar) are never passed to the sandbox. Files listed in a `.worktreeinclude` file are copied into new Worktrees (never links, never over existing files).
+
+A folder that carries Pi project resources (`.pi`, `.agents`) shows a **Trust** chip. Beichen always starts Pi with project trust off, so the folder's settings, packages and extensions never load; trusting it, which you can revoke in **Settings → Safety**, loads only its skills and prompt templates as text.
 
 ## 8. Sessions and history
 
@@ -343,7 +358,27 @@ Each window can independently use a different:
 - Reasoning level and performance mode.
 - Session.
 
-Running the EXE more than once also creates multiple application instances.
+Beichen runs one instance per profile. Starting the EXE again hands the request to the running instance and exits: a folder passed on the command line opens in a window (or focuses the window that already has it), a fork request opens the fork, and otherwise the most recent window comes to the front, restored if it was minimized.
+
+If a window's interface stops unexpectedly or hangs for 30 seconds, it reloads into the same running session and keeps your unsent text; approval cards that only the old page could answer are settled as not approved. After more than three crashes in two minutes Beichen asks before reloading again. A failing panel or message is contained in its own area with **Reload panel** and **Copy diagnostics**.
+
+### 10.1 Keyboard shortcuts
+
+Press **Ctrl+/** for the full, searchable list generated from the app's keymap. The most used:
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+K | Command center (Tab switches between All, Actions, Sessions and Worktrees) |
+| Ctrl+Shift+M | Permission menu |
+| Ctrl+Alt+M | Maximize or restore the focused pane |
+| Ctrl+Shift+T | Reopen the last closed pane at its place and scroll position |
+| Ctrl+; | Side Chat |
+| Ctrl+Alt+A / Shift+Esc | Next session that needs you / mark every session read |
+| Esc | Stop the running turn from the composer |
+| Esc Esc (empty composer) or `/rewind` | Rewind timeline |
+| `[` and `]` | Previous or next user turn while reading the transcript |
+| Up (empty composer) | Recall prompts sent in this workspace |
+| Ctrl+Z (outside text fields) | Undo removing a queued message, an attachment or a pane |
 
 ## 11. Agent performance modes
 
@@ -794,6 +829,10 @@ Build only the unpacked directory:
 npm run dist:dir
 ```
 
+`dist:dir` prepares the pinned Node runtime, builds the two native helpers (`npm run prepare:sandbox`: the Windows sandbox and the outside-file approval helper), fetches the pinned ripgrep and fd, runs `npm run check`, and then packages `release/win-unpacked`.
+
+Desktop tests are Electron scripts under `tests/*-electron.cjs`. After `npm run build`, run one with `node_modules/electron/dist/electron.exe tests/<name>-electron.cjs --require-RTX5080`, giving it a fresh empty `%TEMP%\beichen-<name>-qa-*` folder through the environment variable named in its header. Each test exits non-zero on failure and writes its evidence (`report.json`, screenshots) to that folder. The packaged build is checked with `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` and `node tests/packaged-launch-smoke.mjs`, which starts `北辰 Pi.exe` with its own profile and a loopback model.
+
 ## 24. Project structure
 
 ```text
@@ -823,6 +862,9 @@ release/                Local installer, portable build, checksums, and unpacked
 - Chat mode does not load file-modification tools.
 - Theme backgrounds add several megabytes to the package.
 - Post-turn context modes do not refund already generated tokens or expose provider-hidden chain-of-thought.
+- Each sandboxed command starts a fresh AppContainer: about 0.9 s for an empty Worktree plus roughly 0.2 ms per file in it. Links inside a Worktree are still refused.
+- The native sandbox is available on Windows only; Linux, macOS, WSL, container and SSH environments are not offered yet.
+- On keyboard layouts where Ctrl+Alt+M types a character (AltGr), maximize panes from the command center or by double-clicking a tab.
 
 ## 26. Quick checklist
 

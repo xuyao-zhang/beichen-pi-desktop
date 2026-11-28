@@ -49,8 +49,8 @@
 | **回合后思考上下文治理 / Post-turn reasoning-context control** | Quantum Collapse 在回合结束后把已完成 thinking 压成本地短摘要；Ghost Payload 在后续请求中剔除已完成 thinking。Pi 原生压缩继续工作。<br />Quantum Collapse turns completed thinking into a local digest after the turn; Ghost Payload removes completed thinking from later requests. Pi native compaction remains enabled. | 当前回合仍按所选强度完整思考和执行；已生成 reasoning token 仍按服务商规则计费。<br />The current turn still reasons and executes at the selected level; already generated reasoning tokens remain billable under provider rules. |
 | **安静但完整的执行 / Quiet, complete execution** | Ultra Max、Quantum、Ghost 隐藏进度闲聊与工具时间线，任务完成后只交付最终结果；服务商实际返回的 thinking 仍可实时查看。<br />Ultra Max, Quantum, and Ghost suppress progress chatter and tool timelines, then deliver the final result; provider-returned thinking remains visible in real time. | 静默不等于跳过验证，也不保证服务商返回隐藏的内部思维链。<br />Silence does not skip validation and cannot make a provider expose hidden chain-of-thought. |
 | **完整 Token 可观测性 / Full token observability** | 上下文占用、上限、剩余、输入、输出、推理、缓存读写、命中率、费用、token/s、消息和工具统计集中在可展开仪表中。<br />Context used/limit/remaining, input, output, reasoning, cache reads/writes, hit rate, cost, token/s, messages, and tool counts live in one expandable dashboard. | 服务商未返回的数据明确显示为 `—`，不会拿估算值冒充真实 usage。<br />Provider-missing fields are shown as `—`; estimates are never presented as authoritative usage. |
-| **窗口级独立运行 / Per-window independence** | 每个窗口拥有独立 Pi RPC、工作目录、会话、模型、推理强度和上下文模式；支持新窗口与软件多开。<br />Each window owns its Pi RPC, workspace, session, model, reasoning level, and context mode; multiple windows and app instances are supported. | 多窗口会增加本地内存和进程开销。<br />Additional windows consume additional local memory and processes. |
-| **Pi 生态不缩水 / Full Pi ecosystem** | 保留会话树、工具、技能、扩展、提示模板、OAuth/API 认证和 Pi 原生自动压缩。<br />Keeps session trees, tools, skills, extensions, prompt templates, OAuth/API authentication, and Pi native compaction. | Agent 继承当前 Windows 用户权限，不是安全沙箱。<br />The agent inherits the current Windows user’s permissions; it is not a security sandbox. |
+| **窗口级独立运行 / Per-window independence** | 每个窗口拥有独立 Pi RPC、工作目录、会话、模型、推理强度和上下文模式；每个配置目录运行一个实例，再次启动会交给已运行的实例打开。<br />Each window owns its Pi RPC, workspace, session, model, reasoning level, and context mode; one instance runs per profile, and launching again hands the request to it. | 多窗口会增加本地内存和进程开销。<br />Additional windows consume additional local memory and processes. |
+| **Pi 生态不缩水 / Full Pi ecosystem** | 保留会话树、工具、技能、扩展、提示模板、OAuth/API 认证和 Pi 原生自动压缩。<br />Keeps session trees, tools, skills, extensions, prompt templates, OAuth/API authentication, and Pi native compaction. | 文件工具由北辰在主机上执行并限定在工作区内；命令在 Windows AppContainer 沙箱中运行，但这只能降低而不能消除风险。<br />File tools run on the host and are bounded to the workspace; commands run in a Windows AppContainer sandbox. This reduces risk; it does not remove it. |
 
 ## 上下文不是黑箱 / Context is not a black box
 
@@ -199,8 +199,8 @@ npm run dist
 ## 安全、凭据与开源 / Security, credentials, and open source
 
 > [!WARNING]
-> Agent 模式不是安全沙箱。它能以当前 Windows 用户权限读取和修改文件、执行 PowerShell，并加载 Pi 技能与扩展。只对可信工作目录使用；重要项目先启用 Git 并备份。<br />
-> Agent mode is not a security sandbox. It can read and modify files, execute PowerShell, and load Pi skills and extensions with the current Windows user’s permissions. Use it only with trusted workspaces; enable Git and back up important projects first.
+> Agent 会在工作区内读取和修改文件、运行命令。文件工具在主机上执行并限定在工作区内；PowerShell 在只能写入工作树的 Windows AppContainer 中运行；打开的项目自带的 Pi 设置、软件包和扩展从不加载，其技能和提示模板只有在你明确信任该文件夹后才以文本方式加载。这些措施降低了风险，但不能替代判断：请为任务选择合适的权限模式，重要项目先启用 Git 并备份。<br />
+> The agent reads and changes files and runs commands in the workspace. File tools run on the host and are bounded to the workspace; PowerShell runs in a Windows AppContainer that can write only to the Worktree; an opened project's own Pi settings, packages and extensions never load, and its skills and prompt templates load as text only after you explicitly trust the folder. These measures reduce risk but do not replace judgment: pick a permission mode that fits the task, and enable Git and back up important projects first.
 
 模型凭据由 Pi 或 Windows 系统加密存储管理。不要提交 `%USERPROFILE%\.pi\agent\auth.json`，不要在 Issue、日志或截图中粘贴完整 API Key。
 
