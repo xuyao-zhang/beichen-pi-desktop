@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { appendPrompt, historyStep, loadPromptHistory, savePromptHistory, type HistoryBrowse } from "./promptHistory.ts";
 
 /**
@@ -49,5 +49,5 @@ export function usePromptHistory(scope: string, setDraft: (text: string) => void
     return true;
   }, []);
 
-  return { record, keyDown };
+  return useMemo(() => ({ record, keyDown }), [record, keyDown]);
 }
