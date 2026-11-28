@@ -119,7 +119,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [x] **E18 · Claude/Codex/Antigravity · I** JSON 和 TOML 兼容 `url` 与 `serverUrl`，重复导入幂等，冲突可辨且凭据不出现在日志或预览。
 - [x] **E19 · Claude/Antigravity · I** MCP stdio 完成实际初始化、工具发现、调用和断开。
 - [x] **E20 · Claude/Antigravity · I** MCP Streamable HTTP 与 SSE 各自完成实际协议交互，错误可诊断。
-- [ ] **E21 · Claude/Codex · I/U/V** MCP 工具可单独禁用，未使用服务保持懒加载，记录首轮与按需加载的耗时和工具定义体积。
+- [x] **E21 · Claude/Codex · I/U/V** MCP 工具可单独禁用，未使用服务保持懒加载，记录首轮与按需加载的耗时和工具定义体积。真实 Pi 会话加载 MCP 扩展后，1 个和 4 个已批准 stdio 服务（共 12 与 48 个已批准定义）的首轮工具定义均为 683 字节，按全量预载计算分别为 4,457 与 17,825 字节。绑定会话和列出服务不启动进程，只有按需读取的服务启动，其余保持断开。Windows 26200 上冷启动读取 8 次的 P50/P95 为 201.9/222.5 ms（4 服务为 195.2/206.4 ms），其中连接 194 ms、发现 2 ms；热读取 30 次 P95 为 4.8 ms，热调用 P95 为 3.0 ms。单独禁用一个工具后调用遭拒，列表只剩 11 个，同服务其他工具照常调用，模型提示为零。桌面面板显示同一连接耗时与定义体积，单独授权与撤销见 `5eaa5de` 的桌面证据。实测位于本机 TEMP 的 `beichen-mcp-lazy-qa-UrovqI/report.json`。 [懒加载测量](tests/mcp-lazy-metrics.test.mjs)、[桌面测试](tests/workbench-ecosystem-electron.cjs)。
 - [ ] **E22 · Claude/Codex · I/U** `.claude/skills/` 和 `.agents/skills/` 的 SKILL.md 按需加载，并可在独立上下文中运行。
 - [ ] **E23 · Claude/Codex · I/U** 技能可一键导出团队共享包，另一测试环境能导入并保留完整内容。
 - [x] **E24 · Claude · I** PreToolUse、PostToolUse、UserPromptSubmit 和 Stop 钩子在实际生命周期触发，拒绝或改写被执行管道遵循。离线用 Pi 原生生命周期调用已明确批准的脚本，经真实 Windows AppContainer 执行拦截和格式化，并通过打包程序的停止控制取消正在执行的前置钩子。 [钩子与 Pi](tests/workbench-hooks.test.mjs)、[原生隔离与暂存](tests/windows-sandbox-hook.test.mjs)。
