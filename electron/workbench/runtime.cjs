@@ -373,12 +373,12 @@ class WorkbenchRuntime {
     return this.checkpoints.preview({ ...scope, id });
   }
 
-  async checkpointEditorSave(record, input, state) {
+  async checkpointEditorSave(record, input, state, reason = "editor") {
     const scope = this.checkpointScope(record, state);
     const timeline = await record.backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
     this.assertOpen(record);
     const hasMessages = timeline?.entries?.some(({ type }) => ["message", "custom_message", "compaction", "branch_summary"].includes(type));
-    await this.checkpoints.capture({ ...scope, entryId: hasMessages ? timeline.leafId : null, reason: "editor", label: input.path, paths: [input.path] });
+    await this.checkpoints.capture({ ...scope, entryId: hasMessages ? timeline.leafId : null, reason, label: input.path, paths: [input.path] });
   }
 
   async checkpointSummaryAvailable(record) {

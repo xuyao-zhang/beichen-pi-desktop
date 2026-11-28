@@ -2,7 +2,7 @@
 
 const {
   listWorkspaceFiles, readWorkspaceFile, saveWorkspaceFile, listWorkspaceChanges,
-  readWorkspaceDiff, updateWorkspaceIndex, WorkspaceReviewComments,
+  readWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
 } = require("../workspace/review-service.cjs");
 
 function inputObject(input) {
@@ -11,7 +11,7 @@ function inputObject(input) {
   return input;
 }
 
-function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation, beforeSave }) {
+function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutation, beforeSave, beforeDiscard }) {
   let comments;
   const commentStore = () => comments ??= new WorkspaceReviewComments(getDatabasePath());
   const routes = [];
@@ -52,9 +52,14 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
   register("workbench:review-changes", listWorkspaceChanges);
   register("workbench:review-diff", readWorkspaceDiff);
   register("workbench:review-index", updateWorkspaceIndex, true);
+  // Discarding rewrites the worktree, so it takes the same run, lease and
+  // checkpoint path as an editor save before Git reverses the reviewed range.
+  register("workbench:review-discard", discardWorkspaceChange, true, beforeDiscard);
   register("workbench:review-comments", (cwd, input) => commentStore().list(cwd, input));
+  register("workbench:review-comments-all", (cwd) => commentStore().listAll(cwd));
   register("workbench:review-comment-save", (cwd, input) => commentStore().save(cwd, input));
   register("workbench:review-comment-remove", (cwd, input) => commentStore().remove(cwd, input));
+  register("workbench:review-follow-up", (cwd, input) => commentStore().followUp(cwd, input));
   return () => {
     for (const channel of routes) ipcMain.removeHandler(channel);
     comments?.close();

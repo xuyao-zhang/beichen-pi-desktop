@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -148,4 +148,170 @@ test("review comments anchor to an exact hunk and persist across database reopen
   } finally {
     opened.close();
   }
+});
+
+function numstat(cwd, ...args) {
+  const result = spawnSync("git", ["diff", "--no-ext-diff", "--no-textconv", "--numstat", ...args], { cwd, encoding: "utf8" });
+  assert(result.status === 0 || result.status === 1, result.stderr);
+  return result.stdout.trim().split("\n").filter(Boolean).map((row) => row.split("\t"))
+    .map(([added, removed, file]) => ({ file, added: added === "-" ? 0 : Number(added), removed: removed === "-" ? 0 : Number(removed), binary: added === "-" }));
+}
+
+function diffLineCounts(diff) {
+  const lines = diff.hunks.flatMap((hunk) => hunk.lines);
+  return { added: lines.filter((line) => line.kind === "add").length, removed: lines.filter((line) => line.kind === "remove").length };
+}
+
+test("change badges follow Git numstat per side and count untracked files like git diff --no-index", async (t) => {
+  const { cwd, file, original } = await fixture(t);
+  await fs.writeFile(path.join(cwd, ".gitattributes"), "*.dat binary\n");
+  git(cwd, "add", ".gitattributes");
+  git(cwd, "commit", "-qm", "Attributes");
+  const changed = original.replace("line 2\n", "modified early\n").replace("line 30\n", "modified later\nextra later\n");
+  await fs.writeFile(file, changed);
+  const first = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+  await review.updateWorkspaceIndex(cwd, { path: "test.txt", revision: first.revision, action: "stage", hunkId: first.hunks[0].id });
+  await fs.writeFile(path.join(cwd, "notes.md"), "alpha\r\nbeta\r\ngamma");
+  await fs.writeFile(path.join(cwd, "empty.txt"), "");
+  await fs.writeFile(path.join(cwd, "image.bin"), Buffer.from([1, 0, 2, 3]));
+  await fs.writeFile(path.join(cwd, "table.dat"), "plain text but marked binary\n");
+  await fs.mkdir(path.join(cwd, "nested"));
+  await fs.writeFile(path.join(cwd, "nested", "deep.ts"), "export const deep = 1;\n");
+
+  const summary = await review.listWorkspaceChanges(cwd);
+  const byPath = new Map(summary.entries.map((entry) => [entry.path, entry]));
+  const [staged] = numstat(cwd, "--cached");
+  const [unstaged] = numstat(cwd);
+  assert.deepEqual(byPath.get("test.txt").indexStats, { added: staged.added, removed: staged.removed, binary: false });
+  assert.deepEqual(byPath.get("test.txt").worktreeStats, { added: unstaged.added, removed: unstaged.removed, binary: false });
+  assert.equal(byPath.get("test.txt").added, staged.added + unstaged.added);
+  assert.deepEqual(diffLineCounts(await review.readWorkspaceDiff(cwd, { path: "test.txt", staged: true })), { added: staged.added, removed: staged.removed });
+  assert.deepEqual(diffLineCounts(await review.readWorkspaceDiff(cwd, { path: "test.txt" })), { added: unstaged.added, removed: unstaged.removed });
+  for (const name of ["notes.md", "empty.txt", "image.bin", "table.dat", "nested/deep.ts"]) {
+    const rows = numstat(cwd, "--no-index", "--", process.platform === "win32" ? "NUL" : "/dev/null", name);
+    const expected = rows[0] ?? { added: 0, removed: 0, binary: false };
+    assert.deepEqual(byPath.get(name).worktreeStats, { added: expected.added, removed: expected.removed, binary: expected.binary }, name);
+    assert.equal(byPath.get(name).indexStats, undefined);
+  }
+  assert.equal(byPath.get("notes.md").added, 3);
+  assert.equal(byPath.get("table.dat").binary, true);
+  const sum = summary.entries.reduce((total, entry) => ({ added: total.added + (entry.added ?? 0), removed: total.removed + (entry.removed ?? 0) }), { added: 0, removed: 0 });
+  assert.deepEqual(summary.totals, { files: summary.entries.length, ...sum, binary: 2, uncounted: 0 });
+
+  await fs.appendFile(path.join(cwd, "notes.md"), "\ndelta\n");
+  const live = await review.listWorkspaceChanges(cwd);
+  assert.equal(live.entries.find((entry) => entry.path === "notes.md").added, 4);
+  assert.equal(live.totals.added, summary.totals.added + 1);
+});
+
+test("discarding one worktree hunk restores only that range and keeps staged content", async (t) => {
+  const { cwd, file, original } = await fixture(t);
+  const staged = original.replace("line 2\n", "staged early\n");
+  await fs.writeFile(file, staged);
+  git(cwd, "add", "test.txt");
+  const indexBlob = git(cwd, "rev-parse", ":test.txt").trim();
+  const worktree = staged.replace("line 12\n", "worktree middle\n").replace("line 31\n", "worktree late\n");
+  await fs.writeFile(file, worktree);
+  const diff = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+  assert.equal(diff.hunks.length, 2);
+  assert.equal(diff.canDiscard, true);
+  assert.equal(diff.canDiscardHunks, true);
+  assert.equal((await review.readWorkspaceDiff(cwd, { path: "test.txt", staged: true })).canDiscard, false);
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "test.txt", staged: true, revision: diff.revision }), /Unstage the change first/);
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "test.txt", ignoreWhitespace: true, revision: diff.revision }), /Ignore whitespace/);
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "test.txt", revision: "0".repeat(64), hunkId: diff.hunks[0].id }), /diff changed/);
+
+  const remaining = await review.discardWorkspaceChange(cwd, { path: "test.txt", revision: diff.revision, hunkId: diff.hunks[1].id });
+  assert.equal(await fs.readFile(file, "utf8"), staged.replace("line 12\n", "worktree middle\n"));
+  assert.equal(git(cwd, "rev-parse", ":test.txt").trim(), indexBlob);
+  assert.equal(remaining.hunks.length, 1);
+  assert.equal(remaining.hunks[0].lines.some((line) => line.text === "worktree middle"), true);
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "test.txt", revision: diff.revision, hunkId: diff.hunks[0].id }), /diff changed/);
+
+  const whole = await review.discardWorkspaceChange(cwd, { path: "test.txt", revision: remaining.revision });
+  assert.deepEqual(whole.hunks, []);
+  assert.equal(await fs.readFile(file, "utf8"), staged);
+  assert.equal(git(cwd, "rev-parse", ":test.txt").trim(), indexBlob);
+  assert.equal(git(cwd, "status", "--porcelain=v1").trim(), "M  test.txt");
+});
+
+test("discard keeps CRLF bytes, recreates a deleted file and removes only a verified new file", async (t) => {
+  const { cwd, file, original } = await fixture(t);
+  git(cwd, "config", "core.autocrlf", "true");
+  const windows = path.join(cwd, "windows.txt");
+  const crlf = Array.from({ length: 20 }, (_, index) => "row " + (index + 1)).join("\r\n") + "\r\n";
+  await fs.writeFile(windows, crlf);
+  git(cwd, "add", "windows.txt");
+  git(cwd, "commit", "-qm", "CRLF document");
+  await fs.writeFile(windows, crlf.replace("row 3\r\n", "changed three\r\n").replace("row 17\r\n", "changed seventeen\r\n"));
+  const lines = await review.readWorkspaceDiff(cwd, { path: "windows.txt" });
+  assert.equal(lines.hunks.length, 2);
+  await review.discardWorkspaceChange(cwd, { path: "windows.txt", revision: lines.revision, hunkId: lines.hunks[0].id });
+  assert.equal(await fs.readFile(windows, "utf8"), crlf.replace("row 17\r\n", "changed seventeen\r\n"));
+
+  await fs.rm(file);
+  const deleted = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+  assert.equal(deleted.canDiscardHunks, false);
+  await review.discardWorkspaceChange(cwd, { path: "test.txt", revision: deleted.revision });
+  // core.autocrlf=true is active, so Git writes the restored blob with CRLF exactly like a checkout.
+  assert.equal(await fs.readFile(file, "utf8"), original.replaceAll("\n", "\r\n"));
+  assert.equal(git(cwd, "diff", "--", "test.txt"), "");
+
+  const fresh = path.join(cwd, "draft.md");
+  await fs.writeFile(fresh, "draft one\n");
+  const added = await review.readWorkspaceDiff(cwd, { path: "draft.md" });
+  assert.equal(added.untracked, true);
+  assert.equal(added.canDiscardHunks, false);
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "draft.md", revision: added.revision, hunkId: added.hunks[0].id }), /whole new file/);
+  await fs.writeFile(fresh, "draft two\n");
+  await assert.rejects(review.discardWorkspaceChange(cwd, { path: "draft.md", revision: added.revision }), /diff changed/);
+  assert.equal(await fs.readFile(fresh, "utf8"), "draft two\n");
+  const current = await review.readWorkspaceDiff(cwd, { path: "draft.md" });
+  await review.discardWorkspaceChange(cwd, { path: "draft.md", revision: current.revision });
+  await assert.rejects(fs.stat(fresh), { code: "ENOENT" });
+  assert.equal(git(cwd, "status", "--porcelain=v1", "--", "draft.md"), "");
+});
+
+test("a follow-up maps each selected comment to one labelled item with its revision", async (t) => {
+  const { root, cwd, file, original } = await fixture(t);
+  const database = path.join(root, "app-data", "review.sqlite");
+  await fs.writeFile(file, original.replace("line 4\n", "first candidate\n").replace("line 28\n", "second candidate\n"));
+  await fs.writeFile(path.join(cwd, "Other File.md"), "other\n");
+  const store = new review.WorkspaceReviewComments(database);
+  const concurrent = new review.WorkspaceReviewComments(database);
+  try {
+  const diff = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+  const other = await review.readWorkspaceDiff(cwd, { path: "Other File.md" });
+  const anchor = (source, text) => {
+    const hunk = source.hunks.find((item) => item.lines.some((line) => line.text === text));
+    return { hunkId: hunk.id, side: "new", line: hunk.lines.find((line) => line.text === text).newLine };
+  };
+  const one = await store.save(cwd, { path: "test.txt", revision: diff.revision, ...anchor(diff, "first candidate"), body: "Rename this." });
+  const two = await store.save(cwd, { path: "test.txt", revision: diff.revision, ...anchor(diff, "second candidate"), body: "Explain\nthis branch." });
+  const three = await concurrent.save(cwd, { path: "Other File.md", revision: other.revision, ...anchor(other, "other"), body: "Document it." });
+  assert.deepEqual((await store.listAll(cwd)).map(({ id, path }) => [id, path]), [[one.id, "test.txt"], [two.id, "test.txt"], [three.id, "Other File.md"]]);
+
+  const follow = await store.followUp(cwd, { ids: [two.id, one.id, three.id], locale: "en" });
+  assert.deepEqual(follow.items.map(({ ref, commentId, current }) => [ref, commentId, current]), [["R1", two.id, true], ["R2", one.id, true], ["R3", three.id, true]]);
+  assert.deepEqual(follow.items[0], { ref: "R1", commentId: two.id, path: "test.txt", staged: false, revision: diff.revision, hunkId: two.hunkId,
+    side: "new", line: two.line, lineText: "second candidate", body: "Explain\nthis branch.", current: true });
+  assert.match(follow.text, new RegExp(`R1 · test\\.txt:${two.line} · new line · worktree · revision ${diff.revision.slice(0, 12)}\\n> second candidate\\nExplain\\nthis branch\\.`));
+  assert.match(follow.text, /R3 · Other File\.md:1 /);
+  assert.equal(follow.text.split(/\n\n(?=R\d+ · )/).length, 4);
+  const listed = await store.list(cwd, { path: "test.txt" });
+  assert.deepEqual(listed.map(({ id, followUp }) => [id, followUp]).sort(), [[one.id, { id: follow.id, ref: "R2" }], [two.id, { id: follow.id, ref: "R1" }]].sort());
+
+  await fs.writeFile(file, original.replace("line 4\n", "agent revision\n"));
+  const revised = await concurrent.followUp(cwd, { ids: [one.id], locale: "zh" });
+  assert.equal(revised.items[0].current, false);
+  assert.match(revised.text, /^请逐条处理以下审查批注/);
+  assert.match(revised.text, /R1 · test\.txt:\d+ · 新行 · 工作区 · 版本 [a-f0-9]{12}（较早版本）/);
+  await assert.rejects(store.followUp(cwd, { ids: [] }), /Select between 1 and 50/);
+  await assert.rejects(store.followUp(cwd, { ids: [one.id, one.id] }), /Select between 1 and 50/);
+  await assert.rejects(store.followUp(cwd, { ids: ["00000000-0000-4000-8000-000000000000"] }), /no longer available/);
+  const outsider = path.join(root, "outside");
+  await fs.mkdir(outsider);
+  git(outsider, "init", "-q");
+  await assert.rejects(store.followUp(outsider, { ids: [one.id] }), /no longer available/);
+  } finally { store.close(); concurrent.close(); }
 });

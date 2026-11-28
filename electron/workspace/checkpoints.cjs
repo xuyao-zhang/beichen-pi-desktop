@@ -12,7 +12,7 @@ const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, st
 
 const run = promisify(execFile);
 const OMITTED = new Set([".git", ".codex", ".claude", ".gemini", ".pi", ".cache", ".next", ".nuxt", ".venv", "venv", "node_modules", "vendor", "dist", "build", "coverage", "target"]);
-const REASONS = new Set(["prompt", "tool", "editor", "before_restore"]);
+const REASONS = new Set(["prompt", "tool", "editor", "discard", "before_restore"]);
 const DIGEST = /^[a-f\d]{64}$/;
 const APP_ID = /^[a-z\d][a-z\d._-]{0,159}$/i;
 const NOFOLLOW = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW || 0);
