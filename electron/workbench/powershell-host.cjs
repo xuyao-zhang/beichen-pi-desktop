@@ -101,6 +101,10 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     const script = [
       "$ErrorActionPreference = 'Stop'",
       "$ProgressPreference = 'SilentlyContinue'",
+      // Ask for UTF-8 output where the language mode allows it. In the sandbox's Constrained Language mode
+      // this is refused and the host decodes the console code page instead (electron/sandbox/console-text.cjs).
+      "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
+      "try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
       "New-PSDrive -Name Beichen -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) -Scope Global | Out-Null",
       "Set-Location Beichen:",
       command,

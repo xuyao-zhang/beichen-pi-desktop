@@ -8,6 +8,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { inspectWorkspacePath, isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
+const { decodeConsoleText } = require("./console-text.cjs");
 
 const NATIVE_ID = /^[a-f0-9]{32}$/;
 const WORKTREE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -104,7 +105,9 @@ function capture(stream, limit = OUTPUT_LIMIT) {
       retained += part.length;
     }
   });
-  return () => ({ text: Buffer.concat(chunks, retained).toString("utf8"), bytes: received, truncated: received > retained });
+  // UTF-8 when it is UTF-8, otherwise the console code page Windows PowerShell writes in (code page 936 on Chinese systems).
+  return () => ({ text: decodeConsoleText(Buffer.concat(chunks, retained), { truncated: received > retained }), bytes: received,
+    truncated: received > retained });
 }
 
 function parseHookEvent(encoded) {

@@ -413,6 +413,24 @@ test("replacing a non-UTF-8 file or writing U+FFFD asks in every mode but Bypass
   assert.equal(await fs.readFile(f.file("legacy.ini"), "utf8"), "[en]\r\n");
 });
 
+test("isolated PowerShell returns Chinese text intact and its own exit code", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "notes.md": "# 北辰笔记\n中文内容\n" } });
+  const client = await f.start("bypass");
+  // The sandbox runs in Constrained Language mode, so PowerShell writes the console code page; the host decodes it.
+  const chinese = await client.tool(POWERSHELL_TOOL, { command: "Write-Output '中文输出'; Get-Content -Encoding UTF8 notes.md" });
+  assert.equal(chinese.result.details.exitCode, 0, text(chinese));
+  assert.match(text(chinese), /中文输出/);
+  assert.match(text(chinese), /北辰笔记[\s\S]*中文内容/);
+  const own = await client.tool(POWERSHELL_TOOL, { command: "Write-Output '退出'; exit 5" });
+  assert.equal(own.result.details.exitCode, 5, text(own));
+  assert.match(text(own), /退出码 5[\s\S]*退出/);
+  const thrown = await client.tool(POWERSHELL_TOOL, { command: "throw '出错了'" });
+  assert.equal(thrown.result.details.exitCode, 1);
+  assert.match(text(thrown), /出错了/);
+});
+
 test("a checkpoint that cannot be saved warns visibly but never blocks the edit", {
   skip: !windowsOnly, timeout: 60_000,
 }, async (t) => {
