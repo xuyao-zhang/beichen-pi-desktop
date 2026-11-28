@@ -55,7 +55,7 @@ function createExecutionAudit(stateDir, { clock = Date.now } = {}) {
     });
   }
 
-  function begin({ sessionId, workspaceId, command, permissionMode, network, environment = "local", backend = "windows-appcontainer" }) {
+  function begin({ sessionId, workspaceId, command, permissionMode, network, environment = "local", backend = "windows-appcontainer", sandbox }) {
     if (typeof sessionId !== "string" || !SESSION.test(sessionId) || typeof workspaceId !== "string" || !WORKTREE.test(workspaceId) ||
       typeof command !== "string" || !MODES.has(permissionMode) || !NETWORK.has(network?.requested) || !NETWORK.has(network?.granted) ||
       !NETWORK.has(network?.effective)) throw auditIssue("entry_invalid");
@@ -66,6 +66,9 @@ function createExecutionAudit(stateDir, { clock = Date.now } = {}) {
       command: { sha256: createHash("sha256").update(command, "utf8").digest("hex"), preview: preview(command) },
       network: { requested: network.requested, granted: network.granted, effective: network.effective,
         ...(network.grantId ? { grantId: network.grantId } : {}) },
+      // The environment policy this run used: inherit mode, counts, and the allowed toolchain folders.
+      ...(sandbox ? { sandbox: { inherit: boundedText(sandbox.inherit, 8), variables: Number(sandbox.variables?.length) || 0,
+        stripped: Number(sandbox.stripped) || 0, toolchains: (sandbox.toolchains ?? []).slice(0, 24).map((item) => boundedText(item.directory, 400)) } } : {}),
       outcome: "running",
     };
     db(true, (database) => {

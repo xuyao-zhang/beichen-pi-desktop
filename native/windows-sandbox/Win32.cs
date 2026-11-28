@@ -246,6 +246,12 @@ internal static class Win32
     [DllImport("kernel32.dll")]
     internal static extern IntPtr LocalFree(IntPtr memory);
 
+    // Capability SIDs for a named custom capability (S-1-15-3-1024-...). The
+    // arrays and every SID in them are LocalAlloc'd.
+    [DllImport("kernelbase.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool DeriveCapabilitySidsFromName(string name, out IntPtr groupSids, out int groupCount,
+        out IntPtr capabilitySids, out int capabilityCount);
+
     internal static void Check(bool result, string operation)
     {
         if (result) return;

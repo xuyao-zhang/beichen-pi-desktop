@@ -12,6 +12,8 @@ const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSou
 const { createLocalPreviewService } = require("./worktree-local-preview.cjs");
 const { createMergeService } = require("./worktree-merge.cjs");
 const { createArchiveGc, initializeArchiveGc } = require("./archive-gc.cjs");
+const { copyWorktreeIncludes, onlyUnchangedIncludes } = require("./worktree-include.cjs");
+const { readGitPointer, verifyGitPointer, worktreeGit } = require("./hardened-git.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -30,7 +32,7 @@ async function git(directory, args, validExitCodes = [], input = undefined, enco
   for (const key of CONTEXT_ENV) delete env[key];
   const hooksPath = process.platform === "win32" ? "NUL" : "/dev/null";
   try {
-    const processResult = run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, ...args], {
+    const processResult = run("git", ["-C", directory, "-c", `core.hooksPath=${hooksPath}`, "-c", "core.fsmonitor=false", ...args], {
       env, windowsHide: true, maxBuffer: 32 * 1024 * 1024, encoding,
     });
     if (input !== undefined) {
@@ -126,6 +128,7 @@ function getRecord(db, workspaceId) {
 }
 
 function deleteRecord(db, workspaceId) {
+  db.prepare("DELETE FROM worktree_includes WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_snapshots WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_identities WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
@@ -178,10 +181,29 @@ async function directoryIdentity(directory) {
 }
 
 async function linkedGitDirectory(cwd, common) {
-  const result = await git(cwd, ["rev-parse", "--absolute-git-dir"]);
-  const directory = await realDirectory(gitLine(result.stdout));
+  let directory;
+  try { directory = await realDirectory(await readGitPointer(cwd)); } catch { throw new Error("The managed Git registration was replaced"); }
   if (!isInside(path.join(common, "worktrees"), directory)) throw new Error("The managed Git registration was replaced");
   return directory;
+}
+
+// r3-safety: a Worktree whose .git pointer no longer names its registered Git directory is frozen: no host Git runs
+// in it and no sandbox command starts there until the person deals with it.
+function frozenRow(db, workspaceId) {
+  return db?.prepare("SELECT reason, frozen_at FROM worktree_frozen WHERE workspace_id = ?").get(workspaceId);
+}
+
+async function freeze(db, record, reason) {
+  if (!db || frozenRow(db, record.workspace_id)) return;
+  await writeRegistry(() => db.prepare("INSERT OR IGNORE INTO worktree_frozen (workspace_id, reason, frozen_at) VALUES (?, ?, ?)")
+    .run(record.workspace_id, reason, Date.now()));
+}
+
+// The registered Git directory and the pointer check; undefined for a legacy record without an identity.
+async function pointerState(record) {
+  const identity = record.identity_json ? JSON.parse(record.identity_json) : undefined;
+  if (!identity?.gitDirectory) return undefined;
+  return { gitDirectory: identity.gitDirectory, ...(await verifyGitPointer(record.cwd, identity.gitDirectory)) };
 }
 
 async function captureIdentity(repository, cwd) {
@@ -223,6 +245,8 @@ async function verifyRegistration(state, record, { allowLegacy = false } = {}) {
   const proof = registrationProof(record);
   const repository = await verifyOriginal(proof);
   if (!await verifyManagedPath(state, record)) return proof;
+  const pointer = await pointerState(record);
+  if (pointer && !pointer.ok) throw new Error(`The managed Worktree Git pointer changed (${pointer.reason}); the Worktree is frozen`);
   if (JSON.stringify(await captureIdentity(repository, record.cwd)) !== record.identity_json) {
     throw new Error("The managed Worktree Git identity changed");
   }
@@ -294,8 +318,27 @@ async function actualStatus(state, record, db) {
   if (!exists || !registration || !branchMatches) {
     return { exists, registered: Boolean(registration), branchMatches, clean: false, merged: false };
   }
-  const { stdout } = await git(record.cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"]);
+  // r3-safety: Git in the Worktree runs only with its registered Git directory, after the pointer was checked.
+  const pointer = await pointerState(record);
+  const frozen = frozenRow(db, record.workspace_id);
+  if (frozen || (pointer && !pointer.ok)) {
+    const reason = frozen?.reason ?? pointer.reason;
+    if (!frozen) await freeze(db, record, reason);
+    return { exists, registered: true, branchMatches, clean: false, merged: false, frozen: true, frozenReason: reason };
+  }
+  const statusArgs = ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"];
+  const { stdout } = pointer
+    ? await worktreeGit({ gitDir: pointer.gitDirectory, workTree: record.cwd }, statusArgs)
+    : await git(record.cwd, statusArgs);
   const counts = statusCounts(stdout);
+  // Unchanged copies of .worktreeinclude files (for example .env) do not make a Worktree dirty.
+  if (counts.ignored && db) {
+    const includes = new Map(db.prepare("SELECT path, sha256 FROM worktree_includes WHERE workspace_id = ?").all(record.workspace_id)
+      .map((row) => [row.path.toLowerCase(), row.sha256]));
+    for (const entry of stdout.split("\0").filter((item) => item.startsWith("! ")).map((item) => item.slice(2))) {
+      if (await onlyUnchangedIncludes(record.cwd, entry, includes)) counts.ignored--;
+    }
+  }
   return {
     exists, registered: true, branchMatches, locked: registration.locked,
     head: registration.head, ...counts,
@@ -331,9 +374,20 @@ function createWorktreeService({ stateDir } = {}) {
           workspace_id TEXT PRIMARY KEY,
           coverage_json TEXT
         );
+        CREATE TABLE IF NOT EXISTS worktree_frozen (
+          workspace_id TEXT PRIMARY KEY,
+          reason TEXT NOT NULL,
+          frozen_at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS worktree_identities (
           workspace_id TEXT PRIMARY KEY,
           identity_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS worktree_includes (
+          workspace_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          PRIMARY KEY (workspace_id, path)
         );
         CREATE TABLE IF NOT EXISTS worktree_previews (
           preview_id TEXT PRIMARY KEY,
@@ -428,6 +482,7 @@ function createWorktreeService({ stateDir } = {}) {
         if (plan) db.prepare("INSERT INTO worktree_snapshots (workspace_id) VALUES (?)").run(workspaceId);
       });
       let added = false;
+      let included;
       try {
         await git(repository.root, ["worktree", "add", "--no-track", "-b", branch, "--", targetPath, head]);
         added = true;
@@ -443,7 +498,12 @@ function createWorktreeService({ stateDir } = {}) {
           await verifySource?.();
           await applySnapshot(git, targetPath, storage, plan);
         }
+        // Gitignored files listed in .worktreeinclude, copied (never linked, never overwriting).
+        included = await copyWorktreeIncludes(git, repository.root, targetPath);
         await registryTransaction(db, () => {
+          for (const file of included.copied) {
+            db.prepare("INSERT OR REPLACE INTO worktree_includes VALUES (?, ?, ?)").run(workspaceId, file.path, file.sha256);
+          }
           if (plan) db.prepare("UPDATE worktree_snapshots SET coverage_json = ? WHERE workspace_id = ?")
             .run(JSON.stringify(plan.coverage), workspaceId);
           db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId);
@@ -461,7 +521,8 @@ function createWorktreeService({ stateDir } = {}) {
         }
         throw error;
       }
-      return publicRecord(getRecord(db, workspaceId));
+      return { ...publicRecord(getRecord(db, workspaceId)),
+        includes: { copied: included.copied.map((file) => file.path), skipped: included.skipped } };
     });
   }
 
@@ -537,11 +598,47 @@ function createWorktreeService({ stateDir } = {}) {
     withRegistry, registryTransaction, git, getRecord, actualStatus, registrationProof, verifyOriginal,
     verifyRegistration, gitWorktrees, branchHead, publishWorktree, remove, integration, repositoryAt, directoryIdentity,
   });
+  // r3-safety: the registered Git directory for a directory inside an app-managed Worktree, for host Git that
+  // must not read the Worktree's .git pointer. Undefined outside managed storage (or for a legacy registration);
+  // a frozen Worktree, or one whose pointer changed (it is frozen now), is refused.
+  async function resolveGitBinding({ cwd }) {
+    const directory = await realDirectory(cwd);
+    return withRegistry(async (db, state) => {
+      if (!isInside(state.worktrees, directory)) return undefined;
+      const workspaceId = path.relative(state.worktrees, directory).split(path.sep)[0];
+      if (!WORKSPACE_ID.test(workspaceId)) return undefined;
+      const record = getRecord(db, workspaceId);
+      const frozen = frozenRow(db, workspaceId);
+      const pointer = await pointerState(record);
+      if (!frozen && !pointer) return undefined;
+      if (frozen || !pointer.ok) {
+        if (!frozen) await freeze(db, record, pointer.reason);
+        throw Object.assign(new Error("The managed Worktree Git pointer changed; the Worktree is frozen"), { code: "worktree_frozen" });
+      }
+      return { root: record.cwd, gitDir: pointer.gitDirectory };
+    });
+  }
+
+  // r3-safety: the pointer check alone (no Git), after each sandbox run.
+  async function checkPointer({ workspaceId }) {
+    return withRegistry(async (db) => {
+      const record = getRecord(db, workspaceId);
+      const frozen = frozenRow(db, workspaceId);
+      if (frozen) return { frozen: true, frozenReason: frozen.reason };
+      const pointer = await pointerState(record);
+      if (pointer && !pointer.ok) {
+        await freeze(db, record, pointer.reason);
+        return { frozen: true, frozenReason: pointer.reason };
+      }
+      return { frozen: false };
+    });
+  }
+
   return Object.freeze({
     ...localPreview,
     ...integration,
     ...archiveGc,
-    create, list, status, remove,
+    create, list, status, remove, checkPointer, resolveGitBinding,
     async inspectSnapshot({ cwd }) {
       return inspectSnapshot(git, (await repositoryAt(cwd)).root);
     },

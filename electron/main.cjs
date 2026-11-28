@@ -90,6 +90,16 @@ const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-
 const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
 // r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
+// r3-safety: live permission modes and the in-session Plan loop, without restarting Pi.
+const { createPermissionModes } = require("./workbench/permission-modes.cjs");
+const { createEffectiveRules } = require("./workbench/effective-rules.cjs");
+// r3-safety: the Changes panel and code review reach app-managed Worktrees only through their registered Git
+// directory (electron/workspace/hardened-git.cjs); a Worktree whose .git pointer changed is frozen.
+const { setManagedWorktreeResolver } = require("./workspace/review-service.cjs");
+const { createWorktreeService: createManagedGitResolver } = require("./workspace/worktree-service.cjs");
+let managedGitResolver;
+setManagedWorktreeResolver((cwd) =>
+  (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd }));
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
@@ -699,6 +709,16 @@ async function scopedLifecycleWorktrees(record) {
   return worktrees;
 }
 
+// r3-safety: one mode channel per workbench Pi process; mode changes and plan approvals rewrite it.
+let permissionModesService;
+function permissionModes() {
+  return permissionModesService ??= createPermissionModes({
+    directory: path.join(app.getPath("userData"), "workbench", "permission-modes"),
+    runtime: getWorkbench, readAppSettings, writeAppSettings, workspaceToolsEnabled,
+    raw: (record, payload) => getWorkbench().raw(record, payload),
+  });
+}
+
 function getWorkbench() {
   if (!workbenchRuntime) {
     if (appShutdownStarted) throw new Error("应用正在退出");
@@ -844,14 +864,17 @@ function makeBackend(record, config) {
     if (channel === "pi:event") composerAssist.observe(record, backend, payload);
     // r2-safety: remember dialogs only the renderer can answer, so a renderer crash can settle them.
     if (channel === "pi:event") trackRendererDialog(record, backend, payload);
+    // r3-safety: plan cards are answered only through workbench:plan-decision.
+    if (channel === "pi:event") permissionModes().trackDialog(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
-      payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
+      (payload.toolName === "publish_artifact" || payload.toolName === "beichen_submit_plan") && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
     // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs).
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
-      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend)) : undefined,
+      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend),
+        permissionModes().bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -1426,6 +1449,8 @@ function createWindow(overrides = {}) {
       record.rendererRecovered = details;
       settleOrphanedDialogs(record);
     },
+    // r3-safety: a reload (Ctrl+R) also leaves the old page's approval and plan cards unanswerable: settle them as not approved.
+    onReplaced() { settleOrphanedDialogs(record); },
     onGiveUp() {
       const zh = app.getLocale().toLowerCase().startsWith("zh");
       void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,
@@ -2689,6 +2714,10 @@ ipcMain.handle("pi:raw", async (event, payload) => {
   // r2-safety: raw input is only an answer to a dialog Pi opened for this window.
   const pending = new Set([...(workbenchRuntime?.life(record).run?.waiting ?? []),
     ...(record.openDialogs?.backend === record.backend ? record.openDialogs.ids : [])]);
+  // r3-safety: a plan card can only be dismissed here; approving goes through workbench:plan-decision.
+  if (permissionModes().isPlanDialog(record, payload?.id) && payload?.cancelled !== true) {
+    throw Object.assign(new Error("plan_decision_required"), { code: "plan_decision_required" });
+  }
   return getWorkbench().raw(record, assertRendererRaw(payload, pending));
 });
 
@@ -2787,10 +2816,22 @@ ipcMain.handle("workbench:permissions", async (event) => {
   if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。 · Plan mode allows reading and searching only." } };
   return { ...native, mode };
 });
-ipcMain.handle("workbench:permissions-mode", (event, mode) => {
+ipcMain.handle("workbench:permissions-mode", async (event, mode) => {
   const record = recordForEvent(event);
-  return restartBackend(record, { permissionMode: permissionPreferences.requireSelectableMode(readAppSettings(), mode) });
+  const selected = permissionPreferences.requireSelectableMode(readAppSettings(), mode);
+  // r3-safety: a running workbench Pi switches in place (same PID, Side Chat and grants); otherwise restart.
+  const live = await permissionModes().switchMode(record, selected);
+  return live ?? restartBackend(record, { permissionMode: selected });
 });
+// r3-safety: the person's answer to a beichen_submit_plan card.
+ipcMain.handle("workbench:plan-decision", (event, input) => permissionModes().decide(recordForEvent(event), input));
+// r3-safety: deny an approval card with a note that goes back to the model.
+ipcMain.handle("workbench:approval-deny", (event, input) => permissionModes().denyWithComment(recordForEvent(event), input));
+// r3-safety: the read-only effective policy of the window's current session (mode, protected paths, network, trust, sandbox).
+const effectiveRules = createEffectiveRules({ readAppSettings, workspaceToolsEnabled, powerShellHost: getPowerShellHost,
+  sessionIdFor: async (record) => (await getWorkbench().readState(record, ensureBackend(record)))?.sessionId,
+  trustView: (cwd) => projectEnvironment.trust.view(cwd) });
+ipcMain.handle("workbench:effective-rules", (event) => effectiveRules.describe(recordForEvent(event)));
 ipcMain.handle("workbench:capabilities", async (event) => {
   const record = recordForEvent(event);
   const workbench = getWorkbench();
@@ -3074,7 +3115,8 @@ const webSettingsIpc = registerWebToolsSettingsIpc({
 
 function bindBackendWeb(record, backend) {
   const allowed = () => workspaceToolsEnabled(backend.config) && normalizePermissionMode(backend.config.permissionMode) !== "plan";
-  if (!allowed()) return;
+  // r3-safety: bound in Plan too, so leaving Plan without a restart offers Web; every call re-checks the live mode.
+  if (!workspaceToolsEnabled(backend.config)) return;
   return webNative.bindForeground({ cwd: backend.config.cwd, async resolveScope() {
     if (record.backend !== backend || !allowed()) return;
     const binding = await captureControlScope(record, desktopEvidenceScope, desktopControlGeneration);
@@ -3598,6 +3640,10 @@ require("./workbench/safety-ipc.cjs").registerSafetyIpc({
   ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
   settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
   projectTrust: () => projectEnvironment.trust,
+  // r3-safety: Settings → Safety → Sandbox tools and environment.
+  sandboxTools: () => (process.platform === "win32" && process.arch === "x64" ? getPowerShellHost().sandboxToolchains() : undefined),
+  // r3-safety: changed permission rules reach every running Pi through its mode channel.
+  onPermissionRules(rules) { for (const record of windows.values()) permissionModes().publishRules(record, rules); },
   notify() {
     for (const record of windows.values()) {
       if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");

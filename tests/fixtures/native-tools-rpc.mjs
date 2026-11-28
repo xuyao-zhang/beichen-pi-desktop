@@ -76,7 +76,9 @@ export async function tree(directory, { skip = [".git"] } = {}) {
   return result;
 }
 
-export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-native-tools-" } = {}) {
+// `modelBaseUrl` points the fixture provider at a loopback model (tests/fixtures/scripted-openai.cjs) so a
+// test can run whole Agent turns with `prompt`; without it no model request can ever leave the process.
+export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-native-tools-", modelBaseUrl = "http://127.0.0.1:9/v1" } = {}) {
   const base = await fs.realpath(os.tmpdir());
   const scratch = await fs.mkdtemp(path.join(base, prefix));
   const source = path.join(scratch, "source repo");
@@ -118,7 +120,7 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
       path.join(rootDirectory, "tools", "build-windows-sandbox.ps1"), "-OutputPath", helperPath], { windowsHide: true });
   }
   await fs.writeFile(path.join(agentDir, "models.json"), JSON.stringify({ providers: {
-    fixture: { api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1", apiKey: "fixture-never-sent",
+    fixture: { api: "openai-completions", baseUrl: modelBaseUrl, apiKey: "fixture-never-sent",
       models: [{ id: "test-model", contextWindow: 16384, maxTokens: 2048 }] },
   } }));
   await fs.writeFile(path.join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "test-model" }));
@@ -162,13 +164,14 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
   ].join("\n"));
 
   let calls = 0;
-  async function start(mode, { tools = TOOLS } = {}) {
+  // `env` adds launch variables, for example the desktop's permission mode channel.
+  async function start(mode, { tools = TOOLS, env: extraEnv = {} } = {}) {
     const env = searchTools.searchToolsEnvironment({
       ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: agentDir,
       BEICHEN_FIXTURE_SDK: sdk, BEICHEN_FIXTURE_DATA: JSON.stringify({ cwd, agentDir, sessionFile: session.file,
         extensionPaths: [extensions.permissions, extensions.tools], tools }),
       BEICHEN_WORKBENCH_WORKSPACE_STATE: stateDir, BEICHEN_WORKBENCH_SESSION_DATABASE: database,
-      BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_PERMISSION_MODE: mode,
+      BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_PERMISSION_MODE: mode, ...extraEnv,
     }, { exclude: [cwd] });
     const child = spawn(nativeNode, [driver], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe", "ipc"], env });
     const exited = once(child, "exit");
@@ -189,7 +192,7 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
     child.on("message", (message) => requests.get(message.id)?.(message));
     const confirms = () => ui.filter(({ method }) => method === "confirm");
     const api = {
-      mode, ui, confirms, stderr: () => stderr,
+      mode, ui, confirms, stderr: () => stderr, pid: child.pid,
       send(payload) { child.stdin.write(JSON.stringify(payload) + "\n"); },
       async waitFor(condition, label, timeout = 14_000) {
         const ready = Date.now();
@@ -220,6 +223,18 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
         const value = await reply;
         if (answer === undefined) assert.equal(confirms().length, before, `${mode} ${name} must not ask for approval`);
         return { ...value, prompt };
+      },
+      events,
+      // One whole Agent turn through Pi's own loop: model request, tool_call handlers, tool execution, next request.
+      async prompt(message, { timeout = 60_000 } = {}) {
+        const id = `prompt-${++calls}`;
+        const ended = events.filter((event) => event.type === "agent_end").length;
+        api.send({ type: "prompt", id, message });
+        await api.waitFor(() => events.some((event) => event.id === id && event.type === "response"), "prompt accepted", timeout);
+        const accepted = events.find((event) => event.id === id && event.type === "response");
+        if (!accepted.success) throw new Error(accepted.error || "prompt refused");
+        await api.waitFor(() => events.filter((event) => event.type === "agent_end").length > ended, "agent_end", timeout);
+        return events.filter((event) => event.type === "agent_end").at(-1);
       },
       async activeTools() {
         const id = `tools-${++calls}`;

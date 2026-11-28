@@ -523,3 +523,68 @@ for (const strategy of ["squash", "rebase"]) {
       strategy === "squash" ? "verified edited resolution\n" : "task side\n");
   });
 }
+
+test(".worktreeinclude copies gitignored files into a new Worktree, never links, tracked files or overwrites, and keeps it clean", async (t) => {
+  const { repository, scratch, service } = await fixture(t);
+  await fs.writeFile(path.join(repository, ".gitignore"), "private-cache/\n.env\n.env.*\nsecrets/\nbuild/\n");
+  await git(repository, "add", "--", ".gitignore");
+  await git(repository, "commit", "-m", "ignore local files");
+  await fs.writeFile(path.join(repository, ".worktreeinclude"), "# local configuration\n.env\nsecrets/\nnot-ignored.txt\nsource.txt\n");
+  await fs.writeFile(path.join(repository, ".env"), "API_TOKEN=fixture\n");
+  await fs.writeFile(path.join(repository, ".env.local"), "not included\n");
+  await fs.mkdir(path.join(repository, "secrets", "nested"), { recursive: true });
+  await fs.writeFile(path.join(repository, "secrets", "key.txt"), "key\n");
+  await fs.writeFile(path.join(repository, "secrets", "nested", "cert.pem"), "cert\n");
+  await fs.mkdir(path.join(repository, "build"));
+  await fs.writeFile(path.join(repository, "build", "out.js"), "built\n");
+  await fs.writeFile(path.join(repository, "not-ignored.txt"), "untracked but not ignored\n");
+  // A junction inside an included folder that points outside the checkout.
+  const outside = path.join(scratch, "outside-secrets");
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, "host-only.txt"), "outside\n");
+  await fs.symlink(outside, path.join(repository, "secrets", "linked"), "junction");
+
+  const created = await service.create({ cwd: repository, title: "Include files" });
+  assert.deepEqual(created.includes.copied.sort(), [".env", "secrets/key.txt", "secrets/nested/cert.pem"]);
+  assert.ok(created.includes.skipped.some((item) => item.path === "not-ignored.txt" && item.reason === "not-ignored"));
+  assert.equal(await fs.readFile(path.join(created.cwd, ".env"), "utf8"), "API_TOKEN=fixture\n");
+  assert.equal(await fs.readFile(path.join(created.cwd, "secrets", "nested", "cert.pem"), "utf8"), "cert\n");
+  for (const absent of [".env.local", "build", "not-ignored.txt", path.join("secrets", "linked")]) {
+    await assert.rejects(fs.lstat(path.join(created.cwd, absent)), { code: "ENOENT" }, absent);
+  }
+  // Unchanged copies keep the Worktree clean; a changed copy makes it dirty again.
+  const clean = await service.status({ workspaceId: created.workspaceId });
+  assert.equal(clean.ignored, 0);
+  assert.equal(clean.clean, true);
+  await fs.writeFile(path.join(created.cwd, ".env"), "API_TOKEN=changed\n");
+  const changed = await service.status({ workspaceId: created.workspaceId });
+  assert.equal(changed.ignored, 1);
+  assert.equal(changed.clean, false);
+  await fs.writeFile(path.join(created.cwd, ".env"), "API_TOKEN=fixture\n");
+  await fs.writeFile(path.join(created.cwd, "secrets", "extra.txt"), "not a copy\n");
+  assert.equal((await service.status({ workspaceId: created.workspaceId })).clean, false, "an extra file in an included folder counts");
+  await fs.unlink(path.join(created.cwd, "secrets", "extra.txt"));
+  assert.equal((await service.status({ workspaceId: created.workspaceId })).clean, true);
+  // The source checkout is unchanged.
+  assert.equal(await fs.readFile(path.join(repository, ".env"), "utf8"), "API_TOKEN=fixture\n");
+  assert.equal(await git(repository, "status", "--porcelain", "--", ".env"), "");
+
+  // Copying never replaces a file that already exists at the destination.
+  const { copyWorktreeIncludes } = (await import("../electron/workspace/worktree-include.cjs")).default;
+  const target = path.join(scratch, "existing-target");
+  await fs.mkdir(target);
+  await fs.writeFile(path.join(target, ".env"), "KEEP=mine\n");
+  const runGit = async (directory, args, valid = [], input) => {
+    const child = execFile("git", ["-C", directory, ...args], { windowsHide: true, encoding: "utf8" });
+    if (input !== undefined) child.stdin.end(input);
+    return new Promise((resolve, reject) => {
+      let stdout = "";
+      child.stdout.on("data", (chunk) => { stdout += chunk; });
+      child.on("close", (code) => (code === 0 || valid.includes(code) ? resolve({ stdout, code }) : reject(new Error("git " + code))));
+    });
+  };
+  const second = await copyWorktreeIncludes(runGit, repository, target);
+  assert.ok(second.skipped.some((item) => item.path === ".env" && item.reason === "exists"));
+  assert.equal(await fs.readFile(path.join(target, ".env"), "utf8"), "KEEP=mine\n");
+  assert.ok(second.copied.some((item) => item.path === "secrets/key.txt"));
+});

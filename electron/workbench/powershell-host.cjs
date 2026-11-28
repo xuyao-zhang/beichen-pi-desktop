@@ -6,6 +6,9 @@ const { DatabaseSync } = require("node:sqlite");
 const { createSandboxRunner } = require("../sandbox/windows-sandbox.cjs");
 const { createNetworkPolicyStore } = require("../sandbox/network-policy.cjs");
 const { createExecutionAudit } = require("../sandbox/execution-audit.cjs");
+const { decodePowerShellStreams } = require("../sandbox/console-text.cjs");
+const { createSandboxEnvironmentStore, effectiveSandboxEnvironment } = require("../sandbox/sandbox-environment.cjs");
+const { createToolchainAccess } = require("../sandbox/toolchain-access.cjs");
 const { createWorktreeService } = require("../workspace/worktree-service.cjs");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
@@ -15,6 +18,21 @@ const WORKTREE_REQUIRED = "当前会话尚未绑定受控 Git 工作树。请创
 const PERMISSION_MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
 
 const WORKSPACE_ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+const SCRIPT_PREFIX = Object.freeze([
+  "$ErrorActionPreference = 'Stop'",
+  "$ProgressPreference = 'SilentlyContinue'",
+  // Ask for UTF-8 output where the language mode allows it. In the sandbox's Constrained Language mode
+  // this is refused and the host decodes the console code page instead (electron/sandbox/console-text.cjs).
+  "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
+  "try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
+  "New-PSDrive -Name Beichen -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) -Scope Global | Out-Null",
+  "Set-Location Beichen:",
+]);
+// The agent's command runs inline (a script block would reset $?). When its
+// last statement is a native program that failed, Windows PowerShell 5.1
+// would exit 1; this exits with that program's own code instead. A blank line
+// first ends a trailing line continuation in the command.
+const SCRIPT_STATUS = "if (-not $?) { if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; exit 1 }";
 
 // workspaceBinding: a background worker (a Mission Executor) is bound by the
 // app that launched it to exactly one managed worktree. Its Pi session is not
@@ -30,12 +48,15 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
   const runner = createSandboxRunner({
     stateDir: nativeState,
     helperPath,
-    managedWorktrees: { root: managedRoot, status: registry.status },
+    managedWorktrees: { root: managedRoot, status: registry.status, checkPointer: registry.checkPointer },
   });
   // Both stores live in app-owned workspace state. The desktop host writes the
   // explicit network grant; this host re-reads it immediately before launch.
   const networkPolicies = createNetworkPolicyStore(path.join(stateDir, "execution-policy"));
   const audit = createExecutionAudit(path.join(stateDir, "execution-policy"));
+  // Inherited variables and allowed toolchain folders (Settings → Safety), read again before every launch.
+  const sandboxEnvironmentStore = createSandboxEnvironmentStore(path.join(stateDir, "execution-policy"));
+  let toolchainAccess;
   const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
   async function sessionWorkspace(sessionId, cwd) {
@@ -105,28 +126,24 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     // and the current grant. Revocation therefore applies to the next launch.
     const current = network === "internet-client" ? await networkPolicy({ sessionId, cwd }) : { policy: "blocked", granted: "blocked" };
     const effective = network === "internet-client" && current.policy === "internet-client" ? "internet-client" : "blocked";
+    const sandbox = await effectiveSandboxEnvironment(sandboxEnvironmentStore);
     signal?.throwIfAborted();
     const auditId = audit.begin({ sessionId, workspaceId: scope.workspaceId, command,
       permissionMode: PERMISSION_MODES.has(permissionMode) ? permissionMode : "auto",
-      network: { requested: network, granted: current.granted, effective, grantId: current.grantId } });
-    const script = [
-      "$ErrorActionPreference = 'Stop'",
-      "$ProgressPreference = 'SilentlyContinue'",
-      // Ask for UTF-8 output where the language mode allows it. In the sandbox's Constrained Language mode
-      // this is refused and the host decodes the console code page instead (electron/sandbox/console-text.cjs).
-      "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
-      "try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
-      "New-PSDrive -Name Beichen -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) -Scope Global | Out-Null",
-      "Set-Location Beichen:",
-      command,
-    ].join("\n");
+      network: { requested: network, granted: current.granted, effective, grantId: current.grantId }, sandbox: sandbox.summary });
+    const script = [...SCRIPT_PREFIX, command, "", SCRIPT_STATUS].join("\n");
     const encoded = Buffer.from(script, "utf16le").toString("base64");
     let result;
     try {
       result = await runner.runManaged({
         workspaceId: scope.workspaceId, relativeCwd: scope.relativeCwd, executable,
-        args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], signal, network: effective,
+        args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], signal, network: effective,
+        environment: sandbox.environment,
       }).result;
+      // PowerShell's own errors arrive as CLIXML on stderr; show them as a console would.
+      result = { ...result, stderr: decodePowerShellStreams(result.stderr, {
+        lineOffset: SCRIPT_PREFIX.length, hidden: [...SCRIPT_PREFIX, "", SCRIPT_STATUS],
+      }) };
     } catch (error) {
       try { audit.finish(auditId, { outcome: signal?.aborted ? "cancelled" : "failed", reason: error?.message }); }
       catch { /* The launch failure is reported to the caller either way. */ }
@@ -138,7 +155,18 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
           capabilityCount: result.capabilityCount, networkCapabilitySid: result.networkCapabilitySid },
         stdoutBytes: result.stdoutBytes, stderrBytes: result.stderrBytes, truncated: result.truncated });
     } catch { /* The verified native result is authoritative even if its audit completion is delayed. */ }
-    return { ...result, auditId, networkGranted: current.granted };
+    return { ...result, auditId, networkGranted: current.granted, sandbox: sandbox.summary };
+  }
+
+  // The current environment policy (no probes), for the effective-rules view.
+  async function sandboxEnvironmentSummary() {
+    return (await effectiveSandboxEnvironment(sandboxEnvironmentStore)).summary;
+  }
+
+  // Settings → Safety → Sandbox tools (discovery, consent, grants) runs in the desktop process.
+  function sandboxToolchains() {
+    toolchainAccess ??= createToolchainAccess({ runner, store: sandboxEnvironmentStore });
+    return toolchainAccess;
   }
 
   function executionAudit({ sessionId, workspaceId }, limit) {
@@ -163,7 +191,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     return ids.reduceRight((next, id) => () => runner.withManagedWorktreeLease(id, next), operation)();
   }
 
-  return { inspect, run, networkPolicy, setNetworkPolicy, networkEvents, executionAudit, sessionWorkspace,
+  return { inspect, run, networkPolicy, setNetworkPolicy, networkEvents, executionAudit, sessionWorkspace, sandboxEnvironmentSummary, sandboxToolchains,
     getNetworkCapabilities: runner.getNetworkCapabilities, withWorkspaceWriteLease, withManagedWorktreeLease: runner.withManagedWorktreeLease };
 }
 

@@ -57,3 +57,29 @@ test("the approval card separates the network token, preview notes and the exact
   assert.match(permissionCopy.zh.diffTruncated(5), /5/);
   assert.equal(permissionCopy.en.reasons.dependencies, "Dependency lockfile");
 });
+
+test("approval cards name themselves and the asking rule; plan cards and settled notices parse; errors read in both languages", async () => {
+  const { parsePlanCard, parseSettledApproval, describePermissionError } = await import("../src/permissionCopy.ts");
+  const message = "允许这一次操作？\n\ngit push origin\n\n规则 · Rule: ask PowerShell(git push*)\n\n审批 · Approval: 0123456789abcdef01234567\n\n差异 · Diff:\n+x";
+  const request = parseApprovalRequest("工作台权限 · PowerShell", message, "en");
+  assert.equal(request.summary, "git push origin");
+  assert.equal(request.approvalId, "0123456789abcdef01234567");
+  assert.equal(request.rule, "PowerShell(git push*)");
+  assert.equal(request.diff.text, "+x");
+  assert.equal(permissionCopy.zh.askedByRule("Edit(src/**)"), "你的规则要求询问：Edit(src/**)");
+  assert.deepEqual(parsePlanCard("北辰计划 · Plan · plan-7#3"), { artifact: { id: "plan-7", revision: 3 } });
+  assert.deepEqual(parsePlanCard("北辰计划 · Plan"), { artifact: null });
+  assert.equal(parsePlanCard("工作台权限 · write"), undefined);
+  assert.deepEqual(parseSettledApproval("settled 0123456789abcdef01234567 allow accept-edits"),
+    { approvalId: "0123456789abcdef01234567", decision: "allow", mode: "accept-edits" });
+  assert.equal(parseSettledApproval("settled nope allow auto"), undefined);
+  assert.equal(describePermissionError(new Error("Error invoking remote method 'workbench:plan-decision': Error: plan_decision_stopped"), "en"),
+    "The run is stopping, so this plan can no longer be approved.");
+  assert.equal(describePermissionError(new Error("permission_mode_stopping"), "zh"), "正在停止当前运行，停止后再切换权限模式。");
+  // Every copy key exists in both languages.
+  const keys = (value) => Object.keys(value).sort();
+  for (const group of ["planCard", "picker", "rules", "errors", "settled"]) {
+    assert.deepEqual(keys(permissionCopy.zh[group]), keys(permissionCopy.en[group]), group);
+  }
+  assert.deepEqual(keys(permissionCopy.zh), keys(permissionCopy.en));
+});

@@ -1,0 +1,73 @@
+import type { SandboxInherit } from "./safetyTypes";
+
+// Copy for Settings → Safety → Sandbox tools and environment (src/WorkbenchSandboxTools.tsx).
+export const sandboxToolsCopy = {
+  zh: {
+    title: "沙箱中的工具与环境",
+    intro: "Agent 的命令在 Windows 沙箱中运行。这里列出本机 Path 上的开发工具；只有你允许的文件夹才会加入沙箱的 Path。",
+    loading: "正在检查沙箱能读取哪些文件夹…", failed: "无法检查沙箱工具。", retry: "重试", empty: "本机 Path 上没有找到 git、node、python 等工具。",
+    unavailable: "本机没有可用的 Windows 沙箱组件。",
+    states: { allowed: "已允许", available: "可用", "needs-access": "需要读取权限", unreadable: "沙箱无法读取" },
+    consequence: {
+      available: "沙箱已经能读取这个文件夹。允许后，它会加入沙箱的 Path。",
+      "needs-access": "沙箱默认无法读取这个文件夹。允许后，北辰会给自己的沙箱能力授予这个文件夹的只读与执行权限（不能写入），并把它加入 Path。可以随时撤回。",
+      allowed: "沙箱中的命令可以按名称运行这些工具，但不能写入这个文件夹。",
+      unreadable: "已允许，但沙箱现在无法读取它。文件夹可能被移动或权限已被更改。",
+    },
+    confirmBody: "这会修改这个文件夹的权限一次：北辰的沙箱能力获得只读与执行权限。撤回时会移除它。",
+    allow: "允许", allowAccess: "允许读取…", confirmAccess: "授予只读权限并允许", cancel: "取消", revoke: "撤回", recheck: "重新检查",
+    notFound: "已不在本机 Path 上",
+    adminTitle: "需要管理员", adminBody: "这个文件夹只有管理员能修改权限。北辰不会自己提升权限。请在“以管理员身份运行”的终端中执行下面的命令，然后点“重新检查”：",
+    copy: "复制命令", copied: "已复制",
+    removalBody: "已撤回。这个文件夹的权限需要管理员才能移除，请在管理员终端中执行：",
+    environmentTitle: "环境变量",
+    environmentBody: "名称中含 KEY、SECRET、TOKEN、PASSWORD、PASSWD、CREDENTIAL 或 PRIVATE 的变量，以及北辰、Pi 和 Electron 的内部变量，在任何模式下都不会传入沙箱。",
+    modes: {
+      core: ["基本（推荐）", "只传入处理器、系统和语言等基本信息。"],
+      none: ["不传入", "沙箱只有北辰自己设置的变量。"],
+      all: ["全部（凭据除外）", "传入本机的其他变量。适合需要 JAVA_HOME 等工具变量的项目。"],
+    } as Record<SandboxInherit, [string, string]>,
+    inheritedCount: (count: number) => `当前传入 ${count} 个变量`,
+    strippedCount: (count: number) => `已排除 ${count} 个疑似凭据的变量`,
+    issues: {
+      safety_toolchain_unknown: "这个文件夹已不在本机 Path 上。", safety_toolchain_invalid: "这个文件夹不能用于沙箱。",
+      safety_toolchain_refused: "这个文件夹包含个人数据或系统文件，不能共享给沙箱。", safety_toolchain_unreadable: "授权后沙箱仍无法读取这个文件夹。",
+      safety_sandbox_unavailable: "沙箱工具暂不可用。", safety_unavailable: "沙箱工具暂不可用。",
+    } as Record<string, string>,
+  },
+  en: {
+    title: "Sandbox tools and environment",
+    intro: "The agent's commands run in a Windows sandbox. These developer tools are on this computer's Path; only folders you allow are added to the sandbox Path.",
+    loading: "Checking which folders the sandbox can read…", failed: "Sandbox tools could not be checked.", retry: "Retry",
+    empty: "No git, node, python or similar tools were found on this computer's Path.",
+    unavailable: "The Windows sandbox components are not available on this computer.",
+    states: { allowed: "Allowed", available: "Available", "needs-access": "Needs read access", unreadable: "Sandbox cannot read it" },
+    consequence: {
+      available: "The sandbox can already read this folder. Allowing it adds it to the sandbox Path.",
+      "needs-access": "The sandbox cannot read this folder by default. Allowing it grants Beichen's sandbox capability read and execute access to this folder (never write) and adds it to the Path. You can revoke it at any time.",
+      allowed: "Commands in the sandbox can run these tools by name but cannot write to this folder.",
+      unreadable: "Allowed, but the sandbox cannot read it now. The folder may have moved or its permissions changed.",
+    },
+    confirmBody: "This changes the folder's permissions once: Beichen's sandbox capability gets read and execute. Revoking removes it.",
+    allow: "Allow", allowAccess: "Allow read access…", confirmAccess: "Grant read access and allow", cancel: "Cancel", revoke: "Revoke",
+    recheck: "Check again", notFound: "No longer on this computer's Path",
+    adminTitle: "Administrator needed", adminBody: "Only an administrator can change this folder's permissions, and Beichen never elevates itself. Run this command in a terminal opened with “Run as administrator”, then choose Check again:",
+    copy: "Copy command", copied: "Copied",
+    removalBody: "Revoked. Removing this folder's permission needs an administrator; run this in an administrator terminal:",
+    environmentTitle: "Environment variables",
+    environmentBody: "Variables whose names contain KEY, SECRET, TOKEN, PASSWORD, PASSWD, CREDENTIAL or PRIVATE, and Beichen, Pi and Electron internals, never reach the sandbox in any mode.",
+    modes: {
+      core: ["Core (recommended)", "Only processor, system and language basics."],
+      none: ["None", "Only the variables Beichen sets for the sandbox itself."],
+      all: ["All except credentials", "This computer's other variables, for projects that need tool variables such as JAVA_HOME."],
+    } as Record<SandboxInherit, [string, string]>,
+    inheritedCount: (count: number) => `${count} variables passed now`,
+    strippedCount: (count: number) => `${count} credential-looking variables left out`,
+    issues: {
+      safety_toolchain_unknown: "This folder is no longer on this computer's Path.", safety_toolchain_invalid: "This folder cannot be used in the sandbox.",
+      safety_toolchain_refused: "This folder holds personal data or system files and cannot be shared with the sandbox.",
+      safety_toolchain_unreadable: "The sandbox still cannot read this folder after the grant.",
+      safety_sandbox_unavailable: "Sandbox tools are unavailable right now.", safety_unavailable: "Sandbox tools are unavailable right now.",
+    } as Record<string, string>,
+  },
+} as const;

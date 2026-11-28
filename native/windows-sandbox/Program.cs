@@ -199,7 +199,7 @@ internal static class Program
         return file;
     }
 
-    private static IntPtr EnvironmentBlock(string windows, string workspace, string temporary)
+    private static IntPtr EnvironmentBlock(string windows, string workspace, string temporary, SandboxEnvironment extra)
     {
         string system = Path.Combine(windows, "System32");
         var values = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -209,6 +209,9 @@ internal static class Program
             {"BEICHEN_SANDBOX_WORKSPACE", workspace},
             {"ComSpec", Path.Combine(system, "cmd.exe")},
             {"LOCALAPPDATA", temporary},
+            // Windows PowerShell 5.1 silently skips every native program (no
+            // output, $LASTEXITCODE unset) when PATHEXT is missing.
+            {"PATHEXT", ".COM;.EXE;.BAT;.CMD"},
             {"Path", system + ";" + windows},
             {"SystemDrive", Path.GetPathRoot(windows).TrimEnd('\\')},
             {"SystemRoot", windows},
@@ -217,6 +220,12 @@ internal static class Program
             {"USERPROFILE", temporary},
             {"WinDir", windows},
         };
+        if (extra != null)
+        {
+            // SandboxEnvironment.Load already refused every variable above.
+            foreach (var pair in extra.Variables) if (!values.ContainsKey(pair.Key)) values[pair.Key] = pair.Value;
+            if (extra.PathEntries.Count > 0) values["Path"] += ";" + String.Join(";", extra.PathEntries);
+        }
         return Marshal.StringToHGlobalUni(String.Join("\0", values.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0");
     }
 
@@ -253,6 +262,44 @@ internal static class Program
         Directory.SetAccessControl(location, security);
     }
 
+    // The Worktree's .git pointer names the Git directory that host Git would trust (its config, hooks and filter
+    // drivers). A sandboxed command must never write, replace or delete it. Windows let such a write through both a
+    // deny ACE for the package SID and an explicit Medium no-write-up label (tested), so for the run the pointer stops
+    // inheriting from the Worktree root before the root is granted: no ACE on it then names the run's AppContainer, and
+    // the AppContainer cannot open it at all. Its original DACL is journaled first and restored exactly afterwards,
+    // also by crash recovery.
+    private static void GuardGitPointer(string workspace, string journal)
+    {
+        string pointer = Path.Combine(workspace, ".git");
+        if (Directory.Exists(pointer)) throw new InvalidOperationException("The Worktree Git pointer is a directory");
+        if (!File.Exists(pointer)) throw new InvalidOperationException("The Worktree Git pointer is missing");
+        if ((File.GetAttributes(pointer) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("The Worktree Git pointer is a link");
+        var security = File.GetAccessControl(pointer, AccessControlSections.Access);
+        using (var stream = new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            var data = new UTF8Encoding(false).GetBytes(security.GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+            stream.Write(data, 0, data.Length);
+            stream.Flush(true);
+        }
+        security.SetAccessRuleProtection(true, true);
+        File.SetAccessControl(pointer, security);
+    }
+
+    private static bool ReleaseGitPointer(string workspace, string journal)
+    {
+        if (!File.Exists(journal)) return false;
+        string pointer = Path.Combine(workspace, ".git");
+        if (File.Exists(pointer) && (File.GetAttributes(pointer) & FileAttributes.ReparsePoint) == 0)
+        {
+            var original = new FileSecurity();
+            original.SetSecurityDescriptorSddlForm(File.ReadAllText(journal, Encoding.UTF8), AccessControlSections.Access);
+            File.SetAccessControl(pointer, original);
+        }
+        File.Delete(journal);
+        return true;
+    }
+
     private static int VerifyToken(IntPtr process, Win32.SecurityCapabilities expected)
     {
         IntPtr token;
@@ -282,14 +329,24 @@ internal static class Program
                 "Query effective AppContainer capabilities");
             int count = Marshal.ReadInt32(info);
             if (count != expected.CapabilityCount) throw new InvalidOperationException("Child received unexpected capabilities");
-            if (count == 1)
+            // Exactly the approved set: every approved capability is present and enabled once.
+            int entry = Marshal.SizeOf(typeof(Win32.SidAndAttributes));
+            int first = Marshal.OffsetOf(typeof(Win32.TokenGroups), "First").ToInt32();
+            if (size < first + (count * entry)) throw new InvalidOperationException("Child capability entries are unavailable");
+            var matched = new bool[count];
+            for (int wanted = 0; wanted < count; wanted++)
             {
-                if (size < Marshal.SizeOf(typeof(Win32.TokenGroups))) throw new InvalidOperationException("Child capability entry is unavailable");
-                var actual = ((Win32.TokenGroups)Marshal.PtrToStructure(info, typeof(Win32.TokenGroups))).First;
-                var approved = (Win32.SidAndAttributes)Marshal.PtrToStructure(expected.Capabilities, typeof(Win32.SidAndAttributes));
-                if (actual.Sid == IntPtr.Zero || !Win32.EqualSid(actual.Sid, approved.Sid) ||
-                    (actual.Attributes & (Win32.GroupEnabled | Win32.GroupDenyOnly)) != Win32.GroupEnabled)
-                    throw new InvalidOperationException("Child did not receive the single enabled Internet client capability");
+                var approved = (Win32.SidAndAttributes)Marshal.PtrToStructure(expected.Capabilities + (wanted * entry), typeof(Win32.SidAndAttributes));
+                bool found = false;
+                for (int index = 0; index < count && !found; index++)
+                {
+                    var actual = (Win32.SidAndAttributes)Marshal.PtrToStructure(info + first + (index * entry), typeof(Win32.SidAndAttributes));
+                    if (matched[index] || actual.Sid == IntPtr.Zero || !Win32.EqualSid(actual.Sid, approved.Sid) ||
+                        (actual.Attributes & (Win32.GroupEnabled | Win32.GroupDenyOnly)) != Win32.GroupEnabled) continue;
+                    matched[index] = true;
+                    found = true;
+                }
+                if (!found) throw new InvalidOperationException("Child did not receive exactly the approved enabled capabilities");
             }
             return count;
         }
@@ -301,7 +358,7 @@ internal static class Program
     }
 
     private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, Win32.SecurityCapabilities security, Pipes pipes, PseudoTerminal terminal = null)
+        string windows, Win32.SecurityCapabilities security, SandboxEnvironment extra, Pipes pipes, PseudoTerminal terminal = null)
     {
         IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
         bool initialized = false;
@@ -348,7 +405,7 @@ internal static class Program
                 Win32.Check(Win32.UpdateProcThreadAttribute(attributes, 0, Win32.PseudoConsoleAttribute,
                     terminal.Handle, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero), "Attach restricted pseudoconsole");
             }
-            environment = EnvironmentBlock(windows, workspace, temporary);
+            environment = EnvironmentBlock(windows, workspace, temporary, extra);
             Win32.ProcessInfo child;
             string command = Quote(executable) + (args.Length == 0 ? "" : " " + String.Join(" ", args.Select(Quote)));
             uint flags = Win32.CreateSuspended | Win32.ExtendedStartupInfoPresent | Win32.CreateUnicodeEnvironment;
@@ -393,8 +450,6 @@ internal static class Program
         result["appContainer"] = true;
         result["jobAssigned"] = true;
         result["capabilityCount"] = count;
-        result["network"] = count == 1 ? "internet-client" : "blocked";
-        result["networkCapabilitySid"] = count == 1 ? Win32.InternetClientSid : null;
         result["childPid"] = child.Pid;
     }
 
@@ -410,7 +465,7 @@ internal static class Program
     }
 
     private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, Win32.SecurityCapabilities security, RunControl control, Dictionary<string, object> result)
+        string windows, Win32.SecurityCapabilities security, SandboxEnvironment extra, RunControl control, Dictionary<string, object> result)
     {
         Win32.ProcessInfo child = new Win32.ProcessInfo();
         IntPtr job = CreateSandboxJob();
@@ -418,7 +473,7 @@ internal static class Program
         {
             using (var pipes = new Pipes())
             {
-                child = Spawn(executable, args, workspace, cwd, temporary, windows, security, pipes);
+                child = Spawn(executable, args, workspace, cwd, temporary, windows, security, extra, pipes);
                 VerifyChild(job, child, security, result);
                 pipes.CloseChildEnds();
 
@@ -452,7 +507,8 @@ internal static class Program
     }
 
     private static uint ExecuteTerminal(string executable, string[] args, string workspace, string cwd, string temporary,
-        string windows, Win32.SecurityCapabilities security, RunControl control, Dictionary<string, object> result, int columns, int rows)
+        string windows, Win32.SecurityCapabilities security, SandboxEnvironment extra, RunControl control, Dictionary<string, object> result,
+        int columns, int rows)
     {
         var child = new Win32.ProcessInfo();
         IntPtr job = CreateSandboxJob();
@@ -461,7 +517,7 @@ internal static class Program
         try
         {
             terminal = new PseudoTerminal(columns, rows);
-            child = Spawn(executable, args, workspace, cwd, temporary, windows, security, null, terminal);
+            child = Spawn(executable, args, workspace, cwd, temporary, windows, security, extra, null, terminal);
             VerifyChild(job, child, security, result);
             terminal.StartPumps(out output);
             Task.Run(() => control.WatchInput(terminal));
@@ -520,6 +576,7 @@ internal static class Program
                 try
                 {
                     var identifier = new SecurityIdentifier(sid);
+                    if (managed) ReleaseGitPointer(workspace, Path.Combine(parent, "pointer-" + runId + ".sddl"));
                     SetAccess(workspace, identifier, false);
                     SetAccess(temporary, identifier, false);
                 }
@@ -550,6 +607,8 @@ internal static class Program
             try { Console.WriteLine(ManagedLabelLease.Inspect(ManagedRoot(args[1]))); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
         }
+        if ((args.Length == 1 && args[0] == "toolchain-sid") || (args.Length == 2 && (args[0] == "grant-read" || args[0] == "revoke-read")))
+            return SandboxEnvironment.Command(args);
         if (args.Length == 1 && args[0] == "probe-terminal")
         {
             try { using (var terminal = new PseudoTerminal(80, 25)) { } return 0; }
@@ -566,6 +625,7 @@ internal static class Program
         if (terminalMode && (!Int32.TryParse(args[9], out columns) || !Int32.TryParse(args[10], out rows) ||
             !PseudoTerminal.ValidSize(columns, rows))) return 2;
         string workspace, cwd, temporary, pathToReport, integrity, executable;
+        SandboxEnvironment extra;
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         try
         {
@@ -581,6 +641,7 @@ internal static class Program
             if (!String.Equals(workspace, cwd, StringComparison.OrdinalIgnoreCase) && !Inside(workspace, cwd))
                 throw new ArgumentException("Sandbox working directory is outside its worktree root");
             executable = ValidExecutable(args[6], workspace, windows);
+            extra = SandboxEnvironment.Load(Path.Combine(parent, "environment-" + runId + ".json"));
         }
         catch (Exception error)
         {
@@ -592,12 +653,14 @@ internal static class Program
         if (!terminalMode) Task.Run(() => control.WatchInput());
         var outcome = new Dictionary<string, object> { {"appContainer", false}, {"jobAssigned", false}, {"cancelled", false} };
         IntPtr sid = IntPtr.Zero;
-        IntPtr capabilitySid = IntPtr.Zero;
+        IntPtr capabilitySid = IntPtr.Zero, toolchainSid = IntPtr.Zero;
         var security = new Win32.SecurityCapabilities();
         IntPtr owner = IntPtr.Zero;
         Task ownerMonitor = null;
         ManagedLabelLease labelLease = null;
         bool registered = false;
+        bool pointerGuarded = false;
+        string pointerJournal = Path.Combine(Path.GetDirectoryName(integrity), "pointer-" + runId + ".sddl");
         var granted = new List<string>();
         try
         {
@@ -607,18 +670,41 @@ internal static class Program
             ownerMonitor = Task.Run(() => control.WatchOwner(owner));
             if (managed) labelLease = ManagedLabelLease.Open(workspace, integrity);
             string profile = ProfilePrefix + runId;
+            var approved = new List<IntPtr>();
             if (internetClient)
             {
                 Win32.Check(Win32.ConvertStringSidToSid(Win32.InternetClientSid, out capabilitySid), "Resolve Internet client capability SID");
-                security.Capabilities = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Win32.SidAndAttributes)));
-                Marshal.StructureToPtr(new Win32.SidAndAttributes { Sid = capabilitySid, Attributes = Win32.GroupEnabled }, security.Capabilities, false);
-                security.CapabilityCount = 1;
+                approved.Add(capabilitySid);
             }
+            if (extra.ToolchainRead)
+            {
+                toolchainSid = SandboxEnvironment.DeriveToolchainSid();
+                approved.Add(toolchainSid);
+            }
+            if (approved.Count > 0)
+            {
+                int entry = Marshal.SizeOf(typeof(Win32.SidAndAttributes));
+                security.Capabilities = Marshal.AllocHGlobal(entry * approved.Count);
+                for (int index = 0; index < approved.Count; index++)
+                    Marshal.StructureToPtr(new Win32.SidAndAttributes { Sid = approved[index], Attributes = Win32.GroupEnabled },
+                        security.Capabilities + (index * entry), false);
+                security.CapabilityCount = (uint)approved.Count;
+            }
+            outcome["network"] = internetClient ? "internet-client" : "blocked";
+            outcome["networkCapabilitySid"] = internetClient ? Win32.InternetClientSid : null;
+            outcome["toolchainRead"] = extra.ToolchainRead;
+            outcome["toolchainCapabilitySid"] = extra.ToolchainRead ? new SecurityIdentifier(toolchainSid).Value : null;
+            outcome["pathEntries"] = extra.PathEntries.Count;
             Marshal.ThrowExceptionForHR(Win32.CreateAppContainerProfile(profile, "Beichen disposable sandbox",
                 "Local restricted task lifetime", security.Capabilities, security.CapabilityCount, out sid));
             security.AppContainerSid = sid;
             registered = true;
             var identifier = new SecurityIdentifier(sid);
+            if (managed)
+            {
+                pointerGuarded = true;
+                GuardGitPointer(workspace, pointerJournal);
+            }
             foreach (string directory in new[] { workspace, temporary })
             {
                 SetAccess(directory, identifier, true);
@@ -627,8 +713,8 @@ internal static class Program
                 else SetLowIntegrity(directory);
             }
             outcome["exitCode"] = terminalMode
-                ? ExecuteTerminal(executable, args.Skip(11).ToArray(), workspace, cwd, temporary, windows, security, control, outcome, columns, rows)
-                : Execute(executable, args.Skip(managed ? 9 : 7).ToArray(), workspace, cwd, temporary, windows, security, control, outcome);
+                ? ExecuteTerminal(executable, args.Skip(11).ToArray(), workspace, cwd, temporary, windows, security, extra, control, outcome, columns, rows)
+                : Execute(executable, args.Skip(managed ? 9 : 7).ToArray(), workspace, cwd, temporary, windows, security, extra, control, outcome);
         }
         catch (Exception error)
         {
@@ -649,6 +735,15 @@ internal static class Program
                     outcome["error"] = "Remove AppContainer directory grant: " + error.GetBaseException().Message;
                 }
             }
+            if (pointerGuarded)
+            {
+                try { ReleaseGitPointer(workspace, pointerJournal); }
+                catch (Exception error)
+                {
+                    aclCleanup = false;
+                    outcome["error"] = "Restore the Worktree Git pointer: " + error.GetBaseException().Message;
+                }
+            }
             if (labelLease != null)
             {
                 try { labelLease.Undo(); }
@@ -662,6 +757,7 @@ internal static class Program
             if (sid != IntPtr.Zero) Win32.FreeSid(sid);
             if (security.Capabilities != IntPtr.Zero) Marshal.FreeHGlobal(security.Capabilities);
             if (capabilitySid != IntPtr.Zero) Win32.LocalFree(capabilitySid);
+            if (toolchainSid != IntPtr.Zero) Win32.LocalFree(toolchainSid);
             int profileCleanup = registered ? Cleanup(runId) : 0;
             outcome["profileCleanup"] = profileCleanup;
             outcome["aclCleanup"] = aclCleanup;

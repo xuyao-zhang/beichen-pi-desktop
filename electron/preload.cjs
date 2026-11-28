@@ -115,6 +115,10 @@ contextBridge.exposeInMainWorld("beichen", {
   stopWorkbenchRun: () => ipcRenderer.invoke("workbench:stop"),
   getWorkbenchPermissions: () => ipcRenderer.invoke("workbench:permissions"),
   setWorkbenchPermissionMode: (mode) => ipcRenderer.invoke("workbench:permissions-mode", mode),
+  // r3-safety: answer a beichen_submit_plan card (approve into a mode, or keep planning with feedback).
+  decideWorkbenchPlan: (input) => ipcRenderer.invoke("workbench:plan-decision", input),
+  getWorkbenchEffectiveRules: () => ipcRenderer.invoke("workbench:effective-rules"),
+  denyWorkbenchApproval: (input) => ipcRenderer.invoke("workbench:approval-deny", input),
   getWorkbenchCapabilities: () => ipcRenderer.invoke("workbench:capabilities"),
   listWorkbenchWorktrees: () => ipcRenderer.invoke("workbench:worktrees"),
   getWorkbenchWorktreeStatus: (workspaceId) => ipcRenderer.invoke("workbench:worktree-status", workspaceId),
@@ -204,6 +208,13 @@ contextBridge.exposeInMainWorld("beichen", {
     status: () => ipcRenderer.invoke("safety:status"),
     setBypass: (input) => ipcRenderer.invoke("safety:set-bypass", input),
     revokeTrust: (input) => ipcRenderer.invoke("safety:revoke-trust", input),
+    // r3-safety: sandbox tools and environment.
+    sandboxTools: () => ipcRenderer.invoke("safety:sandbox-tools"),
+    allowToolchain: (input) => ipcRenderer.invoke("safety:allow-toolchain", input),
+    recheckToolchain: (input) => ipcRenderer.invoke("safety:recheck-toolchain", input),
+    revokeToolchain: (input) => ipcRenderer.invoke("safety:revoke-toolchain", input),
+    setSandboxEnvironment: (input) => ipcRenderer.invoke("safety:set-sandbox-environment", input),
+    setPermissionRules: (input) => ipcRenderer.invoke("safety:set-permission-rules", input),
     onChanged: (callback) => subscribe("safety:changed", () => callback()),
   },
   operator: {

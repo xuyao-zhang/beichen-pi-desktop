@@ -205,14 +205,10 @@ void (async () => {
   // A Plan stored by an older version is never restored (Plan belongs to one session); enter it through the picker.
   assert.notEqual((await js("window.beichen.bootstrap()")).config.permissionMode, "plan");
   const beforePlan = natives.length;
-  await evaluate(() => {
-    const select = document.querySelector(".wb-permission-control select");
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "plan");
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  });
-  await until(() => natives.length > beforePlan, Boolean, "Pi child for Plan");
+  // r3-safety: the picker is a menu and Plan applies to the running Pi child (no restart).
+  await until(() => evaluate(require("./fixtures/permission-picker.cjs").pickMode, "plan"), Boolean, "pick Plan");
   await until(() => js("window.beichen.bootstrap()").then((value) => value.config.permissionMode), (mode) => mode === "plan", "Plan mode");
+  assert.equal(natives.length, beforePlan, "Plan keeps the same Pi child");
   await open(first);
   await until(() => js("window.beichen.operator.available()"), Boolean, "native marker present in Plan");
   const planChildren = natives.length;

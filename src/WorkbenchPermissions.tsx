@@ -1,15 +1,17 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { ClipboardCheck, FileWarning, Shield, ShieldAlert } from "lucide-react";
+import { ClipboardCheck, FileWarning, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
-import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { PERMISSION_MODES, parseApprovalRequest, permissionCopy } from "./permissionCopy";
+import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import { describePermissionError, parseApprovalRequest, permissionCopy } from "./permissionCopy";
 import { shellReasonText } from "./shellReasons";
+import { WorkbenchPermissionPicker } from "./WorkbenchPermissionPicker";
 
-export function WorkbenchPermissions({ status, locale, busy, onMode }: {
+export function WorkbenchPermissions({ status, locale, busy, onMode, loadRules }: {
   status: WorkbenchPermissionStatus;
   locale: Locale;
   busy: boolean;
   onMode: (mode: WorkbenchPermissionMode) => void;
+  loadRules?: () => Promise<WorkbenchEffectiveRules>;
 }) {
   const text = permissionCopy[locale];
   const hintId = useId();
@@ -19,13 +21,9 @@ export function WorkbenchPermissions({ status, locale, busy, onMode }: {
   const describedBy = [hintId, !enabled ? "wb-shell-restriction" : null].filter(Boolean).join(" ");
   return (
     <div className="wb-permission-control" title={details} data-native-shell={enabled ? "available" : "unavailable"} data-mode={status.mode}>
-      {enabled ? <Shield size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
-      <select aria-label={text.permissions} aria-describedby={describedBy}
-        value={status.mode} disabled={busy} onChange={(event) => onMode(event.currentTarget.value as WorkbenchPermissionMode)}>
-        {/* Bypass is listed only once unlocked in Settings → Safety; the main process refuses it otherwise. */}
-        {PERMISSION_MODES.filter((mode) => mode !== "bypass" || status.bypassUnlocked || status.mode === "bypass")
-          .map((mode) => <option key={mode} value={mode} title={text.modeHint[mode]}>{text[mode]}</option>)}
-      </select>
+      {enabled ? null : <ShieldAlert size={14} aria-hidden="true" />}
+      {/* Bypass is listed only once unlocked in Settings → Safety; the main process refuses it otherwise. */}
+      <WorkbenchPermissionPicker status={status} locale={locale} busy={busy} describedBy={describedBy} onMode={onMode} loadRules={loadRules} />
       <span id={hintId} className="wb-permission-hint">{text.modeHint[status.mode]}</span>
     </div>
   );
@@ -84,27 +82,49 @@ function ApprovalDiff({ diff, locale }: { diff: NonNullable<ReturnType<typeof pa
   </div>;
 }
 
-export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
+export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyWithNote }: {
   dialog: ExtensionDialog;
   locale: Locale;
   mode?: WorkbenchPermissionMode;
   onRespond: (response: { confirmed: boolean }) => Promise<void>;
+  /** r3-safety: deny with a note the model receives with the refusal. */
+  onDenyWithNote?: (note: string) => Promise<void>;
 }) {
   const text = permissionCopy[locale];
   const titleId = useId();
+  const noteId = useId();
+  const noteHintId = useId();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [noting, setNoting] = useState(false);
+  const [note, setNote] = useState("");
   const submitting = useRef(false);
+  const noteField = useRef<HTMLTextAreaElement>(null);
   const request = useMemo(() => parseApprovalRequest(dialog.title, dialog.message, locale), [dialog.title, dialog.message, locale]);
   const respond = async (confirmed: boolean) => {
     if (submitting.current) return;
     submitting.current = true;
     setPending(true);
-    setFailed(false);
+    setFailed("");
     try {
       await onRespond({ confirmed });
     } catch {
-      setFailed(true);
+      setFailed(text.retry);
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  };
+  const denyWithNote = async () => {
+    if (submitting.current || !onDenyWithNote) return;
+    if (!note.trim()) { noteField.current?.focus(); return; }
+    submitting.current = true;
+    setPending(true);
+    setFailed("");
+    try {
+      await onDenyWithNote(note);
+    } catch (error) {
+      setFailed(describePermissionError(error, locale));
     } finally {
       submitting.current = false;
       setPending(false);
@@ -115,7 +135,8 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
       data-tool={request.tool || undefined} data-sensitive={request.sensitive.length ? "true" : undefined}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;
-        // Enter allows only while focus is inside the card and not on a button (buttons handle Enter themselves).
+        // Enter allows only while focus is inside the card and not on a button or the note (they handle Enter themselves).
+        if (event.target instanceof HTMLTextAreaElement) return;
         if (event.key === "Enter" && !event.shiftKey && !(event.target instanceof HTMLButtonElement)) {
           event.preventDefault();
           void respond(true);
@@ -137,13 +158,29 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond }: {
           </li>)}
         </ul> : null}
         {request.network ? <p className="wb-approval-network">{request.network}</p> : null}
+        {request.rule ? <p className="wb-approval-rule">{text.askedByRule(request.rule)}</p> : null}
         {request.notes?.map((item) => <p key={item.note} className="wb-approval-note" data-note={item.note}>
           <FileWarning size={12} aria-hidden="true" />{item.label}</p>)}
         {request.diff ? <ApprovalDiff diff={request.diff} locale={locale} /> : null}
-        {failed ? <p className="wb-approval-error" role="alert">{text.retry}</p> : null}
+        {noting ? <div className="wb-approval-note-field">
+          <label htmlFor={noteId}>{text.denyNoteLabel}</label>
+          <textarea id={noteId} ref={noteField} rows={2} maxLength={2000} value={note} disabled={pending} aria-describedby={noteHintId}
+            placeholder={text.denyNotePlaceholder} onChange={(event) => setNote(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setNoting(false); return; }
+              if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void denyWithNote(); }
+            }} />
+          <small id={noteHintId}>{text.denyNoteHint}</small>
+        </div> : null}
+        {failed ? <p className="wb-approval-error" role="alert">{failed}</p> : null}
         <small className="wb-approval-keys">{text.keys}</small>
       </div>
       <div className="wb-review-actions">
+        {onDenyWithNote ? (noting
+          ? <button type="button" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
+          : <button type="button" disabled={pending}
+            onClick={() => { setNoting(true); window.requestAnimationFrame(() => noteField.current?.focus()); }}>{text.denyNote}</button>) : null}
         <button type="button" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
         <button type="button" className="wb-approval-allow" disabled={pending} onClick={() => void respond(true)}>{text.approve}</button>
       </div>

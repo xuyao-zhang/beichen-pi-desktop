@@ -20,6 +20,8 @@ const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
 // delegate_task starts a read-only worker in its own checkout; that worker's
 // own commands and decisions go through the Mission inbox.
 const DELEGATION_TOOLS = new Set(["delegate_task"]);
+// The Plan loop's own tool: it only shows the plan to the person and waits for their decision.
+const SUBMIT_PLAN_TOOL = "beichen_submit_plan";
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 // An unknown or missing mode fails closed to Manual: every action asks.
@@ -51,8 +53,8 @@ const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-loc
 const AUTOMATION_NAMES = new Set([".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".travis.yml", "bitbucket-pipelines.yml",
   "appveyor.yml", ".drone.yml"]);
 const AUTOMATION_DIRECTORIES = new Set([".circleci", ".buildkite"]);
-const PLAN_BLOCK = "Plan 模式只允许读取、检索与发布规划产物；批准实施蓝图后才能修改文件或运行命令。 · " +
-  "Plan mode is read-only: read, search and publish the plan, then wait for the blueprint to be approved before editing files or running commands.";
+const PLAN_BLOCK = "Plan 模式只允许读取、检索与提交计划；用 beichen_submit_plan 提交计划并获批准后才能修改文件或运行命令。 · " +
+  "Plan mode is read-only: read, search and plan, then present the plan with beichen_submit_plan and wait for approval before editing files or running commands.";
 const MODE_BLOCK = "当前权限模式不允许此工具操作。 · The current permission mode does not allow this tool.";
 
 // Files that steer the agent itself, hold credentials or run automatically.
@@ -70,6 +72,19 @@ function sensitiveEditReason(value) {
   if (workflows >= 0 && workflows < segments.length - 2) return "automation";
   if (segments.slice(0, -1).some((segment) => SENSITIVE_DIRECTORIES.has(segment))) return "configuration";
   return undefined;
+}
+
+/** The protected paths behind sensitiveEditReason, by reason, for the effective-rules view. */
+function protectedPathCatalog() {
+  const names = [...SENSITIVE_NAMES];
+  return [
+    { reason: "secrets", names: [".env", ".env.*"], except: [".env.example", ".env.sample", ".env.template"] },
+    { reason: "instructions", names: names.filter((name) => name.endsWith(".md")).sort() },
+    { reason: "configuration", names: names.filter((name) => !name.endsWith(".md")).sort(),
+      directories: [...SENSITIVE_DIRECTORIES].sort().map((name) => `${name}/`) },
+    { reason: "dependencies", names: [...LOCKFILES].sort() },
+    { reason: "automation", names: [...AUTOMATION_NAMES].sort(), directories: [".github/workflows/", ...[...AUTOMATION_DIRECTORIES].sort().map((name) => `${name}/`)] },
+  ];
 }
 
 function editTargets(tool, input) {
@@ -103,7 +118,7 @@ function sensitiveEdits(tool, input, cwd) {
 
 function permissionFor(mode, tool, input, cwd) {
   // These tools interact with the current operator and app-owned session state.
-  if (OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool)) return "allow";
+  if (OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool) || tool === SUBMIT_PLAN_TOOL) return "allow";
   const selected = normalizePermissionMode(mode);
   // The trusted broker shows its own exact file approval card for every
   // request without a saved grant. Plan mode keeps the read action only.
@@ -246,7 +261,7 @@ async function prepareTool(tool, input, cwd) {
     return (input.action === "read" ? "读取 " : "更新 ") + input.path;
   }
   if (tool === "beichen_recall_tool_result") return tool;
-  if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool)) return tool;
+  if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool) || tool === SUBMIT_PLAN_TOOL) return tool;
   if (WEB_TOOLS.has(tool)) {
     const { fetchInput, searchInput } = require("../web-tools/policy.cjs");
     if (tool === "web_search") return searchInput(input).query;
@@ -290,6 +305,6 @@ async function prepareTool(tool, input, cwd) {
 
 module.exports = {
   normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
-  revalidateToolPath, sensitiveEditReason, sensitiveEdits,
-  POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK, PLAN_BLOCK, MODE_BLOCK,
+  revalidateToolPath, sensitiveEditReason, sensitiveEdits, protectedPathCatalog, editTargets,
+  POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK, PLAN_BLOCK, MODE_BLOCK,
 };

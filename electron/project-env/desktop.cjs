@@ -338,7 +338,7 @@ function installProjectEnvironmentDesktop({
     bindBackend,
     /** Pi arguments for the trusted text resources of `cwd`; none unless the person trusted the folder. */
     trustArgs(cwd) { try { return projectTrust.piArgs(cwd); } catch { return []; } },
-    trust: Object.freeze({ list: () => projectTrust.list(), revoke: (folder) => projectTrust.revoke(folder) }),
+    trust: Object.freeze({ list: () => projectTrust.list(), revoke: (folder) => projectTrust.revoke(folder), view: (cwd) => projectTrust.view(cwd) }),
     async prepareProjectReferences(record, message, references, options) {
       if (!Array.isArray(references) || !references.length) return message;
       return projectSet.preparePrompt(record, message, references, options);

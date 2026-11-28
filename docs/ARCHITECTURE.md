@@ -41,6 +41,12 @@
 
 Stop 的顺序是固定的：`onStopRequested` 立即设栅栏（拒绝新的审批与回答），然后向 Pi 发送 abort；只有 Pi 确认中止后的 `onStopAborted` 才会结算任何会放行挂起工具调用的东西，否则 Pi 会在 Stop 之后再发起一次模型请求。模型与思考强度只能在回合之间切换（`electron/workbench/thinking-selection.cjs`），窗口里选定的强度在切换模型后保留，由 Pi 按新模型能力截断。工作树租约（`electron/workspace/`）让终端、补丁、回退和回收互斥。权限模式（Manual、Accept Edits、Plan、Auto、Bypass）由 `electron/workbench/permissions.cjs` 与 `resources/pi-extensions/workbench-permissions.ts` 共同执行。
 
+权限模式在运行中的 Pi 里直接切换，不重启进程：主进程为每个工作台 Pi 进程写一个模式通道文件（`electron/workbench/permission-mode-channel.cjs`，由 `permission-modes.cjs` 管理），扩展在每次工具调用、每个回合边界和审批卡片打开期间重新读取；切换时已打开的审批卡片按新模式重新判定（允许则执行、Plan 则拒绝、仍需询问则保持），Plan 绑定到当前会话，读不到通道时按 Manual 处理。Plan 中模型用 `beichen_submit_plan` 提交计划：计划存为交付物并显示计划卡片，“批准并接受编辑/逐步审批”先切换模式再回答 Pi，同一回合继续实施；“继续规划”把反馈送回同一回合。Stop 请求后拒绝模式切换与计划决定。拒绝审批时可附说明，说明随拒绝原因交给模型。界面重载（含 Ctrl+R）与崩溃一样把旧页面的审批与计划卡片按未批准结算。权限选择器旁的“查看生效规则”由 `electron/workbench/effective-rules.cjs` 用实际执行的 `permissionFor` 计算。设置 → 安全 中的允许/询问/拒绝规则（`electron/workbench/permission-rules.cjs`，写法与 Claude Code 相同：`Read(glob)`、`Edit(glob)`、`PowerShell(命令或前缀*)`、`WebFetch(domain:主机)`、`WebSearch`、`MCP(工具)`）随模式通道下发，在所有模式下叠加：拒绝优先（Bypass 也拒绝），其次询问，允许规则只放行模式本会询问、且不涉及受保护路径的操作，Plan 仍只读。
+
+工作树的 `.git` 指针文件决定宿主 Git 信任哪个 Git 目录。沙箱运行期间该文件不再继承工作树根目录的授权（原 DACL 先写入日志，运行后与崩溃恢复时原样还原），AppContainer 无法读写、替换或删除它；宿主对受管工作树的 Git 调用经 `electron/workspace/hardened-git.cjs` 以登记的 Git 目录作为 `--git-dir`、关闭 fsmonitor/hooks/untracked cache；指针与登记不符时工作树被冻结，不再运行宿主 Git 或沙箱命令。沙箱命令默认只继承核心环境变量（名称含 KEY、SECRET、TOKEN、PASSWORD 等的变量在任何设置下都不传入），用户在 设置 → 安全 同意后可以读取并执行已允许的工具链目录（`electron/sandbox/sandbox-environment.cjs`、`toolchain-access.cjs`）；新工作树按 `.worktreeinclude` 复制被忽略的文件（`electron/workspace/worktree-include.cjs`，不跟随链接、不覆盖）。
+
+*Permission modes switch inside the running Pi through a per-process mode channel; open approval cards are re-decided, Plan is session-bound and fails closed to Manual, and `beichen_submit_plan` runs the Plan → approve → implement loop in one turn. The Worktree's `.git` pointer is unreadable to the sandbox for every run, host Git uses the registered Git directory explicitly, and a changed pointer freezes the Worktree.*
+
 *Every write, request or session change is authorised by the actual Pi session ID, the normalised (realpath, case-insensitive) directory and the scope generation, re-checked after every await. Stale requests from an A→B→A switch, a restart or a Stop fail closed.*
 
 ## 3. 主进程模块 / Main-process modules

@@ -42,3 +42,66 @@
 .wb-safety-settings .wb-safety-trust { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .wb-safety-settings .wb-safety-trust li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 12px; }
 .wb-safety-settings .wb-safety-trust code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* r3-safety: Sandbox tools and environment. */
+.wb-safety-settings .wb-sandbox-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wb-safety-settings .wb-sandbox-list > li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--wb-border);
+  border-radius: 6px;
+}
+.wb-safety-settings .wb-sandbox-list > li[data-state="allowed"] { border-color: var(--wb-good); }
+.wb-safety-settings .wb-sandbox-list > li[data-state="unreadable"] { border-color: var(--wb-wait); }
+.wb-safety-settings .wb-sandbox-row { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.wb-safety-settings .wb-sandbox-state { margin-inline-start: auto; color: var(--wb-meta); font-size: 11px; }
+.wb-safety-settings .wb-sandbox-state[data-state="allowed"] { color: var(--wb-good); }
+.wb-safety-settings .wb-sandbox-state[data-state="needs-access"],
+.wb-safety-settings .wb-sandbox-state[data-state="unreadable"] { color: var(--wb-wait); }
+.wb-safety-settings .wb-sandbox-list code.wb-path { font-size: 11px; color: var(--wb-meta); }
+.wb-safety-settings .wb-sandbox-command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.wb-safety-settings .wb-sandbox-command code {
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--wb-text);
+  background: var(--wb-code-bg, var(--wb-panel));
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+}
+.wb-safety-settings .wb-sandbox-environment { display: grid; gap: 6px; margin: 4px 0 0; padding: 8px 10px; border: 1px solid var(--wb-border); border-radius: 6px; }
+.wb-safety-settings .wb-sandbox-environment legend { padding: 0 4px; font-size: 12px; font-weight: 600; }
+.wb-safety-settings .wb-sandbox-mode { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; cursor: pointer; }
+.wb-safety-settings .wb-sandbox-mode > span { display: grid; gap: 2px; }
+.wb-safety-settings .wb-sandbox-mode > span > span { color: var(--wb-meta); }
+.wb-safety-settings .wb-sandbox-mode input:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
+/* r3-safety: Settings → Safety → Permission rules. */
+.wb-safety-settings .wb-permission-rules > header > svg { color: var(--wb-meta); }
+.wb-safety-settings .wb-permission-rule-group { display: grid; gap: 4px; }
+.wb-safety-settings .wb-permission-rule-group h4 { margin: 4px 0 0; color: var(--wb-text); font-size: 12px; }
+.wb-safety-settings .wb-permission-rule-group ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.wb-safety-settings .wb-permission-rule-group li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wb-safety-settings .wb-permission-rule-group code { min-width: 0; overflow-wrap: anywhere; color: var(--wb-text); font: 12px/1.5 var(--wb-mono); }
+.wb-safety-settings .wb-permission-rule-group li button {
+  display: grid; flex: none; width: 26px; height: 26px; place-items: center; margin-inline-start: auto;
+  color: var(--wb-meta); background: transparent; border: 1px solid var(--wb-border); border-radius: 5px;
+}
+.wb-safety-settings .wb-permission-rule-group li button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
+.wb-safety-settings .wb-permission-rule-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
+.wb-safety-settings .wb-permission-rule-form label { color: var(--wb-meta); }
+.wb-safety-settings .wb-permission-rule-form select,
+.wb-safety-settings .wb-permission-rule-form input {
+  min-height: 28px; padding: 3px 7px; color: var(--wb-text); background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border); border-radius: 5px; font: inherit;
+}
+.wb-safety-settings .wb-permission-rule-form input { flex: 1 1 220px; min-width: 0; font-family: var(--wb-mono); }
+.wb-safety-settings .wb-permission-rule-form input::placeholder { color: var(--wb-meta); opacity: 1; }
+.wb-safety-settings .wb-permission-rule-form button {
+  min-height: 28px; padding: 3px 12px; color: var(--wb-accent-ink); background: var(--wb-accent);
+  border: 1px solid var(--wb-accent); border-radius: 5px; font: inherit; font-weight: 600;
+}
+.wb-safety-settings .wb-permission-rule-form button:disabled { opacity: 0.6; }
+.wb-safety-settings .wb-permission-rule-form :is(select, input):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-safety-settings .wb-permission-rule-syntax { color: var(--wb-meta); font: 11px/1.5 var(--wb-mono); overflow-wrap: anywhere; }
+.wb-safety-settings .wb-permission-rules p.wb-safety-note { color: var(--wb-good); }

@@ -11,10 +11,13 @@
 //   same way. A renderer that becomes responsive again in time is left alone.
 // - More than `maxCrashes` within `windowMs`: automatic reloads stop and
 //   `onGiveUp` decides (for example by asking the user).
+// - Any other replacement of the loaded page (Ctrl+R, a reload from the menu or
+//   a devtools reload): `onReplaced` settles the old page's dialogs the same way
+//   when the new document starts loading. Same-document navigations do not count.
 
 const DEFAULTS = { reloadDelayMs: 300, hangMs: 30_000, maxCrashes: 3, windowMs: 120_000 };
 
-function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, schedule = setTimeout, cancel = clearTimeout,
+function watchRenderer(win, { onGone, onRecovered, onGiveUp, onReplaced, clock = Date.now, schedule = setTimeout, cancel = clearTimeout,
   ...options } = {}) {
   const { reloadDelayMs, hangMs, maxCrashes, windowMs } = { ...DEFAULTS, ...options };
   const contents = win?.webContents;
@@ -24,6 +27,7 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
   let hang;
   let pendingReload;
   let recovering;
+  let loaded = false;
 
   const live = () => !win.isDestroyed() && !contents.isDestroyed();
 
@@ -32,6 +36,7 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
     const now = clock();
     crashes = [...crashes.filter((at) => now - at < windowMs), now];
     recovering = { reason: details.reason, exitCode: details.exitCode, at: now };
+    loaded = false;
     try { onGone?.(recovering); } catch { /* Settlement is best effort; dialogs also expire. */ }
     if (crashes.length > maxCrashes) {
       recovering = undefined;
@@ -52,6 +57,7 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
     recover(details);
   };
   const onLoaded = () => {
+    loaded = true;
     if (!recovering) return;
     const recovered = recovering;
     recovering = undefined;
@@ -66,9 +72,18 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
     }, hangMs);
   };
   const onResponsive = () => { cancel(hang); hang = undefined; };
+  // Electron passes a details event (url, isMainFrame, isSameDocument); older versions passed them as arguments.
+  const onStartNavigation = (event, _url, isInPlace, isMainFrame) => {
+    const details = event && typeof event === "object" && "isMainFrame" in event
+      ? event : { isMainFrame, isSameDocument: isInPlace };
+    if (!loaded || !details.isMainFrame || details.isSameDocument) return;
+    loaded = false;
+    try { onReplaced?.({ reason: recovering?.reason ?? "reload" }); } catch { /* Settlement is best effort. */ }
+  };
 
   contents.on("render-process-gone", onProcessGone);
   contents.on("did-finish-load", onLoaded);
+  contents.on("did-start-navigation", onStartNavigation);
   win.on("unresponsive", onUnresponsive);
   win.on("responsive", onResponsive);
   return {
@@ -81,6 +96,7 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
       if (!contents.isDestroyed()) {
         contents.off("render-process-gone", onProcessGone);
         contents.off("did-finish-load", onLoaded);
+        contents.off("did-start-navigation", onStartNavigation);
       }
       if (!win.isDestroyed()) {
         win.off("unresponsive", onUnresponsive);
