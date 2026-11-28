@@ -1028,7 +1028,40 @@ function ModelReasoningControl({
   const [open, setOpen] = useState(initialOpen);
   const [submenu, setSubmenu] = useState<"model" | "thinking" | null>(initialSubmenu || null);
   const hostRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const keyboardOpen = useRef(false);
   const modelName = activeModel?.name || configuredModelId || (locale === "zh" ? "选择模型" : "Choose model");
+  // Keyboard: the menu takes focus when opened by keyboard, arrows move within a column,
+  // Right/Left enter and leave a submenu, and Escape steps back out to the pill.
+  const focusIn = (selector: string) => requestAnimationFrame(() => {
+    const items = [...(hostRef.current?.querySelectorAll<HTMLButtonElement>(selector) ?? [])].filter((item) => !item.disabled);
+    (items.find((item) => item.getAttribute("aria-selected") === "true") ?? items[0])?.focus();
+  });
+  useEffect(() => {
+    if (open && keyboardOpen.current) focusIn(".model-config-row");
+    keyboardOpen.current = false;
+  }, [open]);
+  const menuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const inSubmenu = Boolean(target.closest(".model-submenu"));
+    const column = [...(target.closest(inSubmenu ? ".model-submenu" : ".model-reasoning-popover")
+      ?.querySelectorAll<HTMLButtonElement>(inSubmenu ? "[role=option]:not(:disabled)" : ".model-config-row") ?? [])];
+    const index = column.indexOf(target as HTMLButtonElement);
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && column.length) {
+      event.preventDefault();
+      column[(index + column.length + (event.key === "ArrowDown" ? 1 : -1)) % column.length]?.focus();
+    } else if (event.key === "ArrowRight" && !inSubmenu && target.classList.contains("model-config-row")) {
+      event.preventDefault();
+      const next = index === 0 ? "model" : "thinking";
+      setSubmenu(next);
+      focusIn(next === "model" ? ".model-list-submenu [role=option]" : ".thinking-list-submenu [role=option]");
+    } else if (event.key === "ArrowLeft" && inSubmenu) {
+      event.preventDefault();
+      const row = submenu === "thinking" ? 1 : 0;
+      setSubmenu(null);
+      requestAnimationFrame(() => hostRef.current?.querySelectorAll<HTMLButtonElement>(".model-config-row")[row]?.focus());
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -1039,9 +1072,17 @@ function ModelReasoningControl({
       }
     };
     const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (submenu) setSubmenu(null);
-      else setOpen(false);
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      const inside = hostRef.current?.contains(document.activeElement);
+      if (submenu) {
+        const row = submenu === "thinking" ? 1 : 0;
+        setSubmenu(null);
+        if (inside) requestAnimationFrame(() => hostRef.current?.querySelectorAll<HTMLButtonElement>(".model-config-row")[row]?.focus());
+      } else {
+        setOpen(false);
+        if (inside) pillRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", escape);
@@ -1061,7 +1102,7 @@ function ModelReasoningControl({
   return (
     <div className={`model-reasoning-control ${open ? "open" : ""}`} ref={hostRef}>
       {open ? (
-        <div className="model-reasoning-popover">
+        <div className="model-reasoning-popover" onKeyDown={menuKey}>
           <button
             type="button"
             className={`model-config-row ${submenu === "model" ? "emphasized" : ""}`}
@@ -1139,11 +1180,14 @@ function ModelReasoningControl({
         </div>
       ) : null}
       <button
+        ref={pillRef}
         type="button"
         className="model-summary-pill"
         aria-expanded={open}
+        aria-haspopup="menu"
         disabled={busy}
-        onClick={() => {
+        onClick={(event) => {
+          keyboardOpen.current = !open && event.detail === 0;
           setOpen((value) => !value);
           if (open) setSubmenu(null);
         }}
@@ -4320,7 +4364,12 @@ export default function App() {
                           {attachment.name} · {locale === "zh" ? `第 ${attachment.evidence.page} 页` : `Page ${attachment.evidence.page}`}
                           {attachment.evidence.truncated ? (locale === "zh" ? " · 片段" : " · Excerpt") : ""}
                         </span>}
-                      <button aria-label={`${t("cancel")} · ${attachment.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
+                      <button type="button" aria-label={`${locale === "zh" ? "移除附件" : "Remove attachment"} · ${attachment.name}`}
+                        title={locale === "zh" ? "移除附件" : "Remove attachment"}
+                        onClick={() => {
+                          replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index));
+                          composerRef.current?.focus({ preventScroll: true });
+                        }}><X size={12} aria-hidden="true" /></button>
                     </div>
                   ))}
                 </div>
@@ -4355,16 +4404,18 @@ export default function App() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={workbench && documentsApi ? "image/*,application/pdf,.pdf" : "image/*"}
                     multiple
                     hidden
                     onChange={(event) => {
                       const files = event.currentTarget.files ? Array.from(event.currentTarget.files) : null;
                       event.currentTarget.value = "";
-                      void addAttachments(files);
+                      // Attach: images join the composer; a PDF opens the page preview, the same path as drop and paste.
+                      if (workbench && files) receiveComposerFiles(files);
+                      else void addAttachments(files);
                     }}
                   />
-                  <button title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
+                  <button type="button" aria-label={t("attach")} title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} aria-hidden="true" /></button>
                   {documentsApi ? <button type="button" aria-label={documentTitle} title={documentTitle} onClick={() => openInspectorTab("documents")}>
                     <FileCode2 size={18} />
                   </button> : null}

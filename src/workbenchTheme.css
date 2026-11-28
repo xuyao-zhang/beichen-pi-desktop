@@ -100,6 +100,9 @@
   transition: none !important;
 }
 
+/* Geometry never depends on the palette: legacy theme rules give the composer different padding. */
+.workbench-shell .wb-conversation .composer { padding: 7px 8px 8px; }
+
 /* Selection, caret and scrollbars follow the palette. */
 .workbench-shell ::selection { color: inherit; background: var(--wb-selection); }
 .workbench-shell :is(textarea, input) { caret-color: var(--wb-accent); }
@@ -110,6 +113,8 @@
 .workbench-shell .composer textarea:focus,
 .workbench-shell .wb-session-search input:focus,
 .workbench-shell .wb-command-input input:focus { box-shadow: none; }
+/* The composer frame turns accent on focus-within, so its textarea needs no second ring. */
+.workbench-shell .wb-conversation .composer textarea:focus-visible { outline: none; }
 .workbench-shell :focus-visible { outline-color: var(--wb-focus); }
 .workbench-shell [role="option"]:focus-visible,
 .workbench-shell summary:focus-visible { outline-offset: -2px; border-radius: 5px; }

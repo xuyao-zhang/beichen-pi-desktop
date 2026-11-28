@@ -240,9 +240,10 @@ function launchVisualWorkbench(options) {
     };
     const key = (keyCode, modifiers = []) => {
       web.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-      if (keyCode.length === 1 && !modifiers.some((modifier) => modifier === "control" || modifier === "meta")) {
-        web.sendInputEvent({ type: "char", keyCode, modifiers });
-      }
+      const command = modifiers.some((modifier) => modifier === "control" || modifier === "meta");
+      // Chromium activates buttons and submits forms on the Enter character, as a real keyboard delivers it.
+      if (!command && (keyCode === "Return" || keyCode === "Enter")) web.sendInputEvent({ type: "char", keyCode: "\r", modifiers });
+      else if (keyCode.length === 1 && !command) web.sendInputEvent({ type: "char", keyCode, modifiers });
       web.sendInputEvent({ type: "keyUp", keyCode, modifiers });
     };
     const emit = (...events) => {
