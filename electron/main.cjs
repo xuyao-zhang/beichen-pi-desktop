@@ -3464,7 +3464,9 @@ const disposeWorkflows = registerWorkflowIpc({
         ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
         verifyCiEvidence: (scope, origin) => gitPublishHost.verifyCiEvidence(scope, origin),
         resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
-        integration: workflowIntegration() });
+        integration: workflowIntegration(),
+        // r3-missions: the project rules and hooks workers carry are reviewed with the Workflow (contentHash).
+        readPolicy: (root) => require("./workflows/worker-policy.cjs").workerPolicy({ stateDir: rulesRuntimeOptions().stateDir, cwd: root }) });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});

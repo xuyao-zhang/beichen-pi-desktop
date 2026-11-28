@@ -31,6 +31,10 @@ const copy = {
     integrationSources: "来源", integrationFiles: "{n} 个文件",
     commands: "无需询问即可运行的命令", commandsHelp: "每行一个命令前缀，在执行者的沙盒检出中运行（网络已阻止）；其他命令需要你批准。",
     modules: "模块", liveStep: "实时进度", openInbox: "打开决策收件箱",
+    workerPolicy: "规则与钩子", workerPolicyHelp: "工作进程会携带这些项目规则和已启用的生命周期钩子；它们包含在批准的内容哈希中。",
+    workerPolicyRules: "规则 · {n}", workerPolicyHooks: "钩子 · {n}", workerPolicyNoRules: "没有适用的项目规则。", workerPolicyNoHooks: "没有启用的生命周期钩子。",
+    workerPolicyReviewed: "规则与钩子与审阅时一致", workerPolicyChanged: "启动时的规则或钩子与审阅时不同", workerPolicyUnrecorded: "未记录规则与钩子",
+    ownCheckout: "独立检出",
     planReview: "计划审阅", planReviewHelp: "在计划上添加批注，然后请求修订：架构师会在原会话中只读地修订同一份计划。", revisingPlan: "正在修订计划",
     issues: {
       workflow_stale_plan_artifact: "计划版本已更新。请选用当前版本并重新审阅。",
@@ -86,6 +90,10 @@ const copy = {
     integrationFrom: "from {label}", integrationSources: "Sources", integrationFiles: "{n} files",
     commands: "Commands that run without asking", commandsHelp: "One command prefix per line. Runs in the Executor's sandboxed checkout with the network blocked; any other command needs your approval.",
     checks: "Verification", modules: "Modules", liveStep: "Live progress", openInbox: "Open decision inbox",
+    workerPolicy: "Rules and hooks", workerPolicyHelp: "Workers carry these project rules and enabled lifecycle hooks; they are part of the approved content hash.",
+    workerPolicyRules: "Rules · {n}", workerPolicyHooks: "Hooks · {n}", workerPolicyNoRules: "No project rules apply.", workerPolicyNoHooks: "No lifecycle hooks are enabled.",
+    workerPolicyReviewed: "Rules and hooks as reviewed", workerPolicyChanged: "Started with rules or hooks that differ from the review", workerPolicyUnrecorded: "Rules and hooks not recorded",
+    ownCheckout: "Own checkout",
     planReview: "Plan review", planReviewHelp: "Comment on the plan, then request a revision: the Planner revises the same plan read-only in its own session.", revisingPlan: "Revising plan",
     issues: {
       workflow_integration_project_busy: "Wait for the current run to finish before applying the integration.",

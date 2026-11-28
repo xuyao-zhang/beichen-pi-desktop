@@ -7,6 +7,7 @@ const { failureReceipts } = require("./failures.cjs");
 const { resumeLayout } = require("./resume.cjs");
 const { policyOf, nextReasoning } = require("./guardrails.cjs");
 const { bindChecks } = require("../orchestration/task-result.cjs");
+const { policyReceipts } = require("./worker-policy.cjs");
 const crypto = require("node:crypto");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -41,8 +42,10 @@ async function authorizedRoot(record) {
 
 class WorkflowService {
   constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false, resolveModel,
-    integration }) {
+    integration, readPolicy }) {
     this.resolveModel = resolveModel;
+    // r3-missions: readPolicy(root) -> the project rules and hooks a worker would carry (worker-policy.cjs).
+    this.readPolicy = readPolicy;
     // { service: createWorkflowIntegration(...), status(workspaceId), projectWrite(record, label, operation) }
     this.integration = integration;
     this.store = new WorkflowStore(databasePath);
@@ -53,6 +56,12 @@ class WorkflowService {
     this.ownsArtifactStore = ownsArtifactStore;
     this.notify = notify;
     this.starting = new Map();
+  }
+
+  async policy(root) {
+    if (!this.readPolicy) return undefined;
+    try { return await this.readPolicy(root); }
+    catch { throw issue("policy_unavailable"); }
   }
 
   changed(root) {
@@ -74,7 +83,7 @@ class WorkflowService {
     const scope = await this.scopeForRecord(record);
     if (pathKey(scope?.root) !== pathKey(root)) throw issue("scope_unavailable");
     const plan = input?.source === "plan" ? await this.readPlan(scope, artifactPointer(input.artifact)) : undefined;
-    const compiled = await compileWorkflow({ root, input, artifact: plan });
+    const compiled = await compileWorkflow({ root, input, artifact: plan, policy: await this.policy(root) });
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     const draft = this.store.create(scope, compiled);
     this.changed(root);
@@ -86,12 +95,12 @@ class WorkflowService {
     const scope = await this.scopeForRecord(record);
     if (!this.verifyCiEvidence || origin?.kind !== "ci-repair" || !scope?.root || pathKey(scope.root) !== pathKey(root)) throw issue("ci_scope_unavailable");
     await this.verifyCiEvidence(scope, origin);
-    const compiled = await compileWorkflow({ root, input: { source: "authored", title, tasks } });
+    const compiled = await compileWorkflow({ root, input: { source: "authored", title, tasks }, policy: await this.policy(root) });
     const current = await this.scopeForRecord(record);
     if (pathKey(await authorizedRoot(record)) !== pathKey(root) || current?.sessionId !== scope.sessionId ||
         current.taskId !== scope.taskId || !current.root || pathKey(current.root) !== pathKey(root)) throw issue("ci_scope_unavailable");
     await this.verifyCiEvidence(scope, origin);
-    const definition = { cwd: compiled.cwd, title: compiled.title, tasks: compiled.tasks, origin };
+    const definition = { cwd: compiled.cwd, title: compiled.title, tasks: compiled.tasks, origin, ...(compiled.policy ? { policy: compiled.policy } : {}) };
     const workflow = this.store.create(scope, { ...definition, contentHash: hashValue(definition) }, Date.now(), origin.evidenceId);
     this.changed(root);
     return workflow;
@@ -101,7 +110,7 @@ class WorkflowService {
     const root = await authorizedRoot(record);
     const scope = await this.scopeForRecord(record);
     if (pathKey(scope?.root) !== pathKey(root)) throw issue("scope_unavailable");
-    const compiled = await compilePlanner(root, input);
+    const compiled = await compilePlanner(root, input, await this.policy(root));
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
     const draft = this.store.create(scope, compiled);
     this.changed(root);
@@ -135,7 +144,7 @@ class WorkflowService {
     if (body.origin.kind !== "planner") throw issue("not_a_planner");
     const { task, scope } = await this.taskArtifactScope(record, body, "plan", true);
     const artifact = await this.readPlan(scope, artifactPointer(input?.artifact));
-    const compiled = await compileWorkflow({ root, artifact, input: {
+    const compiled = await compileWorkflow({ root, artifact, policy: await this.policy(root), input: {
       source: "plan", artifact: input.artifact, title: input.title, models: body.origin.models, overrides: input.overrides,
     } });
     if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
@@ -314,8 +323,12 @@ class WorkflowService {
     const events = this.store.events(id);
     const guardrail = observed.state === "paused_for_decision" ? await this.escalation(observed, events) : undefined;
     const integration = this.integration ? this.store.integration(id) : undefined;
+    // r3-missions: each worker's launch digests against the reviewed rules and hooks.
+    const receipts = observed.policy && mission && this.missions.events
+      ? policyReceipts(observed.policy, await this.missions.events(record, mission.id).catch(() => [])) : [];
     return { workflow: observed, attempts: this.store.attempts(id), events, verification: this.store.verifications(id),
       failures: this.store.failures(id), mission, resumeAvailable, ...(guardrail ? { guardrail } : {}),
+      ...(receipts.length ? { policyReceipts: receipts } : {}),
       ...(this.integration ? { integrationAvailable: observed.state === "succeeded", ...(integration ? { integration } : {}) } : {}) };
   }
 

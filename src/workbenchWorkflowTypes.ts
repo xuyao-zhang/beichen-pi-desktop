@@ -1,7 +1,7 @@
 import type { ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord } from "../electron/artifacts/contracts";
 import type {
   Workflow, WorkflowAdoptPlanInput, WorkflowAttempt, WorkflowCapabilities, WorkflowDecision, WorkflowDraftInput,
-  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowGuardrailPreview, WorkflowPlannerInput, WorkflowVerification,
+  WorkflowEvent, WorkflowFailure, WorkflowGuardrailDecision, WorkflowGuardrailPreview, WorkflowPlannerInput, WorkflowPolicyReceipt, WorkflowVerification,
   WorkflowVerificationInput,
 } from "../electron/workflows/contracts";
 import type { MissionApproval, MissionApprovalReply, WorkbenchMission } from "./missionTypes";
@@ -19,6 +19,8 @@ export interface WorkflowDetails {
   /** The Integrate stage: offered once a Workflow succeeds; the latest record, if any. */
   integrationAvailable?: boolean;
   integration?: WorkflowIntegration;
+  /** Each started worker's rules and hooks digests against the reviewed ones. */
+  policyReceipts?: WorkflowPolicyReceipt[];
 }
 
 /** One reviewed combined change built from every completed Executor checkout. */

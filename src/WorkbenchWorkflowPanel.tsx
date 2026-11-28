@@ -323,6 +323,9 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
     <ul className="wb-workflow-tasks">
       {details.workflow.tasks.map((step) => {
         const task = native.get(step.key);
+        const receipt = details.policyReceipts?.find((item) => item.taskKey === step.key);
+        const policyState = !receipt ? undefined : receipt.rules === "changed" || receipt.hooks === "changed" ? "changed"
+          : receipt.rules === "reviewed" && receipt.hooks === "reviewed" ? "reviewed" : "unrecorded";
         const canLink = task?.sessionId && task.resource.worktreeId && !task.resourcesHeld &&
           ["completed", "failed", "cancelled", "interrupted"].includes(task.state);
         return <li key={step.key} data-task-key={step.key} data-native-state={task?.state}>
@@ -330,6 +333,9 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
             {step.dependsOn.length ? <code><GitBranch size={12} aria-hidden="true" />{step.dependsOn.join(", ")}</code> : null}
             {step.fileScope.length ? <small className="wb-workflow-impact" title={copy.impact}>{copy.impact} · {step.fileScope.join(", ")}</small> : null}
             {step.verification?.length ? <small className="wb-workflow-checks" title={copy.checks}>{copy.checks} · {step.verification.join("; ")}</small> : null}
+            {/* r3-missions: did this worker launch with the reviewed rules and hooks? */}
+            {policyState ? <small className="wb-workflow-policy-receipt" data-policy={policyState}>
+              {policyState === "reviewed" ? copy.workerPolicyReviewed : policyState === "changed" ? copy.workerPolicyChanged : copy.workerPolicyUnrecorded}</small> : null}
             {task ? <MissionTelemetry run={task.run} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
               finishedAt={task.finishedAt} now={now} locale={locale} /> : null}
             {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}

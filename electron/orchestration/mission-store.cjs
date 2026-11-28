@@ -299,7 +299,9 @@ class MissionStore {
           thinking_level=excluded.thinking_level,updated_at=excluded.updated_at`)
           .run(taskId, update.role ?? null, model?.provider ?? null, model?.modelId ?? null, model?.thinkingLevel ?? null, now);
         const assignment = { ...(update.role ? { role: update.role } : {}),
-          ...(model ? { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel } : {}) };
+          ...(model ? { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel } : {}),
+          // r3-missions: the rules and hooks digests the worker launched with.
+          ...(update.policy ? { rulesDigest: update.policy.rules, hooksDigest: update.policy.hooks } : {}) };
         this.event(taskId, now, "started", "running", Object.keys(assignment).length ? assignment : undefined);
         return true;
       }

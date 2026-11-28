@@ -107,10 +107,14 @@ function planSteps(artifact, models, overrides) {
   }
   return artifact.content.sections.map((section) => {
     const override = Object.hasOwn(selected, section.id) ? selected[section.id] : {};
+    const role = override.role ?? "executor";
+    // r3-missions: the plan section's commands become the Executor's reviewed allowlist, frozen at
+    // adoption (contentHash) unless the owner overrides them; other roles run no commands.
+    const commands = override.commands ?? (role === "executor" ? section.commands : undefined);
     const step = normalizedStep({
-      key: section.id, title: section.title, text: planText(section, artifact.content.overview), role: override.role ?? "executor",
+      key: section.id, title: section.title, text: planText(section, artifact.content.overview), role,
       dependsOn: section.dependsOn, fileScope: section.files.map((file) => file.path),
-      model: override.model, workspaceKey: override.workspaceKey, commands: override.commands,
+      model: override.model, workspaceKey: override.workspaceKey, commands,
     }, models);
     // The reviewed blueprint keeps each module's checks as structured data.
     return section.verification.length ? { ...step, verification: [...section.verification] } : step;
@@ -192,7 +196,7 @@ function checkoutValidation(tasks) {
   return tasks;
 }
 
-async function compileWorkflow({ root, input, artifact }) {
+async function compileWorkflow({ root, input, artifact, policy }) {
   const cwd = await realDirectory(root);
   const models = selectedModels(input?.models ?? {});
   let origin;
@@ -233,11 +237,12 @@ async function compileWorkflow({ root, input, artifact }) {
     catch { throw issue("file_claim_invalid"); }
   }
   checkoutValidation(steps);
-  const value = { cwd, title, origin, tasks: steps, guardrails: await readGuardrails(cwd) };
+  // r3-missions: the reviewed project rules and lifecycle hooks are part of what is approved.
+  const value = { cwd, title, origin, tasks: steps, guardrails: await readGuardrails(cwd), ...(policy ? { policy } : {}) };
   return { ...value, contentHash: hashValue(value) };
 }
 
-async function compilePlanner(root, input) {
+async function compilePlanner(root, input, policy) {
   const cwd = await realDirectory(root);
   const title = text(input?.title, 120, "title_invalid");
   const goal = text(input.goal, 16_384, "planner_goal_invalid");
@@ -248,14 +253,15 @@ async function compilePlanner(root, input) {
     "Inspect this project in your read-only Planner role. Plan implementation for the owner's goal below.",
     "Publish a Plan artifact through publish_artifact as the implementation blueprint. Include an overview and one section",
     "per module with a unique id, title, body, dependsOn, files (the project-relative paths it changes, its impact), and",
-    "verification (the concrete checks that prove it). Identify file boundaries and prerequisites.",
+    "verification (the concrete checks that prove it), and commands (the exact project-root command prefixes that run those",
+    "checks, for example npm test; they become the Executor's reviewed commands). Identify file boundaries and prerequisites.",
     "Separate independent changes when safe. State concrete checks and unresolved decisions. Preserve the source checkout.",
     "",
     goal,
   ].join("\n");
   const origin = { kind: "planner", goal, models };
   const tasks = checkoutValidation([normalizedStep({ key: "plan", title: "Plan the workflow", role: "planner", text: instructions }, models)]);
-  const value = { cwd, title, origin, tasks, guardrails: await readGuardrails(cwd) };
+  const value = { cwd, title, origin, tasks, guardrails: await readGuardrails(cwd), ...(policy ? { policy } : {}) };
   return { ...value, contentHash: hashValue(value) };
 }
 

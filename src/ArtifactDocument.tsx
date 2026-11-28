@@ -189,6 +189,8 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
           <SourceFiles files={section.files} {...actions} />
           {section.verification.length ? <><h4>{text.checks}</h4><ul>{section.verification.map((check, index) =>
             <li key={index}>{check}</li>)}</ul></> : null}
+          {section.commands?.length ? <><h4>{text.commands}</h4><ul className="wb-artifact-commands">{section.commands.map((command) =>
+            <li key={command}><code>{command}</code></li>)}</ul></> : null}
         </section>
       )) : null}
       {artifact.kind === "architecture" ? <>

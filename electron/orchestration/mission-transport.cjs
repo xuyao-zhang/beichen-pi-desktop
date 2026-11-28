@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
+const { workerPolicy } = require("../workflows/worker-policy.cjs");
 
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
@@ -179,7 +180,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     if (!path.isAbsolute(normalScope || "")) throw new Error("Invalid Mission scope extension");
     const workspaceExtension = resolveWorkspaceExtension();
     if (!task.resource.worktreeId) throw new Error("Mission workers require a managed checkout");
-    await validateCheckout(task.resource.worktreeId, task.cwd);
+    const checkout = await validateCheckout(task.resource.worktreeId, task.cwd);
     signal.throwIfAborted();
     const review = workerExtras && await validatedReviewExtras(task, await workerExtras(task), normalScope);
     const scopeExtension = review?.extension ?? normalScope;
@@ -198,9 +199,13 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const rulesState = rulesExtension ? rulesStateDirectory?.() : undefined;
     const withRules = Boolean(rulesExtension && path.isAbsolute(rulesExtension) && path.isAbsolute(rulesState ?? "") &&
       path.isAbsolute(base.BEICHEN_WORKBENCH_SESSION_DATABASE ?? "") && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? ""));
+    let policy;
     if (withRules) {
       await fs.access(rulesExtension);
       args.push("--extension", rulesExtension);
+      // r3-missions: the rules and hooks this worker carries, measured for its own checkout at launch.
+      const measured = await workerPolicy({ stateDir: rulesState, cwd: task.cwd, repository: checkout?.repository }).catch(() => undefined);
+      policy = measured && { rules: measured.rules.digest, hooks: measured.hooks.digest };
     }
     await fs.access(scopeExtension);
     if (role === "executor") await fs.access(workspaceExtension);
@@ -254,6 +259,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
           ? review.launch(state.sessionId, () => command(payload, timeout))
           : command(payload, timeout);
       }
+      if (policy) transport.policy = policy;
       return transport;
     } catch (error) {
       await transport.stop();

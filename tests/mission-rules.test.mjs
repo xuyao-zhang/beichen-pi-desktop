@@ -17,6 +17,7 @@ import { openNativeArtifactStore } from "../electron/artifacts/native.cjs";
 const require = createRequire(import.meta.url);
 const { startScriptedProvider } = require("./fixtures/scripted-provider.cjs");
 const { createHookRuntime } = require("../electron/workbench-rules/hook-runtime.cjs");
+const { workerPolicy, policyReceipts } = require("../electron/workflows/worker-policy.cjs");
 const run = promisify(execFile);
 const MiB = 1024 * 1024;
 const base = fileURLToPath(new URL("..", import.meta.url));
@@ -154,6 +155,23 @@ test("Mission workers carry the project rules, and an enabled hook blocks an Exe
   const audit = (await hooks.inspect(owner)).audit.filter((entry) => entry.sessionId === built.sessionId);
   assert.deepEqual(audit.map(({ event, state, code, workspaceId }) => [event, state, code, workspaceId]).sort(), [
     ["PreToolUse", "allowed", "ok", built.resource.worktreeId], ["PreToolUse", "blocked", "exit-2", built.resource.worktreeId]]);
+
+  // Each worker's started event records the rules and hooks digests it launched with; they equal
+  // what a Workflow review of the project shows, and a later rules change reads as changed.
+  const reviewed = await workerPolicy({ stateDir: rulesState, cwd: repo });
+  assert.deepEqual(reviewed.rules.sources.map(({ source }) => source), ["GUARDRAILS.md"]);
+  assert.deepEqual(reviewed.hooks.hooks.map(({ label, event, tool }) => [label, event, tool]), [["Protect the legacy module", "PreToolUse", "apply_patch"]]);
+  const events = await service.events(record, { missionId: plan.id });
+  const started = events.filter(({ kind }) => kind === "started");
+  assert.deepEqual(started.map(({ taskKey, data }) => [taskKey, data.rulesDigest, data.hooksDigest]),
+    [["build", reviewed.rules.digest, reviewed.hooks.digest], ["check", reviewed.rules.digest, reviewed.hooks.digest]]);
+  assert.deepEqual(policyReceipts(reviewed, events).map(({ taskKey, rules, hooks }) => [taskKey, rules, hooks]),
+    [["build", "reviewed", "reviewed"], ["check", "reviewed", "reviewed"]]);
+  await fs.writeFile(path.join(repo, "GUARDRAILS.md"), "# Guardrails\nEdited after the run.\n");
+  const edited = await workerPolicy({ stateDir: rulesState, cwd: repo });
+  assert.notEqual(edited.rules.digest, reviewed.rules.digest);
+  assert.equal(edited.hooks.digest, reviewed.hooks.digest);
+  assert.deepEqual(policyReceipts(edited, events).map(({ rules, hooks }) => [rules, hooks]), [["changed", "reviewed"], ["changed", "reviewed"]]);
 
   // Fail closed: a worker whose rules extension cannot load never runs.
   const broken = open("missions-broken.sqlite", path.join(root, "missing-rules-extension.ts"));

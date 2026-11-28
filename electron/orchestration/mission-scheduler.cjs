@@ -70,6 +70,9 @@ function validateGraph(tasks) {
 
 const CHANGE_STATUSES = new Set(["added", "modified", "deleted", "reverted"]);
 const ID_LIKE = /^[a-z\d][a-z\d._-]{0,127}$/i;
+// r3-missions: the rules and hooks digests a worker reported at launch (electron/workflows/worker-policy.cjs).
+const policyDigests = (value) => /^[a-f\d]{64}$/.test(value?.rules ?? "") && /^[a-f\d]{64}$/.test(value?.hooks ?? "")
+  ? { rules: value.rules, hooks: value.hooks } : undefined;
 const MAX_CHANGES = 500;
 
 // Structured evidence a worker run produced: the validated finish_task report,
@@ -310,7 +313,7 @@ class MissionScheduler {
         const request = update.kind === "awaiting_input" ? approvalRequest(update.request) : undefined;
         if (update.kind === "awaiting_input" && !request) return;
         const telemetry = update.kind === "started"
-          ? { role: ROLES.has(update.role) ? update.role : undefined, model: reportedModel(update.model) }
+          ? { role: ROLES.has(update.role) ? update.role : undefined, model: reportedModel(update.model), policy: policyDigests(update.policy) }
           : update.kind === "turn" ? { usage: reportedUsage(update.usage) }
             : update.kind === "tool" ? { toolStarted: update.toolStarted === true } : {};
         if (this.store.observe(task.id, this.owner.id, { kind: update.kind, sessionId, activeTool, workerPid, request, ...telemetry }, Date.now())) {

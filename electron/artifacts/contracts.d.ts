@@ -1,7 +1,7 @@
 export type ArtifactScope = { root: string; sessionId: string; taskId?: string };
 export type SourceLink = { path: string; line?: number; endLine?: number };
 export type PlanArtifact = { overview: string; sections: Array<{ id: string; title: string; body: string; dependsOn: string[];
-  files: SourceLink[]; verification: string[] }> };
+  files: SourceLink[]; verification: string[]; commands?: string[] }> };
 export type ArchitectureArtifact = { overview: string; nodes: Array<{ id: string; label: string; description?: string; source?: SourceLink }>;
   edges: Array<{ from: string; to: string; label?: string }> };
 export type Control = { id: string; label: string } & (

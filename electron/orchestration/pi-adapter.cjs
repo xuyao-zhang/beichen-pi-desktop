@@ -82,7 +82,8 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                 // The model and reasoning level are the ones Pi reported after
                 // loading this worker, so the run log records the actual role.
                 report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid, role: task.payload?.role,
-                  model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel } });
+                  model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel },
+                  ...(transport.policy ? { policy: transport.policy } : {}) });
                 break;
               case "message_start":
                 // The receipt that Pi accepted this exact prompt text (artifact revisions).

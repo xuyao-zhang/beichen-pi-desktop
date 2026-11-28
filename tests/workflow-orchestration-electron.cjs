@@ -59,7 +59,7 @@ const blueprint = (revised) => ({
   overview: "Ship the fixture feature in three modules with explicit checks.",
   sections: [
     { id: "core", title: "Core module", body: "[[script:wf-core]] Export the feature flag from src/app.ts." + (revised ? "\nThe flag is named feature." : ""),
-      files: [{ path: "src/app.ts" }], verification: ["src/app.ts exports feature"], dependsOn: [] },
+      files: [{ path: "src/app.ts" }], verification: ["src/app.ts exports feature"], dependsOn: [], commands: ["npm test -- core"] },
     { id: "tests", title: "Verification tests", body: "[[script:wf-tests]] Add src/app.test.ts and run the checks.", files: [{ path: "src/app.test.ts" }],
       verification: ["Fixture checks pass", "Core export is covered"], dependsOn: ["core"] },
     { id: "release", title: "Release notes", body: "[[script:wf-release]] Record the change in CHANGELOG.md.", files: [{ path: "CHANGELOG.md" }],
@@ -335,6 +335,19 @@ void (async () => {
   const reviewText = await until(() => js("document.querySelector('.wb-workflow-dialog')?.innerText"), (text) => /Modules · 4/.test(text ?? "") && /Verification/.test(text), "blueprint review");
   report.blueprint.reviewShowsImpactAndChecks = /Impact/.test(reviewText) && /Core export is covered/.test(reviewText);
   assert.equal(report.blueprint.reviewShowsImpactAndChecks, true);
+  // r3-missions: the plan section's commands are frozen as the Executor's reviewed allowlist, and the
+  // project rules and hooks the workers will carry are listed in the review and part of the hash.
+  assert.deepEqual(blueprint.tasks.map(({ commands }) => commands ?? null), [["npm test -- core"], null, null, null]);
+  assert.deepEqual(blueprint.policy.rules.sources.map(({ source }) => source).sort(), ["AGENTS.md", "GUARDRAILS.md"]);
+  assert.equal(blueprint.policy.hooks.count, 0);
+  report.blueprint.policy = { rules: blueprint.policy.rules.digest, hooks: blueprint.policy.hooks.digest };
+  const policyText = await js("document.querySelector('.wb-workflow-dialog .wb-workflow-policy')?.innerText ?? ''");
+  assert.match(policyText, /Rules and hooks/);
+  assert.match(policyText, /Rules · 2/);
+  assert.match(policyText, /AGENTS.md/);
+  assert.match(policyText, /GUARDRAILS.md/);
+  assert.match(policyText, /No lifecycle hooks are enabled./);
+  assert.match(reviewText, /npm test -- core/);
   await capture("workflow-blueprint-review.png");
   await click(".wb-workflow-dialog button", "Approve this revision");
   await until(status, (value) => value === "approved", "blueprint approved");
@@ -373,6 +386,12 @@ void (async () => {
   assert.deepEqual(report.firstAttempt.results.core, { summary: "Exported the feature flag from src/app.ts.", missing: null, files: "1 file changed" });
   assert.equal(coreRun.result.changes.map(({ path: file, status }) => file + ":" + status).join(), "src/app.ts:modified");
   assert.equal(report.firstAttempt.results.tests?.missing, "No structured result was reported.");
+  // r3-missions: each worker launched with the reviewed rules and hooks (digests on its started event).
+  report.firstAttempt.policyReceipts = current.policyReceipts;
+  assert.deepEqual(current.policyReceipts?.filter(({ taskKey }) => ["core", "docs"].includes(taskKey))
+    .map(({ taskKey, rules, hooks }) => [taskKey, rules, hooks]).sort(), [["core", "reviewed", "reviewed"], ["docs", "reviewed", "reviewed"]]);
+  assert.equal(await evaluate(() => document.querySelector(".wb-workflow-tasks li[data-task-key=core] .wb-workflow-policy-receipt")?.textContent),
+    "Rules and hooks as reviewed");
   await capture("workflow-verification-failed.png");
   // Keep the failing evidence: link the verification artifact the tests step published.
   await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
