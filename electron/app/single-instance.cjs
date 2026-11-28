@@ -74,6 +74,8 @@ function checkedFolder(value, cwd, { platform = process.platform } = {}) {
  * `{ argv, cwd }` from each later launch.
  */
 function acquireSingleInstance(app, { onSecondInstance } = {}) {
+  // Hosts without the lock (test doubles of Electron's app) run as the only instance.
+  if (typeof app?.requestSingleInstanceLock !== "function") return true;
   const handoff = { argv: process.argv.slice(1, 1 + MAX_ARGS), cwd: process.cwd() };
   if (!app.requestSingleInstanceLock(handoff)) return false;
   app.on("second-instance", (_event, argv, workingDirectory, additionalData) => {

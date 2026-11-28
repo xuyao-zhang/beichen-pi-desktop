@@ -57,6 +57,7 @@ export default function workbenchTools(pi: ExtensionAPI) {
   const { createPatchHost } = require("../../electron/workbench/patch-host.cjs") as { createPatchHost(stateDir: string): PatchHost };
   const { WorkspaceCheckpoints } = require("../../electron/workspace/checkpoints.cjs") as { WorkspaceCheckpoints: new (input: { stateDir: string }) => CheckpointService };
   const { parsePatch } = require("../../electron/workspace/patch-format.cjs") as { parsePatch(input: string): { file: string; destination?: string }[] };
+  const { relativePath } = require("../../electron/workspace/workspace-paths.cjs") as { relativePath(input: string): string };
   const { parseMissionWriteScope, assertMissionPatchScope } = require("../../electron/workspace/mission-write-scope.cjs") as {
     parseMissionWriteScope(raw: string | undefined): MissionFileClaim[] | undefined;
     assertMissionPatchScope(root: string, patch: string, claims: MissionFileClaim[]): Promise<void>;
@@ -206,8 +207,9 @@ export default function workbenchTools(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.mode !== "rpc" || !["write", "edit", TOOL_NAME].includes(event.toolName)) return;
+    let paths: string[];
     try {
-      let paths: string[];
+      // The target must be a valid path inside the workspace; anything else is refused here.
       const args = event.input as Record<string, unknown>;
       if (event.toolName === TOOL_NAME) {
         if (typeof args.patch !== "string" || Buffer.byteLength(args.patch, "utf8") > MAX_PATCH_BYTES) throw new Error("补丁文本无效");
@@ -215,6 +217,11 @@ export default function workbenchTools(pi: ExtensionAPI) {
       } else {
         paths = [snapshotPath(ctx.cwd, args.path ?? args.file_path)];
       }
+      for (const target of paths) relativePath(target);
+    } catch (error) {
+      return { block: true, reason: `文件修改的目标路径无效：${error instanceof Error ? error.message : String(error)} · The edit target is not a valid workspace path.` };
+    }
+    try {
       await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${event.toolName} ${paths[0] ?? ""}`, paths });
     } catch (error) {
       // A checkpoint is a convenience for undo, never a gate: the edit proceeds and the user is told it has no restore point.

@@ -17,7 +17,9 @@ const DEFAULTS = { reloadDelayMs: 300, hangMs: 30_000, maxCrashes: 3, windowMs: 
 function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, schedule = setTimeout, cancel = clearTimeout,
   ...options } = {}) {
   const { reloadDelayMs, hangMs, maxCrashes, windowMs } = { ...DEFAULTS, ...options };
-  const contents = win.webContents;
+  const contents = win?.webContents;
+  // Window doubles without events have nothing to watch.
+  if (typeof contents?.on !== "function" || typeof win.on !== "function") return { crashes: 0, dispose() {} };
   let crashes = [];
   let hang;
   let pendingReload;
