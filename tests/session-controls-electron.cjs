@@ -534,6 +534,32 @@ async function runPhase() {
       previewBeforeWrite50: preview.totals };
   });
 
+  await step("W08 Session Details shows the session's real activity, usage and changed files", async () => {
+    await domClick('.wb-inspector-tabs [role="tab"]', "Session details");
+    const read = () => js(`(() => {
+      const pane = document.querySelector('.wb-session-details');
+      if (!pane || pane.hidden || !pane.querySelector('[data-details-section=activity]')) return null;
+      const rows = Object.fromEntries([...pane.querySelectorAll('dl > div')].map((row) => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]));
+      return { rows, kinds: [...pane.querySelectorAll('.wb-details-kinds li')].map((node) => node.dataset.kind + ':' + node.querySelector('strong').textContent),
+        files: [...pane.querySelectorAll('.wb-details-files li')].map((node) => node.textContent),
+        meter: pane.querySelector('.wb-details-context meter')?.value ?? null };
+    })()`);
+    const stats = await js("window.beichen.command({ type: 'get_session_stats' })");
+    const details = await until(read, (value) => value && Number(value.rows["Tool calls"]?.split(" ")[0].replace(/,/g, "")) === stats.toolCalls, "details match Pi's statistics");
+    const number = (label) => Number(String(details.rows[label] ?? "").split(" ")[0].replace(/,/g, ""));
+    assert.equal(number("Prompts"), stats.userMessages);
+    assert.equal(number("Total"), stats.tokens.total);
+    assert.equal(number("Input"), stats.tokens.input);
+    assert(stats.toolCalls >= 101, "the bulk turn and the steering write are counted");
+    assert(details.kinds.some((kind) => /^edit:1\d\d$/.test(kind)), "edit calls by kind: " + details.kinds.join(", "));
+    assert.equal(details.files[0], "steer.txt", "files in first-touch order");
+    assert.equal(details.files[1], "bulk/file-001.txt");
+    assert.equal(details.files.at(-1), "89 more", "12 files shown and the rest counted");
+    assert(details.rows["Active for"] && details.rows["Last activity"], "session time is shown");
+    if (stats.contextUsage?.percent != null) assert(Math.abs(details.meter - stats.contextUsage.percent) < 0.01, "context meter matches Pi");
+    return { rows: details.rows, kinds: details.kinds, firstFiles: details.files.slice(0, 3), more: details.files.at(-1), statsToolCalls: stats.toolCalls };
+  });
+
   await step("S07 Stop closes the provider stream and shows the stopped turn", async () => {
     await submit("Turn four: reason for a long time [STOP]");
     const request = await until(() => lastRequest("stop"), Boolean, "held provider request");

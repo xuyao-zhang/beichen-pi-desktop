@@ -105,6 +105,7 @@ import { usePromptHistory } from "./composer/usePromptHistory.ts";
 import { UndoNotice, useUndoNotice } from "./composer/UndoNotice";
 import { composerCopy } from "./composer/composerCopy.ts";
 import { planQueueEdit, requeueCommand } from "./composer/steeringQueueEdit.ts";
+import { sessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -1166,6 +1167,8 @@ export default function App() {
   const streamingNow = useRef(false);
   streamingNow.current = isStreaming;
   // ---- end composer ----
+  // r3-ux: Session Details telemetry (W08) from Pi's session statistics and the transcript.
+  const detailsTelemetry = useMemo(() => sessionTelemetry(messages, sessionStats), [messages, sessionStats]);
   indexScopeRef.current = indexScope;
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
@@ -3625,7 +3628,7 @@ export default function App() {
               direction={workbenchLayout.inspectorSide === "end" ? -1 : 1}
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
-          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} cwd={config.cwd}
+          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}

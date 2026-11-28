@@ -1,0 +1,27 @@
+/* Session Details pane (W08). */
+.workbench-shell .wb-session-details .wb-details-heading {
+  margin: 14px 0 4px;
+  color: var(--wb-meta);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.workbench-shell .wb-session-details dd { font-variant-numeric: tabular-nums; }
+.workbench-shell .wb-details-context dd { display: grid; gap: 4px; justify-items: end; }
+.workbench-shell .wb-details-context meter { width: 100%; max-width: 160px; height: 6px; }
+.workbench-shell .wb-details-kinds,
+.workbench-shell .wb-details-files { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.workbench-shell .wb-details-kinds li {
+  padding: 1px 7px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+.workbench-shell .wb-details-kinds li span { color: var(--wb-meta); }
+.workbench-shell .wb-details-kinds li strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.workbench-shell .wb-details-files { flex-direction: column; gap: 2px; }
+.workbench-shell .wb-details-files li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.workbench-shell .wb-details-files code { color: var(--wb-text); }
+.workbench-shell .wb-details-more { color: var(--wb-meta); }
