@@ -117,6 +117,7 @@ import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
 import { ModalCard } from "./WorkbenchModal";
+import { blockedLocalCommand } from "./localCommandGuard";
 import { WorkbenchNotificationSettings } from "./WorkbenchNotificationSettings";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
@@ -3336,6 +3337,13 @@ export default function App() {
         setToast(locale === "zh" ? "无法打开决策访谈。请检查当前会话并重试。" :
           "Could not open the decision interview. Check the current session and try again.");
       }
+      return;
+    }
+    // A local command that cannot run keeps the draft instead of reaching the model as a prompt.
+    const blockedCommand = blockedLocalCommand(message, { attachments: attachments.length > 0, sideChat: Boolean(sideChatApi),
+      rewind: rewindAvailable, fork: codeSurface && Boolean(window.beichen.forkWorkbenchSession) });
+    if (blockedCommand) {
+      setToast(blockedCommand.reason === "attachments" ? controls.commandAttachments(blockedCommand.command) : controls.commandUnavailable(blockedCommand.command));
       return;
     }
     const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;

@@ -139,3 +139,20 @@ test("compaction summaries render as transcript rows only where branch summaries
   const { rows } = createConversationRows(entries);
   assert.equal(rows[0].estimatedHeight, 60);
 });
+
+test("local slash commands that cannot run keep the draft instead of reaching the model", async () => {
+  const { blockedLocalCommand } = await import("../src/localCommandGuard.ts");
+  const all = { attachments: false, sideChat: true, rewind: true, fork: true };
+  assert.equal(blockedLocalCommand("/btw what is running?", all), undefined, "a runnable command passes through");
+  assert.equal(blockedLocalCommand("explain /btw in prose", all), undefined, "only a leading command counts");
+  assert.equal(blockedLocalCommand("/btwx", all), undefined);
+  assert.deepEqual(blockedLocalCommand("/btw private question", { ...all, attachments: true }), { command: "btw", reason: "attachments" });
+  assert.deepEqual(blockedLocalCommand("/BTW private", { ...all, sideChat: false }), { command: "btw", reason: "unavailable" });
+  assert.deepEqual(blockedLocalCommand("  /rewind ", { ...all, rewind: false }), { command: "rewind", reason: "unavailable" });
+  assert.equal(blockedLocalCommand("/rewind now", { ...all, rewind: false }), undefined, "/rewind takes no argument");
+  assert.deepEqual(blockedLocalCommand("/fork", { ...all, fork: false, attachments: true }), { command: "fork", reason: "unavailable" });
+  assert.deepEqual(blockedLocalCommand("/branch try-redis", { ...all, attachments: true }), { command: "branch", reason: "attachments" });
+  const en = sessionControlsCopy("en");
+  assert.match(en.commandUnavailable("btw"), /^\/btw is not available here, so nothing was sent/);
+  assert.match(sessionControlsCopy("zh").commandAttachments("fork"), /运行 \/fork 前请先移除附件/);
+});
