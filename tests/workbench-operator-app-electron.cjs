@@ -202,8 +202,21 @@ void (async () => {
   assert.match(gpu.auxAttributes.glRenderer, /NVIDIA GeForce RTX 5080/i);
   assert.equal(app.getGPUFeatureStatus().gpu_compositing, "enabled");
   report.gpu = gpu.auxAttributes.glRenderer;
-  assert.equal((await js("window.beichen.bootstrap()")).config.permissionMode, "plan");
-  const { listedTools, grant } = natives[0];
+  // A Plan stored by an older version is never restored (Plan belongs to one session); enter it through the picker.
+  assert.notEqual((await js("window.beichen.bootstrap()")).config.permissionMode, "plan");
+  const beforePlan = natives.length;
+  await evaluate(() => {
+    const select = document.querySelector(".wb-permission-control select");
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, "plan");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  });
+  await until(() => natives.length > beforePlan, Boolean, "Pi child for Plan");
+  await until(() => js("window.beichen.bootstrap()").then((value) => value.config.permissionMode), (mode) => mode === "plan", "Plan mode");
+  await open(first);
+  await until(() => js("window.beichen.operator.available()"), Boolean, "native marker present in Plan");
+  const planChildren = natives.length;
+  const { listedTools, grant } = natives.at(-1);
   assert(tools.every((name) => listedTools.includes(name)));
   assert.deepEqual(Object.keys(grant).sort(), ["BEICHEN_OPERATOR_AUTH", "BEICHEN_OPERATOR_SOCKET"]);
   const commands = (await js("window.beichen.command({type:'get_commands'})")).commands;
@@ -257,7 +270,7 @@ void (async () => {
     assert.equal((await switching).details.cause, "scope-changed");
     assert.deepEqual((await view()).checklist.items, []);
     await assert.rejects(execute("TodoWrite", "stale-child-scope", { todos: items }), { code: "operator_scope_unavailable" });
-    assert.equal(natives.length, 1);
+    assert.equal(natives.length, planChildren);
     await select(firstTitle);
     await open(first);
     assert.deepEqual((await view()).checklist.items, items);
