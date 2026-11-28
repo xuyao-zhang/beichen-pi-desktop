@@ -3884,7 +3884,7 @@ export default function App() {
     (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
     (tab === "rules" && !workbenchRules) || (tab === "ecosystem" && !ecosystemApi) ||
     (tab === "skills" && !skillLibraryApi) ||
-    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi));
+    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi) || (tab === "project" && !runContextApi));
   const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "overview";
   // ---- Inspector dock (W11–W13): arrangement, per-pane visibility and pane maximize ----
   const selectInspectorTabRef = useRef<(tab: InspectorTab) => void>(() => undefined);
@@ -4409,7 +4409,7 @@ export default function App() {
     }] : []),
     ...(runContextApi ? [{
       tab: "project" as const, label: projectEnvLabel,
-      panel: inspectorVisible && inspectorTab === "project" ? <Suspense fallback={null}>
+      panel: inspectorShows("project") ? <Suspense fallback={null}>
         <DeferredProjectEnvironment runContext={runContextApi} projectSet={window.beichen.projectSet} environments={window.beichen.environments}
           outsideApprovals={outsideApprovalApi} context={runContext.context} failure={runContext.failure} locale={locale}
           scopeKey={indexScope} revision={projectEnvRevision} onRefresh={runContext.refresh} onAttach={projectRefs.attach} />

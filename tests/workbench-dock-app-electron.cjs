@@ -36,6 +36,9 @@ app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("use-angle", "d3d11");
 app.commandLine.appendSwitch("disable-background-networking");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
+// Other desktop tests can cover this window; Windows occlusion tracking would then stop compositing the
+// native preview view and drop the trusted input this test sends to it.
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 process.env.PI_OFFLINE = "1";
 process.env.PI_CODING_AGENT_DIR = agent;
 delete process.env.PI_CODING_AGENT_SESSION_DIR;
@@ -187,6 +190,12 @@ void (async () => {
     return { groups, dividers, tray, inspectorWidth: Math.round(inspector.width), maxPane: document.querySelector(".wb-body")?.dataset.maxPane ?? null, stored };
   });
   const groupOf = (state, pane) => state.groups.find((group) => group.panes.includes(pane));
+  // Panels contributed by the skills, Git publication and project domains, identified by their own roots.
+  const contributed = { skills: ".wb-skill-library", publish: ".wb-git-publish-host", project: ".wb-project-env" };
+  const paneShows = (pane) => page((selector) => {
+    const node = document.querySelector("#wb-inspector " + selector);
+    return Boolean(node && node.getClientRects().length && !node.closest("[hidden]"));
+  }, contributed[pane]);
   const tabRect = (pane) => rect(`#wb-inspector [data-dock-tab="${pane}"]`);
   // Bring a tab into its rail's visible box with real wheel input (the rail maps vertical wheel to horizontal scroll).
   async function revealTab(pane) {
@@ -459,6 +468,58 @@ void (async () => {
       await key("Left", ["shift"]);
       await delay(400);
 
+      // W11–W13 for contributed panels: each shows as a dock pane, splits, moves, maximizes, minimizes and reopens.
+      for (const pane of Object.keys(contributed)) {
+        await activate(pane);
+        await until(() => paneShows(pane), Boolean, pane + " content in its dock pane");
+      }
+      const beforeProject = await dock();
+      const projectTab = await revealTab("project");
+      const homeGroup = groupOf(beforeProject, "overview");
+      await drag({ x: projectTab.cx, y: projectTab.cy }, { x: homeGroup.bounds[0] + homeGroup.bounds[2] / 2, y: homeGroup.bounds[1] + homeGroup.bounds[3] - 30 });
+      const projectSplit = await until(dock, (state) => state.groups.length === beforeProject.groups.length + 1 && groupOf(state, "project")?.panes.length === 1,
+        "project stacked under the overview group");
+      await activate("overview");
+      const sideBySide = await until(() => Promise.all([paneShows("project"), js("Boolean([...document.querySelectorAll('#wb-inspector .wb-dock-pane')].find((node) => node.dataset.dockPane === 'overview' && !node.hidden))")]),
+        ([project, overview]) => project && overview, "project content stays on screen beside the active overview pane");
+      const projectRail = await tabRect("project");
+      const publishTab = await revealTab("publish");
+      await drag({ x: publishTab.cx, y: publishTab.cy }, { x: projectRail.x + projectRail.width + 30, y: projectRail.cy });
+      const moved = await until(dock, (state) => groupOf(state, "project")?.panes.includes("publish"), "publish moved into the project group");
+      assert.deepEqual(groupOf(moved, "project").panes, ["project", "publish"]);
+      await activate("publish");
+      await until(() => Promise.all([paneShows("publish"), paneShows("project")]), ([publish, project]) => publish && !project, "publish replaces project in its group");
+      await activate("project");
+      const projectGroup = groupOf(await dock(), "project");
+      const projectMax = await rect(`#wb-inspector [data-dock-group="${projectGroup.id}"] .wb-dock-actions button[aria-pressed]`);
+      await click(projectMax.cx, projectMax.cy);
+      await until(dock, (state) => state.maxPane === "inspector" && state.groups.length === 1 && state.groups[0].active === "project", "project maximized");
+      await until(() => paneShows("project"), Boolean, "project content while maximized");
+      const projectRestore = await rect("#wb-inspector .wb-dock-actions button[aria-pressed=true]");
+      await click(projectRestore.cx, projectRestore.cy);
+      await until(dock, (state) => state.maxPane === null && state.groups.length === projectSplit.groups.length, "project restored");
+      await groupMenu("skills", "Minimize to tray");
+      await until(dock, (state) => state.tray.includes("skills"), "skills minimized");
+      const skillsTray = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="skills"]');
+      await click(skillsTray.cx, skillsTray.cy);
+      await until(dock, (state) => groupOf(state, "skills")?.active === "skills" && !state.tray.includes("skills"), "skills re-expanded");
+      await until(() => paneShows("skills"), Boolean, "skills content after the tray");
+      await activate("publish");
+      const publishGroup = groupOf(await dock(), "publish");
+      const publishClose = await rect(`#wb-inspector [data-dock-group="${publishGroup.id}"] .wb-dock-tab[data-active=true] .wb-dock-tab-close`);
+      await click(publishClose.cx, publishClose.cy);
+      await until(dock, (state) => !groupOf(state, "publish"), "publish closed");
+      await key("T", ["control", "shift"]);
+      const reopenedPublish = await until(dock, (state) => groupOf(state, "publish")?.active === "publish", "Ctrl+Shift+T reopened publish");
+      assert.deepEqual(groupOf(reopenedPublish, "publish").panes, ["project", "publish"], "publish returns to its group and index");
+      await until(() => paneShows("publish"), Boolean, "publish content after reopening");
+      await activate("project");
+      report.contributedPanes = { shown: Object.keys(contributed), splitGroups: projectSplit.groups.length, sideBySide,
+        movedInto: groupOf(moved, "project").panes, reopened: groupOf(reopenedPublish, "publish").panes };
+
+      await activate("overview");
+      await activate("project");
+
       const final = await dock();
       report.final = final;
       report.screenshot = await shot("dock-arranged.png");
@@ -479,6 +540,8 @@ void (async () => {
       report.identical = { groups: now.groups.length, dividers: now.dividers, tray: now.tray, inspectorWidth: now.inspectorWidth };
       void state;
       // Collapsed panels re-expand from the tray after the restart.
+      // Contributed panels come back in their restored split with live content.
+      await until(() => paneShows("project"), Boolean, "project content in its restored split");
       const rules = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="rules"]');
       await click(rules.cx, rules.cy);
       await until(dock, (value) => groupOf(value, "rules")?.active === "rules" && !value.tray.length, "rules re-expanded after restart");
