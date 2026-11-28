@@ -200,7 +200,19 @@ class GitCommitService {
     const initial = this.store.get(scope, id, "commit");
     if (initial.fingerprint !== digest) throw issue("approval_invalid");
     if (initial.status !== "preview") return publicCommit(await this.reconcile(scope, initial));
+    let leased = false;
+    try {
+      return await this.confirmLeased(scope, id, digest, initial, () => { leased = true; });
+    } catch (error) {
+      // A concurrent patch, checkpoint restore or recovery holds the same workspace image lease.
+      if (!leased && !/^git_publish_[a-z_]+$/.test(error?.message ?? "")) throw Object.assign(issue("workspace_busy"), { cause: error });
+      throw error;
+    }
+  }
+
+  confirmLeased(scope, id, digest, initial, entered) {
     return withWorkspaceImageLease({ cwd: scope.cwd, stateDir: this.workspaceStateDir }, async () => {
+      entered();
       scope.assertCurrent?.();
       const fresh = await captureCommit(this.git, scope.repository, scope.storage, initial.proposal.message);
       if (fingerprint("commit", fresh) !== digest) throw issue("index_or_checkout_changed");

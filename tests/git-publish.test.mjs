@@ -106,7 +106,8 @@ test("reviewed index or branch drift, a stale session, and a real workspace leas
   const active = await f.service.preview(f.scope, { message: "Review current branch" });
   await assert.rejects(f.service.confirm({ ...f.scope, assertCurrent() { throw new Error("native session changed"); } }, active), /native session changed/);
   await withWorkspaceImageLease({ cwd: f.cwd, stateDir: f.workspaceStateDir }, async () => {
-    await assert.rejects(f.service.confirm(f.scope, active), /Another process is applying or recovering/);
+    await assert.rejects(f.service.confirm(f.scope, active), (error) => /git_publish_workspace_busy/.test(error.message) &&
+      /Another process is applying or recovering/.test(error.cause?.message));
   });
   assert.equal((await f.run(["rev-parse", "refs/heads/main"])).text(), original);
   assert.equal((await f.run(["rev-parse", "refs/heads/sibling"])).text(), original);
