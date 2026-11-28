@@ -1,8 +1,9 @@
 import { textFromContent } from "./messageUtils.ts";
+import { typedPromptText } from "./composerAssistProjection.ts";
 import type { AgentMessage, ToolRun, WorkbenchSession, WorkbenchSessionTree } from "./types.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal";
+export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "skills" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal";
 export type WorkbenchView = "code" | "mission" | "workflow" | "automation";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
@@ -32,7 +33,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
-const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules", "ecosystem", "web", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal"];
+const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules", "skills", "ecosystem", "web", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];
@@ -150,7 +151,7 @@ export function matchWorkbenchSessionNodes(messages: AgentMessage[], tree: Workb
 }
 
 export function workbenchTurnLabel(message: AgentMessage, fallback: string) {
-  const text = textFromContent(message.content).replace(/\s+/g, " ").trim() || fallback;
+  const text = typedPromptText(textFromContent(message.content)).replace(/\s+/g, " ").trim() || fallback;
   return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
 }
 

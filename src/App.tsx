@@ -105,6 +105,11 @@ import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
+// Skill library and composer assist (E22/E23/W16/W19).
+import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggestion, WorkbenchComposerSuggestionToggle } from "./WorkbenchComposerSuggestion";
+import { quoteComposerHint, transcriptQuoteError, WorkbenchQuoteChips, WorkbenchSentQuotes, WorkbenchTranscriptQuote } from "./WorkbenchTranscriptQuote";
+import { projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
+import type { ComposerAssistApi, TranscriptQuote } from "./composerAssistTypes";
 import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
 import type {
   AgentMessage,
@@ -166,6 +171,8 @@ const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").the
   ({ default: WorkbenchWebToolsSettings })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
   ({ default: WorkbenchArtifacts })));
+const DeferredSkillLibraryPanel = lazy(() => import("./WorkbenchSkillLibraryPanel").then(({ WorkbenchSkillLibraryPanel }) =>
+  ({ default: WorkbenchSkillLibraryPanel })));
 
 function useVisitedInspector(visible: boolean, scope: string) {
   const [visitedScope, setVisitedScope] = useState<string>();
@@ -176,6 +183,9 @@ function useVisitedInspector(visible: boolean, scope: string) {
 }
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
+const MAX_TRANSCRIPT_QUOTES = 6;
+const MAX_TRANSCRIPT_QUOTE_BYTES = 16 * 1024;
+const NO_TRANSCRIPT_QUOTES: TranscriptQuote[] = [];
 const CONTEXT_TARGET_PRESETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
 const CONTEXT_POLICIES: ContextPolicy[] = ["auto", "on", "off"];
 
@@ -1456,6 +1466,11 @@ const MessageCard = memo(function MessageCard({
   thinkingOnly = false,
   contextSettled = true,
   workbench = false,
+  projectionTag,
+  quoteApi,
+  quoteEntryId,
+  quoteScope,
+  onQuote,
 }: {
   message: AgentMessage;
   locale: Locale;
@@ -1464,9 +1479,18 @@ const MessageCard = memo(function MessageCard({
   thinkingOnly?: boolean;
   contextSettled?: boolean;
   workbench?: boolean;
+  projectionTag?: string;
+  quoteApi?: Pick<ComposerAssistApi, "quote">;
+  quoteEntryId?: string;
+  quoteScope?: string;
+  onQuote?: (quote: TranscriptQuote) => boolean | void;
 }) {
   const isError = message.stopReason === "error" || Boolean(message.errorMessage);
-  const text = textFromContent(message.content) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
+  const projected = workbench ? projectedMessageText(message, projectionTag, live) : textFromContent(message.content);
+  const sentQuotes = workbench && message.role === "user" ? splitQuotedPrompt(projected) : undefined;
+  const text = (sentQuotes ? sentQuotes.body : projected) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
+  const quoteable = Boolean(workbench && !live && !isError && (message.role === "user" || message.role === "assistant") &&
+    quoteApi && quoteEntryId && quoteScope && onQuote);
   const thinking = thinkingFromContent(message.content);
   const toolCalls = toolCallsFromContent(message.content);
   const isUser = message.role === "user";
@@ -1476,7 +1500,7 @@ const MessageCard = memo(function MessageCard({
     ? reasoningDispositionForMessage(message.content, profile, !live && contextSettled)
     : null;
 
-  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
+  if (((!text && !sentQuotes) || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
 
   return (
     <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}`}>
@@ -1528,8 +1552,13 @@ const MessageCard = memo(function MessageCard({
           </div>
         ) : null}
         {!thinkingOnly && text ? workbench
-          ? <TranscriptMarkdown source={text} streaming={live && !isUser} />
+          ? quoteable && quoteApi && quoteEntryId && quoteScope && onQuote
+            ? <WorkbenchTranscriptQuote api={quoteApi} entryId={quoteEntryId} scopeKey={quoteScope} locale={locale} onQuote={onQuote}>
+              <TranscriptMarkdown source={text} />
+            </WorkbenchTranscriptQuote>
+            : <TranscriptMarkdown source={text} streaming={live && !isUser} />
           : <MarkdownBody>{text}</MarkdownBody> : null}
+        {!thinkingOnly && sentQuotes ? <WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /> : null}
         {!thinkingOnly && !workbench && toolCalls.length > 0 ? (
           <div className="message-tool-list">
             {toolCalls.map((tool, index) => (
@@ -2489,6 +2518,55 @@ export default function App() {
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
   const side = sideChatText(locale);
   useEffect(() => setSideChatContext((current) => current?.scope === sideScope ? current : undefined), [sideScope]);
+  // ---- Skill library and composer assist (E22/E23/W16/W19) ----
+  const skillLibraryApi = fullCode && sessionStats?.sessionId ? window.beichen.skills : undefined;
+  const skillsTitle = locale === "zh" ? "技能" : "Skills";
+  const composerAssistApi = fullCode && sessionStats?.sessionId ? window.beichen.composerAssist : undefined;
+  const composerAssistView = useComposerAssistView(composerAssistApi, indexScope);
+  const [quoteDraft, setQuoteDraft] = useState<{ scope: string; quotes: TranscriptQuote[] }>();
+  const quoteDraftRef = useRef<{ scope: string; quotes: TranscriptQuote[] }>(undefined);
+  const replaceQuoteDraft = useCallback((next: { scope: string; quotes: TranscriptQuote[] } | undefined) => {
+    quoteDraftRef.current = next;
+    setQuoteDraft(next);
+  }, []);
+  const pendingQuotes = quoteDraft?.scope === indexScope ? quoteDraft.quotes : NO_TRANSCRIPT_QUOTES;
+  useEffect(() => {
+    if (quoteDraftRef.current && quoteDraftRef.current.scope !== indexScope) replaceQuoteDraft(undefined);
+  }, [indexScope, replaceQuoteDraft]);
+  const addTranscriptQuote = useCallback((quote: TranscriptQuote) => {
+    const scope = indexScopeRef.current;
+    const current = quoteDraftRef.current?.scope === scope ? quoteDraftRef.current.quotes : [];
+    if (current.some((item) => item.entryId === quote.entryId && item.offset === quote.offset && item.text === quote.text)) return true;
+    const bytes = [...current, quote].reduce((total, item) => total + new TextEncoder().encode(item.text).length, 0);
+    if (current.length >= MAX_TRANSCRIPT_QUOTES || bytes > MAX_TRANSCRIPT_QUOTE_BYTES) {
+      setToast(locale === "zh" ? `每条消息最多引用 ${MAX_TRANSCRIPT_QUOTES} 段、共 16 KB 文字。` :
+        `Each message can carry up to ${MAX_TRANSCRIPT_QUOTES} quotes and 16 KB of text.`);
+      return false;
+    }
+    replaceQuoteDraft({ scope, quotes: [...current, quote] });
+    window.requestAnimationFrame(() => composerRef.current?.focus());
+    return true;
+  }, [locale, replaceQuoteDraft]);
+  const removeTranscriptQuote = useCallback((quote: TranscriptQuote) => {
+    const draft = quoteDraftRef.current;
+    if (!draft) return;
+    const quotes = draft.quotes.filter((item) => item !== quote);
+    replaceQuoteDraft(quotes.length ? { ...draft, quotes } : undefined);
+    composerRef.current?.focus();
+  }, [replaceQuoteDraft]);
+  const composerSuggestion = useComposerSuggestion({
+    suggestion: composerAssistView?.suggestion, scopeKey: indexScope, draft: input,
+    blocked: switching || isStreaming || isCompacting || routeRestoring || rewinding || stopping || Boolean(extensionDialog),
+    onAdopt: (text) => {
+      // Adoption only fills the draft; sending stays an explicit user action.
+      setInput(text);
+      window.requestAnimationFrame(() => {
+        const field = composerRef.current;
+        if (field) field.setSelectionRange(field.value.length, field.value.length);
+      });
+    },
+  });
+  // ---- End skill library and composer assist ----
   const review = reviewText(locale);
   const rewind = rewindText(locale);
   const browser = browserText(locale);
@@ -3126,13 +3204,16 @@ export default function App() {
     const images = outgoingAttachments.filter((item) => item.kind === "image");
     const pdfPages = outgoingAttachments.filter((item) => item.kind === "pdf").map((item) => item.evidence);
     if (pdfPages.length && indexScopeRef.current !== indexScope) return;
+    // Verified transcript quotes travel with typed text; the host re-checks every receipt before the write.
+    const outgoingQuotes = composerAssistApi && quoteDraftRef.current?.scope === indexScope ? quoteDraftRef.current.quotes : NO_TRANSCRIPT_QUOTES;
+    if (outgoingQuotes.length && (!message || indexScopeRef.current !== indexScope)) return;
     const selectedRefs = workspaceIndex ? verifiedReferences(composerDraft, indexScope) : [];
     const useLightRoute = shouldUseLightRoute({
       surface: configRef.current?.surface || "codex",
       currentRoute: configRef.current?.routeTier || "full",
       message,
       messageCount: messages.length,
-      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0,
+      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0 || outgoingQuotes.length > 0,
       isStreaming,
     });
     let lightRouteActive = false;
@@ -3151,7 +3232,7 @@ export default function App() {
 
     const localMessage: AgentMessage = {
       role: "user",
-      content: message || "请查看附件",
+      content: outgoingQuotes.length ? quotedPromptPreview(message, outgoingQuotes) : message || "请查看附件",
       timestamp: Date.now(),
       local: true,
     };
@@ -3161,6 +3242,7 @@ export default function App() {
     if (!steering) setMessages((current) => [...current, localMessage]);
     setInput("");
     replaceAttachments([]);
+    if (outgoingQuotes.length) replaceQuoteDraft(undefined);
 
     try {
       await command({
@@ -3170,6 +3252,7 @@ export default function App() {
           sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => workspaceReferenceTarget(target)),
         } } : {}),
         ...(pdfPages.length ? { pdfEvidence: { sessionId: sessionStats?.sessionId, pages: pdfPages } } : {}),
+        ...(outgoingQuotes.length ? { transcriptQuotes: { sessionId: sessionStats?.sessionId, quotes: outgoingQuotes } } : {}),
         ...(images.length
           ? {
               images: images.map((attachment) => ({
@@ -3182,19 +3265,23 @@ export default function App() {
         ...(isStreaming ? { streamingBehavior: steering ? "steer" : "followUp" } : {}),
       });
     } catch (error) {
-      setToast(selectedRefs.length ? workspaceReferenceError(locale, error) : error instanceof Error ? error.message : "消息发送失败");
+      const quoteFailure = outgoingQuotes.length ? transcriptQuoteError(locale, error) : undefined;
+      setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) : error instanceof Error ? error.message : "消息发送失败"));
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
-        if ((!selectedRefs.length && !pdfPages.length) || indexScopeRef.current === indexScope) {
+        if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length) || indexScopeRef.current === indexScope) {
           setComposerDraft((draft) => draft.text ? draft : composerDraft);
           if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
+          // Stale receipts are dropped so the user re-selects from the current saved branch.
+          if (outgoingQuotes.length && !quoteFailure?.stale && !quoteDraftRef.current) replaceQuoteDraft({ scope: indexScope, quotes: outgoingQuotes });
         }
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, indexScope, input, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (composerSuggestion.onKeyDown(event)) return;
     if (workspaceIndex && mentions.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
@@ -3538,10 +3625,12 @@ export default function App() {
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
-        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench />
+        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench
+        projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
+        quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
     </div>;
-  }, [canForkMessage, canShowFork, contextProfile, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
+  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
@@ -3556,6 +3645,7 @@ export default function App() {
     (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
     (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
     (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
+    (preferredInspectorTab === "skills" && !skillLibraryApi) ||
     (preferredInspectorTab === "archives" && !worktreeArchiveApi)
     ? "overview" : preferredInspectorTab;
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
@@ -3568,6 +3658,9 @@ export default function App() {
   const mountWebSettings = useVisitedInspector(webSettingsVisible, indexScope);
   const operatorInspectorVisible = inspectorVisible && inspectorTab === "operator";
   const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
+  // A started skill role keeps its panel (and Stop control) while another tab is shown.
+  const skillLibraryVisible = Boolean(skillLibraryApi && inspectorVisible && inspectorTab === "skills");
+  const mountSkillLibrary = useVisitedInspector(skillLibraryVisible, indexScope);
   const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
@@ -3768,6 +3861,7 @@ export default function App() {
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
+    ...(skillLibraryApi ? [{ id: "skills", label: skillsTitle, action: () => openInspectorTab("skills") }] : []),
     ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, action: () => openInspectorTab("ecosystem") }] : []),
     ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, action: () => openInspectorTab("archives") }] : []),
     ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, detail: "/rewind", shortcut: "Esc Esc", action: showRewind }] : []),
@@ -3908,6 +4002,12 @@ export default function App() {
       tab: "rules" as const, label: rulesTitle,
       panel: inspectorVisible && inspectorTab === "rules" ? <Suspense fallback={null}>
         <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
+      </Suspense> : null,
+    }] : []),
+    ...(skillLibraryApi ? [{
+      tab: "skills" as const, label: skillsTitle,
+      panel: mountSkillLibrary ? <Suspense fallback={null}>
+        <DeferredSkillLibraryPanel key={indexScope} api={skillLibraryApi} locale={locale} scopeKey={indexScope} active={skillLibraryVisible} />
       </Suspense> : null,
     }] : []),
     ...(ecosystemApi ? [{
@@ -4272,6 +4372,7 @@ export default function App() {
                   ))}
                 </div>
               ) : null}
+              <WorkbenchQuoteChips quotes={pendingQuotes} locale={locale} disabled={switching || routeRestoring} onRemove={removeTranscriptQuote} />
               <textarea
                 ref={composerRef}
                 aria-label={workbench ? wb.focusComposer : t("ask")}
@@ -4281,17 +4382,24 @@ export default function App() {
                 onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
                 onFocus={workspaceIndex ? (event) => mentions.focus(event.currentTarget) : undefined}
                 onBlur={workspaceIndex ? mentions.blur : undefined}
-                onCompositionStart={workspaceIndex ? mentions.compositionStart : undefined}
-                onCompositionEnd={workspaceIndex ? (event) => mentions.compositionEnd(event.currentTarget) : undefined}
+                onCompositionStart={() => {
+                  composerSuggestion.onCompositionStart();
+                  if (workspaceIndex) mentions.compositionStart();
+                }}
+                onCompositionEnd={(event) => {
+                  composerSuggestion.onCompositionEnd();
+                  if (workspaceIndex) mentions.compositionEnd(event.currentTarget);
+                }}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
+                placeholder={composerSuggestion.visible ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
+              <WorkbenchComposerSuggestion value={composerSuggestion.visible} locale={locale} anchor={composerRef} />
               {workspaceIndex ? <>
                 <WorkbenchMentions controller={mentions} locale={locale} />
                 <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
@@ -4335,6 +4443,9 @@ export default function App() {
                     initialOpen={Boolean(bootstrap.modelControlOverride)}
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
                   />
+                  {composerAssistApi ? <WorkbenchComposerSuggestionToggle enabled={config.composerSuggestions === true} locale={locale}
+                    disabled={switching || isStreaming || isCompacting || routeRestoring || rewinding}
+                    onChange={(enabled) => void restartWith({ composerSuggestions: enabled })} /> : null}
                 </div>
                 {isStreaming ? (
                   <div className={workbench ? "wb-composer-run-controls" : undefined}>

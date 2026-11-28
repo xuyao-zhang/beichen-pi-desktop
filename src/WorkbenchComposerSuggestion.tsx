@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { Lightbulb } from "lucide-react";
 import type { Locale } from "./types";
 import type { ComposerAssistApi, ComposerAssistView, ComposerSuggestion } from "./composerAssistTypes";
 import "./workbenchComposerAssist.css";
@@ -69,10 +70,65 @@ export function useComposerSuggestion({ suggestion, scopeKey, draft, blocked, on
   };
 }
 
-export function WorkbenchComposerSuggestion({ value, locale }: { value?: ComposerSuggestion; locale: Locale }) {
+function pixels(value: string) {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function WorkbenchComposerSuggestion({ value, locale, anchor }: {
+  value?: ComposerSuggestion;
+  locale: Locale;
+  /** When given, the ghost aligns with the first text line of this sibling field. */
+  anchor?: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const ghost = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const field = anchor?.current;
+    const element = ghost.current;
+    if (!value || !field || !element) return;
+    const place = () => {
+      const style = getComputedStyle(field);
+      const parent = element.offsetParent instanceof HTMLElement ? element.offsetParent : undefined;
+      const start = field.offsetLeft + pixels(style.borderLeftWidth) + pixels(style.paddingLeft);
+      const end = parent ? parent.clientWidth - (field.offsetLeft + field.offsetWidth) + pixels(style.borderRightWidth) + pixels(style.paddingRight) : 9;
+      element.style.insetBlockStart = `${field.offsetTop + pixels(style.borderTopWidth) + pixels(style.paddingTop)}px`;
+      element.style.insetInlineStart = `${start}px`;
+      element.style.insetInlineEnd = `${Math.max(0, end)}px`;
+      element.style.lineHeight = style.lineHeight;
+      element.style.fontSize = style.fontSize;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [anchor, value]);
   if (!value) return null;
   const keys = locale === "zh" ? "按 Tab 或右方向键填入输入框" : "Press Tab or Right Arrow to add this to the draft";
-  return <span className="wb-composer-ghost" role="status" aria-label={`${value.text}. ${keys}`}>
+  return <span ref={ghost} className={`wb-composer-ghost${anchor ? " wb-composer-ghost-anchored" : ""}`} role="status" aria-label={`${value.text}. ${keys}`}>
     <span>{value.text}</span><kbd aria-hidden="true">Tab</kbd>
   </span>;
+}
+
+const toggleCopy = {
+  zh: {
+    label: "下一步建议", short: "建议", on: "开", off: "关",
+    title: "开启后，模型会在完成的回复末尾附上一条后续建议，经本机核验后显示在空输入框中。不会产生额外模型请求。切换会重新启动当前 Pi 引擎并保留会话。",
+  },
+  en: {
+    label: "Next-step suggestions", short: "Suggestions", on: "On", off: "Off",
+    title: "When on, the model appends one follow-up to a completed reply. After local verification it appears in the empty composer. No extra model request is made. Switching restarts the current Pi engine and keeps the session.",
+  },
+} as const;
+
+export function WorkbenchComposerSuggestionToggle({ enabled, disabled, locale, onChange }: {
+  enabled: boolean;
+  disabled?: boolean;
+  locale: Locale;
+  onChange: (enabled: boolean) => void;
+}) {
+  const text = toggleCopy[locale];
+  return <button type="button" role="switch" aria-checked={enabled} className="wb-composer-suggestion-toggle" disabled={disabled}
+    title={text.title} aria-label={text.label} onClick={() => onChange(!enabled)}>
+    <Lightbulb size={12} aria-hidden="true" /><span>{text.short}</span><em aria-hidden="true">{enabled ? text.on : text.off}</em>
+  </button>;
 }
