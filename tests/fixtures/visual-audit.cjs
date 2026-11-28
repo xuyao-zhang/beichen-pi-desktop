@@ -192,9 +192,15 @@ function typographyAudit() {
 function syntaxAudit(scopeSelector) {
   const parse = (value) => {
     const rgb = /^rgba?\(([^)]+)\)$/.exec(value || "");
-    if (!rgb) return null;
-    const p = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number);
-    return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    if (rgb) {
+      const p = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    // color-mix() tokens compute to color(srgb r g b [/ a]) with 0-1 channels.
+    const srgb = /^color\(srgb\s+([^)]+)\)$/.exec(value || "");
+    if (!srgb) return null;
+    const p = srgb[1].split(/[\s/]+/).filter(Boolean).map(Number);
+    return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 };
   };
   const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
   const channel = (value) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -212,11 +218,13 @@ function syntaxAudit(scopeSelector) {
   const scope = document.querySelector(scopeSelector);
   if (!scope) return null;
   const kinds = {};
-  for (const node of scope.querySelectorAll("[class^='wb-syn-'], [class*=' wb-syn-']")) {
+  // Transcript code uses wb-syn-* classes; the diff renderer's tokenizer uses wb-tok-*.
+  for (const node of scope.querySelectorAll("[class^='wb-syn-'], [class*=' wb-syn-'], [class^='wb-tok-'], [class*=' wb-tok-']")) {
     const rect = node.getBoundingClientRect();
     if (!rect.width || !rect.height) continue;
-    const kind = [...node.classList].find((name) => name.startsWith("wb-syn-")).slice(7);
+    const kind = [...node.classList].find((name) => name.startsWith("wb-syn-") || name.startsWith("wb-tok-")).slice(7);
     const color = parse(getComputedStyle(node).color);
+    if (!color) continue;
     const background = backgroundOf(node);
     const value = ratio(color, background);
     const entry = kinds[kind] || (kinds[kind] = { color: getComputedStyle(node).color, count: 0, minimum: Infinity, sample: node.textContent.slice(0, 20) });

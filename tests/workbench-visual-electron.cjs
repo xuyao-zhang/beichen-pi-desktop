@@ -146,7 +146,7 @@ void (async () => {
     // Diff syntax (V05).
     await inspectorTab(L.changes);
     await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\\.ts"), Boolean, "changed file listed by Git");
-    await until(() => js("document.querySelectorAll('.wb-diff-scroll .wb-syn-keyword').length"), (count) => count > 0, "syntax-highlighted Git diff rows");
+    await until(() => js("document.querySelectorAll('.wb-diff-scroll .wb-tok-keyword, .wb-diff-scroll .wb-syn-keyword').length"), (count) => count > 0, "syntax-highlighted Git diff rows");
     report.syntax[toneName + "-diff"] = await page(syntaxAudit, ".wb-diff-scroll");
     await capture(toneName, "changes");
 
