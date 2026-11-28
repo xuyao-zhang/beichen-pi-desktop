@@ -663,13 +663,14 @@ function getWorkbench() {
       },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
-      onStopRequested(record) {
+      onStopRequested(record, session) {
         // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
         fenceBackendOperator(record, "stop");
+        // Git publication runs outside the Agent loop, so its pending commit or push stops immediately.
+        gitPublishHost.stopScope({ cwd: record.config.cwd, sessionId: session?.id });
       },
       onStopAborted(record, session) {
         cancelBackendOperator(record, "stop");
-        gitPublishHost.stopScope({ cwd: record.config.cwd, sessionId: session?.id });
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
