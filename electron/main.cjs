@@ -24,6 +24,7 @@ const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { attachRendererRecovery, crashLoopPrompt } = require("./window-recovery.cjs");
+const { claimSingleInstance } = require("./single-instance.cjs");
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
@@ -3433,6 +3434,16 @@ const projectEnvironment = installProjectEnvironmentDesktop({
 // --- end project-env ---
 
 app.whenReady().then(async () => {
+  // One instance per profile: a second launch hands its command line here and exits (P0 single instance).
+  if (!claimSingleInstance(app, { parseForkArgs, getWindows: () => BrowserWindow.getAllWindows(), createWindow: () => createWindow(),
+    onFork: async (fork) => {
+      const branch = await getWorkbench().forkById(fork);
+      createWindow({ surface: "codex", routeTier: "full", cwd: branch.cwd, sessionPath: branch.path, inheritSessionSelection: true });
+    },
+    log: (event, details) => process.stderr.write("[beichen] " + event + " " + JSON.stringify(details) + "\n") })) {
+    app.exit(0);
+    return;
+  }
   // Without an application menu a packaged build has no default reload or DevTools accelerators.
   if (app.isPackaged) Menu.setApplicationMenu(null);
   let forkArgs;
