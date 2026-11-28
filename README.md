@@ -178,6 +178,7 @@ Full reasoning and tool use → Final result → Turn ends → Quantum digest / 
 ```powershell
 npm ci
 npm run prepare:runtime
+npm run prepare:search-tools
 npm run check
 npm run dev
 npm run dist
@@ -186,6 +187,10 @@ npm run dist
 开发环境使用 Node 24.19.0。`prepare:runtime` 从 Node.js 官方下载 Windows x64 运行时，校验固定 SHA-256 与 OpenJS Authenticode 签名；`node.exe` 不保存在 Git 仓库中。
 
 *Development uses Node 24.19.0. `prepare:runtime` downloads the Windows x64 runtime from the official Node.js distribution, verifies a pinned SHA-256 and the OpenJS Authenticode signature, and keeps `node.exe` out of Git.*
+
+`prepare:search-tools` 从本机已有的副本（默认 Pi 的 `%USERPROFILE%.piagentin` 或 PATH）复制 ripgrep 15.2.0 与 fd 10.5.0，按 `electron/workspace/search-tools.lock.json` 校验大小与 SHA-256，不联网下载；打包后的程序把它们放在 `resourcessearch-tools`，Grep、Find 和 Pi 自带的检索离线也使用同一份可执行文件。
+
+*`prepare:search-tools` copies ripgrep 15.2.0 and fd 10.5.0 from a local copy (by default Pi's `%USERPROFILE%.piagentin` or PATH) and verifies their size and SHA-256 against `electron/workspace/search-tools.lock.json`; it never downloads. Packaged builds ship them in `resourcessearch-tools`, so Grep, Find and Pi's own search run the same verified executables offline.*
 
 `npm run check` 执行 TypeScript 检查、Node 测试与 Vite 生产构建。CI 在 `main` 和 Pull Request 上执行同一套验证。
 

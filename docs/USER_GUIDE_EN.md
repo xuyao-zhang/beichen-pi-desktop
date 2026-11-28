@@ -197,6 +197,22 @@ Switch it by:
 
 Changing the workspace restarts the Pi RPC for the current window only. Other windows are unaffected.
 
+### 7.1 Permission modes and native tools
+
+In the Code workbench the shield selector beside the composer sets how the agent's tools are approved. The choice applies to the current session and restarts its Pi engine.
+
+| Mode | What happens |
+| --- | --- |
+| Manual | Every read, search, edit and command shows an approval card first. Deny leaves files and Git untouched. |
+| Accept Edits | Edits inside the workspace apply at once. Commands and sensitive files still ask. |
+| Plan | Read-only. Edits and commands are blocked; approve the plan in the composer to continue in Accept Edits or with per-step approval. |
+| Auto | Safe read-only commands such as `Get-ChildItem` run. Risky commands and sensitive files ask. |
+| Bypass Permissions | Nothing asks. PowerShell still runs in the Windows AppContainer, which blocks writes outside the Worktree. |
+
+Sensitive files are secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI workflows and tool configuration folders such as `.vscode` or `.pi`; the approval card lists each one. Press **Esc** in the card to deny.
+
+The native tools stay inside the workspace: links, parent traversal, shared hard links and Git metadata are refused. Read pages long files and reports the exact line range; Edit refuses non-UTF-8 files and files that mix line endings (use `apply_patch` or `multi_edit`, which keep every line's ending); `apply_patch` is all-or-nothing and returns a diff that `git apply` reproduces. Grep and Find use the pinned ripgrep build shipped with the app, respect `.gitignore` and work offline.
+
 ## 8. Sessions and history
 
 Pi sessions are stored under:

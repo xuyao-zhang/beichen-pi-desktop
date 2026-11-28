@@ -12,5 +12,7 @@ Major components include:
 - TypeScript — Apache-2.0 — <https://github.com/microsoft/TypeScript>
 - Lucide — ISC — <https://github.com/lucide-icons/lucide>
 - react-markdown and remark-gfm — MIT — <https://github.com/remarkjs/react-markdown>
+- ripgrep 15.2.0 (`rg.exe`, shipped in `resources/search-tools`) — MIT OR Unlicense — <https://github.com/BurntSushi/ripgrep>
+- fd 10.5.0 (`fd.exe`, shipped in `resources/search-tools`) — MIT OR Apache-2.0 — <https://github.com/sharkdp/fd>
 
 The project distribution must retain license and notice files required by these components. Run `npm ci` from the committed lockfile to obtain complete metadata for the exact release.

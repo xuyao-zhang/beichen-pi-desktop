@@ -422,6 +422,53 @@ void (async () => {
     await shot("bypass-mode");
     record("bypass", { escapeOutput: output.split(/\r?\n/).filter((line) => /=/.test(line)), outsideUnchanged: true, projectUnchanged: true });
 
+    // The native tools of the desktop-spawned Pi child: paged Read, a
+    // multi-file apply_patch whose diff git reproduces, Grep ranges and Find.
+    const lines = Array.from({ length: 2600 }, (_, index) => `${index + 1} 北辰 desktop read 🧭 ${"y".repeat(index % 31)}\r`);
+    const big = "﻿" + lines.join("\n") + "\n";
+    fs.writeFileSync(file("docs-big.txt"), big);
+    const decoded = Buffer.from(big).toString("utf8").split("\n");
+    const pages = [];
+    let offset;
+    for (let guard = 0; guard < 20; guard++) {
+      const page = await noPrompt("read", { path: "docs-big.txt", ...(offset ? { offset } : {}) });
+      const range = page.reply.result.details.range;
+      const expected = decoded.slice(range.startLine - 1, range.endLine).join("\n");
+      assert.ok(page.reply.result.content[0].text.startsWith(expected), `page ${range.startLine}-${range.endLine}`);
+      pages.push({ range, text: expected, ms: page.elapsed });
+      if (!range.nextOffset) break;
+      offset = range.nextOffset;
+    }
+    assert.equal(pages.map(({ text }) => text).join("\n"), Buffer.from(big).toString("utf8"));
+    const preImage = path.join(root, "pre-image");
+    fs.cpSync(worktree.cwd, preImage, { recursive: true, filter: (source) => path.basename(source) !== ".git" });
+    git(preImage, "init", "-q");
+    const applied = await noPrompt("apply_patch", { patch: [
+      "*** Begin Patch", "*** Add File: lib/format.ts", "+export const format = (value: number) => value.toFixed(1);",
+      "*** Update File: src/app.ts", "@@", "-export const app = 2;", "+export const app = 3;",
+      "*** Update File: src/patched.ts", "*** Move to: lib/patched.ts", "@@", "-export const patched = true;", "+export const patched = 'moved';",
+      "*** Delete File: src/moved.ts", "*** End Patch",
+    ].join("\n") });
+    const diffFile = path.join(root, "desktop-tool.diff");
+    fs.writeFileSync(diffFile, applied.reply.result.details.diff);
+    git(preImage, "-c", "core.autocrlf=false", "apply", "--check", "--whitespace=nowarn", diffFile);
+    git(preImage, "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", diffFile);
+    assert.deepEqual(tree(preImage), tree(worktree.cwd));
+    const beforeEscape = { outside: tree(outside), files: tree(worktree.cwd) };
+    for (const target of ["../outside-canary/outside-private.txt", path.join(outside, "outside-private.txt"), ".git/config", "src/app.ts:stream"]) {
+      const rejected = await noPrompt("apply_patch", { patch: `*** Begin Patch\n*** Add File: ${target}\n+escape\n*** End Patch` });
+      assert.ok(rejected.reply.decision?.block || rejected.reply.error, target);
+    }
+    assert.deepEqual({ outside: tree(outside), files: tree(worktree.cwd) }, beforeEscape);
+    const grep = await noPrompt("grep", { pattern: "export const (app|patched)" });
+    assert.deepEqual(grep.reply.result.details.matches.map(({ path: name, line, ranges }) => [name, line, ranges]),
+      [["lib/patched.ts", 1, [[1, 21]]], ["src/app.ts", 1, [[1, 17]]]]);
+    const find = await noPrompt("find", { pattern: "**/*.TS" });
+    assert.equal(find.reply.result.content[0].text, "lib/format.ts\nlib/patched.ts\nsrc/app.ts\nsrc/plan.ts");
+    record("native-tools", { readPages: pages.map(({ range, ms }) => ({ start: range.startLine, end: range.endLine, ms })),
+      patchFiles: applied.reply.result.details.files, patchMs: applied.elapsed, gitApplyReproduced: true,
+      grepMatches: grep.reply.result.details.matches, grepMs: grep.elapsed, findMs: find.elapsed, rejectedOutOfRoot: 4 });
+
     assert.equal(report.providerRequests, 0);
     assert.deepEqual(report.forbiddenNativeCommands, []);
     report.result = "passed";
