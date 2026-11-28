@@ -4,7 +4,7 @@ import safety from "../electron/workbench/safety-ipc.cjs";
 
 const { registerSafetyIpc, BYPASS_CONSENT } = safety;
 
-function harness({ health, trust } = {}) {
+function harness({ health, trust, sandboxTools } = {}) {
   const handlers = new Map();
   let settings = { defaults: { cwd: "C:\\project" } };
   const records = [{ config: { permissionMode: "manual" } }];
@@ -18,6 +18,7 @@ function harness({ health, trust } = {}) {
     windows: () => records.values(),
     notify: () => { notified++; },
     ...(trust ? { projectTrust: () => trust } : {}),
+    ...(sandboxTools ? { sandboxTools } : {}),
   });
   const call = (name, input, event = { trusted: true }) => Promise.resolve().then(() => handlers.get("safety:" + name)(event, input));
   return { handlers, call, records, dispose, settings: () => settings, notified: () => notified };
@@ -64,4 +65,45 @@ test("Settings lists trusted folders and revokes only a folder it lists", async 
   const after = await h.call("revoke-trust", { path: "D:/repo" });
   assert.deepEqual(after.trust.map(({ path }) => path), ["D:/other"]);
   assert.equal(h.notified(), 1);
+});
+
+test("sandbox tools: consent goes to the service, an administrator-only folder returns its command, and requests are strict", async () => {
+  const calls = [];
+  let inherit = "core";
+  const service = {
+    async status() { return { inherit, variables: [], stripped: [], toolchains: [] }; },
+    async allow(directory) {
+      calls.push(["allow", directory]);
+      if (directory === "C:/Program Files/nodejs") {
+        throw Object.assign(new Error("sandbox_toolchain_needs_administrator"), { code: "sandbox_toolchain_needs_administrator",
+          command: 'icacls "C:/Program Files/nodejs" /grant "*S-1-15-3-1024-1-2-3-4-5-6-7-8:(OI)(CI)(RX)"' });
+      }
+      if (directory === "C:/Users") throw Object.assign(new Error("sandbox_toolchain_invalid"), { code: "sandbox_toolchain_invalid" });
+      return { directory, access: "granted" };
+    },
+    async recheck(directory) { calls.push(["recheck", directory]); return { directory, access: "granted" }; },
+    async revoke(directory) { calls.push(["revoke", directory]); return { directory, removed: true }; },
+    setInherit(value) { inherit = value; },
+  };
+  const h = harness({ sandboxTools: () => service });
+  assert.ok(["safety:sandbox-tools", "safety:allow-toolchain", "safety:recheck-toolchain", "safety:revoke-toolchain",
+    "safety:set-sandbox-environment"].every((name) => h.handlers.has(name)));
+  assert.deepEqual(await h.call("sandbox-tools"), { inherit: "core", variables: [], stripped: [], toolchains: [] });
+  const granted = await h.call("allow-toolchain", { directory: "D:/tools/node" });
+  assert.deepEqual(granted.outcome, { ok: true, directory: "D:/tools/node", access: "granted" });
+  const admin = await h.call("allow-toolchain", { directory: "C:/Program Files/nodejs" });
+  assert.deepEqual(admin.outcome, { ok: false, code: "safety_toolchain_needs_administrator",
+    command: 'icacls "C:/Program Files/nodejs" /grant "*S-1-15-3-1024-1-2-3-4-5-6-7-8:(OI)(CI)(RX)"' });
+  await assert.rejects(h.call("allow-toolchain", { directory: "C:/Users" }), /safety_toolchain_invalid/);
+  for (const input of [undefined, {}, { directory: 5 }, { directory: "C:/x", extra: 1 }, { directory: "x".repeat(401) }]) {
+    await assert.rejects(h.call("allow-toolchain", input), /safety_request_invalid/);
+  }
+  await assert.rejects(h.call("set-sandbox-environment", { inherit: "secrets" }), /safety_request_invalid/);
+  assert.equal((await h.call("set-sandbox-environment", { inherit: "none" })).inherit, "none");
+  assert.equal((await h.call("revoke-toolchain", { directory: "D:/tools/node" })).outcome.removed, true);
+  await assert.rejects(h.call("sandbox-tools", undefined, { trusted: false }), /safety_unavailable/);
+  assert.deepEqual(calls.map(([name]) => name), ["allow", "allow", "allow", "revoke"]);
+  // Without the Windows sandbox the routes report it plainly.
+  const missing = harness({ sandboxTools: () => undefined });
+  await assert.rejects(missing.call("sandbox-tools"), /safety_sandbox_unavailable/);
 });

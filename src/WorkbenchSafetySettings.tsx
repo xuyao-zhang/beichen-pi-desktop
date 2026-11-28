@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { FileWarning, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Locale } from "./types";
 import { BYPASS_CONSENT, type SafetyApi, type SafetyStatus } from "./safetyTypes";
+import { WorkbenchSandboxTools } from "./WorkbenchSandboxTools";
 import "./workbenchSafetySettings.css";
 
 const copy = {
@@ -130,6 +131,8 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
         </li>)}
       </ul> : null}
     </section>
+
+    <WorkbenchSandboxTools api={api} locale={locale} />
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-settings`} data-settings={settings.state}>
       <header>

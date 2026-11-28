@@ -204,6 +204,12 @@ contextBridge.exposeInMainWorld("beichen", {
     status: () => ipcRenderer.invoke("safety:status"),
     setBypass: (input) => ipcRenderer.invoke("safety:set-bypass", input),
     revokeTrust: (input) => ipcRenderer.invoke("safety:revoke-trust", input),
+    // r3-safety: sandbox tools and environment.
+    sandboxTools: () => ipcRenderer.invoke("safety:sandbox-tools"),
+    allowToolchain: (input) => ipcRenderer.invoke("safety:allow-toolchain", input),
+    recheckToolchain: (input) => ipcRenderer.invoke("safety:recheck-toolchain", input),
+    revokeToolchain: (input) => ipcRenderer.invoke("safety:revoke-toolchain", input),
+    setSandboxEnvironment: (input) => ipcRenderer.invoke("safety:set-sandbox-environment", input),
     onChanged: (callback) => subscribe("safety:changed", () => callback()),
   },
   operator: {

@@ -3598,6 +3598,8 @@ require("./workbench/safety-ipc.cjs").registerSafetyIpc({
   ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
   settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
   projectTrust: () => projectEnvironment.trust,
+  // r3-safety: Settings → Safety → Sandbox tools and environment.
+  sandboxTools: () => (process.platform === "win32" && process.arch === "x64" ? getPowerShellHost().sandboxToolchains() : undefined),
   notify() {
     for (const record of windows.values()) {
       if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");

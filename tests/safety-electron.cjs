@@ -102,6 +102,13 @@ void (async () => {
   const torn = JSON.stringify(good).slice(0, 57);
   fs.writeFileSync(settingsFile, torn);
 
+  // A user-installed toolchain outside Program Files, on the app's Path. AppContainers cannot read it by default.
+  const toolchain = path.join(root, "user-tools", "node-bin");
+  fs.mkdirSync(toolchain, { recursive: true });
+  fs.copyFileSync(children.execFileSync("where.exe", ["node"], { encoding: "utf8", windowsHide: true }).split(/\r?\n/)[0], path.join(toolchain, "node.exe"));
+  process.env.Path = toolchain + ";" + process.env.Path;
+  report.toolchain = toolchain;
+
   // English first; the Chinese copy is checked by switching later.
   process.argv.push("--capture-locale=en");
   require("../electron/main.cjs");
@@ -155,6 +162,40 @@ void (async () => {
     fs.writeFileSync(file, (await target.webContents.capturePage(box)).toPNG());
     report.screenshots.push(name);
   };
+
+  // The lowest text contrast inside `selector`: each element with its own text against its first opaque background.
+  const contrast = (target, selector) => evaluate(target, (query) => {
+    const canvas = document.createElement("canvas").getContext("2d");
+    const rgba = (value) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = "#000";
+      canvas.fillStyle = value;
+      canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const luminance = ([r, g, b]) => [r, g, b].map((channel) => {
+      const value = channel / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+    const background = (element) => {
+      for (let node = element; node; node = node.parentElement) {
+        const color = rgba(getComputedStyle(node).backgroundColor);
+        if (color[3] > 0.95) return color;
+      }
+      return rgba(getComputedStyle(document.body).backgroundColor);
+    };
+    let lowest = { ratio: 99 };
+    for (const element of document.querySelectorAll(query + " *")) {
+      const own = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      const style = getComputedStyle(element);
+      if (!own || style.visibility === "hidden" || style.display === "none" || element.closest("button:disabled")) continue;
+      const [fg, bg] = [luminance(rgba(style.color)), luminance(background(element))];
+      const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      if (ratio < lowest.ratio) lowest = { ratio: Math.round(ratio * 100) / 100, text: element.textContent.trim().slice(0, 60), color: style.color };
+    }
+    return lowest;
+  }, selector);
 
   await until(() => js(window, "window.beichen.command({type:'get_state'})"), (value) => Boolean(value?.sessionId), "real Pi RPC ready");
   const gpu = await app.getGPUInfo("complete");
@@ -274,6 +315,48 @@ void (async () => {
   assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, "workbench", "project-trust.json"), "utf8")).folders), "{}");
   step("trust-revoked");
 
+  // --- Sandbox tools: a user-installed toolchain needs read access; allowing it grants Beichen's toolchain capability. ---
+  const acl = () => children.execFileSync(path.join(process.env.SystemRoot, "System32", "icacls.exe"), [toolchain], { encoding: "utf8", windowsHide: true });
+  const toolRow = () => evaluate(window, (folder) => {
+    const item = [...document.querySelectorAll(".wb-sandbox-list > li")]
+      .find((row) => row.querySelector("code")?.textContent.toLowerCase() === folder.toLowerCase());
+    return item ? { state: item.dataset.state, text: item.innerText } : { rows: document.querySelectorAll(".wb-sandbox-list > li").length,
+      card: document.querySelector(".wb-sandbox-tools")?.innerText ?? null };
+  }, toolchain);
+  await runCommand("Settings");
+  await click(window, ".settings-nav button", "Safety", "Safety tab for sandbox tools");
+  await until(() => evaluate(window, () => document.querySelector(".wb-sandbox-tools [role=status]")?.textContent ?? ""),
+    (value) => value.includes("Checking which folders"), "sandbox tools loading state", 10_000).catch(() => undefined);
+  const listed = await until(toolRow, (value) => value?.state === "needs-access", "toolchain listed", 60_000);
+  assert.match(listed.text, /^node\b/);
+  assert.match(listed.text, /Needs read access/);
+  assert.match(listed.text, /never write/);
+  const toolsBefore = await js(window, "window.beichen.safety.sandboxTools()");
+  assert.equal(toolsBefore.inherit, "core");
+  assert.match(toolsBefore.capabilitySid, /^S-1-15-3-1024(?:-\d+){8}$/);
+  assert.equal(acl().includes(toolsBefore.capabilitySid), false);
+  await click(window, ".wb-sandbox-list button", "Allow read access… · " + toolchain, "begin allow");
+  await until(() => evaluate(window, () => document.activeElement?.textContent ?? ""), (value) => value === "Grant read access and allow", "grant button focused");
+  await capture(window, "sandbox-tools-confirm-charcoal-en.png", ".wb-sandbox-tools");
+  report.sandboxContrast = { charcoal: await contrast(window, ".wb-sandbox-tools") };
+  assert.ok(report.sandboxContrast.charcoal.ratio >= 4.5, JSON.stringify(report.sandboxContrast));
+  await click(window, ".wb-sandbox-list button", "Grant read access and allow", "grant read access");
+  const allowed = await until(toolRow, (value) => value?.state === "allowed", "toolchain allowed", 60_000);
+  assert.match(allowed.text, /Allowed/);
+  assert.match(acl(), new RegExp(toolsBefore.capabilitySid.replaceAll("-", "\\-") + ":\\(OI\\)\\(CI\\)\\(RX\\)"));
+  // Environment variables: choosing None is stored and read back by the main process.
+  await click(window, ".wb-sandbox-mode input[value=none]", null, "inherit none");
+  await until(() => js(window, "window.beichen.safety.sandboxTools().then((value) => value.inherit)"), (value) => value === "none", "inherit none stored", 60_000);
+  await capture(window, "sandbox-tools-allowed-charcoal-en.png", ".wb-sandbox-tools");
+  await click(window, ".wb-sandbox-list button", "Revoke · " + toolchain, "revoke toolchain");
+  await until(toolRow, (value) => value?.state === "needs-access", "toolchain revoked", 60_000);
+  assert.equal(acl().includes(toolsBefore.capabilitySid), false, "revoking removes the grant");
+  await click(window, ".wb-sandbox-mode input[value=core]", null, "inherit core");
+  await until(() => js(window, "window.beichen.safety.sandboxTools().then((value) => value.inherit)"), (value) => value === "core", "inherit core stored", 60_000);
+  await evaluate(window, () => { document.querySelector(".settings-layer")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; });
+  await until(() => evaluate(window, () => !document.querySelector(".settings-panel")), Boolean, "settings closed after sandbox tools");
+  step("sandbox-tools", { contrast: report.sandboxContrast.charcoal.ratio });
+
   // --- Chinese copy and the Parchment palette for the same surfaces. ---
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");
   await until(() => picker(window), (value) => value?.value === "bypass" && value.banner, "Bypass for copy checks");
@@ -289,6 +372,11 @@ void (async () => {
   await click(window, ".settings-nav button", "安全", "Safety tab in Chinese");
   await until(() => evaluate(window, () => document.querySelector(".wb-safety-settings")?.textContent ?? ""),
     (value) => value.includes("跳过逐项审批（Bypass）") && value.includes("已解锁"), "Chinese Safety tab");
+  await until(() => evaluate(window, () => document.querySelector(".wb-sandbox-tools")?.innerText ?? ""),
+    (value) => value.includes("沙箱中的工具与环境") && value.includes("需要读取权限") && value.includes("基本（推荐）"), "Chinese sandbox tools", 60_000);
+  report.sandboxContrast.parchment = await contrast(window, ".wb-sandbox-tools");
+  assert.ok(report.sandboxContrast.parchment.ratio >= 4.5, JSON.stringify(report.sandboxContrast));
+  await capture(window, "sandbox-tools-parchment-zh.png", ".wb-sandbox-tools");
   await click(window, ".wb-safety-settings button", "重新锁定", "lock again");
   await until(() => evaluate(window, () => document.querySelector(".wb-safety-card[data-bypass]")?.dataset.bypass), (value) => value === "locked", "locked again");
   await capture(window, "safety-locked-parchment-zh.png", ".settings-panel");
