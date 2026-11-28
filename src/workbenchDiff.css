@@ -218,3 +218,8 @@
   white-space: nowrap;
 }
 .wb-turn-note { margin: 0; color: var(--wb-meta); font-size: 11px; }
+
+.wb-branch-diff > .wb-review-toolbar:first-of-type { flex-wrap: wrap; row-gap: 4px; }
+.wb-branch-base { display: inline-flex; gap: 6px; align-items: center; color: var(--wb-meta); font-size: 11px; white-space: nowrap; }
+.wb-branch-base select { max-width: 22ch; }
+.wb-branch-merge-base { color: var(--wb-meta); font: 11px var(--wb-mono); }

@@ -4,6 +4,7 @@ const {
   listWorkspaceFiles, readWorkspaceFile, saveWorkspaceFile, listWorkspaceChanges,
   readWorkspaceDiff, pollWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
 } = require("../workspace/review-service.cjs");
+const { branchChanges, branchDiff } = require("../workspace/branch-review.cjs");
 
 function inputObject(input) {
   if (input === undefined) return {};
@@ -61,6 +62,9 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
   register("workbench:review-comment-save", (cwd, input) => commentStore().save(cwd, input));
   register("workbench:review-comment-remove", (cwd, input) => commentStore().remove(cwd, input));
   register("workbench:review-follow-up", (cwd, input) => commentStore().followUp(cwd, input));
+  // "Branch": read-only changes since the merge base with the chosen base branch.
+  register("workbench:branch-changes", branchChanges);
+  register("workbench:branch-diff", branchDiff);
   // "This turn": read-only, scoped to the window's actual Pi session and folder.
   if (turnReview) {
     for (const [channel, method] of [["workbench:turn-changes", "changes"], ["workbench:turn-diff", "diff"]]) {

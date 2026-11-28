@@ -43,6 +43,10 @@ const reviewCopy = {
     turnReadOnly: "Read-only. Compares the checkpoints taken when your message started the turn and when it ended.",
     turnDiff: "This turn's diff", turnUntouched: "This file did not change in the latest turn.",
     turnUnavailable: "This turn's changes are unavailable: {reason}", actionAdd: "Added", actionUpdate: "Modified", actionDelete: "Deleted",
+    scopeBranch: "Branch", baseBranch: "Compare with", branchNone: "There is no other branch to compare with yet.",
+    branchEmpty: "This branch has no changes since it left {base}.", branchTotalsLabel: "Branch changes: {files}, {added} added and {removed} removed lines",
+    branchReadOnly: "Read-only. Committed and uncommitted changes since the merge base with {base}.", branchDiff: "Branch diff",
+    branchUnavailable: "Branch changes are unavailable: {reason}", actionRename: "Renamed",
   },
   zh: {
     files: "文件", changes: "改动", save: "保存", reload: "从磁盘重新读取", refresh: "刷新",
@@ -86,6 +90,10 @@ const reviewCopy = {
     turnReadOnly: "只读。比较你的消息开始本轮时与本轮结束时保存的检查点。",
     turnDiff: "本轮差异", turnUntouched: "最近一轮未修改此文件。",
     turnUnavailable: "无法读取本轮改动：{reason}", actionAdd: "新增", actionUpdate: "修改", actionDelete: "删除",
+    scopeBranch: "分支", baseBranch: "对比基准", branchNone: "目前没有可对比的其他分支。",
+    branchEmpty: "此分支自离开 {base} 以来没有改动。", branchTotalsLabel: "分支改动：{files}，新增 {added} 行，删除 {removed} 行",
+    branchReadOnly: "只读。与 {base} 的合并基点相比，包括已提交和未提交的改动。", branchDiff: "分支差异",
+    branchUnavailable: "无法读取分支改动：{reason}", actionRename: "重命名",
   },
 } satisfies Record<Locale, Record<string, string>>;
 

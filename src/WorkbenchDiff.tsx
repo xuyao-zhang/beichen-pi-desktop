@@ -12,6 +12,7 @@ import type {
 import type { Locale } from "./types";
 import { workbenchLayoutKey } from "./workbenchState";
 import { WorkbenchTurnDiff } from "./WorkbenchTurnDiff";
+import { WorkbenchBranchDiff } from "./WorkbenchBranchDiff";
 import "./workbenchDiff.css";
 
 const ROW_HEIGHT = 26;
@@ -249,10 +250,13 @@ export interface WorkbenchDiffProps {
 }
 
 const SCOPE_KEY = "beichen.workbench.diff-scope";
-type DiffScope = "turn" | "worktree";
+type DiffScope = "turn" | "worktree" | "branch";
 
 function readScope(): DiffScope {
-  try { return localStorage.getItem(SCOPE_KEY) === "turn" ? "turn" : "worktree"; } catch { return "worktree"; }
+  try {
+    const value = localStorage.getItem(SCOPE_KEY);
+    return value === "turn" || value === "branch" ? value : "worktree";
+  } catch { return "worktree"; }
 }
 
 /**
@@ -262,8 +266,9 @@ function readScope(): DiffScope {
  */
 export function WorkbenchDiff(props: WorkbenchDiffProps) {
   const turnAvailable = Boolean(window.beichen.listWorkbenchTurnChanges && window.beichen.readWorkbenchTurnDiff);
+  const branchAvailable = Boolean(window.beichen.listWorkbenchBranchChanges && window.beichen.readWorkbenchBranchDiff);
   const [chosen, setChosen] = useState<DiffScope>(readScope);
-  const scope: DiffScope = turnAvailable ? chosen : "worktree";
+  const scope: DiffScope = chosen === "turn" && turnAvailable ? "turn" : chosen === "branch" && branchAvailable ? "branch" : "worktree";
   const choose = (value: DiffScope) => {
     setChosen(value);
     try { localStorage.setItem(SCOPE_KEY, value); } catch { /* Scope memory is a convenience. */ }
@@ -272,13 +277,15 @@ export function WorkbenchDiff(props: WorkbenchDiffProps) {
   const focusId = props.focus?.requestId;
   useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
   const { text } = props;
-  const switcher = turnAvailable ? <span className="wb-diff-scope" role="group" aria-label={text.scope}>
-    <button type="button" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button>
+  const switcher = turnAvailable || branchAvailable ? <span className="wb-diff-scope" role="group" aria-label={text.scope}>
+    {turnAvailable ? <button type="button" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
     <button type="button" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
+    {branchAvailable ? <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
   </span> : null;
   return <>
     <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} scopeSwitch={switcher} />
     {turnAvailable ? <WorkbenchTurnDiff {...props} active={props.active && scope === "turn"} hidden={scope !== "turn"} scopeSwitch={switcher} /> : null}
+    {branchAvailable ? <WorkbenchBranchDiff {...props} active={props.active && scope === "branch"} hidden={scope !== "branch"} scopeSwitch={switcher} /> : null}
   </>;
 }
 

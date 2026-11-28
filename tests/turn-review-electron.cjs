@@ -254,7 +254,7 @@ void (async () => {
     status: document.querySelector(".wb-turn-diff .wb-turn-state")?.getAttribute("role"),
     region: document.querySelector(".wb-turn-diff")?.getAttribute("aria-label"),
   }));
-  assert.deepEqual(report.a11y, { scope: "Review scope", pressed: [["This turn", "true"], ["Uncommitted", "false"]], status: "status", region: "This turn" });
+  assert.deepEqual(report.a11y, { scope: "Review scope", pressed: [["This turn", "true"], ["Uncommitted", "false"], ["Branch", "false"]], status: "status", region: "This turn" });
 
   // Both themes keep the turn badge and origin legible.
   report.contrast = {};
@@ -280,8 +280,8 @@ void (async () => {
   await js("document.querySelector('.locale-toggle').click()");
   const zh = await until(() => evaluate(() => ({ scope: [...document.querySelectorAll(".wb-turn-diff .wb-diff-scope button")].map((button) => button.textContent),
     badge: document.querySelector(".wb-turn-diff .wb-turn-state")?.textContent, totals: document.querySelector(".wb-turn-diff .wb-diff-totals span")?.textContent })),
-  (value) => value.scope.join("|") === "本轮|未提交", "zh copy");
-  assert.deepEqual(zh, { scope: ["本轮", "未提交"], badge: "自你上一条消息以来", totals: "3 个文件" });
+  (value) => value.scope.join("|") === "本轮|未提交|分支", "zh copy");
+  assert.deepEqual(zh, { scope: ["本轮", "未提交", "分支"], badge: "自你上一条消息以来", totals: "3 个文件" });
   report.zh = zh;
   await capture("turn-sealed-zh.png");
   await js("document.querySelector('.locale-toggle').click()");
@@ -299,6 +299,36 @@ void (async () => {
   assert.deepEqual(second.entries.map(({ path: file, action }) => [file, action]), [["docs/notes.md", "add"]]);
   assert.notEqual(second.revision, sealed.revision);
   report.turnB = { live: liveView.files, sealed: second.entries };
+
+  // Branch: everything the branch changed since it left main, committed or not.
+  git("checkout", "-q", "-b", "feature");
+  git("add", "-A");
+  git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "feature work");
+  fs.writeFileSync(path.join(project, "src", "extra.ts"), "export const extra = 1;\nexport const more = 2;\n");
+  await click(".wb-diff-scope button", "Branch");
+  const branchView = () => evaluate(() => {
+    const panel = document.querySelector(".wb-branch-diff");
+    if (!panel || panel.hidden) return null;
+    return { base: panel.querySelector(".wb-branch-base select")?.selectedOptions[0]?.textContent ?? null,
+      totals: panel.querySelector(".wb-diff-totals") ? [...panel.querySelector(".wb-diff-totals").children].map((node) => node.textContent.trim()).join(" ") : null,
+      files: [...panel.querySelectorAll(".wb-review-files button")].map((button) => [button.querySelector("code")?.textContent,
+        button.querySelector("span")?.textContent, button.querySelector("small")?.textContent.replace(/\s+/g, " ").trim()]),
+      rows: [...panel.querySelectorAll(".wb-diff-scroll .wb-diff-segment code")].map((node) => node.textContent) };
+  });
+  const branch = await until(branchView, (value) => value?.base === "main" && value.files.length === 6, "branch scope listed");
+  const numstatBranch = git("diff", "--numstat", "main").trim().split("\n").map((row) => row.split("\t"));
+  for (const [added, removed, file] of numstatBranch) {
+    const row = branch.files.find(([, name]) => name === file);
+    assert(row, file);
+    assert.equal(row[2], `+${added} −${removed}`, file);
+  }
+  assert.deepEqual(branch.files.find(([, name]) => name === "src/extra.ts"), ["A", "src/extra.ts", "+2 −0"]);
+  assert.deepEqual(branch.files.find(([, name]) => name === "old.txt"), ["D", "old.txt", "+0 −1"]);
+  await evaluate(() => [...document.querySelectorAll(".wb-branch-diff .wb-review-files button")].find((button) => button.querySelector("span")?.textContent === "README.md").click());
+  const readme = await until(branchView, (value) => value?.rows.length > 0, "branch diff rows");
+  assert(readme.rows.includes("Edited by the user after the turn."));
+  report.branch = { totals: branch.totals, files: branch.files };
+  await capture("branch-scope.png");
 
   report.loopbackRequests = provider.requests.length;
   report.mainSessionRequests = provider.requests.filter((request) => !request.role).length;

@@ -41,7 +41,8 @@ import type { WorktreeArchiveApi } from "./worktreeArchiveTypes";
 import type { SkillLibraryApi } from "./skillLibraryTypes";
 import type { ComposerAssistApi } from "./composerAssistTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import type { WorkspaceDiffPoll, WorkspaceDiffPollInput, WorkspaceDiscardInput, WorkspaceReviewFollowUp, WorkspaceTurnChanges, WorkspaceTurnDiff, WorkspaceTurnDiffUnchanged } from "./reviewTypes";
+import type { WorkspaceDiffPoll, WorkspaceDiffPollInput, WorkspaceDiscardInput, WorkspaceReviewFollowUp, WorkspaceTurnChanges, WorkspaceTurnDiff, WorkspaceTurnDiffUnchanged,
+  WorkspaceBranchChanges, WorkspaceBranchDiff, WorkspaceBranchDiffUnchanged } from "./reviewTypes";
 import type { CodeReviewDesktopApi } from "./workbenchCodeReviewTypes";
 import type { ProjectSetApi } from "./projectSetTypes";
 import type { WorkbenchEnvironmentApi } from "./environmentTypes";
@@ -131,6 +132,8 @@ declare global {
       createWorkbenchReviewFollowUp?(input: { ids: string[]; locale: "zh" | "en" }): Promise<WorkspaceReviewFollowUp>;
       listWorkbenchTurnChanges?(): Promise<WorkspaceTurnChanges>;
       readWorkbenchTurnDiff?(input: { path: string; knownRevision?: string }): Promise<WorkspaceTurnDiff | WorkspaceTurnDiffUnchanged>;
+      listWorkbenchBranchChanges?(input?: { base?: string }): Promise<WorkspaceBranchChanges>;
+      readWorkbenchBranchDiff?(input: { path: string; base?: string; knownRevision?: string }): Promise<WorkspaceBranchDiff | WorkspaceBranchDiffUnchanged>;
       codeReview?: CodeReviewDesktopApi;
       listWorkbenchCheckpoints?(): Promise<WorkbenchCheckpoint[]>;
       previewWorkbenchCheckpoint?(id: string): Promise<WorkbenchCheckpointPreview>;

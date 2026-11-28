@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { GitBranch, RefreshCw } from "lucide-react";
+import { WorkbenchIconButton } from "./WorkbenchControls";
+import { fillReviewText } from "./reviewCopy";
+import { reviewFailure } from "./reviewErrors";
+import { buildDiffRows } from "./reviewRows";
+import { DiffSyntax } from "./diffSyntax";
+import { DiffScroller, readSplit, writeSplit, type WorkbenchDiffProps } from "./WorkbenchDiff";
+import type { WorkspaceBranchChanges, WorkspaceBranchDiff, WorkspaceBranchDiffUnchanged, WorkspaceChange } from "./reviewTypes";
+import { workbenchLayoutKey } from "./workbenchState";
+
+const LIVE_INTERVAL = 3000;
+const NO_COMMENTS: never[] = [];
+const shortRef = (ref?: string | null) => (ref ?? "").replace(/^refs\/(?:heads|remotes)\//, "");
+const unchanged = (value: WorkspaceBranchDiff | WorkspaceBranchDiffUnchanged): value is WorkspaceBranchDiffUnchanged => "unchanged" in value && value.unchanged === true;
+
+/**
+ * "Branch": everything the current branch changed since it left its base,
+ * committed and uncommitted, against the merge base. Read-only.
+ */
+export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden, scopeSwitch }: WorkbenchDiffProps & { hidden: boolean; scopeSwitch: ReactNode }) {
+  const root = workbenchLayoutKey(cwd);
+  const [base, setBase] = useState<{ root: string; ref: string } | null>(null);
+  const [snapshot, setSnapshot] = useState<{ root: string; data: WorkspaceBranchChanges; json: string } | null>(null);
+  const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ key: string; data: WorkspaceBranchDiff } | null>(null);
+  const [split, setSplitState] = useState(readSplit);
+  const [error, setError] = useState("");
+  const [tick, setTick] = useState(0);
+  const chosen = base?.root === root ? base.ref : undefined;
+  const status = snapshot?.root === root ? snapshot.data : null;
+  const selected = selection?.root === root ? selection.path : "";
+  const diffKey = JSON.stringify([root, selected, status?.base?.ref ?? null]);
+  const diff = loaded?.key === diffKey ? loaded.data : null;
+  const rows = useMemo(() => diff ? buildDiffRows(diff.hunks, split) : [], [diff, split]);
+  const syntax = useMemo(() => new DiffSyntax(diff?.path ?? ""), [diff]);
+  const live = useRef({ root, chosen, selected, active, json: snapshot?.json, revision: diff?.revision, diffKey });
+  live.current = { root, chosen, selected, active, json: snapshot?.root === root ? snapshot.json : undefined, revision: diff?.revision, diffKey };
+  const polling = useRef(false);
+  const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
+
+  const refresh = useCallback(async (force: boolean) => {
+    const view = live.current;
+    const list = window.beichen.listWorkbenchBranchChanges;
+    const read = window.beichen.readWorkbenchBranchDiff;
+    if (!view.active || !list || !read || (polling.current && !force)) return;
+    polling.current = true;
+    try {
+      const data = await list(view.chosen ? { base: view.chosen } : undefined);
+      const json = JSON.stringify(data);
+      if (live.current.root !== view.root) return;
+      if (json !== live.current.json) setSnapshot({ root: view.root, data, json });
+      if (view.selected && data.base) {
+        const key = JSON.stringify([view.root, view.selected, data.base.ref]);
+        const result = await read({ path: view.selected, base: data.base.ref, knownRevision: force || key !== view.diffKey ? undefined : view.revision });
+        if (live.current.root === view.root && live.current.selected === view.selected && !unchanged(result)) setLoaded({ key, data: result });
+      }
+      setError("");
+    } catch (reason) {
+      if (force) setError(fillReviewText(text.branchUnavailable, { reason: reviewFailure(text, reason) }));
+    } finally {
+      polling.current = false;
+    }
+  }, [text]);
+
+  useEffect(() => { if (active) void refresh(true); }, [active, chosen, selected, refresh, revision, tick]);
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      if (document.visibilityState === "visible") await refresh(false);
+      if (current) timer = setTimeout(loop, LIVE_INTERVAL);
+    };
+    timer = setTimeout(loop, LIVE_INTERVAL);
+    return () => { current = false; clearTimeout(timer); };
+  }, [active, refresh]);
+
+  const entries = status?.entries ?? [];
+  const totals = status?.totals;
+  const baseName = shortRef(status?.base?.ref);
+  const files = (count: number) => count === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: count });
+  const label = (entry: WorkspaceChange) => entry.worktreeStatus === "A" ? text.actionAdd : entry.worktreeStatus === "D" ? text.actionDelete
+    : entry.worktreeStatus === "R" ? text.actionRename : text.actionUpdate;
+  const moveFocus = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const buttons = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(":scope > button") ?? []);
+    const next = buttons[buttons.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) { event.preventDefault(); next.focus(); }
+  };
+
+  return (
+    <section className="wb-review-panel wb-diff wb-branch-diff" aria-label={text.scopeBranch} hidden={hidden} aria-busy={active && !status && !error}>
+      {scopeSwitch}
+      <div className="wb-review-toolbar">
+        <GitBranch size={14} aria-hidden="true" />
+        {status?.bases.length ? <label className="wb-branch-base">{text.baseBranch}
+          <select value={status.base?.ref ?? ""} onChange={(event) => { setSelection(null); setBase({ root, ref: event.currentTarget.value }); }}>
+            {status.bases.map((ref) => <option key={ref} value={ref}>{shortRef(ref)}</option>)}
+          </select></label> : <span className="wb-turn-spacer" />}
+        {status?.base ? <code className="wb-branch-merge-base" title={status.base.mergeBase}>{status.base.mergeBase.slice(0, 10)}</code> : null}
+        <span className="wb-turn-spacer" />
+        {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.branchTotalsLabel, {
+          files: files(totals.files), added: totals.added, removed: totals.removed })}>
+          <span>{files(totals.files)}</span>
+          <span className="wb-diff-add">+{totals.added}</span><span className="wb-diff-remove">−{totals.removed}</span>
+        </span> : null}
+        <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
+      </div>
+      <div className="wb-review-files" role="group" aria-label={text.scopeBranch}>
+        {entries.map((entry) => <button type="button" key={entry.path} title={`${label(entry)} · ${entry.previousPath ? entry.previousPath + " → " : ""}${entry.path}`}
+          aria-current={entry.path === selected ? "true" : undefined} onKeyDown={moveFocus}
+          onClick={() => { setError(""); setSelection({ root, path: entry.path }); }}>
+          <code aria-label={label(entry)}>{entry.worktreeStatus}</code><span>{entry.path}</span>
+          {entry.binary ? <small>{text.binaryBadge}</small> : entry.added !== undefined
+            ? <small><span className="wb-diff-add">+{entry.added}</span> <span className="wb-diff-remove">−{entry.removed ?? 0}</span></small>
+            : <small title={text.notCounted}>—</small>}
+        </button>)}
+        {!entries.length && !error ? <p className="wb-empty">
+          {!status ? text.loading : !status.repository ? text.noRepository : !status.base ? text.branchNone : fillReviewText(text.branchEmpty, { base: baseName })}
+        </p> : null}
+        {status?.truncated ? <p className="wb-empty">{text.truncated}</p> : null}
+      </div>
+      {error ? <p className="wb-error" role="alert">{error}</p> : null}
+      {selected && status?.base ? <>
+        <div className="wb-review-toolbar">
+          <strong title={selected}>{selected}</strong>
+          <span className="wb-diff-segmented" role="group" aria-label={text.layout}>
+            <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
+            <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
+          </span>
+        </div>
+        <p className="wb-turn-note">{fillReviewText(text.branchReadOnly, { base: baseName })}</p>
+        {diff ? <>
+          {diff.truncated ? <p className="wb-empty">{text.truncated}</p> : null}
+          {diff.hunks.length ? <DiffScroller key={`${diff.path}:branch`} diff={diff} rows={rows} split={split} text={{ ...text, diff: text.branchDiff }}
+            syntax={syntax} mutating={false} comments={NO_COMMENTS} onConfirm={() => {}} onCancelConfirm={() => {}} />
+            : <p className="wb-empty">{diff.binary ? text.binary : text.noChanges}</p>}
+        </> : !error ? <p className="wb-empty">{text.loading}</p> : null}
+      </> : entries.length ? <p className="wb-empty">{text.selectChange}</p> : null}
+    </section>
+  );
+}

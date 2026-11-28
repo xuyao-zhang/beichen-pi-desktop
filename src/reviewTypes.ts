@@ -139,6 +139,33 @@ export interface WorkspaceTurnDiffUnchanged extends WorkspaceDiffUnchanged {
   scope: "turn";
 }
 
+/** "Branch" scope: changes since the merge base with a base branch, committed and uncommitted. */
+export interface WorkspaceBranchBase {
+  ref: string;
+  mergeBase: string;
+}
+
+export interface WorkspaceBranchChanges {
+  scope: "branch";
+  repository: string | null;
+  branch: string | null;
+  bases: string[];
+  base: WorkspaceBranchBase | null;
+  revision?: string;
+  entries: WorkspaceChange[];
+  totals: WorkspaceChangeTotals;
+  truncated: boolean;
+}
+
+export interface WorkspaceBranchDiff extends WorkspaceDiff {
+  scope: "branch";
+  base: WorkspaceBranchBase;
+}
+
+export interface WorkspaceBranchDiffUnchanged extends WorkspaceDiffUnchanged {
+  scope: "branch";
+}
+
 export interface WorkspaceDiscardInput {
   path: string;
   revision: string;
