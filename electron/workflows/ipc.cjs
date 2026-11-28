@@ -5,8 +5,12 @@ const { commandIntent } = require("./compiler.cjs");
 
 function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
   let service;
+  let closed = false;
   const pending = new Set();
-  const runtime = () => service ??= createService();
+  const runtime = () => {
+    if (closed) throw new Error("workflow_scope_unavailable");
+    return service ??= createService();
+  };
   const handlers = {
     "workflow:capabilities": (record) => runtime().capabilities(record),
     "workflow:list": (record) => runtime().list(record),
@@ -48,11 +52,14 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
       }
     });
   }
-  return async () => {
+  const dispose = async () => {
+    closed = true;
     for (const name of Object.keys(handlers)) ipcMain.removeHandler(name);
     await Promise.allSettled(pending);
     await service?.close();
   };
+  // Trusted main-process callers (Git publication CI repair) share the same lazily opened service.
+  return Object.assign(dispose, { service: runtime });
 }
 
 module.exports = { registerWorkflowIpc };
