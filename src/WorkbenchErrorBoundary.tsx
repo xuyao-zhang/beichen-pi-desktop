@@ -25,6 +25,26 @@ function storedTone() {
   try { return window.localStorage.getItem("beichen-theme-v1.1") === "cream" ? "parchment" : "charcoal"; } catch { return "charcoal"; }
 }
 
+function copyWithSelection(text: string) {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.position = "fixed";
+  field.style.opacity = "0";
+  field.style.pointerEvents = "none";
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.body.append(field);
+  try {
+    field.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    previous?.focus({ preventScroll: true });
+  }
+}
+
 function changed(left: readonly unknown[] | undefined, right: readonly unknown[] | undefined) {
   if (left === right) return false;
   if (!left || !right || left.length !== right.length) return true;
@@ -62,7 +82,8 @@ export class WorkbenchErrorBoundary extends Component<BoundaryProps, BoundarySta
       await navigator.clipboard.writeText(text);
       this.setState({ copied: "ok" });
     } catch {
-      this.setState({ copied: "failed" });
+      // The async clipboard needs a focused document; the editing command does not.
+      this.setState({ copied: copyWithSelection(text) ? "ok" : "failed" });
     }
   };
 
