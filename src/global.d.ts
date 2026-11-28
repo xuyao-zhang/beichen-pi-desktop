@@ -36,6 +36,8 @@ import type { TerminalApi } from "./terminalTypes";
 import type { WorkspaceIndexApi } from "./workspaceIndexApi";
 import type { WorkbenchRulesApi } from "./workbenchRulesTypes";
 import type { WorktreeArchiveApi } from "./worktreeArchiveTypes";
+import type { SkillLibraryApi } from "./skillLibraryTypes";
+import type { ComposerAssistApi } from "./composerAssistTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
@@ -75,6 +77,8 @@ declare global {
       terminal?: TerminalApi;
       workspaceIndex?: WorkspaceIndexApi;
       rules?: WorkbenchRulesApi;
+      skills?: SkillLibraryApi;
+      composerAssist?: ComposerAssistApi;
       worktreeArchives?: WorktreeArchiveApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;

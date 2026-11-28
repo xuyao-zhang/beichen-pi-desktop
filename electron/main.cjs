@@ -71,6 +71,11 @@ const { registerWorkspaceIndexIpc } = require("./indexing/ipc.cjs");
 const { WorkspaceIndex } = require("./indexing/workspace-index.cjs");
 const { withWorkspaceReferences } = require("./indexing/prompt.cjs");
 const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
+// Skill library and composer assist (E22/E23/W16/W19).
+const { bindDesktopSkillLibrary } = require("./skill-library/desktop.cjs");
+const { createNativeAssistScope } = require("./skill-library/native-scope.cjs");
+const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assist/desktop.cjs");
+const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -337,6 +342,10 @@ function resolveOperatorExtension() {
   return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "operator-tools.ts"));
 }
 
+function resolveComposerExtension() {
+  return unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "composer-suggestion.ts"));
+}
+
 function nativeDocuments(config) {
   if (!workspaceToolsEnabled(config)) return undefined;
   const host = unpackedPath(path.join(ROOT_DIR, "electron", "documents", "document-service.cjs"));
@@ -437,7 +446,7 @@ function configuredChildEnvironment() {
 
 function withoutWorkbenchBrokerEnvironment(environment) {
   return Object.fromEntries(Object.entries(withoutMcpBrokerEnvironment(environment)).filter(([name]) =>
-    !privateWebEnvironment(name) && !/^BEICHEN_OPERATOR_/i.test(name)));
+    !privateWebEnvironment(name) && !/^BEICHEN_(?:OPERATOR|COMPOSER)_/i.test(name)));
 }
 
 function backgroundWorkerOptions() {
@@ -644,6 +653,7 @@ function getWorkbench() {
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
         cancelBackendOperator(record, "scope-changed");
+        revokeAssistScope(record);
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
@@ -651,6 +661,7 @@ function getWorkbench() {
       },
       onSessionChanged(record, previous) {
         cancelBackendOperator(record, "scope-changed");
+        revokeAssistScope(record);
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
@@ -662,12 +673,14 @@ function getWorkbench() {
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
         cancelBackendOperator(record, "stop");
+        revokeAssistScope(record, "stop");
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
       },
       prepareWorkspaceReferences,
       preparePdfEvidence: pdfEvidence.prepare,
+      prepareTranscriptQuotes: (record, message, quotes, assertCurrent) => composerAssist.preparePrompt(record, message, quotes, assertCurrent),
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -744,16 +757,19 @@ function makeBackend(record, config) {
       closeSideChatForRecord(record);
       void browserVerificationIpc.revoke(record);
       webSettingsIpc.revoke(record);
+      revokeAssistScope(record);
     }
+    if (channel === "pi:event") composerAssist.observe(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
+    bindComposer: (backend) => bindBackendComposer(backend),
     documents: nativeDocuments(config) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, documents } = {}) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, bindComposer, documents } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
@@ -761,6 +777,7 @@ class PiBackend {
     this.bindMcp = bindMcp;
     this.bindWeb = bindWeb;
     this.bindOperator = bindOperator;
+    this.bindComposer = bindComposer;
     this.documents = documents;
     this.child = null;
     this.stdoutBuffer = "";
@@ -839,6 +856,7 @@ class PiBackend {
       if (this.webBinding) args.push("--extension", unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "web-tools.ts")));
       if (this.operatorBinding) args.push("--extension", resolveOperatorExtension());
       if (this.documents) args.push("--extension", this.documents.extension);
+      if (this.composerAssist) args.push("--extension", resolveComposerExtension());
     }
 
     return args;
@@ -868,11 +886,17 @@ class PiBackend {
     catch { process.stderr.write("Web evidence broker binding unavailable.\n"); }
     try { this.operatorBinding = this.bindOperator?.(this); }
     catch { process.stderr.write("Operator broker binding unavailable.\n"); }
+    try { this.composerAssist = this.bindComposer?.(this); }
+    catch {
+      this.composerAssist = undefined;
+      process.stderr.write("Composer assist binding unavailable.\n");
+    }
     const env = {
       ...(this.filterEnvironment?.(process.env) ?? process.env),
       ...this.mcpBinding?.environment,
       ...this.webBinding?.environment,
       ...this.operatorBinding?.environment,
+      ...this.composerAssist?.environment,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -1042,7 +1066,7 @@ class PiBackend {
     beforeWrite?.();
     const result = await this.sendCommand(payload, timeoutMs);
     if (payload.type === "get_commands" && Array.isArray(result?.commands)) {
-      return { ...result, commands: result.commands.filter(({ name }) => ![POLICY_COMMAND, RULES_COMMAND, OPERATOR_COMMAND].includes(name)) };
+      return { ...result, commands: result.commands.filter(({ name }) => ![POLICY_COMMAND, RULES_COMMAND, OPERATOR_COMMAND, COMPOSER_COMMAND].includes(name)) };
     }
     return result;
   }
@@ -1227,6 +1251,7 @@ function createInitialConfig(overrides = {}) {
     permissionMode: normalizePermissionMode(overrides.permissionMode ?? stored.permissionMode),
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
+    composerSuggestions: (overrides.composerSuggestions ?? stored.composerSuggestions) === true,
     sessionPath: overrides.sessionPath,
     inheritSessionSelection: Boolean(overrides.inheritSessionSelection),
   };
@@ -1281,6 +1306,7 @@ function createWindow(overrides = {}) {
     if (current) {
       current.closed = true;
       closeSideChatForRecord(current);
+      revokeAssistScope(current);
       const settling = current.backend || current.backendRestartPromise || workbenchRuntime?.life(current).transition
         ? trackBackendStop(current) : undefined;
       settleWorkbenchWindow(current, settling);
@@ -2094,6 +2120,7 @@ async function performBackendRestart(record, patch) {
     ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
     ...(Object.hasOwn(patch, "contextTargetTokens") ? { contextTargetTokens: normalizeContextTarget(patch.contextTargetTokens) } : {}),
     ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: requirePermissionMode(patch.permissionMode) } : {}),
+    ...(Object.hasOwn(patch, "composerSuggestions") ? { composerSuggestions: patch.composerSuggestions === true } : {}),
   };
   const preferenceKeys = Object.keys(preferencePatch);
   const preferencesOnly = preferenceKeys.length > 0 && preferenceKeys.length === Object.keys(patch).length;
@@ -2123,6 +2150,7 @@ async function performBackendRestart(record, patch) {
   }
 
   closeSideChatForRecord(record);
+  revokeAssistScope(record);
   await browserVerificationIpc.revoke(record);
   webSettingsIpc.revoke(record);
   if (record.backend) await record.backend.stop();
@@ -2951,6 +2979,62 @@ const rulesIpc = registerRulesIpc({
   },
 });
 
+// ---- Skill library and composer assist (E22/E23/W16/W19) ----
+// Authority comes from the actual Pi session, the realpath directory and an
+// epoch that advances with the session scope generation or a new Pi child.
+function canUseAssistScope(record) {
+  return Boolean(!appShutdownStarted && record && !record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) &&
+    record.backend && !record.backendRestartPromise && !workbenchRuntime?.life(record).transition);
+}
+const nativeAssistScope = createNativeAssistScope({
+  capture: (record) => captureControlScope(record, desktopEvidenceScope, desktopControlGeneration),
+  stillCurrent: ({ record, backend, cwd, generation }) => canUseAssistScope(record) && record.backend === backend &&
+    pathsEqual(record.config.cwd, cwd) && desktopControlGeneration(record) === generation,
+  projectRoot: async (cwd) => (await rulesWorkspaceScope({ cwd })).root,
+  readState: (record, backend) => getWorkbench().readState(record, backend),
+});
+const skillLibraryIpc = bindDesktopSkillLibrary({
+  ipcMain, dialog, recordForEvent, canAccess: canUseAssistScope,
+  scopeForRecord: (record) => nativeAssistScope.skill(record),
+  readNativeState: (record) => nativeAssistScope.nativeState(record),
+  stateDir: path.join(app.getPath("userData"), "workbench", "skills"),
+  getEcosystemStore: () => ecosystemRuntime?.store,
+  locale: () => /^zh/i.test(app.getLocale()) ? "zh" : "en",
+  role: {
+    resolveNodeRuntime,
+    resolvePiBundle: () => path.join(path.dirname(resolvePiCli()), "index.js"),
+    resolveRoleHost: () => unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "skill-role-host.mjs")),
+    agentDirectory: () => PI_AGENT_DIR,
+    childEnvironment: () => configuredChildEnvironment(),
+  },
+});
+const composerAssist = bindDesktopComposerAssist({
+  ipcMain, recordForEvent, canAccess: canUseAssistScope,
+  stateDir: path.join(app.getPath("userData"), "workbench", "composer-assist"),
+  resolveScope: (record) => nativeAssistScope.composer(record, async (backend) =>
+    backend.config.composerSuggestions === true && Boolean(backend.composerAssist) && await composerAssist.verified(backend)),
+  readTimeline: (record, scope) => nativeAssistScope.timeline(record, scope),
+  notify(record) {
+    if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("composer-assist:changed");
+  },
+  extensionPath: resolveComposerExtension, samePath: pathsEqual,
+});
+
+function bindBackendComposer(backend) {
+  if (!workspaceToolsEnabled(backend.config)) return undefined;
+  return { environment: composerAssist.environment(backend.config) };
+}
+
+function revokeAssistScope(record, cause = "scope") {
+  // Stop ends the separate role and quote preparation; scope changes also drop pack previews.
+  try {
+    if (cause === "stop") skillLibraryIpc.cancelRole(record);
+    else skillLibraryIpc.cancelRecord(record);
+  } catch { process.stderr.write("Skill role settlement unavailable.\n"); }
+  try { composerAssist.invalidate(record); } catch { process.stderr.write("Composer assist settlement unavailable.\n"); }
+}
+// ---- End skill library and composer assist ----
+
 function canUseWorkflowCheckout({ checkoutRoot, workspaceId, missionId }) {
   try {
     if (appShutdownStarted || !path.isAbsolute(checkoutRoot ?? "") || typeof workspaceId !== "string") return false;
@@ -3266,7 +3350,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

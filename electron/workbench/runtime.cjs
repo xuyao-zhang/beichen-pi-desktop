@@ -41,7 +41,7 @@ class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanging = () => {}, onSessionChanged = () => {},
     withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
-    onStopRequested = () => {}, preparePdfEvidence }) {
+    onStopRequested = () => {}, preparePdfEvidence, prepareTranscriptQuotes }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -60,6 +60,7 @@ class WorkbenchRuntime {
     this.prepareWorkspaceReferences = prepareWorkspaceReferences;
     this.onStopRequested = onStopRequested;
     this.preparePdfEvidence = preparePdfEvidence;
+    this.prepareTranscriptQuotes = prepareTranscriptQuotes;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -627,7 +628,7 @@ class WorkbenchRuntime {
     let seeded;
     let written;
     try {
-      const { workspaceReferences, pdfEvidence, ...prompt } = payload;
+      const { workspaceReferences, pdfEvidence, transcriptQuotes, ...prompt } = payload;
       let state;
       if (!life.run) {
         if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
@@ -655,6 +656,23 @@ class WorkbenchRuntime {
             !pathsEqual(cwd, record.config.cwd) || life.scopeGeneration !== scopeGeneration) throw new Error("document_scope_unavailable");
         const scope = { cwd, sessionId: state.sessionId, generation: scopeGeneration, owner: record.window.webContents.id };
         prompt.message = this.preparePdfEvidence(scope, prompt.message, pdfEvidence.pages, Array.isArray(prompt.images) ? prompt.images.length : 0);
+      }
+      if (transcriptQuotes !== undefined) {
+        // Receipts are re-verified against the active saved branch inside the Stop and generation fence.
+        const cwd = record.config.cwd;
+        const scopeGeneration = life.scopeGeneration;
+        state = await this.readState(record, backend);
+        const sessionId = state?.sessionId;
+        const assertQuoteScope = () => {
+          this.assertOpen(record);
+          if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+          if (!this.prepareTranscriptQuotes || !workspaceToolsEnabled(record.config) || !validSessionId(sessionId) ||
+            transcriptQuotes?.sessionId !== sessionId || life.session?.id !== sessionId || record.backend !== backend ||
+            !pathsEqual(cwd, record.config.cwd) || life.scopeGeneration !== scopeGeneration) throw new Error("composer_assist_quote_stale");
+        };
+        assertQuoteScope();
+        prompt.message = await this.prepareTranscriptQuotes(record, prompt.message, transcriptQuotes.quotes, assertQuoteScope);
+        assertQuoteScope();
       }
       this.assertOpen(record);
       if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");

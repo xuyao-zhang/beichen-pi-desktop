@@ -31,6 +31,8 @@ export interface WindowConfig {
   contextPolicy: ContextPolicy;
   contextTargetTokens: number;
   permissionMode?: WorkbenchPermissionMode;
+  /** Opt-in next-step suggestions from the verified suffix of a completed reply. */
+  composerSuggestions?: boolean;
 }
 
 export interface ContextReport {
