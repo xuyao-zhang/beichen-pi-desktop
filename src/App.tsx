@@ -3522,7 +3522,7 @@ export default function App() {
   const silentWorking = t("silentWorking");
   const renderTranscriptRow = useCallback(({ value }: TranscriptRow<ConversationRow>) => {
     if (value.kind === "tool-activity") {
-      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} /> : null;
+      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /> : null;
     }
     if (value.kind === "silent-run") return <div className={`silent-run silent-${contextProfile}`} aria-label={silentWorking}>
       <span className="silent-orbit"><i /><i /><i /></span>
@@ -3539,7 +3539,7 @@ export default function App() {
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
         thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench />
-      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
+      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
   }, [canForkMessage, canShowFork, contextProfile, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
