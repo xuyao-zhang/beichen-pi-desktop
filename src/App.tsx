@@ -104,6 +104,13 @@ import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
+// Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
+import { WorkbenchMessageMenu, messageMenuRequest, type MessageMenuRequest } from "./WorkbenchMessageMenu";
+import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
+import { sessionControlsCopy } from "./sessionControlsCopy";
+import { EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
+  queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
+import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./sessionControlsTypes";
 import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
 import type {
@@ -1465,7 +1472,9 @@ const MessageCard = memo(function MessageCard({
   contextSettled?: boolean;
   workbench?: boolean;
 }) {
-  const isError = message.stopReason === "error" || Boolean(message.errorMessage);
+  const stopped = isStoppedMessage(message);
+  const showStopped = stopped && !thinkingOnly;
+  const isError = !stopped && (message.stopReason === "error" || Boolean(message.errorMessage));
   const text = textFromContent(message.content) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
   const thinking = thinkingFromContent(message.content);
   const toolCalls = toolCallsFromContent(message.content);
@@ -1476,10 +1485,11 @@ const MessageCard = memo(function MessageCard({
     ? reasoningDispositionForMessage(message.content, profile, !live && contextSettled)
     : null;
 
-  if ((!text || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
+  if (!showStopped && (!text || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
+  const controls = sessionControlsCopy(locale);
 
   return (
-    <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}`}>
+    <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}${stopped ? " stopped-message" : ""}`}>
       <div className="message-avatar">
         {isUser ? <User size={16} /> : <img src={logoUrl} alt="北辰" />}
       </div>
@@ -1492,6 +1502,9 @@ const MessageCard = memo(function MessageCard({
               <span className={live ? "reasoning-live-badge" : "reasoning-complete-badge"}>
                 {live ? (locale === "zh" ? "实时" : "Live") : (locale === "zh" ? "已完成" : "Complete")}
               </span>
+              {!thinkingOpen ? <span className={`reasoning-stream-size${live ? " live" : ""}`}>
+                {live ? controls.reasoningLive(formatCharacterCount(thinking.length, locale)) : controls.reasoningSize(formatCharacterCount(thinking.length, locale))}
+              </span> : null}
               <ChevronRight className={thinkingOpen ? "rotated" : ""} size={13} />
             </button>
             {thinkingOpen ? (
@@ -1541,6 +1554,7 @@ const MessageCard = memo(function MessageCard({
           </div>
         ) : null}
         {live && !thinkingOnly && !workbench ? <span className="stream-caret" aria-hidden="true" /> : null}
+        {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
       </div>
     </article>
   );
@@ -2348,6 +2362,11 @@ export default function App() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [isCompacting, setIsCompacting] = useState(false);
+  // Session controls: queued steering, message menu, history jump and compaction estimate.
+  const [steeringQueue, setSteeringQueue] = useState<SteeringQueue>(EMPTY_STEERING_QUEUE);
+  const [messageMenu, setMessageMenu] = useState<MessageMenuRequest | null>(null);
+  const [historyJump, setHistoryJump] = useState<{ sessionId: string; entryId: string } | null>(null);
+  const [compactionEstimate, setCompactionEstimate] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
   const [routeRestoring, setRouteRestoring] = useState(false);
   const [composerDraft, setComposerDraft] = useState<WorkbenchMentionDraft>({ text: "", references: [] });
@@ -2491,6 +2510,12 @@ export default function App() {
   useEffect(() => setSideChatContext((current) => current?.scope === sideScope ? current : undefined), [sideScope]);
   const review = reviewText(locale);
   const rewind = rewindText(locale);
+  const controls = sessionControlsCopy(locale);
+  useEffect(() => {
+    setSteeringQueue(EMPTY_STEERING_QUEUE);
+    setCompactionEstimate(null);
+    setMessageMenu(null);
+  }, [sessionStats?.sessionId]);
   const browser = browserText(locale);
   const artifacts = artifactText(locale);
   const showRewind = useCallback(() => {
@@ -2770,13 +2795,18 @@ export default function App() {
             setRateHistory((history) => [...history.slice(-39), rate]);
           }
           setIsStreaming(false);
+          setSteeringQueue(EMPTY_STEERING_QUEUE);
           settleRef.current();
+          break;
+        case "queue_update":
+          setSteeringQueue(steeringQueueFromEvent(event));
           break;
         case "compaction_start":
           setIsCompacting(true);
           break;
         case "compaction_end":
           setIsCompacting(false);
+          if (typeof event.result?.estimatedTokensAfter === "number") setCompactionEstimate(event.result.estimatedTokensAfter);
           break;
         case "extension_error":
           setToast(event.error || `扩展错误：${event.extensionPath || "unknown"}`);
@@ -2804,6 +2834,7 @@ export default function App() {
 
       setIsStreaming(false);
       setIsCompacting(false);
+      setSteeringQueue(EMPTY_STEERING_QUEUE);
       setLiveMessage(null);
       setExtensionDialog(null);
       setToolRuns((runs) => runs.map((run) => run.status === "running"
@@ -3105,6 +3136,17 @@ export default function App() {
       showRewind();
       return;
     }
+    const compactRequest = codeSurface ? parseCompactCommand(message) : undefined;
+    if (compactRequest) {
+      if (attachments.length) setToast(controls.compactAttachments);
+      else if (isStreaming || isCompacting) setToast(controls.compactBusy);
+      else if (!messages.length) setToast(controls.compactEmpty);
+      else {
+        setInput("");
+        if (!await compactSession(compactRequest.instructions)) setInput((draft) => draft || message);
+      }
+      return;
+    }
     const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
       ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
     if (forkCommand) {
@@ -3192,7 +3234,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerDraft, indexScope, input, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (workspaceIndex && mentions.keyDown(event)) return;
@@ -3319,6 +3361,44 @@ export default function App() {
       setToast(error instanceof Error ? error.message : "会话切换失败");
     } finally {
       setSwitching(false);
+    }
+  };
+
+  // History search hits (S16): open the matching session, then reveal the native entry once its transcript loads.
+  const openHistoryHit = (target: HistorySearchSession, hit: HistorySearchHit) => {
+    if (!hit.active) setToast(controls.historyOtherBranchHint);
+    setHistoryJump(hit.active ? { sessionId: target.sessionId, entryId: hit.entryId } : null);
+    setWorkbenchView("code");
+    setMaxPane(null);
+    if (target.sessionId === sessionStats?.sessionId) return;
+    const listed = navigationData.sessions.find((item) => item.id === target.sessionId);
+    void selectSession(listed ?? { id: target.sessionId, path: "", title: target.title, cwd: target.cwd, updatedAt: target.updatedAt });
+  };
+  const restoreHistorySession = async (target: HistorySearchSession) => {
+    const update = window.beichen.updateWorkbenchSession;
+    if (!update) return;
+    try {
+      await update(target.sessionId, { archived: false });
+      setWorkbenchRevision((value) => value + 1);
+      setToast(controls.historyRestored);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const closeMessageMenu = useCallback(() => setMessageMenu(null), []);
+  const copyMessageText = (value: string) => {
+    void navigator.clipboard.writeText(value).then(() => setToast(controls.copied), () => setToast(controls.copyFailed));
+  };
+  // Queued steering (S09): take the queued drafts back from Pi without stopping the run.
+  const editQueuedMessages = async () => {
+    try {
+      const drafts = steeringQueueFromEvent(await command({ type: "clear_queue" }));
+      setSteeringQueue(EMPTY_STEERING_QUEUE);
+      if (queuedCount(drafts)) setInput((current) => mergeQueuedIntoDraft(drafts, current));
+      setToast(controls.queueEditDone);
+      window.requestAnimationFrame(() => composerRef.current?.focus());
+    } catch {
+      setToast(controls.queueEditFailed);
     }
   };
 
@@ -3532,9 +3612,17 @@ export default function App() {
     if (message.role === "branchSummary" && typeof message.summary === "string") {
       return <BranchSummary label={rewind.summaryLabel} summary={message.summary} />;
     }
-    const id = canShowFork && !live ? messageNodes.get(message) : undefined;
+    const savedId = live ? undefined : messageNodes.get(message);
+    const id = canShowFork ? savedId : undefined;
     const runs = workbenchTools?.groups.get(message);
-    return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`}>
+    return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`} data-entry-id={savedId}
+      onContextMenu={(event) => {
+        const menuText = textFromContent(message.content);
+        const menuEntry = canForkMessage ? savedId : undefined;
+        if ((!menuEntry && !menuText) || window.getSelection()?.toString()) return;
+        event.preventDefault();
+        setMessageMenu(messageMenuRequest(event, menuEntry, menuText));
+      }}>
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
@@ -3735,6 +3823,23 @@ export default function App() {
     });
     transcriptJumpFrame.current = frame;
   }, []);
+  useEffect(() => {
+    if (!historyJump || treeInView?.sessionId !== historyJump.sessionId) return;
+    const rowId = transcriptRowForEntry(historyJump.entryId, treeInView, conversationRows.rows.map((row) => ({ id: row.id,
+      message: row.value.kind === "message" ? row.value.entry.message : undefined })), messageNodes);
+    setHistoryJump(null);
+    if (!rowId) {
+      setToast(controls.historyJumpMissing);
+      return;
+    }
+    jumpToTurn(rowId);
+    const mark = window.setTimeout(() => {
+      const slot = document.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowId)}"]`);
+      slot?.setAttribute("data-history-target", "true");
+      window.setTimeout(() => slot?.removeAttribute("data-history-target"), 1_600);
+    }, 80);
+    return () => window.clearTimeout(mark);
+  }, [controls, conversationRows, historyJump, jumpToTurn, messageNodes, treeInView]);
   const openCommandCenter = () => {
     setCommandQuery("");
     setCommandCenterOpen(true);
@@ -3744,12 +3849,19 @@ export default function App() {
     setTokenPanelOpen(true);
     window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".token-dock-bar")?.focus());
   };
-  const compactSession = async () => {
+  const compactSession = async (customInstructions?: string) => {
     try {
-      await command({ type: "compact" });
+      const result = await command<{ tokensBefore?: number; estimatedTokensAfter?: number } | undefined>({ type: "compact",
+        ...(customInstructions ? { customInstructions } : {}) });
       await loadEngineState();
+      if (typeof result?.estimatedTokensAfter === "number") setCompactionEstimate(result.estimatedTokensAfter);
+      const before = formatTokens(result?.tokensBefore, locale);
+      const after = formatTokens(result?.estimatedTokensAfter, locale);
+      setToast(before && after ? controls.compactDone(before, after) : controls.compactDoneUnknown);
+      return true;
     } catch (error) {
       setToast(error instanceof Error ? error.message : String(error));
+      return false;
     }
   };
   const commandActions: WorkbenchCommand[] = [
@@ -4063,6 +4175,9 @@ export default function App() {
             onOpen={(session) => void selectSession(session)}
             onOptions={window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined}
             onMaximize={() => toggleMaxPane("navigation")}
+            revision={workbenchRevision}
+            onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
+            onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
@@ -4258,6 +4373,8 @@ export default function App() {
                 receiveComposerFiles(Array.from(event.dataTransfer.files));
               }}
             >
+              {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
+                onEdit={() => void editQueuedMessages()} /> : null}
               {attachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (
@@ -4289,7 +4406,8 @@ export default function App() {
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
+                placeholder={config.surface === "chatgpt" ? t("ask") : workbench && isStreaming ? controls.steerPlaceholder
+                  : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
               {workspaceIndex ? <>
@@ -4356,7 +4474,9 @@ export default function App() {
             </div>
             <div className="composer-meta">
               <span>{config.surface === "codex" ? activeProfile?.label : "CHATGPT"} · {t("thinkingStrength")} {thinkingLevel.toUpperCase()}</span>
-              <span>{isCompacting ? t("compacting") : contextPercent == null ? t("contextReady") : `${t("context")} ${formatPercent(contextPercent)}%`}</span>
+              <span data-context-meter="composer">{isCompacting ? t("compacting") : contextPercent == null
+                ? compactionEstimate != null && contextWindow ? `${t("context")} ≈${formatPercent(compactionEstimate / contextWindow * 100)}%` : t("contextReady")
+                : `${t("context")} ${formatPercent(contextPercent)}%`}</span>
             </div>
           </div>
           <TokenInspector
@@ -4410,6 +4530,8 @@ export default function App() {
         <WorkbenchCommandCenter text={wb} actions={commandActions} results={commandResults}
           query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
       ) : null}
+      {workbench && messageMenu ? <WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
+        onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /> : null}
       {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (
         <WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
           close={() => setWorkbenchSessionEditor(null)}
