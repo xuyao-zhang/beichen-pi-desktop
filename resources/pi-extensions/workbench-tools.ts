@@ -6,11 +6,14 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 const TOOL_NAME = "apply_patch";
 const MULTI_EDIT_TOOL = "multi_edit";
 const MAX_PATCH_BYTES = 1_048_576;
+const MAX_DIFF_TEXT = 12_000;
+const PATCH_MARKS = { add: "A", update: "M", delete: "D", move: "R" } as const;
 
 type Change = { action: "add" | "update" | "delete" | "move"; path: string; from?: string };
+type FileDiff = Change & { additions: number; deletions: number; binary?: boolean };
 type PatchHost = {
   available(cwd: string): Promise<boolean>;
-  apply(cwd: string, patch: string): Promise<{ changes: Change[] }>;
+  apply(cwd: string, patch: string): Promise<{ changes: Change[]; diff?: string; files?: FileDiff[] }>;
   recover(cwd: string): Promise<{ recovered: boolean }>;
 };
 type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool"; label: string; paths?: string[] };
@@ -91,9 +94,19 @@ export default function workbenchTools(pi: ExtensionAPI) {
         return host.apply(ctx.cwd, patch);
       };
       const result = await (native ? native.withWorkspaceWriteLease(ctx.cwd, apply) : apply());
-      const changes = result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
+      // One line per net file change with its line counts, followed by the
+      // git-compatible diff of the committed transaction (also in details.diff).
+      const files = result.files ?? [];
+      const summary = files.length
+        ? files.map(({ action, path, from, additions, deletions, binary }) =>
+          `${PATCH_MARKS[action]} ${from ? `${from} → ` : ""}${path}${binary ? " (binary)" : ` (+${additions} −${deletions})`}`)
+        : result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
+      const diff = result.diff ?? "";
+      const shown = diff.length > MAX_DIFF_TEXT
+        ? `${diff.slice(0, MAX_DIFF_TEXT)}\n[Diff truncated after ${MAX_DIFF_TEXT} characters; the complete diff is in the tool details.]`
+        : diff;
       return {
-        content: [{ type: "text", text: `Applied workspace patch.\n${changes.join("\n")}` }],
+        content: [{ type: "text", text: [`Applied workspace patch.`, ...summary, ...(shown ? ["", shown.trimEnd()] : [])].join("\n") }],
         details: result,
       };
     },
