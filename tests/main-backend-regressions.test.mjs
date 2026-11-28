@@ -944,3 +944,21 @@ test("Stop aborts native governance preflight before a prompt can reach the Pi t
   assert.ok(sent.includes("get_commands"));
   assert.ok(!sent.includes("prompt"));
 });
+
+test("an unknown surface or route starts Pi without tools, and a window cannot ask for one", async (t) => {
+  const harness = loadMain({ children: [fakeChild()] });
+  t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
+  const backend = new harness.PiBackend(backendOwner([]), { ...backendConfig(harness.documents), routeTier: "medium" });
+  backend.start();
+  const { args: [, args] } = harness.spawned[0];
+  assert.ok(args.includes("--no-tools"), args.join(" "));
+  assert.equal(args.includes("--tools"), false);
+  assert.equal(args.some((value) => /workbench-(permissions|tools)\.ts$/.test(value)), false);
+  assert.ok(args.includes("--no-approve"));
+  const restart = harness.handlers.get("backend:restart");
+  harness.windows.set(77, { backend: null, config: backendConfig(harness.documents) });
+  for (const patch of [{ routeTier: "medium" }, { surface: "agent" }, { modelId: "--approve" }, { inheritSessionSelection: true }]) {
+    await assert.rejects(restart({ sender: { id: 77 } }, patch), /Invalid launch setting/, JSON.stringify(patch));
+  }
+  assert.equal(harness.spawned.length, 1, "a refused restart starts nothing");
+});

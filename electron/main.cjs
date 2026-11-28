@@ -89,6 +89,7 @@ const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic 
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
+const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -899,6 +900,9 @@ class PiBackend {
       args.push("--no-tools", "--no-skills", "--no-extensions", "--no-prompt-templates", "--no-context-files");
     } else if (this.config.surface === "chatgpt") {
       args.push("--no-tools");
+    } else if (!workspaceToolsEnabled(this.config)) {
+      // r2-safety: an unknown surface or route never starts Pi with built-in tools the permission extension does not gate.
+      args.push("--no-tools", "--no-skills", "--no-extensions", "--no-prompt-templates");
     } else {
       const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
@@ -2631,7 +2635,8 @@ ipcMain.handle("pi:raw", async (event, payload) => {
 
 ipcMain.handle("backend:restart", async (event, patch) => {
   if (patch && Object.hasOwn(patch, "sessionPath")) throw new Error("请选择工作台中的 Pi 会话");
-  return restartBackend(recordForEvent(event), patch || {});
+  // r2-safety: only the fields the window's controls offer, with known values.
+  return restartBackend(recordForEvent(event), validateRendererRestartPatch(patch) || {});
 });
 ipcMain.handle("backend:set-model", async (event, provider, modelId) =>
   setRuntimeModel(recordForEvent(event), provider, modelId));
