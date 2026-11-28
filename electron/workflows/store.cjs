@@ -5,7 +5,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { pathsEqual } = require("../runtime-utils.cjs");
-const { identifier, issue } = require("./compiler.cjs");
+const { identifier, issue, hashValue } = require("./compiler.cjs");
+const { policyOf } = require("./guardrails.cjs");
 
 function workflowRow(row) {
   if (!row) return undefined;
@@ -177,7 +178,8 @@ class WorkflowStore {
       if (!row || row.attempt_id !== attemptId || !["starting", "active", "awaiting_input", "cancelling"].includes(row.state)) return workflowRow(row);
       if (row.state === "cancelling" && !["cancelling", "cancelled", "succeeded", "failed"].includes(state)) return workflowRow(row);
       if (row.state === state && (row.issue ?? undefined) === diagnostic) return workflowRow(row);
-      const repeated = state === "failed" ? this.recordFailures(id, attemptId, failures, now) : [];
+      const pauseAfter = policyOf(JSON.parse(row.definition)).pauseAfter;
+      const repeated = state === "failed" ? this.recordFailures(id, attemptId, failures, now, pauseAfter) : [];
       const paused = repeated.length > 0 && row.state !== "cancelling";
       this.db.prepare("UPDATE workflow_attempts SET state=?,issue=?,updated_at=? WHERE id=?").run(state, diagnostic ?? null, now, attemptId);
       if (paused) {
@@ -190,19 +192,54 @@ class WorkflowStore {
     });
   }
 
-  recordFailures(id, attemptId, failures, now) {
+  // A failure repeats when the same step produced the same native signature
+  // in consecutive attempts. The reviewed policy sets how many in a row pause.
+  recordFailures(id, attemptId, failures, now, pauseAfter = 2) {
     const current = this.db.prepare("SELECT ordinal FROM workflow_attempts WHERE id=? AND workflow_id=?").get(attemptId, id);
-    const previous = current.ordinal > 1
-      ? this.db.prepare("SELECT id FROM workflow_attempts WHERE workflow_id=? AND ordinal=?").get(id, current.ordinal - 1)
-      : undefined;
-    const seen = new Map(previous
-      ? this.db.prepare("SELECT task_key,signature FROM workflow_failures WHERE attempt_id=?").all(previous.id)
-          .map((row) => [row.task_key, row.signature])
-      : []);
+    const earlier = this.db.prepare("SELECT id FROM workflow_attempts WHERE workflow_id=? AND ordinal<? ORDER BY ordinal DESC")
+      .all(id, current.ordinal);
+    const signatureOf = this.db.prepare("SELECT signature FROM workflow_failures WHERE attempt_id=? AND task_key=?");
     const add = this.db.prepare("INSERT INTO workflow_failures VALUES(?,?,?,?,?,?) ON CONFLICT(attempt_id,task_key) DO NOTHING");
     for (const failure of failures) add.run(attemptId, failure.taskKey, failure.taskId, failure.signature, JSON.stringify(failure.evidence), now);
-    return failures.filter((failure) => seen.get(failure.taskKey) === failure.signature)
-      .map(({ taskKey, signature }) => ({ taskKey, signature, priorAttemptId: previous.id }));
+    const repeated = [];
+    for (const { taskKey, signature } of failures) {
+      let streak = 1;
+      for (const attempt of earlier) {
+        if (signatureOf.get(attempt.id, taskKey)?.signature !== signature) break;
+        streak++;
+      }
+      if (streak >= Math.max(2, pauseAfter)) {
+        repeated.push({ taskKey, signature, priorAttemptId: earlier[0].id, streak, threshold: pauseAfter });
+      }
+    }
+    return repeated;
+  }
+
+  // Raises the reasoning level of the steps that repeated a failure. The
+  // definition hash changes, so the next attempt has a distinct signature.
+  escalate(id, cwd, input, changes, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      const body = this.verifyRevision(row, input?.revision, input?.contentHash);
+      if (row.state !== "paused_for_decision" || !changes.length) throw issue("guardrail_decision_invalid");
+      if (input.note !== undefined && (typeof input.note !== "string" || input.note.length > 1000 || input.note.includes("\0"))) {
+        throw issue("guardrail_decision_invalid");
+      }
+      const { contentHash: _previous, ...definition } = JSON.parse(row.definition);
+      const byKey = new Map(changes.map((change) => [change.taskKey, change]));
+      definition.tasks = definition.tasks.map((task) => {
+        const change = byKey.get(task.key);
+        if (!change) return task;
+        if (task.model.thinkingLevel !== change.from) throw issue("stale_intent");
+        return { ...task, model: { ...task.model, thinkingLevel: change.to } };
+      });
+      const contentHash = hashValue(definition);
+      this.db.prepare("UPDATE workflow_intents SET definition=?,state='failed',revision=revision+1,issue=NULL,updated_at=? WHERE id=?")
+        .run(JSON.stringify({ ...definition, contentHash }), now, id);
+      this.event(id, row.attempt_id, "guardrail_decision", now, { decision: "escalate", changes,
+        previousContentHash: body.contentHash, contentHash, ...(input.note?.trim() ? { note: input.note.trim() } : {}) });
+      return workflowRow(this.row(id));
+    });
   }
 
   failures(id) {

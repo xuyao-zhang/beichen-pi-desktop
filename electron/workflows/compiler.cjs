@@ -5,6 +5,7 @@ const { inspectWorkspacePath, realDirectory } = require("../workspace/workspace-
 const { scopePath, normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 const { validSelection } = require("../orchestration/mission-transport.cjs");
 const { validateGraph } = require("../orchestration/mission-scheduler.cjs");
+const { readGuardrails } = require("./guardrails.cjs");
 
 const TASK_ID = /^[a-z\d][a-z\d._-]{0,95}$/i;
 const ROLES = new Set(["planner", "executor", "reviewer"]);
@@ -92,11 +93,13 @@ function planSteps(artifact, models, overrides) {
   }
   return artifact.content.sections.map((section) => {
     const override = Object.hasOwn(selected, section.id) ? selected[section.id] : {};
-    return normalizedStep({
+    const step = normalizedStep({
       key: section.id, title: section.title, text: planText(section, artifact.content.overview), role: override.role ?? "executor",
       dependsOn: section.dependsOn, fileScope: section.files.map((file) => file.path),
       model: override.model, workspaceKey: override.workspaceKey,
     }, models);
+    // The reviewed blueprint keeps each module's checks as structured data.
+    return section.verification.length ? { ...step, verification: [...section.verification] } : step;
   });
 }
 
@@ -206,7 +209,7 @@ async function compileWorkflow({ root, input, artifact }) {
     catch { throw issue("file_claim_invalid"); }
   }
   checkoutValidation(steps);
-  const value = { cwd, title, origin, tasks: steps };
+  const value = { cwd, title, origin, tasks: steps, guardrails: await readGuardrails(cwd) };
   return { ...value, contentHash: hashValue(value) };
 }
 
@@ -219,15 +222,16 @@ async function compilePlanner(root, input) {
   if (!models.planner || !models.executor) throw issue("model_configuration_invalid");
   const instructions = [
     "Inspect this project in your read-only Planner role. Plan implementation for the owner's goal below.",
-    "Publish a Plan artifact through publish_artifact. Include an overview and sections with unique ids, titles,",
-    "body, dependsOn, files (project-relative paths), and verification. Identify file boundaries and prerequisites.",
+    "Publish a Plan artifact through publish_artifact as the implementation blueprint. Include an overview and one section",
+    "per module with a unique id, title, body, dependsOn, files (the project-relative paths it changes, its impact), and",
+    "verification (the concrete checks that prove it). Identify file boundaries and prerequisites.",
     "Separate independent changes when safe. State concrete checks and unresolved decisions. Preserve the source checkout.",
     "",
     goal,
   ].join("\n");
   const origin = { kind: "planner", goal, models };
   const tasks = checkoutValidation([normalizedStep({ key: "plan", title: "Plan the workflow", role: "planner", text: instructions }, models)]);
-  const value = { cwd, title, origin, tasks };
+  const value = { cwd, title, origin, tasks, guardrails: await readGuardrails(cwd) };
   return { ...value, contentHash: hashValue(value) };
 }
 
