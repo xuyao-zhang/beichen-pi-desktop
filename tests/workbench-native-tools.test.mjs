@@ -500,6 +500,57 @@ test("native programs run from the isolated PowerShell return their stdout, stde
   assert.doesNotMatch(text(cmdlet), /CLIXML|_x000D_|ErrorActionPreference|LASTEXITCODE -is/);
 });
 
+test("a toolchain the user allowed runs by name inside the Worktree sandbox, without the host's secrets", {
+  skip: !windowsOnly, timeout: 120_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "src/sum.js": "console.log(process.argv.slice(2).map(Number).reduce((a, b) => a + b, 0));\n" } });
+  // A user-installed toolchain outside Program Files, on the host Path.
+  const toolchain = path.join(f.scratch, "user-tools", "node-bin");
+  await fs.mkdir(toolchain, { recursive: true });
+  await fs.copyFile(process.execPath, path.join(toolchain, "node.exe"));
+  const saved = { Path: process.env.Path, FIXTURE_API_KEY: process.env.FIXTURE_API_KEY, FIXTURE_VISIBLE: process.env.FIXTURE_VISIBLE };
+  process.env.Path = `${toolchain};${saved.Path}`;
+  process.env.FIXTURE_API_KEY = "fixture-secret-never-in-sandbox";
+  process.env.FIXTURE_VISIBLE = "inherited";
+  t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  const { createPowerShellHost } = (await import("../electron/workbench/powershell-host.cjs")).default;
+  const desktop = createPowerShellHost({ stateDir: f.stateDir, sessionDatabase: f.database, helperPath: f.helperPath }).sandboxToolchains();
+  const listed = await desktop.status();
+  const row = listed.toolchains.find((item) => item.directory.toLowerCase() === toolchain.toLowerCase());
+  assert.deepEqual({ ...row, directory: undefined }, { directory: undefined, tools: ["node"], found: true, state: "needs-access", defaultAccess: false });
+  assert.equal(listed.inherit, "core");
+  assert.ok(listed.stripped.some(({ name, reason }) => name === "FIXTURE_API_KEY" && reason === "secret"));
+  const client = await f.start("bypass");
+  const command = "node src/sum.js 2 3 4; node -e \"process.exit(4)\"";
+  const before = await client.tool(POWERSHELL_TOOL, { command });
+  assert.equal(before.result.details.exitCode, 1, text(before));
+  assert.match(text(before), /The term 'node' is not recognized/);
+
+  assert.deepEqual(await desktop.allow(toolchain), { directory: row.directory, access: "granted" });
+  assert.equal((await desktop.status()).toolchains.find((item) => item.directory === row.directory).state, "allowed");
+  const allowed = await client.tool(POWERSHELL_TOOL, { command });
+  assert.equal(allowed.result.details.exitCode, 4, text(allowed));
+  assert.match(text(allowed), /^9\r?$/m);
+  // Core variables only: neither the secret nor an arbitrary host variable reaches the command.
+  const env = await client.tool(POWERSHELL_TOOL, { command: "\"key=[$env:FIXTURE_API_KEY] visible=[$env:FIXTURE_VISIBLE] os=[$env:OS]\"; node -p \"process.env.FIXTURE_API_KEY ?? 'absent'\"" });
+  assert.match(text(env), /key=\[\] visible=\[\] os=\[Windows_NT\][\s\S]*absent/);
+  desktop.setInherit("all");
+  const all = await client.tool(POWERSHELL_TOOL, { command: "\"key=[$env:FIXTURE_API_KEY] visible=[$env:FIXTURE_VISIBLE]\"" });
+  assert.match(text(all), /key=\[\] visible=\[inherited\]/);
+  // The execution audit records the policy each run used.
+  const [latest] = createPowerShellHost({ stateDir: f.stateDir, sessionDatabase: f.database, helperPath: f.helperPath })
+    .executionAudit({ sessionId: f.session.id }, 1);
+  assert.equal(latest.sandbox.inherit, "all");
+  assert.deepEqual(latest.sandbox.toolchains, [row.directory]);
+
+  const revoked = await desktop.revoke(toolchain);
+  assert.equal(revoked.removed, true);
+  assert.equal(revoked.removal, undefined);
+  const after = await client.tool(POWERSHELL_TOOL, { command });
+  assert.match(text(after), /The term 'node' is not recognized/);
+  assert.equal((await desktop.status()).toolchains.find((item) => item.directory === row.directory).state, "needs-access");
+});
+
 test("a checkpoint that cannot be saved warns visibly but never blocks the edit", {
   skip: !windowsOnly, timeout: 60_000,
 }, async (t) => {

@@ -451,6 +451,71 @@ test("Windows Internet opt-in grants exactly one capability and preserves manage
   assert.deepEqual(await fs.readdir(path.join(config.stateDir, "sandbox-workspaces")), []);
 });
 
+test("a granted toolchain folder runs from the sandbox Path through the toolchain capability, and revoking it removes access", {
+  skip: !isWindows, timeout: 60_000,
+}, async (t) => {
+  const { runner, scratch } = await host(t);
+  // A user-installed toolchain outside Program Files: AppContainers cannot read it by default.
+  const toolchain = path.join(scratch, "toolchains", "node-bin");
+  await fs.mkdir(toolchain, { recursive: true });
+  await fs.copyFile(process.execPath, path.join(toolchain, "node.exe"));
+  await fs.writeFile(path.join(toolchain, "private-notes.txt"), "toolchain folder file");
+  const workspace = await runner.createWorkspace();
+  const script = [
+    "$ProgressPreference='SilentlyContinue'",
+    "New-PSDrive -Name Box -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) | Out-Null; Set-Location Box:",
+    "Write-Output ('shared=' + $env:SHARED_VALUE)",
+    "try { & node.exe -e \"console.log('node ' + process.version); console.error('node stderr'); process.exit(3)\"; Write-Output ('code=' + $LASTEXITCODE) }",
+    "catch { Write-Output 'node unavailable' }",
+    "try { [IO.File]::WriteAllText(" + pathLiteral(path.join(toolchain, "planted.txt")) + ", 'x'); Write-Output 'toolchain write succeeded' }",
+    "catch { Write-Output 'toolchain write denied' }",
+  ].join("\n");
+  const environment = { variables: { BEICHEN_TEST_SHARED: "x" }, path: [toolchain], toolchainRead: true };
+  const launch = (extra) => runner.run({ workspaceId: workspace.workspaceId, executable: powershell, args: powershellArgs(script),
+    environment: { ...environment, ...extra } }).result;
+  // The helper refuses reserved, internal and credential-looking variables even if a host sent them.
+  for (const variables of [{ BEICHEN_TEST_SHARED: "x" }, { GITHUB_TOKEN: "never" }, { Path: "C:\\elsewhere" }, { DB_PASSWORD: "never" }]) {
+    await assert.rejects(launch({ variables }), /Refused sandbox environment variable/);
+  }
+  await assert.rejects(launch({ variables: {}, path: ["C:\\definitely-missing-toolchain"] }), /toolchain folder is unavailable/);
+  const shared = { variables: { SHARED_VALUE: "visible" } };
+  const before = await launch(shared);
+  assert.equal(before.exitCode, 0, before.stderr);
+  assert.match(before.stdout, /node unavailable/);
+  assert.match(before.stdout, /^shared=visible\r?$/m);
+  assert.equal(before.toolchainRead, true);
+  assert.equal(before.capabilityCount, 1);
+  assert.match(before.toolchainCapabilitySid, /^S-1-15-3-1024(?:-\d+){8}$/);
+
+  const { capabilitySid } = await runner.toolchainCapability();
+  assert.equal(capabilitySid, before.toolchainCapabilitySid);
+  // Personal folders are never shareable, whatever the host asks.
+  for (const personal of [os.homedir(), process.env.LOCALAPPDATA, path.dirname(os.homedir())]) {
+    assert.deepEqual(await runner.setToolchainRead(personal, true), { capabilitySid, error: "invalid",
+      message: "This folder holds personal data and cannot be shared with the sandbox" });
+  }
+  assert.equal((await runner.setToolchainRead(toolchain, true)).granted, true);
+  assert.deepEqual(await runner.probeRead([toolchain, scratch], { toolchainRead: true }),
+    [{ directory: toolchain, readable: true }, { directory: scratch, readable: false }]);
+  assert.deepEqual(await runner.probeRead([toolchain], { toolchainRead: false }), [{ directory: toolchain, readable: false }]);
+  const granted = await launch(shared);
+  assert.match(granted.stdout, new RegExp(`node ${process.version.replaceAll(".", "\\.")}`));
+  assert.match(granted.stdout, /^code=3\r?$/m);
+  assert.match(granted.stderr, /node stderr/);
+  // Read and execute only: the toolchain folder stays unwritable.
+  assert.match(granted.stdout, /toolchain write denied/);
+  await assert.rejects(fs.stat(path.join(toolchain, "planted.txt")), { code: "ENOENT" });
+  // Without the capability in the token the same folder stays closed.
+  const withoutCapability = await launch({ ...shared, toolchainRead: false });
+  assert.match(withoutCapability.stdout, /node unavailable/);
+  assert.equal(withoutCapability.capabilityCount, 0);
+
+  assert.equal((await runner.setToolchainRead(toolchain, false)).granted, false);
+  const revoked = await launch(shared);
+  assert.match(revoked.stdout, /node unavailable/);
+  assert.deepEqual(await runner.probeRead([toolchain], { toolchainRead: true }), [{ directory: toolchain, readable: false }]);
+});
+
 test("explicit Windows Internet opt-in can reach the fixed public HTTPS canary when the host can", {
   skip: !isWindows || process.env.BEICHEN_QA_NATIVE_PUBLIC_HEAD !== "1", timeout: 45_000,
 }, async (t) => {

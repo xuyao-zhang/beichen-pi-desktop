@@ -20,6 +20,7 @@ const HOOK_RESULT_LIMIT = 80 * 1024;
 const HOOK_EVENT_FILE = "hook-event.json";
 const HOOK_RESULT_FILE = "hook-result.json";
 const INTERNET_CLIENT_SID = "S-1-15-3-1";
+const TOOLCHAIN_SID = /^S-1-15-3-1024(?:-\d+){8}$/;
 const SHARING_RETRY_MS = [10, 25, 50, 100, 200, 400];
 const SHARING_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
 const exec = promisify(execFile);
@@ -30,6 +31,28 @@ function newId() {
 
 function validateNetworkPolicy(network) {
   if (network !== "blocked" && network !== "internet-client") throw new Error("Invalid Windows sandbox network policy");
+}
+
+// The extra environment one command may receive (electron/sandbox/environment-policy.cjs builds it):
+// non-secret variables, toolchain folders appended to Path and the toolchain read capability. The
+// helper checks every field again before it builds the environment block.
+function normalizeEnvironment(environment) {
+  if (environment === undefined) return undefined;
+  if (!environment || typeof environment !== "object" || Array.isArray(environment) ||
+    Object.keys(environment).some((key) => !["variables", "path", "toolchainRead"].includes(key))) {
+    throw new Error("Invalid sandbox environment");
+  }
+  const variables = environment.variables ?? {};
+  const entries = environment.path ?? [];
+  if (!variables || typeof variables !== "object" || Array.isArray(variables) ||
+    Object.values(variables).some((value) => typeof value !== "string" || value.includes("\0")) ||
+    !Array.isArray(entries) || entries.some((entry) => typeof entry !== "string" || !path.win32.isAbsolute(entry) || entry.includes(";")) ||
+    (environment.toolchainRead !== undefined && typeof environment.toolchainRead !== "boolean")) {
+    throw new Error("Invalid sandbox environment");
+  }
+  const unique = [];
+  for (const entry of entries) if (!unique.some((existing) => pathKey(existing) === pathKey(entry))) unique.push(entry);
+  return { variables: { ...variables }, path: unique, toolchainRead: environment.toolchainRead === true };
 }
 
 function cancelledResult(runId) {
@@ -307,6 +330,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
         await recoverRun(workspace, record.id, binding);
         await fs.unlink(receipt);
         for (const entry of [`${receipt}.next`, path.join(workspace.parent, `report-${record.id}.json`),
+          path.join(workspace.parent, `environment-${record.id}.json`),
           path.join(workspace.parent, `integrity-${record.id}.json.next`)]) {
           await fs.unlink(entry).catch((error) => { if (error.code !== "ENOENT") throw error; });
         }
@@ -328,7 +352,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return true;
   }
 
-  async function launch({ workspaceId, executable, args, runId, operation, binding, terminal, hookEvent, network }) {
+  async function launch({ workspaceId, executable, args, runId, operation, binding, terminal, hookEvent, network, environment }) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
     await verifyTree(binding?.root || workspace.cwd);
@@ -340,11 +364,20 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     const reportPath = path.join(workspace.parent, `report-${runId}.json`);
     const receiptData = { id: runId, ownerPid: process.pid, ...(binding ? { worktreeId: binding.workspaceId } : {}) };
     await writeReceipt(receipt, receiptData);
+    const environmentPath = path.join(workspace.parent, `environment-${runId}.json`);
+    if (environment) {
+      try { await writeReceipt(environmentPath, environment); }
+      catch (error) { await fs.unlink(receipt); throw error; }
+    }
+    const dropEnvironment = async () => {
+      if (environment) await fs.unlink(environmentPath).catch((error) => { if (error.code !== "ENOENT") throw error; });
+    };
     if (hookEvent) {
       // Recovery can identify the managed capsule before any event data exists.
       try { await writeReceipt(path.join(workspace.temporaryDir, HOOK_EVENT_FILE), hookEvent); }
-      catch (error) { await fs.unlink(receipt); throw error; }
+      catch (error) { await dropEnvironment(); await fs.unlink(receipt); throw error; }
       if (operation.cancelled) {
+        await dropEnvironment();
         await fs.unlink(receipt);
         return cancelledResult(runId);
       }
@@ -386,6 +419,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
 
     const exit = await closed;
+    await dropEnvironment();
     const output = readOutput();
     const errorOutput = readError();
     const reportInfo = await statIfPresent(reportPath);
@@ -404,8 +438,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
     if (receiptError) throw receiptError;
     const internetClient = network === "internet-client";
+    const toolchainRead = environment?.toolchainRead === true;
     if (exit.code !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.network !== network ||
-      report.capabilityCount !== (internetClient ? 1 : 0) || report.networkCapabilitySid !== (internetClient ? INTERNET_CLIENT_SID : null) ||
+      report.capabilityCount !== (internetClient ? 1 : 0) + (toolchainRead ? 1 : 0) ||
+      report.networkCapabilitySid !== (internetClient ? INTERNET_CLIENT_SID : null) ||
+      report.toolchainRead !== toolchainRead || (toolchainRead && !TOOLCHAIN_SID.test(report.toolchainCapabilitySid ?? "")) ||
+      report.pathEntries !== (environment?.path.length ?? 0) ||
       (terminal && report.conpty !== true) ||
       report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
       throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
@@ -415,6 +453,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
       appContainer: true, jobAssigned: true, network: report.network,
       capabilityCount: report.capabilityCount, networkCapabilitySid: report.networkCapabilitySid,
+      toolchainRead, ...(toolchainRead ? { toolchainCapabilitySid: report.toolchainCapabilitySid } : {}),
       ...(terminal ? { conpty: true } : {}),
       ...(hookResult === undefined ? {} : { hookResult }),
       stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
@@ -446,10 +485,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return { runId, result, cancel: abort };
   }
 
-  function run({ workspaceId, executable, args = [], signal, network = "blocked" } = {}) {
+  function run({ workspaceId, executable, args = [], signal, network = "blocked", environment } = {}) {
     if (typeof workspaceId !== "string" || !NATIVE_ID.test(workspaceId)) throw new Error("Invalid sandbox workspace ID");
     validateNetworkPolicy(network);
-    return start(workspaceId, executable, args, signal, (runId, operation) => launch({ workspaceId, executable, args, runId, operation, network }));
+    const extra = normalizeEnvironment(environment);
+    return start(workspaceId, executable, args, signal, (runId, operation) =>
+      launch({ workspaceId, executable, args, runId, operation, network, environment: extra }));
   }
 
   async function cleanOwnedWorkspace(workspace) {
@@ -467,7 +508,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
-  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal, hookEvent, network = "blocked" } = {}, terminal) {
+  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal, hookEvent, network = "blocked", environment } = {}, terminal) {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
     }
@@ -475,13 +516,15 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     if (network !== "blocked" && (terminal || hookEvent !== undefined)) throw new Error("This sandbox operation requires network blocking");
     if (terminal && hookEvent !== undefined) throw new Error("An interactive terminal does not take a sandbox hook event");
     const envelope = hookEvent === undefined ? undefined : parseHookEvent(hookEvent);
+    const extra = normalizeEnvironment(environment);
     return start(`worktree:${workspaceId}`, executable, args, signal, async (runId, operation) => {
       return withManagedLease(workspaceId, async () => {
         const binding = await registeredWorktree(workspaceId, relativeCwd);
         await recoverOwnedWorkspaces(workspaceId);
         const capsule = await createWorkspace();
         try {
-          return await launch({ workspaceId: capsule.workspaceId, executable, args, runId, operation, binding, terminal, hookEvent: envelope, network });
+          return await launch({ workspaceId: capsule.workspaceId, executable, args, runId, operation, binding, terminal, hookEvent: envelope, network,
+            environment: extra });
         } finally {
           await cleanOwnedWorkspace(capsule);
         }
@@ -551,6 +594,31 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
+  // Which of these folders a sandboxed command can list, with or without the toolchain capability.
+  async function probeRead(directories, { toolchainRead = false } = {}) {
+    if (!Array.isArray(directories) || !directories.length || directories.length > 32 ||
+      directories.some((directory) => typeof directory !== "string" || !path.win32.isAbsolute(directory) || /[\0\r\n]/.test(directory))) {
+      throw new Error("Invalid sandbox read probe");
+    }
+    const literal = (value) => "'" + value.replaceAll("'", "''") + "'";
+    const script = ["$ProgressPreference = 'SilentlyContinue'", "$folders = @(" + directories.map(literal).join(",") + ")",
+      "for ($index = 0; $index -lt $folders.Count; $index++) {",
+      "  try { Get-ChildItem -LiteralPath $folders[$index] -Name -ErrorAction Stop | Select-Object -First 1 | Out-Null; \"$index=read\" }",
+      "  catch { \"$index=denied\" } }"].join("\n");
+    const shell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    let workspace;
+    try {
+      await recoverOwnedWorkspaces();
+      workspace = await createWorkspace();
+      const result = await run({ workspaceId: workspace.workspaceId, executable: shell, environment: { toolchainRead },
+        args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")] }).result;
+      const lines = new Map([...result.stdout.matchAll(/^(\d+)=(read|denied)\r?$/gm)].map((match) => [Number(match[1]), match[2]]));
+      return directories.map((directory, index) => ({ directory, readable: lines.get(index) === "read" }));
+    } finally {
+      if (workspace) await cleanOwnedWorkspace(workspace).catch(() => {});
+    }
+  }
+
   function getCapabilities() {
     capabilities ||= probe().then((result) => {
       if (!result.available) capabilities = undefined;
@@ -584,8 +652,33 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
+  // The toolchain read capability: its SID, and granting or removing read and execute for it on one
+  // toolchain folder (once, after the user agreed; see electron/sandbox/toolchains.cjs).
+  async function toolchainCommand(args) {
+    await rootDirectory();
+    let stdout;
+    try {
+      ({ stdout } = await exec(helper, args, { windowsHide: true, timeout: 120_000, maxBuffer: 1 << 20 }));
+    } catch (error) {
+      stdout = error.stdout;
+      if (!stdout) throw new Error(error.stderr?.trim() || error.message);
+    }
+    const result = JSON.parse(String(stdout).trim().split(/\r?\n/).at(-1));
+    if (!TOOLCHAIN_SID.test(result?.capabilitySid ?? "")) throw new Error("The sandbox helper returned an invalid capability");
+    return result;
+  }
+
+  function toolchainCapability() {
+    return toolchainCommand(["toolchain-sid"]);
+  }
+
+  function setToolchainRead(directory, granted) {
+    if (typeof directory !== "string" || !path.win32.isAbsolute(directory) || directory.includes("\0")) throw new Error("Invalid toolchain folder");
+    return toolchainCommand([granted ? "grant-read" : "revoke-read", directory]);
+  }
+
   return Object.freeze({ getCapabilities, getNetworkCapabilities, getTerminalCapabilities, createWorkspace, run, runManaged,
-    withManagedWorktreeLease, openManagedTerminal, cancel });
+    withManagedWorktreeLease, openManagedTerminal, cancel, toolchainCapability, setToolchainRead, probeRead });
 }
 
-module.exports = { createSandboxRunner, replaceReceipt };
+module.exports = { createSandboxRunner, replaceReceipt, normalizeEnvironment };

@@ -7,6 +7,8 @@ const { createSandboxRunner } = require("../sandbox/windows-sandbox.cjs");
 const { createNetworkPolicyStore } = require("../sandbox/network-policy.cjs");
 const { createExecutionAudit } = require("../sandbox/execution-audit.cjs");
 const { decodePowerShellStreams } = require("../sandbox/console-text.cjs");
+const { createSandboxEnvironmentStore, effectiveSandboxEnvironment } = require("../sandbox/sandbox-environment.cjs");
+const { createToolchainAccess } = require("../sandbox/toolchain-access.cjs");
 const { createWorktreeService } = require("../workspace/worktree-service.cjs");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
@@ -52,6 +54,9 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
   // explicit network grant; this host re-reads it immediately before launch.
   const networkPolicies = createNetworkPolicyStore(path.join(stateDir, "execution-policy"));
   const audit = createExecutionAudit(path.join(stateDir, "execution-policy"));
+  // Inherited variables and allowed toolchain folders (Settings → Safety), read again before every launch.
+  const sandboxEnvironmentStore = createSandboxEnvironmentStore(path.join(stateDir, "execution-policy"));
+  let toolchainAccess;
   const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
   async function sessionWorkspace(sessionId, cwd) {
@@ -121,10 +126,11 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     // and the current grant. Revocation therefore applies to the next launch.
     const current = network === "internet-client" ? await networkPolicy({ sessionId, cwd }) : { policy: "blocked", granted: "blocked" };
     const effective = network === "internet-client" && current.policy === "internet-client" ? "internet-client" : "blocked";
+    const sandbox = await effectiveSandboxEnvironment(sandboxEnvironmentStore);
     signal?.throwIfAborted();
     const auditId = audit.begin({ sessionId, workspaceId: scope.workspaceId, command,
       permissionMode: PERMISSION_MODES.has(permissionMode) ? permissionMode : "auto",
-      network: { requested: network, granted: current.granted, effective, grantId: current.grantId } });
+      network: { requested: network, granted: current.granted, effective, grantId: current.grantId }, sandbox: sandbox.summary });
     const script = [...SCRIPT_PREFIX, command, "", SCRIPT_STATUS].join("\n");
     const encoded = Buffer.from(script, "utf16le").toString("base64");
     let result;
@@ -132,6 +138,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
       result = await runner.runManaged({
         workspaceId: scope.workspaceId, relativeCwd: scope.relativeCwd, executable,
         args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], signal, network: effective,
+        environment: sandbox.environment,
       }).result;
       // PowerShell's own errors arrive as CLIXML on stderr; show them as a console would.
       result = { ...result, stderr: decodePowerShellStreams(result.stderr, {
@@ -148,7 +155,18 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
           capabilityCount: result.capabilityCount, networkCapabilitySid: result.networkCapabilitySid },
         stdoutBytes: result.stdoutBytes, stderrBytes: result.stderrBytes, truncated: result.truncated });
     } catch { /* The verified native result is authoritative even if its audit completion is delayed. */ }
-    return { ...result, auditId, networkGranted: current.granted };
+    return { ...result, auditId, networkGranted: current.granted, sandbox: sandbox.summary };
+  }
+
+  // The current environment policy (no probes), for the effective-rules view.
+  async function sandboxEnvironmentSummary() {
+    return (await effectiveSandboxEnvironment(sandboxEnvironmentStore)).summary;
+  }
+
+  // Settings → Safety → Sandbox tools (discovery, consent, grants) runs in the desktop process.
+  function sandboxToolchains() {
+    toolchainAccess ??= createToolchainAccess({ runner, store: sandboxEnvironmentStore });
+    return toolchainAccess;
   }
 
   function executionAudit({ sessionId, workspaceId }, limit) {
@@ -173,7 +191,7 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     return ids.reduceRight((next, id) => () => runner.withManagedWorktreeLease(id, next), operation)();
   }
 
-  return { inspect, run, networkPolicy, setNetworkPolicy, networkEvents, executionAudit, sessionWorkspace,
+  return { inspect, run, networkPolicy, setNetworkPolicy, networkEvents, executionAudit, sessionWorkspace, sandboxEnvironmentSummary, sandboxToolchains,
     getNetworkCapabilities: runner.getNetworkCapabilities, withWorkspaceWriteLease, withManagedWorktreeLease: runner.withManagedWorktreeLease };
 }
 
