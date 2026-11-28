@@ -142,6 +142,7 @@ contextBridge.exposeInMainWorld("beichen", {
   readWorkbenchBrowserArtifact: (input) => ipcRenderer.invoke("browser:artifact", input),
   closeWorkbenchPreview: () => ipcRenderer.invoke("browser:close"),
   onWorkbenchPreviewChanged: (callback) => subscribe("browser:changed", callback),
+  devServerDiscovery: { list: () => ipcRenderer.invoke("browser-discovery:list") },
   browserVerification: {
     inspect: () => ipcRenderer.invoke("browser-verification:inspect"),
     prepare: (input) => ipcRenderer.invoke("browser-verification:prepare", input),

@@ -5,6 +5,7 @@ import { browserText } from "./browserCopy";
 import type { BrowserArtifactDetails, BrowserPreviewState, BrowserRecordedStep, BrowserVerificationArtifact, PreviewViewport } from "./browserTypes";
 import type { Locale } from "./types";
 import { DOCK_LAYOUT_EVENT, workbenchOverlayActive } from "./workbench-dock/dockEvents";
+import { WorkbenchDevServerPicker } from "./WorkbenchDevServerPicker";
 
 const VIEWPORTS: PreviewViewport[] = [
   { width: 360, height: 640 },
@@ -181,6 +182,14 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
           </WorkbenchIconButton>
         ) : null}
       </form>
+      {window.beichen.devServerDiscovery && !state?.recording && !state?.replay ? (
+        <WorkbenchDevServerPicker api={window.beichen.devServerDiscovery} scopeKey={JSON.stringify([cwd, sessionId ?? ""])} locale={locale}
+          onSelect={(url) => {
+            // The candidate only fills the field; Open preview remains the explicit origin approval.
+            setAddress(url);
+            window.requestAnimationFrame(() => field.current?.focus());
+          }} />
+      ) : null}
       {state && controls ? <div className="wb-review-actions wb-preview-actions">
         {window.beichen.setWorkbenchPreviewViewport ? <>
           <select aria-label={text.viewport} disabled={pending || Boolean(state.replay)} value={viewportLabel(state.viewport)}

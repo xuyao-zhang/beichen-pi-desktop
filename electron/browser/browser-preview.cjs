@@ -6,6 +6,14 @@ const { parseLoopbackUrl, sanitizeStep, previewViewport, MAX_STEPS, safeDiagnost
 
 const REPLAY_LIMIT = 30000;
 
+/** The window gate shared by every Browser preview entry point, including local server discovery. */
+function assertPreviewWindow(record) {
+  if (!record?.window || record.closed || record.window.isDestroyed() || record.config?.surface !== "codex" ||
+    record.config.routeTier !== "full" || typeof record.config.cwd !== "string") {
+    throw new Error("Browser preview requires a full Code workspace.");
+  }
+}
+
 class BrowserPreviewService {
   constructor({ WebContentsView, nativeImage, getStateDirectory, notify, getArtifactScope, isCurrentSession = () => true }) {
     this.WebContentsView = WebContentsView;
@@ -19,10 +27,7 @@ class BrowserPreviewService {
   }
 
   assertWindow(record) {
-    if (!record?.window || record.closed || record.window.isDestroyed() || record.config?.surface !== "codex" ||
-      record.config.routeTier !== "full" || typeof record.config.cwd !== "string") {
-      throw new Error("Browser preview requires a full Code workspace.");
-    }
+    assertPreviewWindow(record);
   }
 
   storeFor(record, scope) {
@@ -269,4 +274,4 @@ function registerBrowserPreviewIpc({ ipcMain, recordForEvent, getStateDirectory,
   };
 }
 
-module.exports = { BrowserPreviewService, registerBrowserPreviewIpc };
+module.exports = { BrowserPreviewService, assertPreviewWindow, registerBrowserPreviewIpc };

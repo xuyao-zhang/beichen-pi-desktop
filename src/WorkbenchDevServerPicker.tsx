@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RefreshCw, Search } from "lucide-react";
 import type { DevPreviewCandidate, WorkbenchDevDiscoveryApi } from "../electron/browser-discovery/contracts";
 import type { Locale } from "./types";
 import "./workbenchDevServerPicker.css";
@@ -7,16 +8,20 @@ const copy = {
   en: {
     title: "Local development servers", find: "Find local servers", searching: "Checking local servers…",
     empty: "No project declarations or verified workspace listeners found.",
-    unavailable: "Local discovery is unavailable for this session.",
+    unavailable: "Local discovery is unavailable for this session.", retry: "Try again",
     declared: "Declared in package.json", owned: "Verified workspace process",
     unavailablePort: "HTTP did not respond", select: "Use address",
+    hint: "Choosing a server fills the address. Open preview approves its origin.",
+    found: (count: number) => count === 1 ? "1 local server found." : `${count} local servers found.`,
   },
   zh: {
     title: "本机开发服务器", find: "查找本机服务", searching: "正在检查本机服务…",
     empty: "未找到当前项目声明的端口或已核验的工作区监听进程。",
-    unavailable: "此会话暂无法发现本机服务。",
+    unavailable: "此会话暂无法发现本机服务。", retry: "重试",
     declared: "package.json 中已声明", owned: "已核验的工作区进程",
     unavailablePort: "HTTP 无响应", select: "使用地址",
+    hint: "选择服务只会填入地址，点击“打开预览”后才授权该来源。",
+    found: (count: number) => `找到 ${count} 个本机服务。`,
   },
 };
 
@@ -57,9 +62,16 @@ function DevServerPicker({ api, locale, onSelect }: {
   };
 
   return <section className="wb-dev-server-picker" aria-label={text.title} aria-busy={pending}>
-    <button type="button" onClick={find} disabled={pending}>{pending ? text.searching : text.find}</button>
-    {failed ? <p className="wb-error" role="alert">{text.unavailable}</p> : null}
-    {result?.length === 0 ? <p role="status">{text.empty}</p> : null}
+    <div className="wb-dev-server-row">
+      <button type="button" onClick={find} disabled={pending}>
+        {pending ? <RefreshCw size={13} aria-hidden="true" className="wb-dev-server-spin" /> : <Search size={13} aria-hidden="true" />}
+        {pending ? text.searching : text.find}
+      </button>
+      {result?.length ? <small>{text.hint}</small> : null}
+    </div>
+    {failed ? <p className="wb-error" role="alert">{text.unavailable}
+      <button type="button" onClick={find}>{text.retry}</button></p> : null}
+    <p className="wb-dev-server-status" role="status">{pending ? text.searching : result ? result.length ? text.found(result.length) : text.empty : ""}</p>
     {result?.length ? <ul>
       {result.map((candidate) => <li key={candidate.origin}>
         <div>
@@ -67,7 +79,10 @@ function DevServerPicker({ api, locale, onSelect }: {
           <small>{candidate.source === "project" ? [text.declared, candidate.framework, candidate.script].join(" · ") :
             text.owned + " · " + (candidate.state === "responded" ? "HTTP " + candidate.statusCode : text.unavailablePort)}</small>
         </div>
-        <button type="button" aria-label={text.select + " " + candidate.origin} onClick={() => onSelect(candidate.url)}>{text.select}</button>
+        <button type="button" aria-label={text.select + " " + candidate.origin} onClick={() => {
+          setResult(undefined);
+          onSelect(candidate.url);
+        }}>{text.select}</button>
       </li>)}
     </ul> : null}
   </section>;

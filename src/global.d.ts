@@ -31,6 +31,7 @@ import type { EcosystemPanelActions } from "./EcosystemPanel";
 import type { WorkbenchDocumentActions } from "./WorkbenchDocumentPreview";
 import type { WorkflowPanelActions } from "./workbenchWorkflowTypes";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
+import type { WorkbenchDevDiscoveryApi } from "../electron/browser-discovery/contracts";
 import type { SideChatApi } from "./SideChatPane";
 import type { TerminalApi } from "./terminalTypes";
 import type { WorkspaceIndexApi } from "./workspaceIndexApi";
@@ -126,6 +127,7 @@ declare global {
       readWorkbenchBrowserArtifact?(input: { artifactId: string }): Promise<BrowserArtifactDetails>;
       closeWorkbenchPreview?(): Promise<boolean>;
       onWorkbenchPreviewChanged?(callback: () => void): () => void;
+      devServerDiscovery?: WorkbenchDevDiscoveryApi;
       browserVerification?: BrowserVerificationDesktopApi;
       webSettings?: WebToolsSettingsApi;
       operator?: WorkbenchOperatorApi & { available(): Promise<boolean>; interview(command: string): Promise<void> };

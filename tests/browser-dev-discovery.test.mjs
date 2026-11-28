@@ -173,3 +173,48 @@ test("discovery IPC derives project authority without caller ports and rejects a
   blocked.resolve();
   await assert.rejects(pending, /dev_discovery_scope_unavailable/);
 });
+
+test("discovery shares the Browser preview window gate and revoking a window aborts its pending probe", async (t) => {
+  const { assertPreviewWindow } = await import("../electron/browser/browser-preview.cjs");
+  const { root } = await workspace(t);
+  const window = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  const record = { config: { cwd: root, surface: "codex", routeTier: "full" }, backend: {}, window };
+  const handlers = new Map();
+  const started = Promise.withResolvers();
+  let aborted = false;
+  const ipc = registerDevServerDiscoveryIpc({
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: (name) => handlers.delete(name) },
+    recordForEvent: () => record,
+    // main.cjs composes the same gate as browser:open with the native evidence scope.
+    scopeForRecord: async (owner) => { assertPreviewWindow(owner); return { root, sessionId: "gate-session" }; },
+    scopeGenerationForRecord: () => 3,
+    service: { async discover(_scope, { signal }) {
+      started.resolve();
+      await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+      aborted = true;
+      throw signal.reason;
+    } },
+  });
+  const invoke = handlers.get("browser-discovery:list");
+  // A light route or Chat surface cannot list local servers, exactly as it cannot open a preview.
+  for (const config of [{ ...record.config, routeTier: "light" }, { ...record.config, surface: "chatgpt" }]) {
+    const other = { ...record, config };
+    const gated = registerDevServerDiscoveryIpc({
+      ipcMain: { handle: (name, handler) => handlers.set("gated", handler), removeHandler: () => {} },
+      recordForEvent: () => other,
+      scopeForRecord: async (owner) => { assertPreviewWindow(owner); return { root, sessionId: "gate-session" }; },
+      scopeGenerationForRecord: () => 3, service: { discover: async () => [] },
+    });
+    await assert.rejects(handlers.get("gated")({}), /scope_unavailable/);
+    gated.dispose();
+  }
+  const pending = invoke({});
+  await started.promise;
+  ipc.revoke(record);
+  await assert.rejects(pending);
+  assert.equal(aborted, true, "session change aborts the in-flight discovery signal");
+  // Dispose removes the channel and rejects new requests.
+  ipc.dispose();
+  assert.equal(handlers.has("browser-discovery:list"), false);
+  await assert.rejects(invoke({}), /dev_discovery_scope_unavailable/);
+});
