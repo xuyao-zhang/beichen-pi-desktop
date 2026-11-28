@@ -10,7 +10,7 @@ const en = {
   completed: "Completed", failed: "Failed", cancelled: "Cancelled",
   critical: "Critical", high: "High", medium: "Medium", low: "Low",
   protected: "Private path", conflicted: "Unresolved conflict", binary: "Binary", truncated: "Diff too large", no_lines: "No text lines",
-  privatePath: "Private file", sourceBranch: "Detached HEAD", renamedFrom: "Renamed from",
+  privatePath: "Private file", sourceBranch: "Detached HEAD", renamedFrom: "Renamed from", hunks: "{n} hunks", hunk: "1 hunk",
   issues: {
     source_changed: "The Diff changed. Capture it again to review or open the current lines.",
     no_reviewable_changes: "The selection has no text Diff to review.", git_required: "Open a Git workspace to review changes.",
@@ -39,7 +39,7 @@ const zh: typeof en = {
   completed: "已完成", failed: "失败", cancelled: "已取消",
   critical: "严重", high: "高", medium: "中", low: "低",
   protected: "私有路径", conflicted: "未解决的冲突", binary: "二进制", truncated: "差异过大", no_lines: "无文本行",
-  privatePath: "私有文件", sourceBranch: "游离 HEAD", renamedFrom: "重命名前",
+  privatePath: "私有文件", sourceBranch: "游离 HEAD", renamedFrom: "重命名前", hunks: "{n} 个改动块", hunk: "1 个改动块",
   issues: {
     source_changed: "差异已变化。重新捕获以审查当前内容或定位现有行。",
     no_reviewable_changes: "所选范围内没有可审查的文本差异。", git_required: "请在 Git 工作区中审查变更。",

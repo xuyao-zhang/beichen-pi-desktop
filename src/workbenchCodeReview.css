@@ -105,3 +105,4 @@
   white-space: pre-wrap;
 }
 .wb-code-review-findings p { white-space: pre-wrap; }
+.wb-code-review-severity-summary { margin-inline-start: 7px; color: var(--wb-meta); font-weight: 450; }

@@ -20,6 +20,7 @@ export interface WorkbenchCodeReviewPanelProps {
 }
 
 const MODES: CodeReviewMode[] = ["all", "staged", "unstaged"];
+const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const LIVE = new Set<CodeReview["state"]>(["starting", "active", "cancelling"]);
 const pathsFrom = (text: string) => [...new Set(text.split(/\r?\n/).map((row) => row.trim()).filter(Boolean))];
 const modelKey = (model: { provider: string; id: string }) => JSON.stringify([model.provider, model.id]);
@@ -44,6 +45,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
   const mounted = useRef(false);
   const locks = useRef(new Set<string>());
   const seenIntent = useRef<string | undefined>(undefined);
+  const startButton = useRef<HTMLButtonElement>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -85,6 +87,8 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
     setPaths(intent.paths?.join("\n") ?? "");
     setFocus(intent.instruction);
     setError(undefined);
+    // `/code-review` freezes the current Diff right away. Starting the Reviewer stays an explicit action.
+    if (intent.capture) void capture(intent.mode, intent.paths ?? []);
   }, [intent]);
 
   async function run<T>(kind: string, action: () => Promise<T>, success?: (value: T) => void) {
@@ -104,6 +108,15 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
         void refresh();
       }
     }
+  }
+
+  function capture(selectedMode: CodeReviewMode, selectedPaths: string[]) {
+    return run("capture", () => apiRef.current.create({ mode: selectedMode, ...(selectedPaths.length ? { paths: selectedPaths } : {}) }), (created) => {
+      selected.current = created.id;
+      setDetails({ review: created, findings: [] });
+      setReviews((prior) => [created, ...prior.filter(({ id }) => id !== created.id)]);
+      requestAnimationFrame(() => startButton.current?.focus());
+    });
   }
 
   function select(id: string) {
@@ -130,11 +143,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
     </header>
     <form className="wb-code-review-capture" onSubmit={(event) => {
       event.preventDefault();
-      void run("capture", () => api.create({ mode, ...(files.length ? { paths: files } : {}) }), (created) => {
-        selected.current = created.id;
-        setDetails({ review: created, findings: [] });
-        setReviews((prior) => [created, ...prior.filter(({ id }) => id !== created.id)]);
-      });
+      void capture(mode, files);
     }}>
       <label>{copy.source}<select value={mode} onChange={(event) => setMode(event.currentTarget.value as CodeReviewMode)}>
         {MODES.map((option) => <option key={option} value={option}>{copy[option]}</option>)}
@@ -184,12 +193,15 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
             {levels.map((level) => <option key={level} value={level}>{level}</option>)}
           </select></label> : null}
         </div>
-        <button className="wb-code-review-primary" type="submit" disabled={busy.includes("start")}>{copy.start}</button>
+        <button className="wb-code-review-primary" type="submit" ref={startButton} disabled={busy.includes("start")}>{copy.start}</button>
       </form> : null}
       {review.state === "starting" || review.state === "active" ? <button type="button" disabled={busy.includes("cancel")}
         onClick={() => void run("cancel", () => api.cancel({ id: review.id }))}>{copy.stop}</button> : null}
       {review.state !== "draft" ? <section className="wb-code-review-findings" aria-label={copy.findings}>
-        <h3>{copy.findings} <span>{findings.length}</span></h3>
+        <h3>{copy.findings} <span>{findings.length}</span>{findings.length ? <small className="wb-code-review-severity-summary">
+          {SEVERITIES.filter((level) => findings.some(({ severity }) => severity === level)).map((level) =>
+            copy[level] + " " + findings.filter(({ severity }) => severity === level).length).join(" · ")}
+        </small> : null}</h3>
         {findings.length ? <ul>{findings.map((finding) => {
           const { path, staged, revision, hunkId, side, line, quote } = finding;
           const location = path + ":" + line + " · " + copy[staged ? "staged" : "unstaged"];
@@ -216,10 +228,10 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
 function ReviewFiles({ review, copy, open }: { review: CodeReview; copy: CodeReviewCopy; open?: (source: CodeReviewSource) => void }) {
   return <div className="wb-code-review-files">
     <details open><summary>{copy.changes} · {review.files.length}</summary>
-      <ul>{review.files.map(({ id, path, previousPath, staged, revision }) => <li key={id} title={previousPath ? copy.renamedFrom + " " + previousPath : undefined}>
+      <ul>{review.files.map(({ id, path, previousPath, staged, revision, hunkCount }) => <li key={id} title={previousPath ? copy.renamedFrom + " " + previousPath : undefined}>
         {open ? <button className="wb-code-review-source" type="button" onClick={() => open({ path, staged, revision })}>{path}<ChevronRight size={14} /></button>
           : <code>{path}</code>}
-        <small>{copy[staged ? "staged" : "unstaged"]}</small>
+        <small>{copy[staged ? "staged" : "unstaged"]} · {hunkCount === 1 ? copy.hunk : copy.hunks.replace("{n}", String(hunkCount))}</small>
       </li>)}</ul>
     </details>
     {review.skipped.length ? <details><summary>{copy.skipped} · {review.skipped.length}</summary>
