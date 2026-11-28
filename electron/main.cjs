@@ -766,6 +766,8 @@ function getWorkbench() {
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
+    // r3-ux: checkpoints older than 30 days are swept once per run (every new checkpoint also sweeps).
+    setTimeout(() => void workbenchRuntime?.checkpoints.sweep().catch(() => undefined), 20_000).unref?.();
   }
   return workbenchRuntime;
 }
