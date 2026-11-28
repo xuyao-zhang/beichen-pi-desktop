@@ -3055,18 +3055,22 @@ async function gitPublishScope(record) {
   return { cwd: root, sessionId, ...(taskId ? { taskId } : {}), assertCurrent };
 }
 
-// The same leases as code saves, patches and rewind: workbench mutation, then the native Worktree lease
-// that a live ConPTY or sandbox command holds; Mission and terminal checkouts in this directory also block.
+// The same leases as code saves, patches and rewind: the workbench mutation, then withNativeWorkspaceMutation,
+// which takes the native lease of every active managed Worktree under cwd (held for its whole life by a live
+// ConPTY or sandbox command). Mission and terminal checkouts in this directory also block, before and inside it.
 function withGitPublishMutation(record, operation) {
   const workbench = getWorkbench();
   const cwd = record.config.cwd;
   return workbench.withWorkspaceMutation(record, async () => {
     const checkouts = await workbench.workspace.list({ cwd }).catch(() => []);
     const ids = checkouts.filter((item) => overlapsWorkspace(item.cwd, cwd)).map((item) => item.workspaceId);
-    workbench.assertOpen(record);
-    if (!pathsEqual(cwd, record.config.cwd) || ids.some((id) => missionIpc.usesWorktree(id) || terminalIpc.usesWorktree(id) ||
-      workbench.removingWorktrees.has(id))) throw new Error("git_publish_workspace_busy");
-    return withNativeWorktreeLeases(ids, () => withNativeWorkspaceMutation(record, operation));
+    const ensureAvailable = () => {
+      workbench.assertOpen(record);
+      if (!pathsEqual(cwd, record.config.cwd) || ids.some((id) => missionIpc.usesWorktree(id) || terminalIpc.usesWorktree(id) ||
+        workbench.removingWorktrees.has(id))) throw new Error("git_publish_workspace_busy");
+    };
+    ensureAvailable();
+    return withNativeWorkspaceMutation(record, () => { ensureAvailable(); return operation(); });
   });
 }
 
