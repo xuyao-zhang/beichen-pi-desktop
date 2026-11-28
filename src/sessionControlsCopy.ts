@@ -44,6 +44,16 @@ const en = {
   compactBusy: "Compact the context after the current run finishes.",
   compactEmpty: "There is no conversation to compact yet.",
   compactAttachments: "Remove attachments before running /compact.",
+  sendCancelled: "Stopped before sending. Your message is back in the composer.",
+  stopInProgress: "Stopping the current run. Send again in a moment.",
+  sessionSwitching: "The session is switching. Try again in a moment.",
+  selectionBusy: "Change the model or reasoning level after the current turn finishes.",
+  compactNothing: "There is not enough history to compact yet.",
+  compactAlready: "The context was just compacted.",
+  compactCancelled: "Compaction was cancelled. The conversation is unchanged.",
+  compactedTitle: "Context compacted",
+  compactedBefore: (tokens: string) => `${tokens} tokens before`,
+  compactedNote: "Earlier turns stay in the session file. Use the Rewind timeline or Fork from an earlier node to reopen them.",
 };
 
 type SessionControlsCopy = typeof en;
@@ -92,6 +102,16 @@ const zh: SessionControlsCopy = {
   compactBusy: "请在当前运行结束后压缩上下文。",
   compactEmpty: "目前还没有可压缩的对话。",
   compactAttachments: "运行 /compact 前请先移除附件。",
+  sendCancelled: "已在发送前停止，消息已放回输入框。",
+  stopInProgress: "正在停止当前运行，请稍后再发送。",
+  sessionSwitching: "会话正在切换，请稍后重试。",
+  selectionBusy: "请在当前回合结束后再切换模型或思考强度。",
+  compactNothing: "历史内容还不足以压缩。",
+  compactAlready: "上下文刚刚已压缩。",
+  compactCancelled: "压缩已取消，对话保持不变。",
+  compactedTitle: "上下文已压缩",
+  compactedBefore: (tokens: string) => `压缩前 ${tokens} Token`,
+  compactedNote: "较早的回合仍保存在会话文件中，可通过回退时间轴或从较早节点分叉重新打开。",
 };
 
 export function sessionControlsCopy(locale: Locale): SessionControlsCopy {

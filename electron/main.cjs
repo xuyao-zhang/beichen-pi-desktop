@@ -23,6 +23,7 @@ const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
+const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
@@ -672,6 +673,7 @@ function getWorkbench() {
       },
       onSessionChanged(record, previous) {
         projectEnvironment.onSessionChanging(record);
+        record.thinkingPreference = undefined;
         cancelBackendOperator(record, "scope-changed");
         gitPublishHost.leaveScope({ sessionId: previous?.id });
         revokeAssistScope(record);
@@ -2259,36 +2261,45 @@ function persistRuntimeSelection(record) {
   }));
 }
 
+// Session controls (S05): model and reasoning level change only between turns.
+// The level chosen in this window survives a model switch and is clamped by Pi.
+function assertRuntimeSelectionIdle(record, backend) {
+  if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
+  const life = workbenchRuntime?.life(record);
+  if (record.backend !== backend || record.backendRestartPromise || life?.transition || life?.stop || life?.submitting ||
+    isActiveTask(life?.run?.task.state)) throw new Error("请在当前回合结束后再切换模型或思考强度");
+}
+
 async function setRuntimeModel(record, provider, modelId) {
   if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) {
     throw new Error("模型参数无效");
   }
-  if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
-  await backend.command({ type: "set_model", provider, modelId });
-  const [state, available] = await Promise.all([
-    backend.command({ type: "get_state" }),
-    backend.command({ type: "get_available_thinking_levels" }),
-  ]);
+  const assertIdle = () => assertRuntimeSelectionIdle(record, backend);
+  assertIdle();
+  if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
+  const { state, levels } = await selectModelKeepingThinking(backend, { provider, modelId, assertIdle,
+    preferred: record.thinkingPreference ?? record.config.thinkingLevel });
+  assertIdle();
   record.config.provider = state?.model?.provider || provider;
   record.config.modelId = state?.model?.id || modelId;
   record.config.thinkingLevel = state?.thinkingLevel || "off";
   persistRuntimeSelection(record);
-  return { model: state?.model || null, thinkingLevel: record.config.thinkingLevel, levels: available?.levels || ["off"] };
+  return { model: state?.model || null, thinkingLevel: record.config.thinkingLevel, levels };
 }
 
 async function setRuntimeThinking(record, level) {
   if (typeof level !== "string" || !level) throw new Error("思考强度无效");
-  if (record.config.thinkingLevel !== level) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
-  await backend.command({ type: "set_thinking_level", level });
-  const [state, available] = await Promise.all([
-    backend.command({ type: "get_state" }),
-    backend.command({ type: "get_available_thinking_levels" }),
-  ]);
+  const assertIdle = () => assertRuntimeSelectionIdle(record, backend);
+  assertIdle();
+  if (record.config.thinkingLevel !== level) closeSideChatForRecord(record);
+  const { state, levels } = await selectThinkingLevel(backend, level, { assertIdle });
+  assertIdle();
+  record.thinkingPreference = level;
   record.config.thinkingLevel = state?.thinkingLevel || "off";
   persistRuntimeSelection(record);
-  return { level: record.config.thinkingLevel, levels: available?.levels || ["off"] };
+  return { level: record.config.thinkingLevel, levels };
 }
 
 async function restartWindowsForRegistryChange(targetRecord, patchForRecord) {

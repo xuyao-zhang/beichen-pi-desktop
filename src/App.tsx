@@ -116,8 +116,9 @@ import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 // Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
 import { WorkbenchMessageMenu, messageMenuRequest, type MessageMenuRequest } from "./WorkbenchMessageMenu";
 import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
+import { WorkbenchCompactionMarker } from "./WorkbenchCompactionMarker";
 import { sessionControlsCopy } from "./sessionControlsCopy";
-import { EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
+import { describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
   queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
 import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./sessionControlsTypes";
 import { useInspectorDock } from "./workbench-dock/useInspectorDock";
@@ -2434,7 +2435,7 @@ export default function App() {
   const openedStartupReview = useRef(false);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
-  const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
+  const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean | string } | null>(null);
   const [managedDialogOpen, setManagedDialogOpen] = useState(false);
   const [rewinding, setRewinding] = useState(false);
   const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
@@ -2469,6 +2470,7 @@ export default function App() {
   const [steeringQueue, setSteeringQueue] = useState<SteeringQueue>(EMPTY_STEERING_QUEUE);
   const [messageMenu, setMessageMenu] = useState<MessageMenuRequest | null>(null);
   const [historyJump, setHistoryJump] = useState<{ sessionId: string; entryId: string } | null>(null);
+  const [historyHighlight, setHistoryHighlight] = useState<string | null>(null);
   const [compactionEstimate, setCompactionEstimate] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
   const [routeRestoring, setRouteRestoring] = useState(false);
@@ -3189,10 +3191,17 @@ export default function App() {
   const forkFromNode = useCallback(async (entryId: string, useWorktree = false, snapshot?: SnapshotSelection) => {
     const fork = window.beichen.forkWorkbenchSession;
     if (!fork || switching || isStreaming || isCompacting || routeRestoring) return false;
-    if (!workbenchTree || workbenchTree.sessionId !== sessionStats?.sessionId || !workbenchTree.nodes.some((node) => node.id === entryId)) return false;
+    // The cached tree can trail a turn that just settled; confirm against Pi's current nodes.
+    const listed = (tree: WorkbenchSessionTree | null): tree is WorkbenchSessionTree =>
+      Boolean(tree && tree.sessionId === sessionStats?.sessionId && tree.nodes.some((node) => node.id === entryId));
+    const tree = listed(workbenchTree) ? workbenchTree : await readWorkbenchTree();
+    if (!listed(tree)) {
+      setToast(wb.noForkPoint);
+      return false;
+    }
     setSwitching(true);
     try {
-      const result = await fork({ entryId, sessionId: workbenchTree.sessionId, ...(useWorktree ? { useWorktree } : {}),
+      const result = await fork({ entryId, sessionId: tree.sessionId, ...(useWorktree ? { useWorktree } : {}),
         ...(snapshot ? { snapshot } : {}) });
       if (result.cancelled) return false;
       if (result.session?.cwd && configRef.current) {
@@ -3212,16 +3221,25 @@ export default function App() {
     } finally {
       setSwitching(false);
     }
-  }, [isCompacting, isStreaming, loadEngineState, routeRestoring, sessionStats?.sessionId, switching, workbenchTree]);
+  }, [isCompacting, isStreaming, loadEngineState, readWorkbenchTree, routeRestoring, sessionStats?.sessionId, switching, wb.noForkPoint, workbenchTree]);
 
-  const requestWorkbenchFork = useCallback(async (entryId: string, clearInput = false) => {
+  // A string clears the composer only while it still holds that command text.
+  const clearForkCommand = useCallback((command: boolean | string) => {
+    if (command) setInput((current) => typeof command === "string" && current.trim() !== command ? current : "");
+  }, [setInput]);
+  const requestWorkbenchFork = useCallback(async (entryId: string, clearInput: boolean | string = false) => {
     const capabilities = await window.beichen.getWorkbenchCapabilities?.().catch(() => null);
     if (capabilities?.worktreeFork) {
       setWorkbenchFork({ entryId, clearInput });
-    } else if (await forkFromNode(entryId) && clearInput) {
-      setInput("");
+      return;
     }
-  }, [forkFromNode]);
+    // A typed /fork or /branch leaves the composer at once, so a second Enter
+    // cannot fork twice; the command returns to the composer if the fork fails.
+    if (typeof clearInput === "string") clearForkCommand(clearInput);
+    const forked = await forkFromNode(entryId);
+    if (forked && clearInput === true) clearForkCommand(true);
+    if (!forked && typeof clearInput === "string") setInput((current) => current || clearInput);
+  }, [clearForkCommand, forkFromNode, setInput]);
 
   const stopRun = useCallback(async () => {
     if (stopping) return;
@@ -3236,11 +3254,11 @@ export default function App() {
       const drafts = [...queue.steering, ...queue.followUp];
       if (drafts.length) setInput((current) => [...drafts, current].filter(Boolean).join("\n\n"));
     } catch (error) {
-      setToast(error instanceof Error ? error.message : String(error));
+      setToast(describeRunError(error, locale));
     } finally {
       setStopping(false);
     }
-  }, [command, stopping]);
+  }, [command, locale, stopping]);
 
   const changeContextSettings = (patch: Partial<Pick<WindowConfig, "contextPolicy" | "contextTargetTokens">>) => {
     if (switching || isStreaming || isCompacting || routeRestoring) return;
@@ -3335,12 +3353,20 @@ export default function App() {
     const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
       ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
     if (forkCommand) {
-      const entryId = forkCommand[1] ?? workbenchTree?.leafId;
-      if (!entryId || !workbenchTree?.nodes.some((node) => node.id === entryId)) {
+      // The fork point is read from Pi when the command runs; the cached tree can
+      // trail a turn that just settled. A bare /fork waits for the run to finish.
+      if (!forkCommand[1] && (isStreaming || isCompacting)) {
+        setToast(controls.forkBusy);
+        return;
+      }
+      const tree = await readWorkbenchTree();
+      const entryId = forkCommand[1] ?? tree?.leafId;
+      if (!tree || tree.sessionId !== sessionStats?.sessionId || !entryId || !tree.nodes.some((node) => node.id === entryId)) {
         setToast(wb.noForkPoint);
         return;
       }
-      await requestWorkbenchFork(entryId, true);
+      setWorkbenchTree(tree);
+      await requestWorkbenchFork(entryId, message);
       return;
     }
     if (shouldRestoreFullRouteBeforePrompt({
@@ -3421,7 +3447,7 @@ export default function App() {
       const quoteFailure = outgoingQuotes.length ? transcriptQuoteError(locale, error) : undefined;
       setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) :
         projectExcerpts.length ? friendlyIssue(locale, error, locale === "zh" ? "引用片段未能发送。" : "The reference excerpts could not be sent.").message :
-          error instanceof Error ? error.message : "消息发送失败"));
+          describeRunError(error, locale)));
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
         if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length && !projectExcerpts.length) || indexScopeRef.current === indexScope) {
@@ -3434,7 +3460,7 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (composerSuggestion.onKeyDown(event)) return;
@@ -3652,7 +3678,7 @@ export default function App() {
       await loadEngineState();
       return true;
     } catch (error) {
-      setToast(friendlyModelError(error instanceof Error ? error.message : error, locale));
+      setToast(friendlyModelError(describeRunError(error, locale), locale));
       return false;
     } finally {
       setSwitching(false);
@@ -3672,7 +3698,7 @@ export default function App() {
         setConfig(merged);
       }
     } catch (error) {
-      setToast(friendlyModelError(error instanceof Error ? error.message : error, locale));
+      setToast(friendlyModelError(describeRunError(error, locale), locale));
     } finally {
       setSwitching(false);
     }
@@ -3803,7 +3829,7 @@ export default function App() {
     return rows;
   }, [detachedToolActivity, silentRunning]);
   const silentWorking = t("silentWorking");
-  const renderTranscriptRow = useCallback(({ value }: TranscriptRow<ConversationRow>) => {
+  const renderTranscriptRow = useCallback(({ id: rowId, value }: TranscriptRow<ConversationRow>) => {
     if (value.kind === "tool-activity") {
       return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /> : null;
     }
@@ -3815,10 +3841,14 @@ export default function App() {
     if (message.role === "branchSummary" && typeof message.summary === "string") {
       return <BranchSummary label={rewind.summaryLabel} summary={message.summary} />;
     }
+    if (message.role === "compactionSummary" && typeof message.summary === "string") {
+      return <WorkbenchCompactionMarker summary={message.summary} tokensBefore={message.tokensBefore} locale={locale} />;
+    }
     const savedId = live ? undefined : messageNodes.get(message);
     const id = canShowFork ? savedId : undefined;
     const runs = workbenchTools?.groups.get(message);
     return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`} data-entry-id={savedId}
+      data-history-target={rowId === historyHighlight ? "true" : undefined}
       onContextMenu={(event) => {
         const menuText = textFromContent(message.content);
         const menuEntry = canForkMessage ? savedId : undefined;
@@ -3834,7 +3864,7 @@ export default function App() {
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
-  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
+  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
@@ -4055,13 +4085,13 @@ export default function App() {
       return;
     }
     jumpToTurn(rowId);
-    const mark = window.setTimeout(() => {
-      const slot = document.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowId)}"]`);
-      slot?.setAttribute("data-history-target", "true");
-      window.setTimeout(() => slot?.removeAttribute("data-history-target"), 1_600);
-    }, 80);
-    return () => window.clearTimeout(mark);
+    setHistoryHighlight(rowId);
   }, [controls, conversationRows, historyJump, jumpToTurn, messageNodes, treeInView]);
+  useEffect(() => {
+    if (!historyHighlight) return;
+    const timer = window.setTimeout(() => setHistoryHighlight(null), 2_400);
+    return () => window.clearTimeout(timer);
+  }, [historyHighlight]);
   const openCommandCenter = () => {
     setCommandQuery("");
     setCommandCenterOpen(true);
@@ -4082,7 +4112,7 @@ export default function App() {
       setToast(before && after ? controls.compactDone(before, after) : controls.compactDoneUnknown);
       return true;
     } catch (error) {
-      setToast(error instanceof Error ? error.message : String(error));
+      setToast(describeRunError(error, locale));
       return false;
     }
   };
@@ -4856,7 +4886,7 @@ export default function App() {
         <WorkbenchForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}
           close={() => setWorkbenchFork(null)} fork={async (useWorktree, snapshot) => {
           const success = await forkFromNode(workbenchFork.entryId, useWorktree, snapshot);
-          if (success && workbenchFork.clearInput) setInput("");
+          if (success) clearForkCommand(workbenchFork.clearInput);
           return success;
         }} />
       ) : null}

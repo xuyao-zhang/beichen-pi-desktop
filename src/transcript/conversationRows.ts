@@ -12,7 +12,7 @@ function messageKey(message: AgentMessage) {
 }
 
 function estimatedHeight(entry: ConversationEntry) {
-  if (entry.message.role === "branchSummary") return 60;
+  if (entry.message.role === "branchSummary" || entry.message.role === "compactionSummary") return 60;
   let textLength = 0;
   let hasReasoning = false;
   let hasTools = false;
