@@ -31,6 +31,8 @@ const MiB = 1024 * 1024;
 const executor = { provider: "fanout-fixture", modelId: "executor-fixture", thinkingLevel: "low" };
 const reviewer = { provider: "fanout-fixture", modelId: "reviewer-fixture", thinkingLevel: "off" };
 const patch = (body) => "*** Begin Patch\n" + body + "\n*** End Patch";
+const CANARY = "FANOUT-CANARY-5813";
+const windows = process.platform === "win32" && process.arch === "x64";
 
 async function git(cwd, ...args) {
   return (await run("git", ["-C", cwd, ...args], { windowsHide: true,
@@ -201,6 +203,8 @@ async function realFixture(t, prefix, scripts, options = {}) {
   const { repo, base } = await repository(root);
   await fs.writeFile(path.join(repo, "src", "api.ts"), "export const api = 0;\n");
   await fs.writeFile(path.join(repo, "docs", "notes.md"), "# Notes\n");
+  // O07: every sub-task carries the project's AGENTS.md through the rules extension.
+  if (options.rules) await fs.writeFile(path.join(repo, "AGENTS.md"), "# Agents\n" + CANARY + ": keep each change inside its reviewed files.\n");
   await git(repo, "add", "--", ".");
   await git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "files");
   const app = path.join(root, "app");
@@ -219,7 +223,17 @@ async function realFixture(t, prefix, scripts, options = {}) {
   const artifactPath = path.join(app, "artifacts.sqlite");
   const artifacts = openNativeArtifactStore(artifactPath, state);
   closes.push(() => artifacts.close());
+  let rules = {};
+  if (options.rules) {
+    const helperPath = path.join(root, "beichen-windows-sandbox.exe");
+    const powershell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    await run(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(source, "tools", "build-windows-sandbox.ps1"),
+      "-OutputPath", helperPath], { windowsHide: true });
+    rules = { env: { BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_SESSION_DATABASE: path.join(app, "state.sqlite") },
+      options: { resolveRulesExtension: () => path.join(source, "resources", "pi-extensions", "workbench-rules.ts"), rulesStateDirectory: () => path.join(app, "rules") } };
+  }
   const worker = {
+    ...rules.options,
     resolveNodeRuntime: () => process.execPath,
     resolvePiCli: () => path.join(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js"),
     resolveScopeExtension: () => path.join(source, "resources", "pi-extensions", "mission-scope.ts"),
@@ -228,7 +242,7 @@ async function realFixture(t, prefix, scripts, options = {}) {
     resolveArtifactDatabase: () => artifactPath,
     workspaceStateDirectory: () => state,
     sessionDirectory: (task) => path.join(app, "mission-sessions", task.id),
-    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" }),
+    childEnvironment: () => ({ ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1", ...rules.env }),
     offline: true,
   };
   const databasePath = path.join(app, "missions.sqlite");
@@ -256,7 +270,11 @@ async function realFixture(t, prefix, scripts, options = {}) {
 
 const settled = (task) => ["completed", "failed", "cancelled", "blocked", "interrupted"].includes(task?.state);
 
-test("a real fan-out Workflow runs sibling steps in parallel checkouts, joins them for the dependent and integrates one change", { timeout: 180_000 }, async (t) => {
+// O01/O02/O07: a real /swarm run. Sub-tasks run in isolated, parallel checkouts with their own model
+// and thinking budget (run records), carry AGENTS.md, stay inside their file boundaries, and their
+// diffs merge into one reviewed change.
+test("a real fan-out /swarm runs sibling steps in parallel checkouts within their file boundaries, joins them and integrates one change", {
+  timeout: 240_000, skip: windows ? false : "Windows AppContainer only" }, async (t) => {
   const arrived = new Map();
   const barrier = Promise.withResolvers();
   const step = (info) => info.variant;
@@ -277,12 +295,13 @@ test("a real fan-out Workflow runs sibling steps in parallel checkouts, joins th
       }
       const file = key === "api" ? "src/api.ts" : "docs/notes.md";
       const line = key === "api" ? "+export const api = 'built on core 2';" : "+Core is 2 now.";
-      return [null,
-        { tool: { id: key + "-patch", name: "apply_patch", arguments: { patch: patch("*** Update File: " + file + "\n@@\n" +
-          (key === "api" ? "-export const api = 0;\n" : " # Notes\n") + line) } } },
-        { tool: { id: key + "-finish", name: "finish_task", arguments: { summary: "Updated " + file + ".",
-          checks: [{ label: "saw core 2", state: "passed", toolCallId: key + "-read-core" }] } } },
-        { text: "Done." }][Math.min(turn, 3)];
+      const own = { tool: { id: key + "-patch", name: "apply_patch", arguments: { patch: patch("*** Update File: " + file + "\n@@\n" +
+        (key === "api" ? "-export const api = 0;\n" : " # Notes\n") + line) } } };
+      const finishStep = { tool: { id: key + "-finish", name: "finish_task", arguments: { summary: "Updated " + file + ".",
+        checks: [{ label: "saw core 2", state: "passed", toolCallId: key + "-read-core" }] } } };
+      // docs first tries to change a file outside its reviewed boundary.
+      const escape = { tool: { id: "docs-escape", name: "apply_patch", arguments: { patch: patch("*** Update File: src/core.ts\n@@\n-export const core = 2;\n+export const core = 99;") } } };
+      return (key === "docs" ? [null, escape, own, finishStep, { text: "Done." }] : [null, own, finishStep, { text: "Done." }])[Math.min(turn, key === "docs" ? 4 : 3)];
     }
     return [
       { tool: { id: "verify-api", name: "read", arguments: { path: "src/api.ts" } } },
@@ -291,9 +310,9 @@ test("a real fan-out Workflow runs sibling steps in parallel checkouts, joins th
         checks: [{ label: "api built on core", state: "passed", toolCallId: "verify-api" }, { label: "notes updated", state: "passed", toolCallId: "verify-notes" }] } } },
       { text: "Reviewed." }][Math.min(turn, 3)];
   } };
-  const f = await realFixture(t, "beichen-fanout-real-", scripts, { workflow: true });
+  const f = await realFixture(t, "beichen-fanout-real-", scripts, { workflow: true, rules: true });
   const task = (key, role, fileScope, dependsOn, model) => ({ key, title: key, role, text: `[[script:fan:${key}]] Do the ${key} step.`, fileScope, dependsOn, model });
-  const draft = await f.service.create(f.record, { source: "authored", title: "Fan-out feature", tasks: [
+  const draft = await f.service.create(f.record, { source: "swarm", title: "Fan-out feature", tasks: [
     task("core", "executor", ["src/core.ts"], [], executor), task("api", "executor", ["src/api.ts"], ["core"], executor),
     task("docs", "executor", ["docs/notes.md"], ["core"], executor), task("verify", "reviewer", [], ["api", "docs"], reviewer),
   ] });
@@ -328,6 +347,20 @@ test("a real fan-out Workflow runs sibling steps in parallel checkouts, joins th
   assert(reads.some((text) => text.includes("Core is 2 now.")), "verify read docs' change");
   assert.deepEqual(tasks.verify.result.changes, []);
   assert.equal(await git(f.repo, "status", "--porcelain"), "", "nothing reached the project before Integrate");
+  // O07: file boundaries hold in a sub-task's own checkout; every worker carried AGENTS.md.
+  assert.equal(tasks.docs.result.ledger.find(({ id }) => id === "docs-escape").isError, true);
+  assert.match(await fs.readFile(path.join(tasks.docs.cwd, "src", "core.ts"), "utf8"), /core = 2;/);
+  const workerRequests = f.provider.requests.filter((request) => request.variant);
+  assert(workerRequests.length >= 12 && workerRequests.every((request) => request.system.includes(CANARY)), "AGENTS.md reached every sub-task");
+  // O01/O02: each role ran with its own model and thinking budget, recorded in the run records; the
+  // Executors could write (scoped) while the read-only Reviewer had no write tools.
+  assert.deepEqual(Object.fromEntries(Object.entries(tasks).map(([key, item]) => [key, [item.run.role, item.run.model.modelId, item.run.model.thinkingLevel]])), {
+    core: ["executor", "executor-fixture", "low"], api: ["executor", "executor-fixture", "low"], docs: ["executor", "executor-fixture", "low"],
+    verify: ["reviewer", "reviewer-fixture", "off"] });
+  const sent = (key) => f.provider.requests.filter((request) => request.variant === key);
+  assert(sent("core").every((request) => request.model === "executor-fixture" && request.reasoningEffort === "low" && request.tools.includes("apply_patch")));
+  assert(sent("verify").every((request) => request.model === "reviewer-fixture" && !request.reasoningEffort && !request.tools.includes("apply_patch")));
+  assert.equal(details.workflow.origin.kind, "swarm");
 
   // Integrate: the component returns as one reviewed change, all or nothing.
   const prepared = await f.service.prepareIntegration(f.record, draft.id);
