@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { app, BrowserWindow, ipcMain, screen } = require("electron");
-const { listWorkspaceChanges, readWorkspaceDiff } = require("../electron/workspace/review-service.cjs");
+const { listWorkspaceChanges, pollWorkspaceDiff, readWorkspaceDiff } = require("../electron/workspace/review-service.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_DIFF_RENDERER_QA);
 const project = path.join(root, "git");
@@ -69,6 +69,13 @@ void (async () => {
     report.patch = { path: diff.path, nativeLineCount: diff.hunks.reduce((total, hunk) => total + hunk.lines.length, 0),
       gitHunks: diff.hunks.length, truncated: diff.truncated };
     return diff;
+  });
+  // The production Diff re-reads Git while visible; the fixture answers the same live refresh.
+  report.livePolls = 0;
+  ipcMain.handle("diff-fixture:poll", (event, input) => {
+    authorize(event);
+    report.livePolls++;
+    return pollWorkspaceDiff(project, input);
   });
   const textures = [];
   sender.on("paint", (event) => {
