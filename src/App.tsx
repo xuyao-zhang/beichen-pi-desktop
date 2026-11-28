@@ -86,13 +86,15 @@ import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog,
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
+import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
+import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
+import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWorktrees";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
 import type { IndexHit } from "../electron/indexing/contracts";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { artifactText } from "./artifactCopy";
-import { WorkbenchMissions } from "./WorkbenchMissions";
 import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
@@ -166,6 +168,8 @@ const DeferredOperatorPanel = lazy(() => import("./WorkbenchOperatorPanel").then
   ({ default: WorkbenchOperatorPanel })));
 const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
   ({ default: WorkbenchWebToolsSettings })));
+// Mission plans load with Mission Control, not with the first Code render.
+const DeferredMissions = lazy(() => import("./WorkbenchMissions").then(({ WorkbenchMissions }) => ({ default: WorkbenchMissions })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
   ({ default: WorkbenchArtifacts })));
 
@@ -3208,6 +3212,7 @@ export default function App() {
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (workspaceIndex && mentions.keyDown(event)) return;
+    if (slash.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
@@ -3803,11 +3808,44 @@ export default function App() {
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
+    { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
+    { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
+      action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
     ...(isStreaming ? [{ id: "stop", label: wb.stop, action: () => void stopRun() }] : []),
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
   }));
+  // Command center: Worktree checkout opens the lifecycle confirmation for that Worktree, keyboard first.
+  const commandWorktrees = useCommandWorktrees(lifecycleApi, commandCenterOpen, indexScope);
+  const [checkoutRequest, setCheckoutRequest] = useState<CheckoutRequest | null>(null);
+  const worktreeCommands = busy ? [] : commandWorktrees.map((item) => ({
+    id: `worktree-${item.workspaceId}`, group: wb.worktrees, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
+    action: () => { setCheckoutRequest({ scope: indexScope, workspaceId: item.workspaceId, nonce: Date.now() }); openInspectorTab("worktrees"); },
+  }));
+  // Slash menu: composer commands grouped by function; Pi runtime commands are inserted and sent as typed.
+  const slashCodeSurface = workbench && config?.surface === "codex";
+  const slashCommands = [
+    ...builtinSlashCommands(locale, {
+      new: !busy ? () => void newSession() : undefined,
+      fork: !busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession
+        ? () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); } : undefined,
+      rewind: rewindAvailable ? showRewind : undefined,
+      compact: !busy && messages.length ? () => void compactSession() : undefined,
+      btw: Boolean(sideChatApi),
+      "grill-me": Boolean(operatorApi),
+      plan: Boolean(workflowApi), swarm: Boolean(workflowApi), "run-workflow": Boolean(workflowApi),
+      mission: missionAvailable ? () => setView(missionVisible ? "code" : "mission") : undefined,
+      changes: reviewChangesAvailable ? () => openInspectorTab("changes") : undefined,
+      terminal: terminalApi ? focusTerminal : undefined,
+      usage: () => { setView("code"); openUsage(); },
+      model: () => openSettingsTab("models"),
+      settings: () => openSettingsTab("general"),
+    }),
+    ...piSlashCommands(commands),
+  ];
+  const slash = useWorkbenchSlashMenu({ draft: input, commands: slashCommands, textareaRef: composerRef, setDraft: setInput,
+    disabled: !slashCodeSurface || !securityNoticeAccepted });
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       workbenchFork || document.querySelector("dialog[open]"));
@@ -4137,9 +4175,9 @@ export default function App() {
             <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
               onOpen={openMissionTask}
-              planPanel={missionPlansAvailable ? <WorkbenchMissions cwd={config.cwd} locale={locale} models={engineModels}
+              planPanel={missionPlansAvailable ? <Suspense fallback={null}><DeferredMissions cwd={config.cwd} locale={locale} models={engineModels}
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
-                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /> : undefined}
+                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /></Suspense> : undefined}
             />
           </main>
         ) : null}
@@ -4261,7 +4299,7 @@ export default function App() {
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
-            <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex ? "wb-mention-anchor" : ""}`}
+            <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex || slashCodeSurface ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
                 event.preventDefault();
@@ -4290,14 +4328,14 @@ export default function App() {
               <textarea
                 ref={composerRef}
                 aria-label={workbench ? wb.focusComposer : t("ask")}
-                {...(workspaceIndex ? mentions.aria : {})}
+                {...(slash.open ? slash.aria : workspaceIndex ? mentions.aria : {})}
                 value={input}
                 onChange={(event) => workspaceIndex ? mentions.input(event.currentTarget) : setInput(event.currentTarget.value)}
                 onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
-                onFocus={workspaceIndex ? (event) => mentions.focus(event.currentTarget) : undefined}
-                onBlur={workspaceIndex ? mentions.blur : undefined}
-                onCompositionStart={workspaceIndex ? mentions.compositionStart : undefined}
-                onCompositionEnd={workspaceIndex ? (event) => mentions.compositionEnd(event.currentTarget) : undefined}
+                onFocus={(event) => { slash.focus(); if (workspaceIndex) mentions.focus(event.currentTarget); }}
+                onBlur={() => { slash.blur(); if (workspaceIndex) mentions.blur(); }}
+                onCompositionStart={() => { slash.compositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
+                onCompositionEnd={(event) => { slash.compositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
@@ -4307,6 +4345,7 @@ export default function App() {
                 placeholder={config.surface === "chatgpt" ? t("ask") : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
+              <WorkbenchSlashMenu controller={slash} locale={locale} />
               {workspaceIndex ? <>
                 <WorkbenchMentions controller={mentions} locale={locale} />
                 <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
@@ -4407,7 +4446,8 @@ export default function App() {
             maximized={maxPane === "inspector"}
             worktrees={lifecycleApi ? <WorkbenchLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
               revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"}
-              onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast} /> :
+              onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast}
+              checkoutRequest={checkoutRequest?.scope === indexScope ? checkoutRequest : undefined} /> :
               worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
                 revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             review={reviewPanels}
@@ -4422,7 +4462,7 @@ export default function App() {
       </div>
 
       {workbench && commandCenterOpen ? (
-        <WorkbenchCommandCenter text={wb} actions={commandActions} results={commandResults}
+        <WorkbenchCommandCenter text={wb} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
           query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
       ) : null}
       {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (

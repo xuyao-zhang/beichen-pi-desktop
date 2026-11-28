@@ -151,9 +151,11 @@ type LifecycleProps = {
   onChanged?: () => void | Promise<void>;
   onReview?: (receipt: WorktreeIntegration, file?: string) => void;
   onOpenRecovery?: (workspaceId: string) => void;
+  /** Keyboard entry from the command center: select this Worktree and open its checkout confirmation. */
+  checkoutRequest?: { workspaceId: string; nonce: number };
 };
 
-export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, busy = false, onCreated, onChanged, onReview, onOpenRecovery }: LifecycleProps) {
+export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, busy = false, onCreated, onChanged, onReview, onOpenRecovery, checkoutRequest }: LifecycleProps) {
   const text = labels[locale];
   const [selection, setSelection] = useState("");
   const selected = worktrees.some((item) => item.workspaceId === selection) ? selection : worktrees[0]?.workspaceId ?? "";
@@ -188,6 +190,9 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
     integrations.find(isPendingIntegration) ?? integrations[0];
   const actions = checkoutActions(active?.status ?? null, preview, integrations);
   const disabled = busy || pending;
+  const panel = useRef<HTMLElement>(null);
+  const handledRequest = useRef(0);
+  const focusConfirm = useRef(false);
 
   const refresh = useCallback(async () => {
     if (!selected) return;
@@ -282,11 +287,31 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
     }, true);
   };
 
+  // Command center checkout: select the requested Worktree, wait for its own status, then open the same confirmation a click would.
+  useEffect(() => {
+    if (!checkoutRequest || handledRequest.current === checkoutRequest.nonce) return;
+    if (!worktrees.some((item) => item.workspaceId === checkoutRequest.workspaceId)) return;
+    if (selected !== checkoutRequest.workspaceId) { setSelection(checkoutRequest.workspaceId); return; }
+    if (!active || loading) return;
+    handledRequest.current = checkoutRequest.nonce;
+    if (actions.preview && !disabled) {
+      focusConfirm.current = true;
+      showSnapshot("preview");
+    } else {
+      panel.current?.querySelector<HTMLElement>("select, button:not(:disabled)")?.focus();
+    }
+  });
+  useEffect(() => {
+    if (!focusConfirm.current || confirm?.kind !== "preview") return;
+    focusConfirm.current = false;
+    panel.current?.querySelector<HTMLButtonElement>(".wb-lifecycle-confirm")?.focus();
+  }, [confirm?.kind]);
+
   const confirmationLabel = confirm ? ({
     create: text.create, preview: text.previewConfirm, return: text.returnConfirm,
     merge: text.prepare, apply: text.apply, collect: text.collect,
   })[confirm.kind] : undefined;
-  return <section className="wb-lifecycle" aria-label={text.worktrees} aria-busy={loading || pending}>
+  return <section ref={panel} className="wb-lifecycle" aria-label={text.worktrees} aria-busy={loading || pending}>
     <div className="wb-lifecycle-actions">
       <button type="button" disabled={disabled} onClick={() => showSnapshot("create")}><Plus size={14} />{text.create}</button>
       {selected ? <button type="button" disabled={disabled || loading} onClick={() => void refresh()}>{text.refresh}</button> : null}
