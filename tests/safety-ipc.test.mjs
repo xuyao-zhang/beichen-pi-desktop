@@ -4,7 +4,7 @@ import safety from "../electron/workbench/safety-ipc.cjs";
 
 const { registerSafetyIpc, BYPASS_CONSENT } = safety;
 
-function harness({ health } = {}) {
+function harness({ health, trust } = {}) {
   const handlers = new Map();
   let settings = { defaults: { cwd: "C:\\project" } };
   const records = [{ config: { permissionMode: "manual" } }];
@@ -17,6 +17,7 @@ function harness({ health } = {}) {
     settingsHealth: () => health,
     windows: () => records.values(),
     notify: () => { notified++; },
+    ...(trust ? { projectTrust: () => trust } : {}),
   });
   const call = (name, input, event = { trusted: true }) => Promise.resolve().then(() => handlers.get("safety:" + name)(event, input));
   return { handlers, call, records, dispose, settings: () => settings, notified: () => notified };
@@ -24,8 +25,8 @@ function harness({ health } = {}) {
 
 test("Bypass unlocks only with the explicit consent token and cannot be locked while a window uses it", async () => {
   const h = harness();
-  assert.deepEqual([...h.handlers.keys()].sort(), ["safety:set-bypass", "safety:status"]);
-  assert.deepEqual(await h.call("status"), { bypassUnlocked: false, bypassInUse: false, settings: { state: "ok" } });
+  assert.deepEqual([...h.handlers.keys()].sort(), ["safety:revoke-trust", "safety:set-bypass", "safety:status"]);
+  assert.deepEqual(await h.call("status"), { bypassUnlocked: false, bypassInUse: false, settings: { state: "ok" }, trust: [] });
   await assert.rejects(h.call("set-bypass", { unlocked: true }), /safety_bypass_consent_required/);
   await assert.rejects(h.call("set-bypass", { unlocked: true, consent: "yes" }), /safety_bypass_consent_required/);
   await assert.rejects(h.call("set-bypass", { unlocked: true, consent: BYPASS_CONSENT, extra: 1 }), /safety_request_invalid/);
@@ -51,4 +52,16 @@ test("the settings health reports a recovered settings file with the preserved c
   const h = harness({ health: { recovered: "backup", reason: "invalid_json", at: 5, preserved: "C:\\app\\beichen-settings.json.corrupt-x" } });
   assert.deepEqual((await h.call("status")).settings,
     { state: "recovered", recovered: "backup", reason: "invalid_json", at: 5, preserved: "C:\\app\\beichen-settings.json.corrupt-x" });
+});
+
+test("Settings lists trusted folders and revokes only a folder it lists", async () => {
+  let entries = [{ decision: "trusted", path: "D:/repo", at: 2 }, { decision: "untrusted", path: "D:/other", at: 1 }];
+  const trust = { list: () => entries, revoke(folder) { entries = entries.filter((entry) => entry.path !== folder); return entries; } };
+  const h = harness({ trust });
+  assert.deepEqual((await h.call("status")).trust.map(({ path }) => path), ["D:/repo", "D:/other"]);
+  await assert.rejects(h.call("revoke-trust", { path: "D:/unknown" }), /safety_trust_unknown/);
+  await assert.rejects(h.call("revoke-trust", { path: "D:/repo", extra: true }), /safety_request_invalid/);
+  const after = await h.call("revoke-trust", { path: "D:/repo" });
+  assert.deepEqual(after.trust.map(({ path }) => path), ["D:/other"]);
+  assert.equal(h.notified(), 1);
 });

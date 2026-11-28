@@ -18,6 +18,8 @@ const copy = {
     recoveredDefaults: "设置文件曾无法读取，且没有可用副本，已使用默认设置。",
     preserved: "原文件已保留：",
     failed: "无法读取安全设置。", retry: "重试", loading: "正在读取安全设置…",
+    trustTitle: "项目信任", trustBody: "这些文件夹有已保存的信任决定。撤回后，Agent 下次在该文件夹启动时会重新询问。",
+    trustEmpty: "还没有已保存的项目信任决定。", trusted: "已信任", untrusted: "未信任", revoke: "撤回",
     issues: {
       safety_bypass_in_use: "仍有窗口处于跳过逐项审批模式。", safety_bypass_consent_required: "需要先确认风险。",
       safety_unavailable: "安全设置暂不可用。",
@@ -36,6 +38,8 @@ const copy = {
     recoveredDefaults: "The settings file could not be read and no good copy existed, so defaults are in use.",
     preserved: "The unreadable file was kept at:",
     failed: "Safety settings could not be read.", retry: "Retry", loading: "Reading safety settings…",
+    trustTitle: "Project trust", trustBody: "These folders have a saved trust decision. After you revoke one, the agent asks again the next time it starts there.",
+    trustEmpty: "No saved project trust decisions yet.", trusted: "Trusted", untrusted: "Not trusted", revoke: "Revoke",
     issues: {
       safety_bypass_in_use: "A window is still in Bypass Permissions.", safety_bypass_consent_required: "Confirm the risk first.",
       safety_unavailable: "Safety settings are unavailable right now.",
@@ -66,16 +70,17 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
     return () => { live = false; };
   }, [api, revision]);
 
-  async function apply(input: Parameters<SafetyApi["setBypass"]>[0]) {
+  async function act(operation: () => Promise<SafetyStatus>) {
     setBusy(true);
     setActionError(undefined);
     try {
-      setStatus(await api.setBypass(input));
+      setStatus(await operation());
       setConfirming(false);
     } catch (reason) {
       setActionError(issueText(text, reason));
     } finally { setBusy(false); }
   }
+  const apply = (input: Parameters<SafetyApi["setBypass"]>[0]) => act(() => api.setBypass(input));
 
   if (loadError && !status) {
     return <div className="settings-section wb-safety-settings">
@@ -111,6 +116,19 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
             onClick={() => void apply({ unlocked: true, consent: BYPASS_CONSENT })}>{text.confirm}</button>
         </div>
       </div> : <button type="button" className="outline-button" disabled={busy} onClick={() => setConfirming(true)}>{text.unlock}</button>}
+    </section>
+
+    <section className="wb-safety-card" aria-labelledby={`${confirmId}-trust`}>
+      <header><ShieldCheck size={16} aria-hidden="true" /><strong id={`${confirmId}-trust`}>{text.trustTitle}</strong></header>
+      <p>{status.trust?.length ? text.trustBody : text.trustEmpty}</p>
+      {status.trust?.length ? <ul className="wb-safety-trust">
+        {status.trust.map((entry) => <li key={entry.path}>
+          <code className="wb-path" title={entry.path}>{entry.path}</code>
+          <span>{entry.decision === "trusted" ? text.trusted : text.untrusted}</span>
+          {api.revokeTrust ? <button type="button" className="outline-button" disabled={busy} aria-label={`${text.revoke} · ${entry.path}`}
+            onClick={() => void act(() => api.revokeTrust!({ path: entry.path }))}>{text.revoke}</button> : null}
+        </li>)}
+      </ul> : null}
     </section>
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-settings`} data-settings={settings.state}>

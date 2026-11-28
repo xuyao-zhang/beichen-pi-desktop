@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, WifiOff, X } from "lucide-react";
+import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, ShieldQuestion, WifiOff, X } from "lucide-react";
 import type { Locale } from "./types";
 import type { ProjectReference } from "./projectSetTypes";
 import type { WorkbenchRunContext, WorkbenchRunContextApi } from "./runContextTypes";
 import { friendlyIssue, issueCode, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { projectTrustCopy } from "./WorkbenchProjectTrust";
 import "./workbenchRunContext.css";
 
 type Scoped<T> = { scope: string; value: T };
@@ -105,6 +106,9 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
     {context.role ? <Chip icon={<Layers size={12} aria-hidden="true" />} label={text.role} value={text[context.role.id]}
       detail={context.role.profile ? `${text.performance}: ${context.role.profile}` : undefined} /> : null}
     <Chip icon={<BrainCircuit size={12} aria-hidden="true" />} label={text.thinking} value={thinkingLevelLabel(locale, context.thinking)} />
+    {context.trust && context.trust.state !== "none" ? <Chip icon={<ShieldQuestion size={12} aria-hidden="true" />}
+      label={projectTrustCopy[locale].chip} value={projectTrustCopy[locale].states[context.trust.state]}
+      tone={context.trust.state === "undecided" ? "wait" : context.trust.state === "trusted" ? "good" : undefined} onClick={onOpen} /> : null}
   </ul>;
 });
 

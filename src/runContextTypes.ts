@@ -20,6 +20,7 @@ export type WorkbenchRunContext = {
   };
   model: { provider: string; id: string; name?: string } | null;
   thinking?: string;
+  trust?: ProjectTrustView;
   /** Plan mode runs the session as a read-only planner; other modes execute. `profile` is the active performance mode. */
   role?: { id: "planner" | "executor"; profile?: string };
 };
@@ -45,6 +46,15 @@ export type ExecutionAuditEntry = {
   reason?: string;
 };
 
+/** Beichen workspace trust for the session folder; Pi itself always runs with project trust off. */
+export type ProjectTrustState = "none" | "undecided" | "trusted" | "untrusted";
+export type ProjectTrustView = {
+  state: ProjectTrustState;
+  /** "text": loaded when trusted (skills, prompt templates). "never": settings, extensions and other code are never loaded. */
+  resources: { id: string; path: string; effect: "text" | "never" }[];
+  decidedAt?: number;
+};
+
 export type NetworkPolicyEvent = { kind: "granted" | "revoked"; policy: NetworkPolicy; grantId: string; at: number; actor: string };
 
 export type WorkbenchRunContextApi = {
@@ -52,5 +62,6 @@ export type WorkbenchRunContextApi = {
   setNetwork(input: { policy: "internet-client"; consent: "internet-client-for-this-session" } | { policy: "blocked"; consent: null }):
     Promise<{ policy: NetworkPolicy; changed: boolean; grantedAt?: number }>;
   audit(): Promise<{ runs: ExecutionAuditEntry[]; network: NetworkPolicyEvent[] }>;
+  setTrust?(input: { decision: "trusted" | "untrusted" | "reset" }): Promise<ProjectTrustView>;
   onChanged(listener: () => void): () => void;
 };

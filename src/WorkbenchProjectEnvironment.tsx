@@ -8,6 +8,7 @@ import type { ExecutionAuditEntry, NetworkPolicyEvent, WorkbenchRunContext, Work
 import { WorkbenchProjectSetPanel } from "./WorkbenchProjectSetPanel";
 import { WorkbenchEnvironmentPanel } from "./WorkbenchEnvironmentPanel";
 import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
+import { WorkbenchProjectTrust } from "./WorkbenchProjectTrust";
 import { friendlyIssue, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel, type ProjectEnvironmentText } from "./projectEnvironmentCopy";
 import "./workbenchRunContext.css";
 
@@ -229,6 +230,7 @@ export function WorkbenchProjectEnvironmentPanel({ runContext, projectSet, envir
         contextIssue ? <p role="alert" title={contextIssue.code || undefined}>{contextIssue.message}</p> : <small role="status">{text.loading}</small>}
     </section>
     {context ? <NetworkControl api={runContext} context={context} locale={locale} scopeKey={scopeKey} onChanged={refresh} /> : null}
+    {context?.trust ? <WorkbenchProjectTrust key={scopeKey} api={runContext} trust={context.trust} locale={locale} onChanged={refresh} /> : null}
     <section aria-label={text.auditTitle}>
       <h3>{text.auditTitle}</h3>
       {auditIssue ? <p role="alert" title={auditIssue.code || undefined}>{auditIssue.message}</p> : <AuditList audit={currentAudit} locale={locale} />}

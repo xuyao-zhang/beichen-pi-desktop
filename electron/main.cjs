@@ -916,6 +916,8 @@ class PiBackend {
       if (this.documents) args.push("--extension", this.documents.extension);
       if (this.composerAssist) args.push("--extension", resolveComposerExtension());
       for (const extension of this.projectEnvBinding?.extensions ?? []) args.push("--extension", extension);
+      // r2-safety: a folder the person explicitly trusted adds its skills and prompt templates (text only).
+      args.push(...projectEnvironment.trustArgs(this.config.cwd));
     }
 
     return args;
@@ -3435,6 +3437,7 @@ ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
 require("./workbench/safety-ipc.cjs").registerSafetyIpc({
   ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
   settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
+  projectTrust: () => projectEnvironment.trust,
   notify() {
     for (const record of windows.values()) {
       if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");
@@ -3465,6 +3468,8 @@ const projectEnvironment = installProjectEnvironmentDesktop({
       : path.join(ROOT_DIR, "output", "native", "beichen-approved-file.exe") },
   protectedRoots: [app.getPath("userData"), PI_AGENT_DIR],
   extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "outside-files.ts")),
+  // r2-safety: a trust decision reloads Pi so it loads (or drops) the folder's skills and prompts.
+  restartForTrust: (record) => restartBackend(record, {}),
 });
 // --- end project-env ---
 

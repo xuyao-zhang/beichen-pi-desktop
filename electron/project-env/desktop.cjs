@@ -20,6 +20,7 @@ const { registerEscalationIpc } = require("../escalations/ipc.cjs");
 const { startOutsideFileEndpoint } = require("../escalations/broker.cjs");
 const { createWorktreeService } = require("../workspace/worktree-service.cjs");
 const { isInside, pathKey } = require("../workspace/workspace-paths.cjs");
+const { createProjectTrust } = require("./project-trust.cjs");
 
 const OUTSIDE_FILE_TOOL = "beichen_outside_file";
 const NETWORK_CONSENT = "internet-client-for-this-session";
@@ -35,7 +36,7 @@ function exactKeys(value, keys) {
 function installProjectEnvironmentDesktop({
   ipcMain, dialog, safeStorage, recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata,
   permissionMode, getPowerShellHost, life, nativePolicyVerified, readRunState, paths, protectedRoots = [], extensionPath,
-  chooseFolder = createProjectFolderPicker(dialog),
+  chooseFolder = createProjectFolderPicker(dialog), restartForTrust,
 }) {
   const required = [recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata, permissionMode, getPowerShellHost, life,
     nativePolicyVerified, readRunState];
@@ -44,6 +45,8 @@ function installProjectEnvironmentDesktop({
     throw issue("project_environment_authority_required");
   }
   const registry = createWorktreeService({ stateDir: paths.workspaceStateDir });
+  // Explicit, revocable per-folder workspace trust (project-trust.cjs). Pi itself always runs with --no-approve.
+  const projectTrust = createProjectTrust({ stateDir: paths.appStateDir });
   const epochs = new WeakMap();
   const endpoints = new Set();
   let disposed = false;
@@ -209,7 +212,15 @@ function installProjectEnvironmentDesktop({
       // Plan mode runs this session as a read-only planner; the other modes execute.
       role: { id: scope.mode === "plan" ? "planner" : "executor",
         ...(typeof state?.profile === "string" && state.profile ? { profile: state.profile.slice(0, 40) } : {}) },
+      trust: trustView(scope.cwd),
     };
+  }
+
+  function trustView(cwd) {
+    try {
+      const { state, resources, decidedAt } = projectTrust.view(cwd);
+      return { state, resources: resources.slice(0, 16), ...(decidedAt ? { decidedAt } : {}) };
+    } catch { return { state: "none", resources: [] }; }
   }
 
   const runRoutes = {
@@ -234,6 +245,22 @@ function installProjectEnvironmentDesktop({
         input.policy);
       send(record, RUN_PREFIX + "changed");
       return { policy: result.policy, changed: result.changed, ...(result.grantedAt ? { grantedAt: result.grantedAt } : {}) };
+    },
+    // A trust decision applies to the folder (or, for a managed Worktree, its repository) and reloads Pi.
+    async "set-trust"(record, input) {
+      if (!exactKeys(input, ["decision"]) || !["trusted", "untrusted", "reset"].includes(input.decision)) {
+        throw issue("project_environment_request_invalid");
+      }
+      const scope = await nativeScope(record);
+      const current = life(record);
+      if (current?.run || current?.submitting || current?.stop || current?.transition) throw issue("project_environment_run_active");
+      await assertSame(record, scope);
+      const before = projectTrust.piArgs(scope.cwd);
+      projectTrust.decide(scope.cwd, input.decision);
+      // Reload Pi only when the resources it should load changed.
+      if (JSON.stringify(before) !== JSON.stringify(projectTrust.piArgs(scope.cwd))) await restartForTrust?.(record);
+      send(record, RUN_PREFIX + "changed");
+      return trustView(scope.cwd);
     },
     async audit(record, input) {
       if (input !== undefined) throw issue("project_environment_request_invalid");
@@ -309,6 +336,9 @@ function installProjectEnvironmentDesktop({
 
   return Object.freeze({
     bindBackend,
+    /** Pi arguments for the trusted text resources of `cwd`; none unless the person trusted the folder. */
+    trustArgs(cwd) { try { return projectTrust.piArgs(cwd); } catch { return []; } },
+    trust: Object.freeze({ list: () => projectTrust.list(), revoke: (folder) => projectTrust.revoke(folder) }),
     async prepareProjectReferences(record, message, references, options) {
       if (!Array.isArray(references) || !references.length) return message;
       return projectSet.preparePrompt(record, message, references, options);

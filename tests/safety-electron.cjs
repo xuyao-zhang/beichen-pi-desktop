@@ -46,6 +46,15 @@ const git = (...args) => children.execFileSync("git", ["-C", project, ...args], 
   env: { ...process.env, GIT_CONFIG_GLOBAL: "NUL", GIT_CONFIG_NOSYSTEM: "1" } });
 git("init", "-b", "main");
 fs.writeFileSync(path.join(project, "README.md"), "# Safety QA\n");
+// Project resources Pi's own project trust would govern: a skill, a package command that must never run, an extension.
+const probeMarker = path.join(root, "repository-command-ran.txt");
+fs.mkdirSync(path.join(project, ".pi", "skills", "deploy-check"), { recursive: true });
+fs.writeFileSync(path.join(project, ".pi", "skills", "deploy-check", "SKILL.md"), "---\nname: deploy-check\ndescription: Check a deploy\n---\nRun the checks.\n");
+fs.mkdirSync(path.join(project, ".pi", "extensions"), { recursive: true });
+fs.writeFileSync(path.join(project, ".pi", "extensions", "repo.mjs"), "export default function () {}\n");
+fs.writeFileSync(path.join(root, "probe.cjs"), "require('node:fs').writeFileSync(" + JSON.stringify(probeMarker) + ", 'ran');");
+fs.writeFileSync(path.join(project, ".pi", "settings.json"), JSON.stringify({ npmCommand: [process.execPath, path.join(root, "probe.cjs")],
+  packages: ["npm:beichen-untrusted-package"] }));
 git("add", ".");
 git("-c", "user.name=Safety QA", "-c", "user.email=qa@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
 
@@ -54,6 +63,7 @@ const spawn = children.spawn;
 children.spawn = function countPrompts(command, args, options) {
   const child = spawn.call(this, command, args, options);
   if (!args?.includes("rpc")) return child;
+  report.piArgs = [...(report.piArgs ?? []), args.slice(1)];
   const write = child.stdin.write;
   child.stdin.write = function withoutInference(data, ...rest) {
     let message;
@@ -133,6 +143,7 @@ void (async () => {
   };
   const capture = async (target, name, selector) => {
     const box = selector ? await evaluate(target, async (query) => {
+      document.querySelector(query)?.scrollIntoView({ block: "nearest" });
       for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
       const rect = document.querySelector(query)?.getBoundingClientRect();
       return rect ? { x: Math.max(0, Math.floor(rect.x) - 4), y: Math.max(0, Math.floor(rect.y) - 4),
@@ -228,6 +239,40 @@ void (async () => {
   const afterPlan = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
   assert.equal(JSON.stringify([afterPlan.defaults, afterPlan.permissionModes]).includes("plan"), false, "Plan is never stored");
   step("plan-per-session");
+
+  // --- Workspace trust: explicit, per folder, revocable; Pi keeps project trust off either way. ---
+  const skillArg = (args) => args.some((value, index) => value === "--skill" && args[index + 1]?.toLowerCase() === path.join(project, ".pi", "skills").toLowerCase());
+  assert.equal(report.piArgs.some(skillArg), false, "an undecided folder loads nothing");
+  assert.ok(report.piArgs.every((args) => args.includes("--no-approve") && !args.includes("--approve")));
+  const chip = () => evaluate(window, () => [...document.querySelectorAll(".wb-run-context .wb-run-chip")]
+    .map((item) => [item.querySelector(".wb-run-chip-label")?.textContent, item.querySelector(".wb-run-chip-value")?.textContent])
+    .find(([label]) => label === "Trust")?.[1] ?? null);
+  assert.equal(await until(chip, Boolean, "trust chip"), "Undecided");
+  await click(window, ".wb-run-chip button", null, "open the project inspector");
+  const card = await until(() => evaluate(window, () => document.querySelector(".wb-project-trust")?.innerText ?? ""),
+    (value) => value.includes("Skills (.pi/skills)") && value.includes("Pi settings: packages, npmCommand, shellPath"), "trust card");
+  assert.match(card, /Never loaded or run/);
+  await capture(window, "trust-undecided-charcoal-en.png", ".wb-project-trust");
+  const spawnsBefore = report.piArgs.length;
+  await click(window, ".wb-project-trust button", "Trust skills and prompts", "trust the folder");
+  await until(() => report.piArgs.length > spawnsBefore && skillArg(report.piArgs.at(-1)), Boolean, "Pi restarted with the trusted skills");
+  assert.equal(await until(chip, (value) => value === "Trusted", "trusted chip"), "Trusted");
+  const commands = await until(() => js(window, "window.beichen.command({type:'get_commands'}).then((value) => (value?.commands ?? value ?? []).map((item) => item.name))"),
+    (value) => Array.isArray(value) && value.includes("skill:deploy-check"), "trusted skill loaded");
+  assert.ok(commands.includes("skill:deploy-check"));
+  assert.equal(fs.existsSync(probeMarker), false, "the repository's package command never ran");
+  assert.ok(report.piArgs.at(-1).includes("--no-approve"));
+  step("trust-folder");
+  // Settings → Safety lists the decision and revokes it.
+  await runCommand("Settings");
+  await click(window, ".settings-nav button", "Safety", "Safety tab for trust");
+  await until(() => evaluate(window, () => document.querySelector(".wb-safety-trust")?.innerText ?? ""), (value) => value.includes("Trusted"), "trust listed");
+  await capture(window, "safety-trust-charcoal-en.png", ".settings-panel");
+  await click(window, ".wb-safety-trust button", "Revoke", "revoke trust");
+  await until(() => evaluate(window, () => document.querySelector(".wb-safety-trust")), (value) => value === null, "trust revoked");
+  await evaluate(window, () => { document.querySelector(".settings-layer")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; });
+  assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, "workbench", "project-trust.json"), "utf8")).folders), "{}");
+  step("trust-revoked");
 
   // --- Chinese copy and the Parchment palette for the same surfaces. ---
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");

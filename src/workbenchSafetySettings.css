@@ -39,3 +39,6 @@
 }
 .wb-safety-settings button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-safety-settings code.wb-path { overflow-wrap: anywhere; }
+.wb-safety-settings .wb-safety-trust { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wb-safety-settings .wb-safety-trust li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; font-size: 12px; }
+.wb-safety-settings .wb-safety-trust code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

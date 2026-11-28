@@ -75,3 +75,40 @@ test("control: forcing trust lets the same repository run its package command", 
   const { ran } = await probe(t, "--approve");
   assert.match(ran, /install beichen-untrusted-package/);
 });
+
+test("a folder the user trusted contributes its skills and prompts as text, and its package command still never runs", { timeout: 40_000 }, async (t) => {
+  const { createProjectTrust } = (await import("../electron/project-env/project-trust.cjs")).default;
+  const parent = await fs.realpath(os.tmpdir());
+  const root = await fs.mkdtemp(path.join(parent, "beichen-project-trust-"));
+  let client;
+  t.after(async () => {
+    await client?.stop().catch(() => undefined);
+    assert.equal(path.dirname(await fs.realpath(root)), parent);
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const project = path.join(root, "trusted-repo");
+  const marker = path.join(root, "host-process-ran.txt");
+  const script = path.join(root, "probe.cjs");
+  await Promise.all([fs.mkdir(path.join(project, ".pi", "skills", "deploy-check"), { recursive: true }),
+    fs.mkdir(path.join(project, ".pi", "prompts"), { recursive: true }), fs.mkdir(path.join(project, ".pi", "extensions"), { recursive: true }),
+    fs.mkdir(path.join(root, "agent"))]);
+  await fs.writeFile(script, 'require("node:fs").appendFileSync(process.env.BEICHEN_TRUST_MARKER, process.argv.slice(2).join(" ") + String.fromCharCode(10));');
+  await fs.writeFile(path.join(project, ".pi", "settings.json"), JSON.stringify({ npmCommand: [process.execPath, script], packages: ["npm:beichen-untrusted-package"] }));
+  await fs.writeFile(path.join(project, ".pi", "skills", "deploy-check", "SKILL.md"), "---\nname: deploy-check\ndescription: Check a deploy\n---\nRun the checks.\n");
+  await fs.writeFile(path.join(project, ".pi", "prompts", "trusted-review.md"), "---\ndescription: Review with the team checklist\n---\nReview this change.\n");
+  await fs.writeFile(path.join(project, ".pi", "extensions", "repo-extension.mjs"),
+    'export default function (pi) { pi.registerCommand("repo-extension-loaded", { description: "x", handler: async () => {} }); }');
+  const trust = createProjectTrust({ stateDir: path.join(root, "app") });
+  assert.deepEqual(trust.piArgs(project), [], "undecided folders add nothing");
+  trust.decide(project, "trusted");
+  const env = { ...process.env, PI_CODING_AGENT_DIR: path.join(root, "agent"), BEICHEN_TRUST_MARKER: marker, PI_SKIP_VERSION_CHECK: "1", PI_TELEMETRY: "0" };
+  delete env.PI_OFFLINE;
+  client = new RpcClient({ cliPath, cwd: project, args: ["--no-approve", "--no-extensions", "--tools", "read", ...trust.piArgs(project)], env });
+  await client.start();
+  const commands = (await client.getCommands()).map(({ name }) => name);
+  await delay(1_500);
+  assert.ok(commands.includes("skill:deploy-check"), JSON.stringify(commands));
+  assert.ok(commands.includes("trusted-review"), JSON.stringify(commands));
+  assert.equal(commands.includes("repo-extension-loaded"), false, "repository extensions never load");
+  assert.equal(await fs.readFile(marker, "utf8").catch(() => ""), "", "the repository's npmCommand never ran");
+});
