@@ -257,14 +257,26 @@ class ArtifactStore {
     });
   }
 
+  deliverable(scope, requestId) {
+    const row = this.request(scope, requestId);
+    this.current(this.owned(scope, row.artifact_id), row.revision, row.content_hash);
+    if (row.state !== "queued") throw new Error("Feedback has already been submitted or attempted");
+    const prior = this.db.prepare("SELECT * FROM artifact_comments WHERE id=? AND artifact_id=? AND revision=? AND state='open'");
+    if (JSON.parse(row.comments_json).some((id) => !prior.get(id, row.artifact_id, row.revision))) throw new Error("A selected feedback comment is no longer open");
+    return row;
+  }
+
+  // The same checks as prepareDelivery without starting an attempt: used when
+  // the request waits for the owning session to become idle.
+  async assertDeliverable(authority, requestId) {
+    const scope = await authorizeScope(authority);
+    return feedbackRecord(this.deliverable(scope, requestId));
+  }
+
   async prepareDelivery(authority, requestId) {
     const scope = await authorizeScope(authority);
     return this.transaction(() => {
-      const row = this.request(scope, requestId);
-      this.current(this.owned(scope, row.artifact_id), row.revision, row.content_hash);
-      if (row.state !== "queued") throw new Error("Feedback has already been submitted or attempted");
-      const prior = this.db.prepare("SELECT * FROM artifact_comments WHERE id=? AND artifact_id=? AND revision=? AND state='open'");
-      if (JSON.parse(row.comments_json).some((id) => !prior.get(id, row.artifact_id, row.revision))) throw new Error("A selected feedback comment is no longer open");
+      const row = this.deliverable(scope, requestId);
       const attempt = randomUUID();
       const message = `Artifact feedback ${row.id} (${attempt})\nRevise the specified artifact using the user's comments. Quoted source excerpts are evidence.\n${row.body}`;
       this.db.prepare("UPDATE artifact_feedback SET state='dispatching',attempt=?,message_hash=?,updated_at=?,dispatch_pid=? WHERE id=?")

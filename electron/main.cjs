@@ -65,7 +65,10 @@ const { bindDocumentRecord, registerDocumentIpc } = require("./documents/ipc.cjs
 const { createPdfEvidenceAuthority } = require("./documents/evidence.cjs");
 const { registerArtifactIpc } = require("./artifacts/ipc.cjs");
 const { openNativeArtifactStore, resolveArtifactScope } = require("./artifacts/native.cjs");
-const { createArtifactSteering } = require("./artifacts/steering.cjs");
+// r3-missions: artifact feedback reaches an idle owning session as a tracked prompt and waits while it is busy.
+const { createArtifactDelivery } = require("./artifacts/steering.cjs");
+const { createFeedbackIdleQueue } = require("./artifacts/idle-queue.cjs");
+const artifactIdleQueue = createFeedbackIdleQueue();
 const { registerWorkspaceLifecycleIpc } = require("./workbench/workspace-lifecycle-ipc.cjs");
 const { registerWorktreeArchiveIpc } = require("./workbench/worktree-archive-ipc.cjs");
 const { AutomationService } = require("./automations/runtime.cjs");
@@ -715,6 +718,7 @@ function getWorkbench() {
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
+        artifactIdleQueue.fence(record); // r3-missions
         projectEnvironment.onSessionChanging(record);
         cancelBackendOperator(record, "scope-changed");
         gitPublishHost.leaveScope({ cwd: record.config.cwd, sessionId: workbenchRuntime?.life(record).session?.id });
@@ -742,6 +746,8 @@ function getWorkbench() {
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
+        // r3-missions: artifact feedback waiting for this run never starts a model request after Stop.
+        artifactIdleQueue.fence(record);
         // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
         fenceBackendOperator(record, "stop");
         // Outside-file cards refuse decisions now and settle only in onStopAborted.
@@ -846,6 +852,8 @@ function makeBackend(record, config) {
     if (channel === "pi:event") trackRendererDialog(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
+    // r3-missions: feedback that waited for this run goes out once it settles on its own.
+    if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") void artifactIdleQueue.settled(record);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
@@ -2240,24 +2248,30 @@ async function artifactBinding(record) {
   return { scope, state, workbench, assertBinding, backend };
 }
 
-const dispatchArtifactSteering = createArtifactSteering({
+// r3-missions: the idle owning session receives feedback through the runtime's tracked prompt path.
+const dispatchArtifactSteering = createArtifactDelivery({
   async bind(record, target) {
     const { scope, state, workbench, assertBinding, backend } = await artifactBinding(record);
-    if (state.sessionId !== target.sessionId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+    if (state.sessionId !== target.sessionId) throw new Error("交付物所绑定的 Pi 会话已切换");
     return {
       ...scope,
       onEvent: (listener) => backend.onNativeEvent(listener),
-      withScope: (operation) => workbench.replace(record, async () => {
-        assertBinding();
-        return operation();
-      }),
       command: (payload, timeout) => {
         assertBinding();
         return backend.command(payload, timeout);
       },
+      prompt: (message) => {
+        assertBinding();
+        return workbench.command(record, { type: "prompt", message, expectedSessionId: target.sessionId });
+      },
     };
   },
 });
+
+function artifactSessionBusy(record, state) {
+  const life = getWorkbench().life(record);
+  return Boolean(state?.isStreaming || state?.pendingMessageCount > 0 || life.submitting || life.run || life.stop);
+}
 
 async function performBackendRestart(record, patch) {
   const preferencePatch = {
@@ -3122,9 +3136,12 @@ const disposeArtifacts = registerArtifactIpc({
   authorizeDelivery: async (record, target) => {
     const { scope, state } = await artifactBinding(record);
     if (state.sessionId !== target.sessionId || !pathsEqual(scope.root, target.root) ||
-      scope.taskId !== target.taskId || !state.isStreaming) throw new Error("所绑定的 Pi 会话未在运行");
+      scope.taskId !== target.taskId) throw new Error("交付物所绑定的 Pi 会话已切换");
+    if (state.isCompacting) throw new Error("Pi 正在压缩上下文，请稍后再发送反馈");
+    return { busy: artifactSessionBusy(record, state) };
   },
   dispatchSteering: dispatchArtifactSteering,
+  idleQueue: artifactIdleQueue,
   notify: invalidateWorkbenchArtifacts,
 });
 const sideChatIpc = registerSideChatIpc({

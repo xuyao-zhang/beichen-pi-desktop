@@ -21,3 +21,14 @@ test("artifact feedback selects only open comments on the displayed current revi
   ];
   assert.deepEqual(artifactFeedbackComments(artifact, comments.map(({ id }) => id), comments), ["open"]);
 });
+
+test("artifact copy has the same non-empty strings in Chinese and English", async () => {
+  const { artifactText } = await import("../src/artifactCopy.ts");
+  const en = artifactText("en");
+  const zh = artifactText("zh");
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+  for (const [key, value] of Object.entries({ ...en, ...zh })) assert.ok(typeof value === "string" && value.trim(), key);
+  // Idle delivery and the busy wait are named in both languages.
+  assert.deepEqual([en.deliver, en.deliverLater, en.waiting], ["Send to Pi", "Send after this turn", "Waiting for this turn to end"]);
+  assert.deepEqual([zh.deliver, zh.deliverLater, zh.waiting], ["发送给 Pi", "本轮结束后发送", "等待本轮结束后发送"]);
+});

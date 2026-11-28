@@ -85,9 +85,11 @@ function ArtifactComments({ artifact, comments, capable, text, checked, onCommen
   );
 }
 
-export function WorkbenchArtifacts({ active, canSteer, locale, onSource }: {
+export function WorkbenchArtifacts({ active, canDeliver, streaming = false, locale, onSource }: {
   active: boolean;
-  canSteer: boolean;
+  /** The owning session can receive feedback now (idle) or after its current turn (streaming). */
+  canDeliver: boolean;
+  streaming?: boolean;
   locale: Locale;
   onSource?: (source: SourceLink) => void;
 }) {
@@ -202,16 +204,19 @@ export function WorkbenchArtifacts({ active, canSteer, locale, onSource }: {
           capable={Boolean(isLatest && queue)} onComment={openVersion}
           onCheck={(id) => setSelection((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
           onResolve={isLatest && window.beichen.resolveWorkbenchArtifactComment ? (comment) => setDraft({ artifact, comment }) : undefined} />
-        {checked.length && isLatest && queue ? <button type="button" disabled={working} onClick={() => void action(async () => {
-          await queue({ artifactId: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash, commentIds: checked });
+        {checked.length && isLatest && queue ? <button type="button" className="wb-artifact-send" disabled={working} onClick={() => void action(async () => {
+          const queued = await queue({ artifactId: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash, commentIds: checked });
           setSelection([]);
-        })}>{text.queue}</button> : null}
+          // One action: queued feedback goes to an idle session now, or after the running turn.
+          if (canDeliver && deliver) await deliver(queued.id);
+        })}>{canDeliver && deliver ? text.send : text.queue}</button> : null}
         {visible.feedback.length ? <section className="wb-artifact-feedback" aria-label={text.feedback}>
           <h3>{text.feedback}</h3>
           <ul>{visible.feedback.map((item) => <li key={item.id}>
-            <span role="status">{text[item.state]}</span><small>{text.revision} {item.revision} · {item.commentIds.length} {text.comments}</small>
-            {canSteer && isLatest && deliver && item.state === "queued" && item.revision === artifact.revision ?
-              <button type="button" disabled={working} onClick={() => void action(() => deliver(item.id))}>{text.deliver}</button> : null}
+            <span role="status" data-feedback-state={item.waiting ? "waiting" : item.state}>{item.waiting ? text.waiting : text[item.state]}</span>
+            <small>{text.revision} {item.revision} · {item.commentIds.length} {text.comments}</small>
+            {canDeliver && isLatest && deliver && item.state === "queued" && !item.waiting && item.revision === artifact.revision ?
+              <button type="button" disabled={working} onClick={() => void action(() => deliver(item.id))}>{streaming ? text.deliverLater : text.deliver}</button> : null}
           </li>)}</ul>
         </section> : null}
       </> : null}

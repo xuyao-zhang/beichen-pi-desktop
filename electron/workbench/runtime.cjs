@@ -646,7 +646,8 @@ class WorkbenchRuntime {
     let seeded;
     let written;
     try {
-      const { workspaceReferences, pdfEvidence, transcriptQuotes, projectReferences, ...prompt } = payload;
+      // r3-missions: expectedSessionId is host-only (artifact feedback); it never reaches Pi.
+      const { workspaceReferences, pdfEvidence, transcriptQuotes, projectReferences, expectedSessionId, ...prompt } = payload;
       let state;
       if (!life.run) {
         if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
@@ -712,6 +713,14 @@ class WorkbenchRuntime {
       }
       this.assertOpen(record);
       if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+      // r3-missions: a host-composed prompt goes only to the session it was composed for.
+      if (expectedSessionId !== undefined) {
+        state ??= await this.readState(record, backend);
+        this.assertOpen(record);
+        if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
+        if (!validSessionId(expectedSessionId) || state?.sessionId !== expectedSessionId || life.session?.id !== expectedSessionId ||
+          record.backend !== backend) throw new Error("artifact_session_changed");
+      }
       if (!life.run && validSessionId(state?.sessionId)) {
         const previous = this.store.session(state.sessionId);
         seeded = {

@@ -25,7 +25,8 @@ export type ArtifactAnchor = { kind: "section"; sectionId: string }
 export type ArtifactComment = { id: string; artifactId: string; revision: number; contentHash: string; anchor: ArtifactAnchor;
   body: string; version: number; state: "open" | "resolved"; createdAt: number; resolution?: { text: string; revision: number; at: number } };
 export type ArtifactFeedback = { id: string; artifactId: string; revision: number; contentHash: string; commentIds: string[];
-  state: "queued" | "dispatching" | "delivered" | "unconfirmed"; createdAt: number; updatedAt: number; receivedAt?: number };
+  state: "queued" | "dispatching" | "delivered" | "unconfirmed"; createdAt: number; updatedAt: number; receivedAt?: number;
+  /** Queued while the owning session is busy; sent as a prompt when its run settles. */ waiting?: boolean };
 export type EvaluatedArtifact = { controls: Record<string, Cell>; views: Array<{ id: string; title: string } & (
   { kind: "table"; columns: Column[]; rows: Cell[][] } | { kind: "bar"; points: Array<{ label: string; value: number }> }
   | { kind: "metric"; value: number | null })> };

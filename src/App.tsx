@@ -4462,7 +4462,7 @@ export default function App() {
     ...(artifactsAvailable ? [{
       tab: "artifacts" as const, label: artifacts.title,
       panel: mountArtifacts ? <Suspense fallback={null}>
-        <DeferredArtifactsPanel key={indexScope} locale={locale} active={artifactsVisible} canSteer={isStreaming && !switching}
+        <DeferredArtifactsPanel key={indexScope} locale={locale} active={artifactsVisible} canDeliver={!switching} streaming={isStreaming}
           onSource={reviewFilesAvailable ? (source) => {
             setSourceRequest({ cwd: config.cwd, source });
             openInspectorTab("files");

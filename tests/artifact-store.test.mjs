@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { ArtifactStore } from "../electron/artifacts/store.cjs";
 import { registerArtifactIpc } from "../electron/artifacts/ipc.cjs";
-import { createArtifactSteering } from "../electron/artifacts/steering.cjs";
+import { createArtifactDelivery } from "../electron/artifacts/steering.cjs";
+import { createFeedbackIdleQueue } from "../electron/artifacts/idle-queue.cjs";
 import { BrowserArtifactStore } from "../electron/browser/browser-artifacts.cjs";
 import { MissionStore } from "../electron/orchestration/mission-store.cjs";
 
@@ -133,38 +134,69 @@ test("feedback records a durable exact native receipt and never retries unconfir
   assert.equal((await reopened.publish(f.scope, { ...plan("Inputs are preserved"), id: first.id, baseRevision: 1, sourceRequestId: retry.id })).sourceRequestId, retry.id);
 });
 
-test("steering scopes the send atomically and waits for message_start; sender IPC cannot override its root", async (t) => {
+test("feedback goes to an idle owning session as a tracked prompt, waits while it is busy, and Stop forgets the wait", async (t) => {
   const f = await fixture(t);
   const store = f.open();
   const artifact = await store.publish(f.scope, plan());
   const comment = await store.addComment(f.scope, { ...identity(artifact), anchor: { kind: "section", sectionId: "inspect" }, body: "Review" });
+  const second = await store.addComment(f.scope, { ...identity(artifact), anchor: { kind: "section", sectionId: "verify" }, body: "Name the test" });
   const queued = await store.queueFeedback(f.scope, { ...identity(artifact), commentIds: [comment.id] });
-  const receivedByTransport = Promise.withResolvers();
+  const prompts = [];
   let listener;
-  let locked = false;
-  const steer = createArtifactSteering({ bind: () => ({ root: f.scope.root, taskId: f.scope.taskId,
-    onEvent(callback) { listener = callback; return () => {}; },
-    async withScope(execute) { locked = true; try { return await execute(); } finally { locked = false; } },
+  let busy = false;
+  const deliver = createArtifactDelivery({ bind: () => ({ root: f.scope.root, taskId: f.scope.taskId,
+    onEvent(callback) { listener = callback; return () => { listener = undefined; }; },
     async command(payload) {
-      if (payload.type === "get_state") return { sessionId: f.scope.sessionId, isStreaming: true };
-      assert.equal(locked, true);
-      assert.equal(payload.type, "steer");
-      receivedByTransport.resolve(payload.message);
+      assert.equal(payload.type, "get_state");
+      return { sessionId: f.scope.sessionId, isStreaming: false };
+    },
+    // The host routes this through the window runtime (tracked run, Stop fence), never a raw RPC write.
+    async prompt(message) {
+      prompts.push(message);
+      queueMicrotask(() => {
+        listener?.({ type: "message_start", message: { role: "user", content: "unrelated" } });
+        listener?.({ type: "message_start", message: { role: "user", content: [{ type: "text", text: message }] } });
+      });
     },
   }) });
+  const idleQueue = createFeedbackIdleQueue();
   const handlers = new Map();
+  const record = { config: { surface: "codex", routeTier: "full" } };
   const dispose = registerArtifactIpc({ ipcMain: { handle: (channel, handler) => handlers.set(channel, handler), removeHandler: (channel) => handlers.delete(channel) },
-    recordForEvent: (event) => ({ config: { surface: event.surface || "codex", routeTier: "full" } }), scopeForRecord: () => f.scope,
-    createStore: () => new ArtifactStore({ databasePath: f.dbPath }), dispatchSteering: steer });
+    recordForEvent: (event) => event.surface ? { config: { surface: event.surface, routeTier: "full" } } : record, scopeForRecord: () => f.scope,
+    createStore: () => new ArtifactStore({ databasePath: f.dbPath }), dispatchSteering: deliver, idleQueue,
+    authorizeDelivery: async () => ({ busy }) });
   t.after(dispose);
   assert.equal((await handlers.get("workbench:artifact-list")({}, { root: f.outside }))[0].id, artifact.id);
   await assert.rejects(handlers.get("workbench:artifact-list")({ surface: "chatgpt" }), /full Code/);
-  const waiting = handlers.get("workbench:artifact-feedback-deliver")({}, queued.id);
-  const message = await receivedByTransport.promise;
-  assert.equal((await store.feedback(f.scope, artifact.id))[0].state, "dispatching");
-  listener({ type: "message_start", message: { role: "user", content: "unrelated" } });
-  listener({ type: "message_start", message: { role: "user", content: message } });
-  assert.equal((await waiting).state, "delivered");
+  const feedback = () => handlers.get("workbench:artifact-feedback")({}, artifact.id);
+
+  // Busy: the request waits in this process and keeps its stored state.
+  busy = true;
+  const held = await handlers.get("workbench:artifact-feedback-deliver")({}, queued.id);
+  assert.deepEqual([held.state, held.waiting], ["queued", true]);
+  assert.deepEqual((await feedback()).map(({ state, waiting }) => [state, waiting ?? false]), [["queued", true]]);
+  assert.equal(prompts.length, 0);
+  // Stop forgets the wait: the settled (cancelled) run must not start another model request.
+  idleQueue.fence(record);
+  assert.equal(await idleQueue.settled(record), false);
+  assert.equal(prompts.length, 0);
+  assert.deepEqual((await feedback()).map(({ state, waiting }) => [state, waiting ?? false]), [["queued", false]]);
+
+  // Busy again, then the run settles on its own: exactly one prompt with the envelope.
+  await handlers.get("workbench:artifact-feedback-deliver")({}, queued.id);
+  busy = false;
+  assert.equal(await idleQueue.settled(record), true);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], new RegExp("^Artifact feedback " + queued.id));
+  const [received] = await feedback();
+  assert.deepEqual([received.state, received.waiting ?? false], ["delivered", false]);
+
+  // Idle: an explicit send goes out at once through the same receipt.
+  const next = await store.queueFeedback(f.scope, { ...identity(artifact), commentIds: [second.id] });
+  assert.equal((await handlers.get("workbench:artifact-feedback-deliver")({}, next.id)).state, "delivered");
+  assert.equal(prompts.length, 2);
+  await assert.rejects(handlers.get("workbench:artifact-feedback-deliver")({}, next.id), /already been submitted/);
   await dispose();
 });
 
