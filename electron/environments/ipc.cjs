@@ -13,7 +13,8 @@ function diagnostic(error) {
   return /^environment_[a-z_]{1,70}$/.test(error?.code ?? "") ? error.code : "environment_unavailable";
 }
 
-function registerEnvironmentIpc({ ipcMain, recordForEvent, scopeForRecord, canAccess, getOptions, safeStorage, resolveRemoteScope, notify = () => {} }) {
+function registerEnvironmentIpc({ ipcMain, recordForEvent, scopeForRecord, canAccess, getOptions, safeStorage, resolveRemoteScope, notify = () => {},
+  nonLocalExecution = true }) {
   if (![recordForEvent, scopeForRecord, canAccess, getOptions].every((value) => typeof value === "function")) throw fault("environment_authority_required");
   let disposed = false;
   let service;
@@ -137,7 +138,8 @@ function registerEnvironmentIpc({ ipcMain, recordForEvent, scopeForRecord, canAc
     const profiles = store.list(scope).map((item) => profileWithEvidence(scope, item));
     await current();
     return { capabilities, profiles, selection: { id: selected, verified: selected === "local" ? capabilities.local.verified :
-      profiles.some((item) => item.id === selected && item.verifiedNow) }, remoteScopeSupported: typeof resolveRemoteScope === "function" };
+      profiles.some((item) => item.id === selected && item.verifiedNow) }, remoteScopeSupported: typeof resolveRemoteScope === "function",
+      nonLocalExecution };
   }
 
   async function verify(record, scope, input, current, mode) {
@@ -190,6 +192,10 @@ function registerEnvironmentIpc({ ipcMain, recordForEvent, scopeForRecord, canAc
       const { service, store } = runtime();
       if (id === "local") {
         if (!(await service.local.capabilities(scope)).verified) throw fault("environment_native_probe_required");
+      } else if (!nonLocalExecution) {
+        // Probes stay available, but no surface may select a target whose
+        // shell operations are not yet routed through runSelected().
+        throw fault("environment_route_unavailable");
       } else if (!live(scope, reviewedProfile(scope, id, revision))) throw fault("environment_native_probe_required");
       await current();
       if (grants.has(physical(scope))) throw fault("environment_busy");

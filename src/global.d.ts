@@ -37,6 +37,10 @@ import type { WorkspaceIndexApi } from "./workspaceIndexApi";
 import type { WorkbenchRulesApi } from "./workbenchRulesTypes";
 import type { WorktreeArchiveApi } from "./worktreeArchiveTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import type { ProjectSetApi } from "./projectSetTypes";
+import type { WorkbenchEnvironmentApi } from "./environmentTypes";
+import type { OutsideApprovalApi } from "./outsideApprovalTypes";
+import type { WorkbenchRunContextApi } from "./runContextTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
 } from "../electron/artifacts/contracts";
@@ -76,6 +80,10 @@ declare global {
       workspaceIndex?: WorkspaceIndexApi;
       rules?: WorkbenchRulesApi;
       worktreeArchives?: WorktreeArchiveApi;
+      projectSet?: ProjectSetApi;
+      environments?: WorkbenchEnvironmentApi;
+      outsideApprovals?: OutsideApprovalApi;
+      runContext?: WorkbenchRunContextApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
       cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;

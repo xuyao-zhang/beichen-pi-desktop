@@ -8,6 +8,7 @@ const { inspectWorkspacePath, isInside, pathKey, realDirectory } = require("../w
 
 const MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
 const POWERSHELL_TOOL = "beichen_powershell";
+const OUTSIDE_FILE_TOOL = "beichen_outside_file";
 const POLICY_COMMAND = "beichen-native-permission-policy";
 const POLICY_REQUIRED = "Pi 受控权限扩展未验证。请重新启动北辰或检查安装，恢复后才能运行 Agent。";
 const EDITS = new Set(["write", "edit", "apply_patch", "multi_edit"]);
@@ -36,6 +37,9 @@ function permissionFor(mode, tool, input) {
   // These tools interact with the current operator and app-owned session state.
   if (OPERATOR_TOOLS.has(tool)) return "allow";
   const selected = normalizePermissionMode(mode);
+  // The trusted broker shows its own exact file approval card for every
+  // request without a saved grant. Plan mode keeps the read action only.
+  if (tool === OUTSIDE_FILE_TOOL) return selected === "plan" && input !== undefined && input?.action !== "read" ? "deny" : "allow";
   const shell = tool === POWERSHELL_TOOL;
   const writable = EDITS.has(tool);
   const mcp = tool === "mcp_call" || tool === "mcp_list";
@@ -124,6 +128,12 @@ async function prepareTool(tool, input, cwd) {
     }
     return input.command;
   }
+  if (tool === OUTSIDE_FILE_TOOL) {
+    if ((input.action !== "read" && input.action !== "update") || typeof input.path !== "string" || !input.path || input.path.includes("\0")) {
+      throw new Error("工作树外文件请求无效");
+    }
+    return (input.action === "read" ? "读取 " : "更新 ") + input.path;
+  }
   if (tool === "beichen_recall_tool_result") return tool;
   if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool)) return tool;
   if (WEB_TOOLS.has(tool)) {
@@ -169,5 +179,5 @@ async function prepareTool(tool, input, cwd) {
 
 module.exports = {
   normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
-  POWERSHELL_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK,
+  POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK,
 };

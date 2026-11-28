@@ -154,6 +154,7 @@ function trackBackendStop(record) {
 }
 
 function settleWorkbenchWindow(record, settlement) {
+  try { projectEnvironment.onClose(record); } catch { /* project-env: pending approvals also expire on their own. */ }
   try {
     if (workbenchRuntime) {
       const session = workbenchRuntime.life(record).session;
@@ -437,7 +438,7 @@ function configuredChildEnvironment() {
 
 function withoutWorkbenchBrokerEnvironment(environment) {
   return Object.fromEntries(Object.entries(withoutMcpBrokerEnvironment(environment)).filter(([name]) =>
-    !privateWebEnvironment(name) && !/^BEICHEN_OPERATOR_/i.test(name)));
+    !privateWebEnvironment(name) && !/^BEICHEN_OPERATOR_/i.test(name) && !/^BEICHEN_OUTSIDE_FILE_/i.test(name)));
 }
 
 function backgroundWorkerOptions() {
@@ -643,6 +644,7 @@ function getWorkbench() {
       getWindows: () => windows.values(),
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
+        projectEnvironment.onSessionChanging(record);
         cancelBackendOperator(record, "scope-changed");
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
@@ -650,6 +652,7 @@ function getWorkbench() {
         record.backend?.webBinding?.cancelCurrent();
       },
       onSessionChanged(record, previous) {
+        projectEnvironment.onSessionChanging(record);
         cancelBackendOperator(record, "scope-changed");
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
@@ -661,6 +664,7 @@ function getWorkbench() {
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
       onStopRequested(record, session) {
+        projectEnvironment.onStop(record);
         cancelBackendOperator(record, "stop");
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
@@ -668,6 +672,7 @@ function getWorkbench() {
       },
       prepareWorkspaceReferences,
       preparePdfEvidence: pdfEvidence.prepare,
+      prepareProjectReferences: (...args) => projectEnvironment.prepareProjectReferences(...args),
       openForkWindow: (record, session, { inheritSessionSelection = true } = {}) =>
         createWindow({ ...record.config, routeTier: "full", cwd: session.cwd, sessionPath: session.path, inheritSessionSelection }),
     });
@@ -749,11 +754,12 @@ function makeBackend(record, config) {
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
+    bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config) ? projectEnvironment.bindBackend(record, backend) : undefined,
     documents: nativeDocuments(config) });
 }
 
 class PiBackend {
-  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, documents } = {}) {
+  constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, bindProjectEnv, documents } = {}) {
     this.ownerWindow = ownerWindow;
     this.config = config;
     this.observeEvent = observeEvent;
@@ -761,6 +767,7 @@ class PiBackend {
     this.bindMcp = bindMcp;
     this.bindWeb = bindWeb;
     this.bindOperator = bindOperator;
+    this.bindProjectEnv = bindProjectEnv;
     this.documents = documents;
     this.child = null;
     this.stdoutBuffer = "";
@@ -801,6 +808,8 @@ class PiBackend {
     const operator = this.operatorBinding;
     this.operatorBinding = undefined;
     try { operator?.dispose(); } catch { process.stderr.write("Operator question settlement unavailable.\n"); }
+    this.projectEnvBinding?.close();
+    this.projectEnvBinding = undefined;
   }
 
   buildArgs() {
@@ -829,6 +838,7 @@ class PiBackend {
       if (this.webBinding) tools.push("web_search", "web_fetch");
       if (this.operatorBinding) tools.push("AskUserQuestion", "TodoWrite");
       if (this.documents) tools.push("read_document");
+      if (this.projectEnvBinding) tools.push(...this.projectEnvBinding.tools);
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
@@ -839,6 +849,7 @@ class PiBackend {
       if (this.webBinding) args.push("--extension", unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "web-tools.ts")));
       if (this.operatorBinding) args.push("--extension", resolveOperatorExtension());
       if (this.documents) args.push("--extension", this.documents.extension);
+      for (const extension of this.projectEnvBinding?.extensions ?? []) args.push("--extension", extension);
     }
 
     return args;
@@ -868,11 +879,14 @@ class PiBackend {
     catch { process.stderr.write("Web evidence broker binding unavailable.\n"); }
     try { this.operatorBinding = this.bindOperator?.(this); }
     catch { process.stderr.write("Operator broker binding unavailable.\n"); }
+    try { this.projectEnvBinding = this.bindProjectEnv?.(this); }
+    catch { process.stderr.write("Outside-file approval broker binding unavailable.\n"); }
     const env = {
       ...(this.filterEnvironment?.(process.env) ?? process.env),
       ...this.mcpBinding?.environment,
       ...this.webBinding?.environment,
       ...this.operatorBinding?.environment,
+      ...this.projectEnvBinding?.environment,
       BEICHEN_CONTEXT_MODE: profile.contextMode,
       BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
       BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -3148,6 +3162,32 @@ ipcMain.handle("window:toggle-maximize", (event) => {
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
 
+// --- project-env: multi-folder projects, execution environments, network policy, outside-file approvals ---
+const { installProjectEnvironmentDesktop } = require("./project-env/desktop.cjs");
+const projectEnvironment = installProjectEnvironmentDesktop({
+  ipcMain, dialog, safeStorage, recordForEvent,
+  canAccess(record) {
+    try { assertStableCodeScope(record, "project_environment_scope_unavailable"); return true; } catch { return false; }
+  },
+  scopeForRecord: desktopEvidenceScope, scopeGeneration: desktopControlGeneration,
+  sessionMetadata: (sessionId) => getWorkbench().store.session(sessionId),
+  permissionMode: (record) => normalizePermissionMode(record.config.permissionMode),
+  getPowerShellHost, life: (record) => getWorkbench().life(record),
+  nativePolicyVerified: (record) => ensureBackend(record).nativePermissionPolicyAvailable(),
+  async readRunState(record) {
+    const state = await getWorkbench().readState(record, ensureBackend(record));
+    const profile = getProfile(record.config.profile);
+    return { model: state?.model, thinkingLevel: state?.thinkingLevel, profile: profile.label };
+  },
+  paths: { appStateDir: path.join(app.getPath("userData"), "workbench"), workspaceStateDir: workspaceStateDirectory(),
+    sessionDatabase: sessionDatabasePath(), sandboxHelper: resolveSandboxHelper(),
+    approvalHelper: app.isPackaged ? path.join(process.resourcesPath, "native", "beichen-approved-file.exe")
+      : path.join(ROOT_DIR, "output", "native", "beichen-approved-file.exe") },
+  protectedRoots: [app.getPath("userData"), PI_AGENT_DIR],
+  extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "outside-files.ts")),
+});
+// --- end project-env ---
+
 app.whenReady().then(async () => {
   let forkArgs;
   try {
@@ -3266,7 +3306,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose(), projectEnvironment.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
