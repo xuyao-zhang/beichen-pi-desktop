@@ -237,7 +237,7 @@ const tokenColors = () => js(`(() => {
   const context = Array.from(scroll.querySelectorAll(".wb-diff-segment")).find((node) => !node.dataset.kind || node.dataset.kind === "context") ?? scroll;
   const background = parse(getComputedStyle(context).backgroundColor).length ? getComputedStyle(context).backgroundColor : getComputedStyle(scroll).backgroundColor;
   const kinds = {};
-  for (const node of scroll.querySelectorAll("[class^=wb-tok-]")) {
+  for (const node of scroll.querySelectorAll("[class^=wb-syn-]")) {
     const kind = node.className.slice(7);
     if (!kinds[kind]) kinds[kind] = { color: getComputedStyle(node).color, text: node.textContent };
   }
@@ -282,7 +282,7 @@ async function mainPhase() {
   await wait(async () => (await rowCount()) === unifiedRows(diff), "unified rows equal the real Git Diff");
   const tokens = await js(`(() => {
     const scroll = document.querySelector(".wb-diff-scroll");
-    const of = (kind) => Array.from(scroll.querySelectorAll(".wb-tok-" + kind)).map((node) => node.textContent);
+    const of = (kind) => Array.from(scroll.querySelectorAll(".wb-syn-" + kind)).map((node) => node.textContent);
     const rows = Array.from(scroll.querySelectorAll(".wb-diff-segment code")).map((code) => code.textContent);
     return { language: scroll.dataset.language, keyword: of("keyword").slice(0, 6), string: of("string").slice(0, 4), number: of("number").slice(0, 4),
       comment: of("comment").slice(0, 2), fn: of("function").slice(0, 3), exact: rows.length > 0 };

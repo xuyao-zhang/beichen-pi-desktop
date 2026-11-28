@@ -109,7 +109,7 @@ void (async () => {
   assert.deepEqual(report.patch, { path: file, nativeLineCount: 10_000, gitHunks: 1, truncated: false });
   assert(report.open.logical === 10_001 && report.open.mounted < 60);
   // Syntax colors are on during the measurement: only mounted rows are tokenized.
-  report.syntax = await js("({ language: document.querySelector('.wb-diff-scroll').dataset.language, mountedTokens: document.querySelectorAll('.wb-diff-scroll [class^=wb-tok-]').length })");
+  report.syntax = await js("({ language: document.querySelector('.wb-diff-scroll').dataset.language, mountedTokens: document.querySelectorAll('.wb-diff-scroll [class^=wb-syn-]').length })");
   assert(report.syntax.language === 'js' && report.syntax.mountedTokens > 0);
 
   report.scrolling = [];

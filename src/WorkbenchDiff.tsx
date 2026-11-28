@@ -72,7 +72,7 @@ function rowHas(row: DiffRow, side: ReviewSide, line: number) {
 function Highlighted({ line, tokens }: { line?: WorkspaceDiffLine; tokens?: SyntaxToken[] }) {
   if (!line) return <code />;
   return <code title={line.text}>{tokens ? tokens.map((token, index) => token.kind
-    ? <span key={index} className={`wb-tok-${token.kind}`}>{token.text}</span>
+    ? <span key={index} className={`wb-syn-${token.kind}`}>{token.text}</span>
     : <Fragment key={index}>{token.text}</Fragment>) : line.text}</code>;
 }
 

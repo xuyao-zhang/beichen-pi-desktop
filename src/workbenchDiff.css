@@ -2,25 +2,13 @@
    Every color derives from the workbench tokens, so the warm obsidian and
    parchment tones each keep one low-saturation accent. */
 
-.wb-diff {
-  --wb-syntax-keyword: color-mix(in srgb, var(--wb-accent) 88%, var(--wb-text));
-  --wb-syntax-string: color-mix(in srgb, var(--wb-good) 86%, var(--wb-text));
-  --wb-syntax-number: color-mix(in srgb, var(--wb-wait) 86%, var(--wb-text));
-  --wb-syntax-comment: var(--wb-meta);
-  --wb-syntax-type: color-mix(in srgb, var(--wb-wait) 58%, var(--wb-text));
-  --wb-syntax-function: color-mix(in srgb, var(--wb-accent) 52%, var(--wb-text));
-  --wb-syntax-property: color-mix(in srgb, var(--wb-good) 54%, var(--wb-text));
-  --wb-syntax-operator: color-mix(in srgb, var(--wb-meta) 70%, var(--wb-text));
-}
-
-.wb-diff .wb-tok-keyword, .wb-diff .wb-tok-tag { color: var(--wb-syntax-keyword); }
-.wb-diff .wb-tok-string { color: var(--wb-syntax-string); }
-.wb-diff .wb-tok-number { color: var(--wb-syntax-number); }
-.wb-diff .wb-tok-comment { color: var(--wb-syntax-comment); font-style: italic; }
-.wb-diff .wb-tok-type, .wb-diff .wb-tok-attribute { color: var(--wb-syntax-type); }
-.wb-diff .wb-tok-function { color: var(--wb-syntax-function); }
-.wb-diff .wb-tok-property { color: var(--wb-syntax-property); }
-.wb-diff .wb-tok-operator { color: var(--wb-syntax-operator); }
+/* Token colours are the workbench syntax palette (--wb-syn-*), shared with
+   Markdown fences and audited for contrast in both tones. The Diff-only kinds
+   mix an audited colour toward the text colour, which can only raise contrast. */
+.wb-diff .wb-syn-tag { color: var(--wb-syn-keyword); }
+.wb-diff .wb-syn-attribute { color: var(--wb-syn-type); }
+.wb-diff .wb-syn-property { color: color-mix(in srgb, var(--wb-syn-string) 62%, var(--wb-text)); }
+.wb-diff .wb-syn-operator { color: color-mix(in srgb, var(--wb-syn-comment) 60%, var(--wb-text)); }
 
 .wb-diff-totals {
   display: inline-flex;
