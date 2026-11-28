@@ -71,12 +71,20 @@ function editTargets(tool, input) {
   return [];
 }
 
-function sensitiveEdits(tool, input) {
-  return editTargets(tool, input).map((target) => ({ path: target, reason: sensitiveEditReason(target) }))
+// Absolute targets are classified by their path inside the session directory,
+// so a project that itself lives below, say, a .vscode folder is not flagged.
+function workspaceRelative(value, cwd) {
+  if (typeof cwd !== "string" || !cwd || !(path.isAbsolute(value) || path.win32.isAbsolute(value))) return value;
+  const relative = path.relative(path.resolve(cwd), path.resolve(value));
+  return relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) ? relative : value;
+}
+
+function sensitiveEdits(tool, input, cwd) {
+  return editTargets(tool, input).map((target) => ({ path: target, reason: sensitiveEditReason(workspaceRelative(target, cwd)) }))
     .filter(({ reason }) => reason);
 }
 
-function permissionFor(mode, tool, input) {
+function permissionFor(mode, tool, input, cwd) {
   // These tools interact with the current operator and app-owned session state.
   if (OPERATOR_TOOLS.has(tool)) return "allow";
   const selected = normalizePermissionMode(mode);
@@ -92,7 +100,7 @@ function permissionFor(mode, tool, input) {
     !mcp && !web && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
   if (selected === "plan" && (shell || writable || connectsMcp || web)) return "deny";
   if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp || web))) return "confirm";
-  if (writable && (selected === "accept-edits" || selected === "auto") && sensitiveEdits(tool, input).length) return "confirm";
+  if (writable && (selected === "accept-edits" || selected === "auto") && sensitiveEdits(tool, input, cwd).length) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
   // user should review an isolated action with a broader possible effect.
   const command = typeof input?.command === "string" ? input.command.trim() : "";

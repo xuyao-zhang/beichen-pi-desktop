@@ -37,7 +37,7 @@ function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContex
     <div key={label}><dt>{label}</dt><dd data-tone={tone}>{value}</dd></div>;
   return <dl className="wb-project-env-facts">
     {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? " · AppContainer + Job Object" : ""}
-      {" · "}{env.verified ? text.verified : env.reason || text.unverified}</>, env.verified ? "good" : "wait")}
+      {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, text.unverified).message}</span>}</>, env.verified ? "good" : "wait")}
     {fact(text.worktree, context.worktree ? <><code>{context.worktree.branch}</code>
       <small className="wb-path" title={context.worktree.root}>{shortPath(context.worktree.root)}</small></> : text.noWorktree)}
     {fact(text.permission, permissionModeLabel(locale, context.permission.mode))}
@@ -110,7 +110,7 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
         {internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />}
         {text.effective}: {networkName(text, context.network.policy)}
       </span>
-      {granted && !internet ? <small title={context.network.reason}>{text.networkGranted} · {friendlyIssue(locale, context.network.reason, text.notAvailable).message}</small> : null}
+      {granted && !internet ? <small title={context.network.detail}>{text.networkGranted} · {friendlyIssue(locale, context.network.reason, text.notAvailable).message}</small> : null}
       {internet ? <button ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
         <WifiOff size={13} aria-hidden="true" />{text.blockNetwork}</button> :
         <button ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}

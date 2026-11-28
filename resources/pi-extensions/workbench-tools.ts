@@ -7,6 +7,9 @@ const TOOL_NAME = "apply_patch";
 const MULTI_EDIT_TOOL = "multi_edit";
 const MAX_PATCH_BYTES = 1_048_576;
 const MAX_DIFF_TEXT = 12_000;
+// The diff is stored with the tool result in the session; deleting a large
+// file must not grow the session record without bound.
+const MAX_DIFF_DETAILS = 1_048_576;
 const PATCH_MARKS = { add: "A", update: "M", delete: "D", move: "R" } as const;
 
 type Change = { action: "add" | "update" | "delete" | "move"; path: string; from?: string };
@@ -102,12 +105,14 @@ export default function workbenchTools(pi: ExtensionAPI) {
           `${PATCH_MARKS[action]} ${from ? `${from} → ` : ""}${path}${binary ? " (binary)" : ` (+${additions} −${deletions})`}`)
         : result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
       const diff = result.diff ?? "";
+      const stored = diff.length > MAX_DIFF_DETAILS;
+      const where = stored ? `the tool details keep its first ${MAX_DIFF_DETAILS} characters` : "the complete diff is in the tool details";
       const shown = diff.length > MAX_DIFF_TEXT
-        ? `${diff.slice(0, MAX_DIFF_TEXT)}\n[Diff truncated after ${MAX_DIFF_TEXT} characters; the complete diff is in the tool details.]`
+        ? `${diff.slice(0, MAX_DIFF_TEXT)}\n[Diff truncated after ${MAX_DIFF_TEXT} characters; ${where}.]`
         : diff;
       return {
         content: [{ type: "text", text: [`Applied workspace patch.`, ...summary, ...(shown ? ["", shown.trimEnd()] : [])].join("\n") }],
-        details: result,
+        details: stored ? { ...result, diff: diff.slice(0, MAX_DIFF_DETAILS), diffTruncated: true } : result,
       };
     },
   });

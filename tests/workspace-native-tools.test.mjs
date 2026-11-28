@@ -359,6 +359,13 @@ test("permission modes classify every native tool, sensitive edit and shell comm
   assert.deepEqual(sensitiveEdits("apply_patch", { patch: "*** Begin Patch\n*** Update File: a.txt\n*** Move to: .env\n@@\n-a\n+b\n*** End Patch" }),
     [{ path: ".env", reason: "secrets" }]);
   assert.deepEqual(sensitiveEdits("apply_patch", { patch: "not a patch" }), []);
+  // Absolute targets are classified by their place inside the session directory, not by folders above it.
+  const nested = path.join(os.tmpdir(), ".vscode", "project");
+  assert.deepEqual(sensitiveEdits("write", { path: path.join(nested, "src", "a.ts") }, nested), []);
+  assert.equal(permissionFor("auto", "write", { path: path.join(nested, "src", "a.ts"), content: "x" }, nested), "allow");
+  assert.deepEqual(sensitiveEdits("write", { path: path.join(nested, ".vscode", "tasks.json") }, nested),
+    [{ path: path.join(nested, ".vscode", "tasks.json"), reason: "configuration" }]);
+  assert.equal(permissionFor("accept-edits", "edit", { path: path.join(nested, "AGENTS.md"), edits: [] }, nested), "confirm");
   assert.deepEqual(sensitiveEdits("multi_edit", { files: [{ path: "AGENTS.md" }, { path: "src/a.ts" }] }), [{ path: "AGENTS.md", reason: "instructions" }]);
   assert.match(permissions.PLAN_BLOCK, /Plan 模式.*Plan mode is read-only/s);
   assert.match(permissions.MODE_BLOCK, /当前权限模式.*permission mode/s);

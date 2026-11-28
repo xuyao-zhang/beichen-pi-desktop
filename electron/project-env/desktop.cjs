@@ -161,12 +161,18 @@ function installProjectEnvironmentDesktop({
 
   // Run context and explicit network policy for the composer header.
   async function networkView(scope) {
-    if (!scope.worktree) return { policy: "blocked", granted: "blocked", supported: false, reason: "managed_worktree_required" };
+    if (!scope.worktree) return { policy: "blocked", granted: "blocked", supported: false, reason: "network_policy_managed_worktree_required" };
     const host = getPowerShellHost();
     const current = await host.networkPolicy({ sessionId: scope.sessionId, cwd: scope.cwd }).catch((error) =>
-      ({ policy: "blocked", granted: "blocked", reason: error?.message }));
-    return { ...current, supported: process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
-      ...(scope.mode === "plan" ? { reason: "plan_mode_read_only" } : {}) };
+      ({ policy: "blocked", granted: "blocked", reason: "network_policy_unreadable", detail: String(error?.message ?? "").slice(0, 300) }));
+    const { policy, granted, grantId, capabilitySid } = current;
+    // A grant the native host cannot honour is reported, never silently applied.
+    const reason = scope.mode === "plan" ? "network_policy_plan_read_only" : current.reason === "network_policy_unreadable" ? current.reason :
+      granted === "internet-client" && policy !== "internet-client" ? "network_policy_native_unavailable" : undefined;
+    return { policy, granted, ...(grantId ? { grantId } : {}), ...(capabilitySid ? { capabilitySid } : {}),
+      supported: process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
+      ...(reason ? { reason } : {}), ...(current.detail || (reason && current.reason && current.reason !== reason) ?
+        { detail: String(current.detail ?? current.reason).slice(0, 300) } : {}) };
   }
 
   async function runContext(record) {
@@ -181,17 +187,22 @@ function installProjectEnvironmentDesktop({
     ]);
     await assertSame(record, scope);
     const shellAvailable = shell.shell?.available === true && policy === true && scope.mode !== "plan";
+    // Stable diagnostic codes for the bilingual renderer; the host's own text stays as detail.
+    const shellReason = shell.shell?.available ? undefined : !scope.worktree ? "project_environment_managed_worktree_required" :
+      "project_environment_native_shell_unavailable";
+    const detail = typeof shell.shell?.reason === "string" ? shell.shell.reason.slice(0, 300) : undefined;
     return {
       scope: { sessionId: scope.sessionId, cwd: scope.cwd, ...(scope.taskId ? { taskId: scope.taskId } : {}) },
       environment: { id: "local", kind: "local", backend: process.platform === "win32" ? "windows-appcontainer" : process.platform,
-        verified: shell.shell?.available === true, ...(shell.shell?.available ? {} : { reason: shell.shell?.reason }) },
+        verified: shell.shell?.available === true, ...(shellReason ? { reason: shellReason, ...(detail ? { detail } : {}) } : {}) },
       project: project ? { title: project.title, folders: project.folders.length,
         references: project.folders.filter((folder) => !folder.primary).length,
         referenceRoot: project.folders.find((folder) => folder.id === project.referenceRootId)?.label } :
         { title: path.basename(scope.cwd), folders: 1, references: 0 },
       worktree: scope.worktree ? { id: scope.worktree.id, branch: scope.worktree.branch, root: scope.worktree.root } : null,
       permission: { mode: scope.mode, nativePolicy: policy === true, shell: shellAvailable,
-        ...(shellAvailable ? {} : { reason: scope.mode === "plan" ? "plan_mode_read_only" : policy !== true ? "native_policy_unverified" : shell.shell?.reason }) },
+        ...(shellAvailable ? {} : { reason: scope.mode === "plan" ? "project_environment_plan_read_only" :
+          policy !== true ? "project_environment_native_policy_unverified" : shellReason }) },
       network,
       model: state?.model ? { provider: state.model.provider, id: state.model.id, ...(state.model.name ? { name: state.model.name } : {}) } : null,
       thinking: typeof state?.thinkingLevel === "string" ? state.thinkingLevel : undefined,

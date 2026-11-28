@@ -5,7 +5,7 @@ export type NetworkPolicy = "blocked" | "internet-client";
 /** The effective run context, read back from the trusted host and the live Pi session. */
 export type WorkbenchRunContext = {
   scope: { sessionId: string; cwd: string; taskId?: string };
-  environment: { id: string; kind: "local" | "wsl" | "container" | "ssh"; backend: string; verified: boolean; reason?: string };
+  environment: { id: string; kind: "local" | "wsl" | "container" | "ssh"; backend: string; verified: boolean; reason?: string; detail?: string };
   project: { title: string; folders: number; references: number; referenceRoot?: string };
   worktree: { id: string; branch: string; root: string } | null;
   permission: { mode: WorkbenchPermissionMode; nativePolicy: boolean; shell: boolean; reason?: string };
@@ -16,6 +16,7 @@ export type WorkbenchRunContext = {
     grantId?: string;
     capabilitySid?: string;
     reason?: string;
+    detail?: string;
   };
   model: { provider: string; id: string; name?: string } | null;
   thinking?: string;

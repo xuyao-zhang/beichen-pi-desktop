@@ -537,6 +537,18 @@ void (async () => {
   await assert.rejects(pending, /denied/);
   step("cross-project-isolated");
 
+  // Bilingual rendering of the same live context.
+  await click(".locale-toggle", null, "switch to Chinese");
+  const zh = await until(() => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) =>
+    [item.querySelector(".wb-run-chip-label")?.textContent ?? "", item.querySelector(".wb-run-chip-value")?.textContent ?? ""]))),
+  (value) => value["环境"] && value["网络"] && value["角色"] && value["思考"], "Chinese run context");
+  assert.equal(zh["网络"], "已阻止");
+  assert.equal(zh["角色"], "执行");
+  assert.equal(zh["权限"], "跳过逐项审批");
+  report.headerZh = zh;
+  await capture(".composer", "composer-header-zh.png");
+  await click(".locale-toggle", null, "switch back to English");
+
   assert.equal(report.providerRequests, 0);
   assert.deepEqual(report.forbidden, []);
   report.ok = true;

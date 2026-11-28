@@ -10,9 +10,9 @@ type Policy = {
   PLAN_BLOCK: string;
   MODE_BLOCK: string;
   normalizePermissionMode(value: unknown): string;
-  permissionFor(mode: string, tool: string, input: unknown): "allow" | "confirm" | "deny";
+  permissionFor(mode: string, tool: string, input: unknown, cwd?: string): "allow" | "confirm" | "deny";
   prepareTool(tool: string, input: unknown, cwd: string): Promise<string>;
-  sensitiveEdits(tool: string, input: unknown): { path: string; reason: string }[];
+  sensitiveEdits(tool: string, input: unknown, cwd?: string): { path: string; reason: string }[];
   revalidateToolPath(cwd: string, absolute: string, options?: { kind?: "file" | "directory" | "any"; allowMissing?: boolean }):
     Promise<{ root: string; relative: string; absolute: string }>;
   findInWorkspace(pattern: string, directory: string, options: { limit: number }, signal?: AbortSignal, rg?: string): Promise<string[]>;
@@ -257,8 +257,8 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     admitted.delete(event.toolCallId);
     // Classify on the model's original arguments, before prepareTool rewrites
     // paths to their checked absolute form.
-    const decision = permissionFor(mode, event.toolName, event.input);
-    const sensitive = decision === "confirm" ? sensitiveEdits(event.toolName, event.input) : [];
+    const decision = permissionFor(mode, event.toolName, event.input, ctx.cwd);
+    const sensitive = decision === "confirm" ? sensitiveEdits(event.toolName, event.input, ctx.cwd) : [];
     if (ctx.mode !== "rpc" || decision === "deny") {
       return { block: true, reason: ctx.mode === "rpc" && mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
     }
