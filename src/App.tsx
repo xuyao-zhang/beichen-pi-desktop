@@ -2630,10 +2630,15 @@ export default function App() {
     setMaxPane(null);
     window.requestAnimationFrame(() => composerRef.current?.focus());
   };
+  const paneUndoRef = useRef<number | undefined>(undefined);
   const restorePanel = () => {
     setMaxPane(null);
     updateWorkbenchLayout(restoreWorkbenchPanel);
+    // Reopened some other way (Ctrl+Shift+T, the command center): the pane's Undo no longer applies.
+    undoNotice.dismissIf(paneUndoRef.current);
   };
+  const closedPanelsRef = useRef(workbenchLayout.closed);
+  closedPanelsRef.current = workbenchLayout.closed;
   const toggleNavigation = () => {
     setMaxPane(null);
     if (maxPane && maxPane !== "navigation" && workbenchLayout.navigation) return;
@@ -3632,7 +3637,16 @@ export default function App() {
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
-            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={inspectorDock.controls}
+            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={{ ...inspectorDock.controls,
+              // r3-ux: closing a dock pane offers Undo (the same as Ctrl+Shift+T while it is the last one closed).
+              onClose: (pane, snapshot) => {
+                inspectorDock.controls.onClose(pane, snapshot);
+                const label = reviewPanels.find((entry) => entry.tab === pane)?.label
+                  ?? (pane === "overview" ? wb.overview : pane === "details" ? wb.details : pane === "worktrees" ? wb.worktrees : pane);
+                paneUndoRef.current = undoNotice.show(composerText.paneClosed(label), () => {
+                  if (closedPanelsRef.current.at(-1) === pane) restorePanel();
+                });
+              } }}
             worktrees={lifecycleApi ? <Suspense fallback={null}><DeferredLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
               revision={workbenchRevision} active={inspectorShows("worktrees")}
               onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast}

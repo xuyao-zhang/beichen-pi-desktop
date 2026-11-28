@@ -24,8 +24,15 @@ export function useUndoNotice() {
   const current = useRef<Offer | null>(null);
   current.current = offer;
   const next = useRef(0);
-  const show = useCallback((message: string, undo: Offer["undo"]) => setOffer({ id: ++next.current, message, undo }), []);
+  /** Shows the notice and returns its id (for `dismissIf`). */
+  const show = useCallback((message: string, undo: Offer["undo"]) => {
+    const id = ++next.current;
+    setOffer({ id, message, undo });
+    return id;
+  }, []);
   const dismiss = useCallback(() => setOffer(null), []);
+  /** Closes the notice only if it is still the one with this id (its undo no longer applies). */
+  const dismissIf = useCallback((id: number | undefined) => setOffer((offer) => offer && offer.id === id ? null : offer), []);
   /** Runs the pending undo; false when there is nothing to undo. */
   const take = useCallback(() => {
     const pending = current.current;
@@ -34,7 +41,7 @@ export function useUndoNotice() {
     void Promise.resolve().then(pending.undo);
     return true;
   }, []);
-  return { offer, show, dismiss, take, pending: Boolean(offer) };
+  return { offer, show, dismiss, dismissIf, take, pending: Boolean(offer) };
 }
 
 export function UndoNotice({ offer, locale, shortcut, onUndo, onDismiss }: {

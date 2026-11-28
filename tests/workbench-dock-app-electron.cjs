@@ -330,11 +330,13 @@ void (async () => {
       assert.equal(closedState.stored[0].dock.closed.at(-1).paneId, "files");
       const savedSnapshot = closedState.stored[0].dock.closed.at(-1).snapshot;
       assert(savedSnapshot.scroll.some((row) => row.key === "file-editor" && Math.abs(row.top - savedTop) <= 1), JSON.stringify(savedSnapshot));
+      const closeNotice = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => /^Closed the .+ panel\./.test(text), "closing a pane offers Undo");
       await key("T", ["control", "shift"]);
       const reopened = await until(dock, (state) => groupOf(state, "files")?.active === "files", "Ctrl+Shift+T reopened files");
+      await until(() => js("!document.querySelector('.wb-undo-notice')"), Boolean, "reopening with Ctrl+Shift+T retires the Undo");
       assert.deepEqual(groupOf(reopened, "files").panes, ["files", "details"], "reopened at its saved tab index");
       const restoredTop = await until(() => js("document.querySelector('#wb-inspector .wb-file-editor')?.scrollTop"), (top) => Math.abs(top - savedTop) <= 1, "scroll restored");
-      report.reopenClosedTab = { savedTop, restoredTop, scrolledByWheel: scrolled, snapshot: savedSnapshot, panes: groupOf(reopened, "files").panes };
+      report.reopenClosedTab = { savedTop, restoredTop, scrolledByWheel: scrolled, snapshot: savedSnapshot, panes: groupOf(reopened, "files").panes, closeNotice };
 
       // W12: type an unsaved draft, maximize with Ctrl+Alt+M (Ctrl+Shift+M is the permission menu), restore, keep draft, scroll and arrangement.
       const textarea = await rect("#wb-inspector .wb-file-editor");
@@ -509,8 +511,11 @@ void (async () => {
       const publishClose = await rect(`#wb-inspector [data-dock-group="${publishGroup.id}"] .wb-dock-tab[data-active=true] .wb-dock-tab-close`);
       await click(publishClose.cx, publishClose.cy);
       await until(dock, (state) => !groupOf(state, "publish"), "publish closed");
-      await key("T", ["control", "shift"]);
-      const reopenedPublish = await until(dock, (state) => groupOf(state, "publish")?.active === "publish", "Ctrl+Shift+T reopened publish");
+      // This time the Undo button of the notice reopens it.
+      await until(() => js("Boolean(document.querySelector('.wb-undo-notice button'))"), Boolean, "undo offered for publish");
+      const undoButton = await rect(".wb-undo-notice button");
+      await click(undoButton.cx, undoButton.cy);
+      const reopenedPublish = await until(dock, (state) => groupOf(state, "publish")?.active === "publish", "Undo reopened publish");
       assert.deepEqual(groupOf(reopenedPublish, "publish").panes, ["project", "publish"], "publish returns to its group and index");
       await until(() => paneShows("publish"), Boolean, "publish content after reopening");
       await activate("project");

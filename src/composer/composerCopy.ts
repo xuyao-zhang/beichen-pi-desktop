@@ -10,6 +10,7 @@ const COPY = {
     queueMoved: "这条消息已经送达，队列未改动。",
     queueRestoredToComposer: "回合已结束，移除的消息已放回输入框。",
     attachmentRemoved: (name: string) => `已移除附件 ${name}。`,
+    paneClosed: (name: string) => `已关闭面板“${name}”。`,
   },
   en: {
     editQueued: "Edit this message in the composer",
@@ -19,6 +20,7 @@ const COPY = {
     queueMoved: "That message was already delivered; the queue is unchanged.",
     queueRestoredToComposer: "The turn has ended, so the removed message is back in the composer.",
     attachmentRemoved: (name: string) => `Removed ${name}.`,
+    paneClosed: (name: string) => `Closed the ${name} panel.`,
   },
 } as const;
 
