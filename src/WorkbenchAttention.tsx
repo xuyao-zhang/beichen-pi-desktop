@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { BellRing, CheckCheck, CircleAlert, CircleX, LoaderCircle } from "lucide-react";
+import { BellRing, CheckCheck, CircleAlert, CircleX, LoaderCircle, SkipForward } from "lucide-react";
 import { waitLabel, type AttentionItem, type SessionAttention } from "./sessionAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { Locale } from "./types";
@@ -45,7 +45,7 @@ export function WorkbenchAttention({ items, locale, nextShortcut, markShortcut, 
       <h3 id={heading}>{text.title}<span className="wb-attention-count">{items.length}</span></h3>
       <button type="button" className="wb-attention-action" onClick={onNext} disabled={disabled}
         aria-label={text.next} aria-keyshortcuts="Control+Alt+A" title={`${text.next} (${nextShortcut})`}>
-        <kbd aria-hidden="true">{nextShortcut}</kbd>
+        <SkipForward size={13} aria-hidden="true" />
       </button>
       <button type="button" className="wb-attention-action" onClick={onMarkAllRead}
         aria-label={text.markAll} aria-keyshortcuts="Shift+Escape" title={`${text.markAll} (${markShortcut})`}

@@ -2714,7 +2714,10 @@ export default function App() {
   const sessionAttention = useSessionAttention({ tasks: taskData.tasks, loaded: taskData.loaded, currentSessionId: sessionStats?.sessionId });
   const attentionText = attentionCopy(locale);
   // ---- end session attention ----
-  const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
+  // A session started in any window joins every sidebar as soon as its first task is listed.
+  const taskSessions = useMemo(() => [...new Set(taskData.tasks.flatMap((task) => task.sessionId ? [task.sessionId] : []))].sort().join(","),
+    [taskData.tasks]);
+  const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, `${workbenchRevision}:${taskSessions}`);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
 

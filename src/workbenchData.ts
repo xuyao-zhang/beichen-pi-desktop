@@ -7,11 +7,12 @@ export function useWorkbenchSessions(
   fallback: SessionInfo[],
   query: string,
   archived: boolean,
-  revision: number,
+  revision: number | string,
 ) {
   const canLoad = enabled && typeof window.beichen.listWorkbenchSessions === "function";
-  const key = JSON.stringify([query.trim(), archived, revision]);
-  const [response, setResponse] = useState<{ key: string; sessions: WorkbenchSession[] } | null>(null);
+  const view = JSON.stringify([query.trim(), archived]);
+  const key = JSON.stringify([view, revision]);
+  const [response, setResponse] = useState<{ key: string; view: string; sessions: WorkbenchSession[] } | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const local = useMemo(() => archived ? [] : fallback
     .filter((session) => matchesWorkbenchQuery(query, session.title, session.cwd))
@@ -24,7 +25,7 @@ export function useWorkbenchSessions(
       void load({ query: query.trim() || undefined, includeArchived: archived }).then(
         (sessions) => {
           if (!active) return;
-          setResponse({ key, sessions: sessions.filter((session) => session.archived === archived) });
+          setResponse({ key, view, sessions: sessions.filter((session) => session.archived === archived) });
           setFailure(null);
         },
         (error: unknown) => { if (active) setFailure({ key, message: error instanceof Error ? error.message : String(error) }); },
@@ -34,10 +35,12 @@ export function useWorkbenchSessions(
       active = false;
       window.clearTimeout(timer);
     };
-  }, [archived, canLoad, key, query]);
+  }, [archived, canLoad, key, query, view]);
+  // A refresh of the same view keeps the previous rows on screen until the new list arrives.
+  const shown = canLoad && response?.view === view ? response.sessions : undefined;
   return {
-    sessions: canLoad && response?.key === key ? response.sessions : local,
-    loading: canLoad && response?.key !== key && failure?.key !== key,
+    sessions: shown ?? local,
+    loading: canLoad && !shown && failure?.key !== key,
     error: canLoad && failure?.key === key ? failure.message : "",
   };
 }

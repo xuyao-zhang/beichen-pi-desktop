@@ -7,6 +7,8 @@
   width: 14px;
   height: 14px;
 }
+/* The row title is the only flexible part of a session row. */
+.wb-session-open > .wb-session-status { flex: none; overflow: visible; }
 .wb-session-open .wb-session-status svg,
 .wb-attention .wb-session-status svg { color: currentColor; }
 .wb-session-status[data-status="running"] { color: var(--wb-meta); }
@@ -63,12 +65,6 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
-}
-.wb-attention-action kbd {
-  font: 10px/1 var(--wb-mono);
-  color: inherit;
-  background: none;
-  border: 0;
 }
 .wb-attention-action:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
 .wb-attention-action:disabled { opacity: .45; }
