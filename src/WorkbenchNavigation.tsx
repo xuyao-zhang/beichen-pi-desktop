@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, Folder, GitFork, LocateFixed, MoreHorizontal, Pin, Plus, Search } from "lucide-react";
 import { WorkbenchDialog, PaneWindowControls } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
@@ -8,6 +8,8 @@ import { sessionControlsCopy } from "./sessionControlsCopy";
 import { WorkbenchHistoryHits } from "./WorkbenchHistoryHits";
 import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTypes";
 import { workspaceLabel } from "./uiUtils";
+import { SessionStatusGlyph } from "./WorkbenchAttention";
+import type { SessionAttention } from "./sessionAttention";
 import type { Locale, WorkbenchSession, WorkbenchSessionColor, WorkbenchSessionPatch } from "./types";
 
 const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slate"];
@@ -15,6 +17,7 @@ const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slat
 export function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy, maximized,
   onQuery, onArchive, onNew, onNewManaged, onWorkspace, onOpen, onOptions, onMaximize, revision = 0, onOpenHit, onRestoreHit,
+  statusFor, attention,
 }: {
   text: WorkbenchText;
   locale: Locale;
@@ -40,6 +43,10 @@ export function WorkbenchNavigation({
   revision?: number;
   onOpenHit?: (session: HistorySearchSession, hit: HistorySearchHit) => void;
   onRestoreHit?: (session: HistorySearchSession) => void;
+  /** Running / waiting / failed / unread status per session (sidebar attention). */
+  statusFor?: (sessionId: string) => SessionAttention | undefined;
+  /** The pinned "needs attention" list, shown above the session list. */
+  attention?: ReactNode;
 }) {
   const ordered = arrangeWorkbenchSessions(sessions);
   const controls = sessionControlsCopy(locale);
@@ -88,6 +95,7 @@ export function WorkbenchNavigation({
           <Archive size={14} />{archived ? text.allSessions : text.archivedSessions}
         </button>
       ) : null}
+      {attention}
       <div className="wb-pane-scroll wb-session-list" ref={list}>
         {onOpenHit && query.trim() ? <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
           busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} /> : null}
@@ -95,14 +103,16 @@ export function WorkbenchNavigation({
           const current = session.id === sessionId;
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
+          const status = statusFor?.(session.id);
           return (
             <div className={`wb-session-row ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
               key={session.id} style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}
-              data-session-id={session.id} data-session-depth={depth}>
+              data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
                 {session.parentSessionId ? <GitFork className="wb-session-fork" size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
                 <span>{session.title}</span>
+                <SessionStatusGlyph status={status} locale={locale} />
                 {parentTitle ? <small className="wb-visually-hidden">{controls.forkOf(parentTitle)}</small> : null}
                 {onBranch && !current ? <small className="wb-visually-hidden">{controls.currentBranch}</small> : null}
                 {session.pinned ? <Pin size={12} aria-label={text.pin} /> : null}

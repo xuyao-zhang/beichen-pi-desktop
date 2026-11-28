@@ -45,6 +45,8 @@ export function useWorkbenchSessions(
 export function useWorkbenchTasks(enabled: boolean) {
   const [tasks, setTasks] = useState<WorkbenchTask[]>([]);
   const [loading, setLoading] = useState(false);
+  // True once a task list has arrived, so consumers can tell "no tasks" from "not loaded yet".
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   const refresh = useCallback(() => retry((value) => value + 1), []);
@@ -67,6 +69,7 @@ export function useWorkbenchTasks(enabled: boolean) {
             const next = await load();
             if (disposed) return;
             setTasks(next);
+            setLoaded(true);
             setError("");
           } catch (failure) {
             if (disposed) return;
@@ -86,5 +89,5 @@ export function useWorkbenchTasks(enabled: boolean) {
       unsubscribe?.();
     };
   }, [attempt, enabled]);
-  return { tasks, loading, error, refresh };
+  return { tasks, loading, loaded, error, refresh };
 }

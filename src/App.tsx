@@ -113,6 +113,10 @@ import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
+import { useSessionAttention } from "./useSessionAttention";
+import { WorkbenchAttention } from "./WorkbenchAttention";
+import { attentionCopy } from "./sessionAttentionCopy";
+import type { AttentionItem } from "./sessionAttention";
 // Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
 import { WorkbenchMessageMenu, messageMenuRequest, type MessageMenuRequest } from "./WorkbenchMessageMenu";
 import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
@@ -2704,7 +2708,12 @@ export default function App() {
   const automationVisible = Boolean(automationApi && workbenchView === "automation");
   const workflowVisible = Boolean(workflowApi && workbenchView === "workflow");
   const secondaryViewVisible = missionVisible || automationVisible || workflowVisible;
-  const taskData = useWorkbenchTasks(missionVisible);
+  // Tasks feed Mission Control and the sidebar's per-session status, so they load whenever the workbench shows.
+  const taskData = useWorkbenchTasks(workbench);
+  // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
+  const sessionAttention = useSessionAttention({ tasks: taskData.tasks, loaded: taskData.loaded, currentSessionId: sessionStats?.sessionId });
+  const attentionText = attentionCopy(locale);
+  // ---- end session attention ----
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
@@ -3957,6 +3966,17 @@ export default function App() {
     setView("code");
     await loadEngineState();
   };
+  const jumpToAttention = (item: AttentionItem | undefined = sessionAttention.next()) => {
+    if (!item) {
+      setToast(attentionText.none);
+      return;
+    }
+    void openMissionTask(item.sessionId).catch((error: unknown) => setToast(describeRunError(error, locale)));
+  };
+  const markAllSessionsRead = () => {
+    sessionAttention.markAllRead();
+    setToast(attentionText.allRead);
+  };
   const openInspectorTab = (tab: InspectorTab) => {
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
@@ -4164,6 +4184,10 @@ export default function App() {
       id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); },
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
+    ...(sessionAttention.items.length ? [
+      { id: "attention-next", label: attentionText.next, shortcut: `${primaryKey} Alt A`, action: () => jumpToAttention() },
+      { id: "attention-read", label: attentionText.markAll, shortcut: "Shift Esc", action: markAllSessionsRead },
+    ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
     { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
     { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
@@ -4247,6 +4271,12 @@ export default function App() {
     } else if (primary && event.shiftKey && !event.altKey && key === "l" && missionAvailable) {
       event.preventDefault();
       setView(missionVisible ? "code" : "mission");
+    } else if (primary && event.altKey && !event.shiftKey && event.code === "KeyA" && !event.getModifierState("AltGraph")) {
+      event.preventDefault();
+      jumpToAttention();
+    } else if (key === "escape" && event.shiftKey && !primary && !event.altKey) {
+      event.preventDefault();
+      markAllSessionsRead();
     } else if (key === "escape" && maxPane) {
       event.preventDefault();
       setMaxPane(null);
@@ -4505,6 +4535,9 @@ export default function App() {
             revision={workbenchRevision}
             onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
             onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
+            statusFor={sessionAttention.statusFor}
+            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={`${primaryKey} Alt A`}
+              markShortcut="Shift Esc" onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
