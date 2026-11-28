@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld("beichen", {
     cancel: (input) => ipcRenderer.invoke("automation:cancel", input),
     rotateWebhook: (input) => ipcRenderer.invoke("automation:webhook-rotate", input),
     review: (input) => ipcRenderer.invoke("automation:review", input),
+    merge: (input) => ipcRenderer.invoke("automation:merge", input), // r3-missions
     onChange: (callback) => subscribe("automation:changed", callback),
   },
   ecosystem: {

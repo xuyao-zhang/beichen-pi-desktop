@@ -444,6 +444,22 @@ class AutomationStore {
     });
   }
 
+  // r3-missions: an approved item whose reviewed diff reached the project
+  // (merged), or whose merge the project refused (blocked paths kept).
+  recordMerge(receiptId, projectRoot, revision, outcome, now = Date.now()) {
+    checkTimestamp(now);
+    automationRevision(revision);
+    return this.transaction(() => {
+      this.requireReceipt(receiptId, projectRoot);
+      const row = this.db.prepare("SELECT * FROM automation_triage WHERE receipt_id=? AND revision=? AND state='approved'").get(receiptId, revision);
+      if (!row) throw new Error("stale_automation_review");
+      const report = { ...JSON.parse(row.report), merge: outcome };
+      this.db.prepare("UPDATE automation_triage SET state=?,revision=revision+1,updated_at=?,report=? WHERE receipt_id=?")
+        .run(outcome.applied ? "merged" : "approved", now, JSON.stringify(report), receiptId);
+      return this.triage(receiptId);
+    });
+  }
+
 }
 
 module.exports = { AutomationStore, receiptRow, TERMINAL, PAUSE_FENCE };

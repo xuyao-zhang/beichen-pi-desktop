@@ -13,6 +13,8 @@ function registerAutomationIpc({ ipcMain, recordForEvent, createService, isShutt
     "automation:cancel": (service, root, input) => service.cancel(root, input),
     "automation:webhook-rotate": (service, root, input) => service.rotateWebhook(root, input),
     "automation:review": (service, root, input) => service.review(root, input),
+    // r3-missions: an approved Inbox item's diff reaches the project through the integration service.
+    "automation:merge": (service, root, input, record) => service.merge(root, input, record),
   };
   let service;
   const pending = new Set();
@@ -27,7 +29,7 @@ function registerAutomationIpc({ ipcMain, recordForEvent, createService, isShutt
         const cwd = record.config.cwd;
         const root = await canonicalProjectRoot(cwd);
         if (!current() || !pathsEqual(cwd, record.config.cwd)) throw new Error("automation_scope_unavailable");
-        return method(runtime(), root, input);
+        return method(runtime(), root, input, record);
       })();
       pending.add(operation);
       try {

@@ -138,3 +138,8 @@ dialog.wb-automation-report { width: min(760px, calc(100vw - 28px)); }
   border-radius: 5px;
   font: 12px/1.5 var(--wb-mono);
 }
+/* r3-missions: Merge into project result. */
+.wb-automation-merge { display: grid; gap: 6px; }
+.wb-automation-merge h3 { margin: 0; color: var(--wb-text); font-size: 13px; }
+.wb-automation-merge ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--wb-text); }
+.wb-automation-merge li span { color: var(--wb-meta); font-variant-numeric: tabular-nums; }

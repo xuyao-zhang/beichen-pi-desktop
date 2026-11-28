@@ -3570,7 +3570,7 @@ const automationIpc = registerAutomationIpc({
     try {
       return new AutomationService({
         databasePath: path.join(app.getPath("userData"), "workbench", "automations.sqlite"),
-        runner,
+        runner, integration: workflowIntegration(), // r3-missions: Inbox merges through the integration service
         notify: () => {
           for (const record of windows.values()) {
             if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config)) {

@@ -5,7 +5,7 @@ import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
 import { automationTriggerDraft, automationTriggers, canApproveAutomation, canCancelAutomation } from "./automationPanelState";
 import type { Locale, ModelInfo } from "./types";
 import type {
-  AutomationDefinition, AutomationEnable, AutomationJob, AutomationJobInput, AutomationReceipt, AutomationReview,
+  AutomationDefinition, AutomationEnable, AutomationJob, AutomationJobInput, AutomationReceipt, AutomationMerge, AutomationReview,
   AutomationRun, AutomationRunReceipt, AutomationSelection, AutomationSnapshot, AutomationTriage, AutomationUpdate, AutomationWebhookToken,
 } from "../electron/automations/contracts";
 import "./automationPanel.css";
@@ -19,6 +19,8 @@ export interface AutomationPanelActions {
   cancel(input: { receiptId: string }): Promise<AutomationReceipt>;
   rotateWebhook(input: AutomationJobInput): Promise<AutomationWebhookToken>;
   review(input: AutomationReview): Promise<AutomationTriage>;
+  /** r3-missions: apply an approved report's unchanged diff to the project. */
+  merge?(input: AutomationMerge): Promise<AutomationTriage>;
   onChange?(callback: () => void): () => void;
 }
 
@@ -192,10 +194,12 @@ function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close
   </WorkbenchDialog>;
 }
 
-function AutomationReportView({ copy, locale, item, busy, issue, close, review }: {
+function AutomationReportView({ copy, locale, item, busy, issue, close, review, merge }: {
   copy: AutomationCopy; locale: Locale; item: AutomationTriage; busy: boolean; issue?: string; close: () => void;
   review: (decision: AutomationReview["decision"]) => Promise<boolean>;
+  merge?: () => Promise<boolean>;
 }) {
+  const merged = item.report.merge;
   return <WorkbenchDialog label={copy.details} close={close} className="wb-automation-dialog wb-automation-report">
     <div className="wb-session-editor">
       <div className="wb-automation-title-row"><h2>{item.receipt.jobTitle}</h2><ReceiptState receipt={item.receipt} copy={copy} /></div>
@@ -214,10 +218,19 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review }
         {item.diff.binary ? <p className="wb-automation-meta">{copy.binary}</p> : null}
         {item.diff.truncated ? <p className="wb-automation-meta">{copy.truncated}</p> : null}
       </section> : null}
+      {merged ? <section className="wb-automation-merge" aria-label={copy.mergeTitle}>
+        <h3>{copy.mergeTitle}</h3>
+        {merged.applied ? <p role="status">{copy.mergedInto.replace("{n}", String(merged.files.length))} · {dateText(locale, merged.appliedAt)}</p>
+          : <><p className="wb-error" role="alert">{copy.mergeBlocked}</p>
+            <ul>{merged.blocked.map((file) => <li key={file}><code>{file}</code></li>)}</ul></>}
+        {merged.applied ? <ul>{merged.files.map((file) => <li key={file.path}><code>{file.path}</code> <span>+{file.added} −{file.removed}</span></li>)}</ul> : null}
+      </section> : null}
       <div className="wb-modal-actions">
         <button type="button" onClick={close}>{copy.close}</button>
         {item.state === "pending" ? <button type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
         {canApproveAutomation(item) ? <button type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
+        {merge && item.state === "approved" && item.diff && !item.diff.truncated && item.diff.changes > 0
+          ? <button type="button" disabled={busy} onClick={() => void merge()}>{copy.merge}</button> : null}
       </div>
     </div>
   </WorkbenchDialog>;
@@ -395,6 +408,7 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
       review={async (decision) => {
         const reply = await action(() => api.review({ receiptId: inspected.receipt.id, revision: inspected.revision, decision }));
         return Boolean(reply);
-      }} /> : null}
+      }}
+      merge={api.merge ? async () => Boolean(await action(() => api.merge!({ receiptId: inspected.receipt.id, revision: inspected.revision }))) : undefined} /> : null}
   </section>;
 }

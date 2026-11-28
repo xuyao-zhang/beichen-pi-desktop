@@ -67,7 +67,11 @@ export interface AutomationReport {
   resourcesHeld?: boolean;
   result?: { exitCode?: number; stdoutBytes?: number; stderrBytes?: number; signal?: string };
   diffIssue?: string;
+  /** Merge into project: applied with its files, or refused by project changes at these paths. */
+  merge?: { applied: true; files: AutomationMergedFile[]; head: string; appliedAt: number } | { applied: false; blocked: string[]; files: AutomationMergedFile[] };
 }
+export interface AutomationMergedFile { path: string; added: number; removed: number }
+export interface AutomationMerge { receiptId: string; revision: number }
 
 export interface AutomationDiff {
   revision: string;
@@ -81,7 +85,7 @@ export interface AutomationDiff {
 
 export interface AutomationTriage {
   receipt: AutomationReceipt;
-  state: "pending" | "approved" | "dismissed";
+  state: "pending" | "approved" | "dismissed" | "merged";
   revision: number;
   updatedAt: number;
   report: AutomationReport;
