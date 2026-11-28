@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Shield, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import { shellReasonText } from "./shellReasons";
 
 const MODES: WorkbenchPermissionMode[] = ["manual", "accept-edits", "plan", "auto", "bypass"];
 const labels = {
@@ -25,7 +26,7 @@ export function WorkbenchPermissions({ status, locale, busy, onMode }: {
 }) {
   const text = labels[locale];
   const enabled = status.shell.available;
-  const details = [status.managedWorktree ? text.managed : null, enabled ? text.shell : text.unavailable, status.shell.reason]
+  const details = [status.managedWorktree ? text.managed : null, enabled ? text.shell : text.unavailable, shellReasonText(status.shell.reason, locale)]
     .filter(Boolean).join(" · ");
   return (
     <div className="wb-permission-control" title={details} data-native-shell={enabled ? "available" : "unavailable"}>
@@ -41,7 +42,7 @@ export function WorkbenchPermissions({ status, locale, busy, onMode }: {
 export function WorkbenchShellRestriction({ status, locale }: { status: WorkbenchPermissionStatus; locale: Locale }) {
   if (status.shell.available) return null;
   return <p className="wb-shell-restriction" id="wb-shell-restriction">
-    <ShieldAlert size={12} aria-hidden="true" />{status.shell.reason || labels[locale].unavailable}
+    <ShieldAlert size={12} aria-hidden="true" />{shellReasonText(status.shell.reason, locale) || labels[locale].unavailable}
   </p>;
 }
 
