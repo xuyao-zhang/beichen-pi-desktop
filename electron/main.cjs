@@ -24,6 +24,7 @@ const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
+const { createMissionNotifier } = require("./orchestration/mission-notifications.cjs"); // r3-missions
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
@@ -3550,7 +3551,26 @@ function notifyMissionChanged() {
   invalidateWorkbenchTasks();
   notifyWorkflowsChanged();
   worktreeArchiveIpc.wake();
+  scheduleMissionNotifications(); // r3-missions
 }
+
+// ---- r3-missions: Mission notifications (electron/orchestration/mission-notifications.cjs) ----
+const missionNotifier = createMissionNotifier({
+  prefs: () => readJson(appSettingsPath(), {}).notifications,
+  windowFor: (cwd) => [...windows.values()].find((record) => !record.closed && record.window && !record.window.isDestroyed() &&
+    workspaceToolsEnabled(record.config) && pathsEqual(record.config.cwd, cwd))?.window,
+  locale: async (win) => win && !win.isDestroyed()
+    ? (String(await win.webContents.executeJavaScript("document.documentElement.lang")).startsWith("zh") ? "zh" : "en") : "zh",
+});
+let missionNotifyTimer;
+function scheduleMissionNotifications() {
+  if (missionNotifyTimer || appShutdownStarted) return;
+  missionNotifyTimer = setTimeout(() => {
+    missionNotifyTimer = undefined;
+    try { missionNotifier.observe(missionIpc.snapshot()); } catch { /* Notifications never affect a Mission. */ }
+  }, 80);
+}
+// ---- end Mission notifications ----
 
 const automationIpc = registerAutomationIpc({
   ipcMain,

@@ -128,6 +128,16 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 
 会话与对话控制的桌面测试：`tests/session-controls-electron.cjs`（两阶段，第二阶段加 `--reopen` 在同一目录重启），对着回环 OpenAI 兼容夹具 `tests/fixtures/scripted-openai.cjs` 跑真实 Pi RPC。视觉系统的桌面测试：`tests/workbench-visual-electron.cjs`（两套调色板的对比度、色相普查、语法色、字体和等宽数字、截图）、`tests/workbench-keyboard-electron.cjs`（焦点环、命令中心、斜杠菜单、输入法、密度、主题热切换逐帧、附件发送边界）、`tests/workbench-frame-timing-electron.cjs`（60/120 Hz 帧时长）。
 
+### Mission、工作流与自动化 / Missions, Workflows and Automations
+
+- **并行步骤 / Fan-out**：同一依赖分量里可以并行的步骤各用一个受管工作树（`electron/orchestration/step-checkout.cjs`）。步骤启动前，主机把前置步骤记录的结果作为未提交文件放进它的工作树（多个前置用真实历史三方合并，冲突时不启动并列出路径与来源步骤）；完成时把整个检出记为以种子为父的提交。Integrate 把这样的分量按其末端步骤合并后作为一个改动应用。链式步骤与显式共享检出不变。
+- **规则与钩子 / Rules and hooks**：工作流草稿记录工作进程会携带的规则来源与已启用钩子（`electron/workflows/worker-policy.cjs`），在审阅中列出并计入 contentHash；每个工作进程的 `started` 事件记录其启动时的规则与钩子摘要，工作流面板据此标出“与审阅一致/不同”。计划小节的 `commands` 在采用计划时冻结为执行者的命令白名单。
+- **浏览器 / Browser**：验证运行记录控制台错误与批准来源上的失败请求（不含 favicon 探测与被拦截的外部请求），任何一项都判定失败；主会话的 `browser_check` 工具（`electron/browser-verifier/check.cjs`）在隔离浏览器中检查本机页面并返回有界证据，Stop 会取消浏览器运行。
+- **自动化 / Automations**：执行者在自己的工作树里使用 AppContainer PowerShell（网络阻止），只直接运行任务上审阅过的命令前缀，无人值守时其他命令一律拒绝；收件箱中已批准的报告可“合并到项目”，经与 Integrate 相同的 Git 集成在回退检查点之后整体应用，不触碰索引。
+- **Mission Control**：运行中的任务行显示工作进程的实时输出尾部，并可给它发消息（Pi 在下一步投递）。`/generative_ui` 让 Agent 发布可交互的调试交付物，控件只接受声明的值，视图由主机计算，不执行任何生成的代码。
+
+*Fan-out steps run in their own worktrees seeded from their prerequisites' joined results; reviewed rules/hooks and plan commands are part of what is approved; browser verification fails on page errors and the main Agent has a bounded `browser_check`; Automation Executors use the sandboxed shell and approved Inbox reports merge through Git; Mission Control shows live worker output and takes owner messages; `/generative_ui` publishes declarative interactive artifacts.*
+
 ## English summary
 
 Beichen Pi is an Electron 44 shell around Pi 0.84.4 running in RPC mode, one Pi child per window. `electron/main.cjs` owns window records, IPC and the domain services under `electron/*`; the renderer reaches it only through `window.beichen` from `electron/preload.cjs`. Pi children always start with `--no-approve` so an opened folder cannot trust itself. Authority for every side effect comes from the actual Pi session ID, the normalised directory and a scope generation that is re-checked after each await, so stale or post-Stop requests fail closed; Stop fences first, aborts Pi, and only settles pending tool calls once Pi has applied the abort. Pi keeps its own JSONL sessions; Beichen stores settings in `beichen-settings.json` and workbench state in SQLite files under `userData\workbench`. The React renderer lazy-loads secondary panels and hosts every inspector panel as a pane of the persistent inspector dock (`src/workbench-dock/`). The visual system is a shared semantic token set tuned separately for Warm Obsidian and Parchment, with one low-saturation clay accent, atomic theme switching and keyboard-complete command surfaces. Tests run as TypeScript checks, `node --test` suites with real processes and loopback fixtures, Electron desktop tests on the production build, and packaged-directory checks.

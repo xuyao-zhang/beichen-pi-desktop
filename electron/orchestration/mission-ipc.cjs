@@ -406,6 +406,16 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       return scheduler.replyApproval(task.id, input.requestId, input);
     },
     // r3-missions: a running worker's live output tail, and a message to it.
+    // r3-missions: every project's Missions as task states (host-side, for notifications).
+    snapshot() {
+      return scheduler.store.plans().map((plan) => {
+        const observed = new Map(scheduler.list(plan.id).map((task) => [task.key, task]));
+        return { id: plan.id, title: plan.title, cwd: plan.cwd, tasks: plan.tasks.map((task) => {
+          const live = observed.get(task.key);
+          return live ? { id: live.id, title: task.title, state: live.state } : { title: task.title };
+        }) };
+      });
+    },
     async liveOutput(record, taskId) {
       const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
       if (!task) throw new Error("Mission task not found");
@@ -554,6 +564,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     start: () => { runtime(); },
     service: runtime,
     listTasks: () => service?.listTasks() ?? [],
+    snapshot: () => service?.snapshot() ?? [], // r3-missions: Mission notifications
     taskSession: (record, id) => service?.taskSession(record, id),
     usesWorktree: (workspaceId) => service?.usesWorktree(workspaceId) ?? false,
     readWorktreeLease: (workspaceId, exceptMission) => service?.usesWorktree(workspaceId, exceptMission),

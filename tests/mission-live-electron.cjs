@@ -87,6 +87,10 @@ void (async () => {
   fs.writeFileSync(path.join(agent, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "worker-model", defaultThinkingLevel: "off", retry: { enabled: false } }));
   fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1,
     defaults: { cwd: project, surface: "codex", profile: "codex", provider: "fixture", modelId: "worker-model", thinkingLevel: "off", contextPolicy: "off" } }));
+  // Mission notifications are recorded instead of shown on the desktop.
+  const notifications = [];
+  require("../electron/orchestration/mission-notifications.cjs").setMissionNotificationFactory((options) => ({
+    on() {}, show() { notifications.push(options); } }));
   process.argv.push("--capture-locale=en");
   require("../electron/main.cjs");
   await app.whenReady();
@@ -164,6 +168,9 @@ void (async () => {
   assert.equal(task.state, "completed");
   assert.deepEqual(task.result.ledger.map(({ id }) => id), ["read-app", "list-src", "read-readme"]);
   assert.ok(provider.requests.some((request) => request.lastUser === OWNER), "the model received the owner's message");
+  // The project's window is in the background, so the finished Mission notifies once.
+  report.notifications = await until(() => notifications, (list) => list.some(({ title }) => title === "Mission finished"), "Mission notification");
+  assert.deepEqual(report.notifications.filter(({ title }) => title === "Mission finished"), [{ title: "Mission finished", body: "Live survey", silent: true }]);
   // The finished row no longer offers live output.
   await until(() => js(`Boolean(document.querySelector('${row} .wb-mission-live'))`), (value) => value === false, "live output closes with the run");
   assert.deepEqual(Object.keys(report.contrast), ["charcoal", "parchment"]);
