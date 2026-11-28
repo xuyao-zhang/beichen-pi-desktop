@@ -7,6 +7,7 @@ import {
   activeTerminal, INPUT_QUEUE_BYTES, terminalInput, terminalScopeMatches, terminalSize,
   type TerminalApi, type TerminalCapability, type TerminalTab,
 } from "./terminalTypes";
+import { terminalKeyRoute } from "./terminalKeys";
 import { terminalTheme } from "./terminalTheme";
 import "@xterm/xterm/css/xterm.css";
 import "./workbenchTerminal.css";
@@ -142,9 +143,10 @@ function TerminalViewport({ api, tab, build, tone, text, onError, focusRequest }
     });
 
     tty.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey) || !event.shiftKey) return true;
+      // Workbench chords and F6 belong to the window; returning false lets the event bubble untouched.
+      const route = terminalKeyRoute(event);
+      if (route !== "clipboard") return route === "shell";
       const key = event.key.toLowerCase();
-      if (key !== "c" && key !== "v") return true;
       event.preventDefault();
       if (!event.isTrusted || !navigator.clipboard) return false;
       if (key === "c") {
