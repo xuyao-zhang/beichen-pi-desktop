@@ -221,6 +221,7 @@ export interface WorkbenchTask {
   artifactCount?: number;
   progress?: { completed: number; total: number };
   missionId?: string;
+  missionTitle?: string;
   kind?: string;
   reason?: string;
   startedAt?: number;

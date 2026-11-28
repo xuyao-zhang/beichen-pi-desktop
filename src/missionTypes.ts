@@ -35,6 +35,7 @@ export interface MissionWorkerTask {
   resource: { memoryBytes: number; localModel: boolean; worktreeId?: string };
   startedAt?: number;
   finishedAt?: number;
+  missionTitle?: string;
   run?: MissionRun;
 }
 

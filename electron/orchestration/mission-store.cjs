@@ -47,6 +47,7 @@ function publicTask(row) {
     id: row.id, missionId: row.mission_id, key: row.task_key, title: row.title, cwd: row.cwd, kind: row.kind,
     state: row.state, updatedAt: row.updated_at, reason: row.reason ?? undefined, resource,
     sessionId: row.session_id ?? undefined, activeTool: row.active_tool ?? undefined,
+    ...(row.mission_title ? { missionTitle: row.mission_title } : {}),
     startedAt: row.started_at ?? undefined, finishedAt: row.finished_at ?? undefined,
     ...(row.state === "interrupted" && row.worker_pid ? { resourcesHeld: true } : {}),
     ...(row.result_json ? { result: JSON.parse(row.result_json) } : {}),
@@ -388,7 +389,8 @@ class MissionStore {
   }
 
   list(missionId = undefined) {
-    const select = `SELECT t.*, ${RUN_COLUMNS} FROM tasks t LEFT JOIN task_runs r ON r.task_id=t.id`;
+    const select = `SELECT t.*, ${RUN_COLUMNS}, m.title AS mission_title FROM tasks t LEFT JOIN task_runs r ON r.task_id=t.id
+      LEFT JOIN missions m ON m.id=t.mission_id`;
     const rows = missionId === undefined
       ? this.db.prepare(`${select} ORDER BY t.updated_at DESC,t.seq DESC`).all()
       : this.db.prepare(`${select} WHERE t.mission_id=? ORDER BY t.seq`).all(missionId);

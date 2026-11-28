@@ -2527,9 +2527,9 @@ ipcMain.handle("workbench:update-session", async (event, id, patch) => {
 ipcMain.handle("workbench:list-tasks", (event) => {
   recordForEvent(event);
   // Mission rows carry display telemetry only; worker sessions stay private.
-  const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, kind, reason,
-    startedAt, finishedAt, run }) => ({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, kind, reason,
-    startedAt, finishedAt, run }));
+  const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, missionTitle, kind,
+    reason, startedAt, finishedAt, run }) => ({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, missionTitle, kind,
+    reason, startedAt, finishedAt, run }));
   return [...getWorkbench().listTasks(), ...missions];
 });
 ipcMain.handle("workbench:open-task", (event, id) => openWorkbenchTask(recordForEvent(event), id));

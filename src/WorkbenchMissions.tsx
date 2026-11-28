@@ -238,7 +238,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
                   </div>
                   {observed ? <div className="wb-mission-observed">
                     <span className="wb-mission-observed-state">{text[observed.state]}</span>
-                    <MissionTelemetry run={observed.run} state={observed.state} activeTool={observed.activeTool}
+                    <MissionTelemetry run={observed.run} state={observed.state} activeTool={observed.activeTool} assignment={false}
                       startedAt={observed.startedAt} finishedAt={observed.finishedAt} now={now} locale={locale} />
                     {observed.reason ? <span className="wb-mission-reason">{observed.reason}</span> : null}
                     {observed.sessionId && window.beichen.missionControl ? (

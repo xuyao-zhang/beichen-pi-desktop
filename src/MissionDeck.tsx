@@ -28,21 +28,29 @@ export function useMissionClock(active: boolean, interval = 1000) {
   return now;
 }
 
-export function MissionTelemetry({ run, state, activeTool, startedAt, finishedAt, now, locale }: {
+const plural = new Map<Locale, Intl.PluralRules>();
+const count = (value: number, locale: Locale, one: string, other: string) => {
+  if (!plural.has(locale)) plural.set(locale, new Intl.PluralRules(locale === "zh" ? "zh-CN" : "en"));
+  return `${value} ${plural.get(locale)!.select(value) === "one" ? one : other}`;
+};
+
+export function MissionTelemetry({ run, state, activeTool, startedAt, finishedAt, now, locale, assignment = true }: {
   run?: MissionRun; state: string; activeTool?: string; startedAt?: number; finishedAt?: number; now: number; locale: Locale;
+  /** Plan rows already show the assignment next to the task title. */
+  assignment?: boolean;
 }) {
   const text = missionText(locale);
   const live = state === "running" || state === "awaiting_input" || state === "cancelling";
   const elapsed = startedAt ? (finishedAt ?? (live ? now : undefined) ?? startedAt) - startedAt : undefined;
   return (
     <span className="wb-mission-telemetry" data-tool-calls={run?.toolCalls ?? 0} data-turns={run?.turns ?? 0}>
-      {run?.model ? <span className="wb-mission-assignment" title={`${run.model.provider}/${run.model.modelId}`}>
+      {assignment && run?.model ? <span className="wb-mission-assignment" title={`${run.model.provider}/${run.model.modelId}`}>
         {run.role ? <b>{text[run.role]}</b> : null}{run.model.modelId}<em>{run.model.thinkingLevel}</em>
       </span> : null}
       {activeTool ? <span className="wb-mission-active-tool" title={text.activeTool}><i aria-hidden="true" />{activeTool}</span>
-        : run?.lastTool && !live ? <span className="wb-mission-last-tool" title={text.lastTool}>{run.lastTool}</span> : null}
+        : run?.lastTool ? <span className="wb-mission-last-tool" title={text.lastTool}>{run.lastTool}</span> : null}
       {run ? <span className="wb-mission-counters">
-        {run.toolCalls} {text.toolCalls} · {run.turns} {text.turns}
+        {count(run.toolCalls, locale, text.toolCall, text.toolCalls)} · {count(run.turns, locale, text.turn, text.turns)}
         {run.tokens.input + run.tokens.output > 0 ? ` · ${formatMissionTokens(run.tokens.input + run.tokens.output, locale)} ${text.tokens}` : ""}
       </span> : null}
       {elapsed !== undefined && elapsed >= 0 ? <time className="wb-mission-elapsed" title={text.elapsed}>{formatMissionElapsed(elapsed)}</time> : null}
@@ -163,6 +171,11 @@ export function MissionDecisionInbox({ cwd, locale, onOpenWorkflow, onOpenAutoma
     };
   }, [cwd, load, text.inboxFailed]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const live = answering ? questions.find((item) => item.taskId === answering.taskId && item.id === answering.requestId) : undefined;
   const date = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
   return (
@@ -258,14 +271,14 @@ export function MissionArtifactsDialog({ taskId, title, locale, close }: {
   );
 }
 
-function eventDetail(event: MissionEvent, text: MissionText) {
+function eventDetail(event: MissionEvent, text: MissionText, locale: Locale) {
   const data = event.data;
   if (!data) return "";
   if (event.kind === "started" && data.modelId) {
     return [data.role ? text[data.role] : "", `${data.provider}/${data.modelId}`, data.thinkingLevel].filter(Boolean).join(" · ");
   }
   if (event.kind === "tool" && data.activeTool) return `${data.activeTool}${data.toolCalls ? ` · #${data.toolCalls}` : ""}`;
-  if (event.kind === "turn") return `#${data.turn ?? ""} · ${(data.input ?? 0) + (data.output ?? 0)} ${text.tokens}`;
+  if (event.kind === "turn") return `#${data.turn ?? ""} · ${formatMissionTokens((data.input ?? 0) + (data.output ?? 0), locale)} ${text.tokens}`;
   if (data.exitCode !== undefined) return `exit ${data.exitCode}`;
   return "";
 }
@@ -332,7 +345,7 @@ export function MissionRunLog({ missionId, locale, revision }: { missionId: stri
         {events.map((event) => {
           const label = (text as Record<string, string>)[`event_${event.kind}`] ?? event.kind;
           return <li key={event.sequence} data-kind={event.kind}>
-            <time>{clock.format(event.at)}</time><code>{event.taskKey}</code><span>{label}</span><small>{eventDetail(event, text)}</small>
+            <time>{clock.format(event.at)}</time><code>{event.taskKey}</code><span>{label}</span><small>{eventDetail(event, text, locale)}</small>
           </li>;
         })}
       </ol> : null}
@@ -349,21 +362,25 @@ export function MissionSchedulerControl({ locale }: { locale: Locale }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
   const api = window.beichen.missionControl;
   useEffect(() => {
     if (!api) return;
     let active = true;
+    // The form stays read-only until the current limits arrive, so a reply
+    // cannot overwrite what the owner has already typed.
     void api.scheduler().then((value) => {
       if (!active) return;
       setLimits(value);
-      setDraft({ concurrency: String(value.concurrency), localModelConcurrency: String(value.localModelConcurrency) });
-    }, () => undefined);
+      if (open) setDraft({ concurrency: String(value.concurrency), localModelConcurrency: String(value.localModelConcurrency) });
+    }, () => { if (active && open) setError(text.schedulerUnavailable); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [api, open]);
+  }, [api, open, text.schedulerUnavailable]);
   if (!api) return null;
   return (
     <>
-      <button type="button" className="wb-mission-scheduler-button" aria-haspopup="dialog" onClick={() => { setNotice(""); setError(""); setOpen(true); }}>
+      <button type="button" className="wb-mission-scheduler-button" aria-haspopup="dialog"
+        onClick={() => { setNotice(""); setError(""); setLoading(true); setOpen(true); }}>
         <Gauge size={14} aria-hidden="true" />{text.scheduler}
         {limits ? <span>{limits.concurrency} · {limits.localModelConcurrency}</span> : null}
       </button>
@@ -384,16 +401,17 @@ export function MissionSchedulerControl({ locale }: { locale: Locale }) {
           <h2>{text.scheduler}</h2>
           <p className="wb-empty">{text.schedulerHelp}</p>
           <div className="wb-mission-form-row">
-            <label>{text.concurrency}<input type="number" min={1} max={10} step={1} required value={draft.concurrency}
-              onChange={(event) => setDraft({ ...draft, concurrency: event.currentTarget.value })} /></label>
-            <label>{text.localSlots}<input type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency}
-              onChange={(event) => setDraft({ ...draft, localModelConcurrency: event.currentTarget.value })} /></label>
+            <label>{text.concurrency}<input type="number" min={1} max={10} step={1} required value={draft.concurrency} disabled={loading}
+              onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, concurrency: value })); }} /></label>
+            <label>{text.localSlots}<input type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency} disabled={loading}
+              onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, localModelConcurrency: value })); }} /></label>
           </div>
+          {loading ? <p className="wb-empty" role="status">{text.schedulerLoading}</p> : null}
           {error ? <p className="wb-error" role="alert">{error}</p> : null}
           {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
           <div className="wb-modal-actions">
             <button type="button" disabled={busy} onClick={() => setOpen(false)}>{text.close}</button>
-            <button type="submit" disabled={busy}>{text.apply}</button>
+            <button type="submit" disabled={busy || loading}>{text.apply}</button>
           </div>
         </form>
       </WorkbenchDialog> : null}

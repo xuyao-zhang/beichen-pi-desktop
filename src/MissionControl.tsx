@@ -114,7 +114,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
                   <span className="wb-task-state"><i />{label}</span>
                   <strong title={task.title}>{task.title}</strong>
                   {task.kind && task.kind !== "pi" && native ? <span className="wb-mission-kind">{copy.automationKind}</span> : null}
-                  <span className="wb-task-workspace" title={task.cwd}>{workspaceLabel(task.cwd)}</span>
+                  <span className="wb-task-workspace" title={task.cwd}>{native && task.missionTitle ? task.missionTitle : workspaceLabel(task.cwd)}</span>
                   {native ? <MissionTelemetry run={task.run} state={task.missionState ?? task.state} activeTool={task.activeTool}
                     startedAt={task.startedAt} finishedAt={task.finishedAt} now={now} locale={locale} />
                     : task.activeTool ? <code>{task.activeTool}</code> : null}
