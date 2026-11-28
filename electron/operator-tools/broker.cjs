@@ -79,6 +79,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
 
   function cancelBinding(binding, cause) {
     binding.epoch++;
+    binding.fenced = undefined;
     let released = 0;
     for (const entry of pending.values()) {
       if (entry.binding === binding && cancel(entry, cause)) released++;
@@ -112,7 +113,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
       });
       try { scope = normalizedScope(await Promise.race([Promise.resolve().then(binding.resolveScope), unavailable])); }
       catch { throw problem("operator_scope_unavailable"); }
-      if (signal?.aborted || closing || !bindings.has(binding.auth) || binding.epoch !== generation || !matchClaim(scope, claim) ||
+      if (signal?.aborted || closing || binding.fenced || !bindings.has(binding.auth) || binding.epoch !== generation || !matchClaim(scope, claim) ||
         (stopped.get(scopeKey(scope)) ?? 0) > authorization) {
         throw problem("operator_scope_unavailable");
       }
@@ -129,10 +130,18 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
   function bind({ resolveScope } = {}) {
     if (!active || closing || typeof resolveScope !== "function") throw problem("operator_unavailable");
     const auth = randomBytes(32).toString("hex");
-    const binding = { id: randomUUID(), auth, resolveScope, epoch: 0, scope: undefined };
+    const binding = { id: randomUUID(), auth, resolveScope, epoch: 0, scope: undefined, fenced: undefined };
     bindings.set(auth, binding);
     return Object.freeze({
       environment: Object.freeze({ BEICHEN_OPERATOR_SOCKET: endpoint, BEICHEN_OPERATOR_AUTH: auth }),
+      // Stop: reject concurrent and new requests while leaving open questions to end through Pi's own abort.
+      fence(cause = "stop") {
+        if (!CANCEL_CAUSES.has(cause)) throw problem("operator_cancel_invalid");
+        if (!bindings.has(auth)) return false;
+        binding.epoch++;
+        binding.fenced = cause;
+        return true;
+      },
       cancel(cause = "stop") {
         if (!CANCEL_CAUSES.has(cause)) throw problem("operator_cancel_invalid");
         if (bindings.has(auth)) return cancelBinding(binding, cause);
@@ -151,7 +160,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
     if (existing) return packetResult(existing);
     const done = Promise.withResolvers();
     const entry = { scope: observed, binding, question: proposed, done };
-    const close = () => { try { cancel(entry, "disconnect"); } catch { /* The saved receipt can be reconciled after restart. */ } };
+    const close = () => { try { cancel(entry, binding.fenced ?? "disconnect"); } catch { /* The saved receipt can be reconciled after restart. */ } };
     entry.timeout = setTimeout(() => { try { cancel(entry, "timeout"); } catch { /* The requester already received the storage error. */ } }, input.timeoutSeconds * 1_000);
     entry.timeout.unref();
     signal.addEventListener("abort", close, { once: true });
@@ -245,7 +254,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
     const observed = normalizedScope(scope);
     const { id, responses } = object(input, response ? ["id", "responses"] : ["id"]);
     const entry = pending.get(identifier(id));
-    if (!entry || !sameScope(entry.scope, observed)) throw problem("operator_question_closed");
+    if (!entry || !sameScope(entry.scope, observed) || entry.binding.fenced) throw problem("operator_question_closed");
     if (entry.question.expiresAt <= clock()) { cancel(entry, "timeout"); throw problem("operator_question_closed"); }
     try {
       return await authenticate(entry.binding, observed, undefined, (current) => {
@@ -256,6 +265,8 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
       });
     } catch (error) {
       if (error.code !== "operator_scope_unavailable") throw error;
+      // A Stop in progress settles the question once Pi has aborted; answering now must not release the tool call.
+      if (entry.binding.fenced) throw problem("operator_question_closed");
       cancel(entry, "scope-changed");
       throw problem("operator_question_closed");
     }

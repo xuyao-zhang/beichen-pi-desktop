@@ -371,8 +371,9 @@ test("prompt preflight serializes steering input and Stop retains drafts and can
 
   const stopped = await runtime.stop(record);
   assert.deepEqual(stopped, { steering: ["Change direction"], followUp: ["Check again"] });
-  assert.deepEqual(calls.slice(-4).map(({ type }) => type), ["clear_queue", "extension_ui_response", "abort", "abort_bash"]);
-  assert.deepEqual(calls.at(-3), { type: "extension_ui_response", id: "pending-approval", cancelled: true });
+  // Approval dialogs are released only after Pi has applied the abort, proven by the reply to a later probe.
+  assert.deepEqual(calls.slice(-5).map(({ type }) => type), ["clear_queue", "abort", "abort_bash", "get_state", "extension_ui_response"]);
+  assert.deepEqual(calls.at(-1), { type: "extension_ui_response", id: "pending-approval", cancelled: true });
   assert.equal(runtime.listTasks()[0].state, "cancelled");
   assert.equal(fixture.openStore().tasks()[0].state, "cancelled");
   assert.ok(invalidations() >= 5);
@@ -383,10 +384,12 @@ test("Stop prevents a pending desktop preflight from launching a later turn", as
   const pending = Promise.withResolvers();
   const stateRequested = Promise.withResolvers();
   const seen = [];
+  let preflight = true;
   const backend = {
     async command(payload) {
       seen.push(payload.type);
-      if (payload.type === "get_state") {
+      if (payload.type === "get_state" && preflight) {
+        preflight = false;
         stateRequested.resolve();
         return pending.promise;
       }
@@ -401,8 +404,50 @@ test("Stop prevents a pending desktop preflight from launching a later turn", as
   await stopping;
   pending.resolve({ sessionId: "before-send" });
   await assert.rejects(attempted, /消息发送已取消/);
-  assert.deepEqual(seen, ["get_state", "clear_queue", "abort", "abort_bash"]);
+  assert.deepEqual(seen, ["get_state", "clear_queue", "abort", "abort_bash", "get_state"]);
   assert.deepEqual(runtime.listTasks(), []);
+});
+
+test("Stop fences first and releases host-side tool waits only after Pi has applied its abort", async (t) => {
+  const fixture = await localFixture(t);
+  const order = [];
+  const abortHandled = Promise.withResolvers();
+  const idle = Promise.withResolvers();
+  const backend = {
+    async command({ type }) {
+      order.push(type);
+      if (type === "clear_queue") return { steering: [], followUp: [] };
+      // Real Pi answers "abort" only once the run is idle, which can depend on the host releasing a tool wait.
+      if (type === "abort") { abortHandled.resolve(); return idle.promise; }
+      if (type === "get_state") { await abortHandled.promise; return { sessionId: "after-abort" }; }
+      return undefined;
+    },
+    async raw(payload) { order.push(payload.type); },
+  };
+  const { runtime, records } = createRuntime(fixture, [backend], {
+    onStopRequested: () => order.push("fence"),
+    onStopAborted: () => { order.push("release"); idle.resolve(); },
+  });
+  await runtime.stop(records[0]);
+  assert.deepEqual(order, ["fence", "clear_queue", "abort", "abort_bash", "get_state", "release"]);
+});
+
+test("a failing Stop still releases host-side tool waits after replacing the Pi process", async (t) => {
+  const fixture = await localFixture(t);
+  const order = [];
+  const backend = {
+    async command({ type }) {
+      order.push(type);
+      if (type === "clear_queue") throw new Error("native transport closed");
+    },
+    async stop() { order.push("backend-stop"); },
+  };
+  const { runtime, records } = createRuntime(fixture, [backend], {
+    onStopRequested: () => order.push("fence"),
+    onStopAborted: () => order.push("release"),
+  });
+  await assert.rejects(runtime.stop(records[0]), /native transport closed/);
+  assert.deepEqual(order, ["fence", "clear_queue", "backend-stop", "release"]);
 });
 
 test("selected workspace references are fenced by the native session and Stop before any prompt write", async (t) => {

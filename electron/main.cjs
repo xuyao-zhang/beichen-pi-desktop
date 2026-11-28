@@ -660,7 +660,11 @@ function getWorkbench() {
       },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
-      onStopRequested(record, session) {
+      onStopRequested(record) {
+        // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
+        fenceBackendOperator(record, "stop");
+      },
+      onStopAborted(record, session) {
         cancelBackendOperator(record, "stop");
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
@@ -2699,6 +2703,12 @@ function bindBackendOperator(record, backend) {
     if (life.stop) throw new Error("operator_scope_unavailable");
     return scope;
   } });
+}
+
+function fenceBackendOperator(record, cause) {
+  try { record.backend?.operatorBinding?.fence(cause); }
+  catch { process.stderr.write("Operator question fence unavailable.
+"); }
 }
 
 function cancelBackendOperator(record, cause) {

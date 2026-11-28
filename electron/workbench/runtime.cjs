@@ -41,7 +41,7 @@ class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanging = () => {}, onSessionChanged = () => {},
     withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
-    onStopRequested = () => {}, preparePdfEvidence }) {
+    onStopRequested = () => {}, onStopAborted = () => {}, preparePdfEvidence }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -59,6 +59,7 @@ class WorkbenchRuntime {
     this.beforeMutatingRun = beforeMutatingRun;
     this.prepareWorkspaceReferences = prepareWorkspaceReferences;
     this.onStopRequested = onStopRequested;
+    this.onStopAborted = onStopAborted;
     this.preparePdfEvidence = preparePdfEvidence;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
@@ -696,18 +697,35 @@ class WorkbenchRuntime {
     const stop = (async () => {
       let drafts;
       let timer;
+      let released = false;
+      const session = life.session;
+      // Host-side waits (questions, MCP and Web calls, hooks, approval dialogs) resolve the pending tool call.
+      // Releasing them before Pi has applied its abort signal lets the Agent loop start another provider request.
+      const release = () => {
+        if (released) return;
+        released = true;
+        this.onStopAborted(record, session);
+      };
       try {
-        this.onStopRequested(record, life.session);
+        // Fence new authorizations without settling anything yet.
+        this.onStopRequested(record, session);
         drafts = await backend.command({ type: "clear_queue" }, RPC_CONTROL_TIMEOUT);
         this.assertOpen(record);
-        for (const id of life.run?.waiting ?? []) {
-          await backend.raw({ type: "extension_ui_response", id, cancelled: true });
-        }
         // A terminal command can be running independently of the Agent loop.
-        await Promise.all([
+        const aborting = Promise.all([
           backend.command({ type: "abort" }, RPC_CONTROL_TIMEOUT),
           backend.command({ type: "abort_bash" }, RPC_CONTROL_TIMEOUT),
         ]);
+        aborting.catch(() => {});
+        // Pi handles input lines in order and sets the run's abort signal synchronously while reading "abort",
+        // so the reply to a later probe proves the abort is in effect even while "abort" waits for idle.
+        await backend.command({ type: "get_state" }, RPC_CONTROL_TIMEOUT);
+        this.assertOpen(record);
+        release();
+        for (const id of life.run?.waiting ?? []) {
+          await backend.raw({ type: "extension_ui_response", id, cancelled: true });
+        }
+        await aborting;
         if (pending.length) {
           // A prompt may still be in Pi's asynchronous preflight when the
           // first abort reaches it. Do not let it start after Stop resolves.
@@ -723,6 +741,7 @@ class WorkbenchRuntime {
         throw error;
       } finally {
         clearTimeout(timer);
+        try { release(); } catch { /* Each host binding also settles when its Pi process exits. */ }
         if (life.run) this.finishRun(life, "cancelled");
       }
       return { steering: Array.isArray(drafts?.steering) ? drafts.steering : [], followUp: Array.isArray(drafts?.followUp) ? drafts.followUp : [] };
