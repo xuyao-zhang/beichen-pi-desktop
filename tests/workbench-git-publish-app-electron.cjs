@@ -279,7 +279,8 @@ async function openPublishTab() {
     return Boolean(item);
   }), "Ctrl+K Git publication command");
   await until(() => js("Boolean(document.querySelector('.wb-git-publish-host .wb-git-publish'))"), "Lazily mounted Git publication tab");
-  await until(() => js("document.querySelector('.wb-inspector-tabs button[aria-pressed=true]')?.textContent === 'Git publication'"),
+  // The inspector is a dock: each group's active tab is a role=tab with aria-selected.
+  await until(() => js("[...document.querySelectorAll('.wb-inspector-tabs [role=tab][aria-selected=true]')].some((tab) => tab.textContent === 'Git publication')"),
     "Publish inspector tab selected");
 }
 const head = (cwd = project) => git(cwd, "rev-parse", "HEAD");
