@@ -186,7 +186,10 @@
   border: 1px solid var(--wb-border);
   border-radius: 4px;
 }
-.wb-diff-scope button { border: 0; border-radius: 0; }
+/* The scope bar sits outside .wb-diff, so it states its own button look instead of the browser default. */
+.wb-diff-scope button { border: 0; border-radius: 0; padding: 3px 9px; color: var(--wb-text); background: var(--wb-panel); font: inherit; font-size: 11px; cursor: pointer; }
+.wb-diff-scope button:not([aria-pressed="true"]):hover { background: var(--wb-hover); }
+.wb-diff-scope button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
 .wb-diff-scope button + button { border-inline-start: 1px solid var(--wb-border); }
 .wb-diff-scope button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
 .wb-turn-spacer { flex: 1; }
