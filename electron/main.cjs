@@ -87,6 +87,7 @@ const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-
 const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
 // r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
+const { watchRenderer } = require("./app/renderer-recovery.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -811,6 +812,8 @@ function makeBackend(record, config) {
       revokeAssistScope(record);
     }
     if (channel === "pi:event") composerAssist.observe(record, backend, payload);
+    // r2-safety: remember dialogs only the renderer can answer, so a renderer crash can settle them.
+    if (channel === "pi:event") trackRendererDialog(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
@@ -1366,7 +1369,27 @@ function createWindow(overrides = {}) {
   });
 
   win.once("ready-to-show", () => win.show());
+  // r2-safety: a crashed or hung renderer reloads into the same running session (electron/app/renderer-recovery.cjs).
+  record.rendererWatch = watchRenderer(win, {
+    onGone(details) {
+      record.rendererRecovered = details;
+      settleOrphanedDialogs(record);
+    },
+    onGiveUp() {
+      const zh = app.getLocale().toLowerCase().startsWith("zh");
+      void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,
+        buttons: zh ? ["重新加载", "关闭窗口"] : ["Reload", "Close window"],
+        message: zh ? "此窗口多次意外退出。" : "This window stopped unexpectedly several times.",
+        detail: zh ? "会话仍在后台运行。可以重新加载窗口，或关闭它。" : "The session is still running. Reload the window or close it." })
+        .then(({ response }) => {
+          if (win.isDestroyed()) return;
+          if (response === 0) win.webContents.reload();
+          else win.close();
+        }, () => undefined);
+    },
+  });
   win.on("closed", () => {
+    record.rendererWatch?.dispose();
     rejectAuthPromptsForSender(webContentsId);
     const current = windows.get(webContentsId);
     if (current) {
@@ -2550,8 +2573,37 @@ ipcMain.handle("app:bootstrap", async (event) => {
       ?.slice("--capture-model-submenu=".length),
     sidebarCollapsedOverride: process.argv.includes("--capture-sidebar-collapsed"),
     searchOpenOverride: process.argv.includes("--capture-search-open"),
+    // r2-safety: the renderer reloaded after a crash or hang; shown once.
+    rendererRecovered: takeRendererRecovery(record),
   };
 });
+
+function takeRendererRecovery(record) {
+  const recovered = record.rendererRecovered;
+  record.rendererRecovered = undefined;
+  return recovered ? { reason: String(recovered.reason ?? "crashed").slice(0, 40), at: recovered.at } : undefined;
+}
+
+const RENDERER_DIALOGS = new Set(["select", "confirm", "input", "editor"]);
+function trackRendererDialog(record, backend, payload) {
+  if (payload?.type !== "extension_ui_request" || !RENDERER_DIALOGS.has(payload.method) || typeof payload.id !== "string") return;
+  if (record.openDialogs?.backend !== backend) record.openDialogs = { backend, ids: new Set() };
+  record.openDialogs.ids.add(payload.id);
+  // Answered ids are not removed here; a late cancel for one is ignored by Pi. Keep the set small.
+  if (record.openDialogs.ids.size > 32) record.openDialogs.ids.delete(record.openDialogs.ids.values().next().value);
+}
+
+// Approval dialogs live only in the renderer. When it dies they are answered as cancelled,
+// so the tool call that waits on them ends instead of hanging until Stop.
+function settleOrphanedDialogs(record) {
+  const tracked = record.openDialogs?.backend === record.backend ? [...record.openDialogs.ids] : [];
+  record.openDialogs = undefined;
+  const ids = new Set([...(workbenchRuntime?.life(record).run?.waiting ?? []), ...tracked]);
+  for (const id of ids) {
+    if (!record.backend) break;
+    void getWorkbench().raw(record, { type: "extension_ui_response", id, cancelled: true }).catch(() => undefined);
+  }
+}
 
 ipcMain.handle("pi:command", async (event, payload) => {
   const record = recordForEvent(event);

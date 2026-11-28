@@ -104,6 +104,7 @@ import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
 // r2-safety: Settings → Safety.
 import { WorkbenchSafetySettings } from "./WorkbenchSafetySettings";
+import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 import { ShieldCheck as SafetyIcon } from "lucide-react";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { ProjectReferenceChips, useProjectReferences, useRunContext, WorkbenchRunContextBar } from "./WorkbenchRunContext";
@@ -3029,6 +3030,9 @@ export default function App() {
         const data = await window.beichen.bootstrap();
         if (data.visualThemeOverride) setTheme(data.visualThemeOverride);
         if (data.localeOverride) setLocale(data.localeOverride);
+        // r2-safety: say once that the window recovered and the session kept running.
+        if (data.rendererRecovered) setToast((data.localeOverride ?? window.localStorage.getItem("beichen-locale-v1.1")) === "en"
+          ? "The window stopped unexpectedly and was reloaded. The session kept running." : "窗口意外退出后已重新加载，会话一直在运行。");
         if (data.settingsTabOverride) {
           setSettingsTab(data.settingsTabOverride);
           setSettingsOpen(true);
@@ -4647,12 +4651,13 @@ export default function App() {
                   </div>
                 </div>
             ) : null;
-            if (workbench) return <Suspense fallback={<div className="transcript" aria-busy="true" />}>
+            // r2-safety: a transcript rendering failure is contained; the composer and the Agent keep working.
+            if (workbench) return <WorkbenchErrorBoundary locale={locale} resetKey={transcriptScope}><Suspense fallback={<div className="transcript" aria-busy="true" />}>
               <DeferredTranscript key={transcriptScope} rows={conversationRows.rows} live={liveRow} trailing={trailingRows}
                 renderRow={renderTranscriptRow} className="transcript" contentClassName="transcript-inner" empty={welcome}
                 label={locale === "zh" ? "会话记录" : "Transcript"} apiRef={transcriptViewport}
                 initialPosition={transcriptState.position} disclosures={transcriptState.disclosures} onPositionChange={saveTranscriptPosition} />
-            </Suspense>;
+            </Suspense></WorkbenchErrorBoundary>;
             return <div className="transcript" ref={transcriptRef}
               onScroll={(event) => { autoScrollRef.current = isNearScrollBottom(event.currentTarget); }}>
               <div className="transcript-inner">

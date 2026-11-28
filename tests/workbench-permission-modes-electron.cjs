@@ -505,10 +505,12 @@ void (async () => {
     window.webContents.forcefullyCrashRenderer();
     const orphanReply = await orphan.reply;
     assert.equal(orphanReply.decision?.block, true, "the orphaned approval is answered as not approved");
-    const reloaded = await until(() => js("Boolean(window.beichen) && document.readyState").catch(() => null), (value) => value === "complete",
+    // A script sent to the dead frame never answers; give each probe a short deadline.
+    const probe = (source) => Promise.race([js(source).catch(() => null), delay(750).then(() => null)]);
+    const reloaded = await until(() => probe("Boolean(window.beichen) && document.readyState"), (value) => value === "complete",
       "renderer reloaded", 30_000);
     assert.equal(reloaded, "complete");
-    await until(() => js("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
+    await until(() => probe("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
       (value) => value === sessionId, "same session after the crash", 30_000);
     assert.equal(routes.at(-1), routeBeforeCrash, "no new Pi child was started");
     await until(() => control("manual"), (value) => value?.mode === "manual" && !value.disabled, "picker after reload", 30_000);

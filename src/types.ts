@@ -58,6 +58,8 @@ export interface BootstrapData {
   initialWorkbenchReview?: { tab: "files" | "changes"; path?: string };
   visualThemeOverride?: VisualTheme;
   localeOverride?: Locale;
+  /** The window reloaded after its renderer crashed or hung; the session kept running. */
+  rendererRecovered?: { reason: string; at: number };
   settingsTabOverride?: string;
   tokenPanelOverride?: boolean;
   customApiFormOverride?: boolean;
