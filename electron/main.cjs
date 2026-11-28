@@ -3176,7 +3176,9 @@ const missionIpc = registerMissionIpc({
     notify: notifyMissionChanged,
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
-    worker: { ...backgroundWorkerOptions(), workerExtras: (task) => codeReviewRuntime.workerExtras(task) },
+    // Mission and Workflow workers carry the project rules and lifecycle hooks.
+    worker: { ...backgroundWorkerOptions(), workerExtras: (task) => codeReviewRuntime.workerExtras(task),
+      resolveRulesExtension, rulesStateDirectory: () => rulesRuntimeOptions().stateDir },
     // Mission Control limits and read-only access to each worker's artifacts.
     settingsPath: path.join(app.getPath("userData"), "workbench", "mission-scheduler.json"),
     artifacts: lazyArtifactReader(),

@@ -168,7 +168,8 @@ function piRpcTransport(child) {
 
 function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
   resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
-  childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras, decisions = false, results = false, shell = false }) {
+  childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras, decisions = false, results = false, shell = false,
+  resolveRulesExtension, rulesStateDirectory }) {
   return async (task, { signal }) => {
     const { role, selection, workflowWriteScope } = task.payload;
     if (!ROLES.has(role) || !validSelection(selection)) throw new Error("Invalid Pi Mission worker settings");
@@ -190,6 +191,17 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const sandboxed = shell && !review && role === "executor" && process.platform === "win32" && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? "");
     const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview: Boolean(review),
       decisions: decisions && !review, results: results && !review, shell: sandboxed });
+    // Project rules and lifecycle hooks apply to workers as to the main
+    // session: hooks run in the worker's own worktree sandbox; read-only roles
+    // use the plan mode, in which write hooks do not apply.
+    const rulesExtension = !review && resolveRulesExtension?.();
+    const rulesState = rulesExtension ? rulesStateDirectory?.() : undefined;
+    const withRules = Boolean(rulesExtension && path.isAbsolute(rulesExtension) && path.isAbsolute(rulesState ?? "") &&
+      path.isAbsolute(base.BEICHEN_WORKBENCH_SESSION_DATABASE ?? "") && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? ""));
+    if (withRules) {
+      await fs.access(rulesExtension);
+      args.push("--extension", rulesExtension);
+    }
     await fs.access(scopeExtension);
     if (role === "executor") await fs.access(workspaceExtension);
     if (artifactExtension) await fs.access(artifactExtension);
@@ -206,7 +218,9 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       BEICHEN_MISSION_DECISIONS: decisions ? "1" : "",
       BEICHEN_MISSION_RESULT: results && !review ? "1" : "",
       BEICHEN_MISSION_SHELL: sandboxed ? "1" : "",
-      BEICHEN_MISSION_WORKSPACE_ID: sandboxed ? task.resource.worktreeId : "",
+      BEICHEN_MISSION_WORKSPACE_ID: sandboxed || withRules ? task.resource.worktreeId : "",
+      BEICHEN_WORKBENCH_RULES_STATE: withRules ? rulesState : "",
+      BEICHEN_WORKBENCH_PERMISSION_MODE: withRules ? (role === "executor" ? "auto" : "plan") : "",
       BEICHEN_MISSION_COMMAND_ALLOWLIST: sandboxed ? JSON.stringify(task.payload.commandAllowlist ?? []) : "",
     };
     if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";
@@ -223,6 +237,10 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       const marker = review ? "beichen-code-review-scope" : "beichen-mission-scope";
       if (!registered?.commands?.some(({ name, sourceInfo }) => name === marker && (!review || pathsEqual(sourceInfo?.path, scopeExtension)))) {
         throw new Error("Pi Mission scope extension did not load");
+      }
+      // Fail closed: a worker that should carry project rules and hooks never runs without them.
+      if (withRules && !registered.commands.some(({ name }) => name === "beichen-workbench-rules")) {
+        throw new Error("Pi Mission rules extension did not load");
       }
       signal.throwIfAborted();
       if (review) {
