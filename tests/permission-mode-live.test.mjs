@@ -206,3 +206,42 @@ test("Plan in one turn: the model submits a plan, the person asks for more, then
   assert.equal(stored.revision, 2);
   assert.deepEqual(latest.content.sections.map((section) => section.title), ["Write the file", "Verify"]);
 });
+
+test("allow, ask and deny rules apply on top of the mode in the running Pi and change without a restart", {
+  skip: !windowsOnly, timeout: 120_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "notes.md": "notes\n", "docs/guide.md": "guide\n" } });
+  const channels = createModeChannels(path.join(f.scratch, "app-data", "permission-modes"));
+  const rules = { deny: ["Edit(private/**)"], ask: ["PowerShell(Remove-Item*)"], allow: ["PowerShell(Get-Date*)", "Edit(docs/**)"] };
+  const channel = channels.open("bypass", rules);
+  const client = await f.start("manual", { env: { BEICHEN_WORKBENCH_PERMISSION_CHANNEL: channel.file } });
+
+  // Deny wins even in Bypass.
+  const denied = await client.tool("write", { path: "private/key.txt", content: "secret\n" });
+  assert.match(denied.decision.reason, /Your permission rule denies this: Deny Edit\(private\/\*\*\)/);
+  await assert.rejects(fs.stat(f.file("private/key.txt")), { code: "ENOENT" });
+  // Ask asks even in Bypass, and the card names the rule.
+  const asked = await client.tool(POWERSHELL_TOOL, { command: "Remove-Item -LiteralPath notes.md" }, { answer: false });
+  assert.match(asked.prompt.message, /^规则 · Rule: ask PowerShell\(Remove-Item\*\)$/m);
+  assert.equal(await fs.readFile(f.file("notes.md"), "utf8"), "notes\n");
+
+  // In Manual an allow rule lets a matching single command and matching edits run without a card.
+  channel.write({ mode: "manual" });
+  const allowed = await client.tool(POWERSHELL_TOOL, { command: "Get-Date -Format yyyy" });
+  assert.equal(allowed.result.details.exitCode, 0);
+  const edited = await client.tool("write", { path: "docs/new.md", content: "new\n" });
+  assert.ok(edited.result, text(edited));
+  // A compound command is not covered by an allow rule, and a protected path still asks.
+  const compound = await client.tool(POWERSHELL_TOOL, { command: "Get-Date; Set-Content x.txt y" }, { answer: false });
+  assert.ok(compound.prompt);
+  const protectedEdit = await client.tool("write", { path: "docs/.env", content: "TOKEN=x\n" }, { answer: false });
+  assert.match(protectedEdit.prompt.message, /Sensitive: docs\/\.env \(secrets\)/);
+  // Outside the rule, Manual asks as before.
+  const outside = await client.tool("write", { path: "notes2.md", content: "n\n" }, { answer: false });
+  assert.ok(outside.prompt);
+
+  // Rules change live: drop the deny rule and the next call follows the mode again.
+  channel.write({ mode: "bypass", rules: { deny: [], ask: [], allow: [] } });
+  const now = await client.tool("write", { path: "private/key.txt", content: "secret\n" });
+  assert.ok(now.result, text(now));
+});

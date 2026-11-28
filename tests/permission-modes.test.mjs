@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createPermissionModes, parsePlanTitle } = require("../electron/workbench/permission-modes.cjs");
 const { createModeChannels, readModeChannel, effectiveMode } = require("../electron/workbench/permission-mode-channel.cjs");
+const NO_RULES = { deny: [], ask: [], allow: [] };
 
 function scratch(t) {
   const base = fs.realpathSync(os.tmpdir());
@@ -55,18 +56,18 @@ test("the mode channel is written atomically, bound to the Plan session and fail
   // Files of an earlier run of this profile are gone; nothing else is touched.
   assert.deepEqual(fs.readdirSync(directory), ["keep.txt"]);
   const channel = channels.open("accept-edits");
-  assert.deepEqual(readModeChannel(channel.file), { mode: "accept-edits", sessionId: null, seq: 1 });
-  assert.deepEqual(effectiveMode(channel.file, "s", "bypass"), { mode: "accept-edits", seq: 1 });
+  assert.deepEqual(readModeChannel(channel.file), { mode: "accept-edits", sessionId: null, seq: 1, rules: NO_RULES });
+  assert.deepEqual(effectiveMode(channel.file, "s", "bypass"), { mode: "accept-edits", seq: 1, rules: NO_RULES });
   channel.write({ mode: "plan", sessionId: "s" });
   assert.equal(effectiveMode(channel.file, "s", "auto").mode, "plan");
-  assert.deepEqual(effectiveMode(channel.file, "other", "auto"), { mode: "manual", seq: 2, otherSession: true });
+  assert.deepEqual(effectiveMode(channel.file, "other", "auto"), { mode: "manual", seq: 2, otherSession: true, rules: NO_RULES });
   // A session id is kept only for Plan.
-  assert.deepEqual(channel.write({ mode: "auto", sessionId: "s" }), { mode: "auto", sessionId: null, seq: 3 });
+  assert.deepEqual(channel.write({ mode: "auto", sessionId: "s" }), { mode: "auto", sessionId: null, seq: 3, rules: NO_RULES });
   assert.throws(() => channel.write({ mode: "yolo" }), /权限模式无效/);
   fs.writeFileSync(channel.file, JSON.stringify({ v: 1, mode: "bypass", sessionId: null, seq: 0 }));
   assert.equal(effectiveMode(channel.file, "s", "auto").mode, "manual");
   fs.writeFileSync(channel.file, "{torn");
-  assert.deepEqual(effectiveMode(channel.file, "s", "auto"), { mode: "manual", seq: -1, unreadable: true });
+  assert.deepEqual(effectiveMode(channel.file, "s", "auto"), { mode: "manual", seq: -1, unreadable: true, rules: NO_RULES });
   // Without a channel (Mission workers) the launch mode applies, and an unknown one is Manual.
   assert.equal(effectiveMode(undefined, "s", "auto").mode, "auto");
   assert.equal(effectiveMode(undefined, "s", "nope").mode, "manual");
@@ -82,7 +83,7 @@ test("a picked mode switches the running Pi in place, Plan binds to the actual s
   assert.equal(readModeChannel(h.channelFile).mode, "manual");
   const config = await h.modes.switchMode(h.record, "plan");
   assert.equal(config.permissionMode, "plan");
-  assert.deepEqual(readModeChannel(h.channelFile), { mode: "plan", sessionId: "session-a", seq: 2 });
+  assert.deepEqual(readModeChannel(h.channelFile), { mode: "plan", sessionId: "session-a", seq: 2, rules: NO_RULES });
   // Plan is never remembered.
   assert.equal(h.settings().defaults?.permissionMode, undefined);
   await h.modes.switchMode(h.record, "accept-edits");

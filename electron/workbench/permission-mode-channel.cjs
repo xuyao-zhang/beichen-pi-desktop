@@ -14,6 +14,7 @@
 // desktop writes again. Anything unreadable also reads as Manual (fail closed).
 
 const crypto = require("node:crypto");
+const { readRules } = require("./permission-rules.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -48,7 +49,7 @@ function takeComment(file, approvalId) {
 function readModeChannel(file) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    return validEntry(parsed) ? { mode: parsed.mode, sessionId: parsed.sessionId, seq: parsed.seq } : undefined;
+    return validEntry(parsed) ? { mode: parsed.mode, sessionId: parsed.sessionId, seq: parsed.seq, rules: readRules(parsed.rules) } : undefined;
   } catch {
     return undefined;
   }
@@ -59,11 +60,14 @@ function readModeChannel(file) {
  * (Mission workers, tests) the launch mode applies; with one, the channel decides.
  */
 function effectiveMode(file, sessionId, launchMode) {
-  if (!file) return { mode: MODES.has(launchMode) ? launchMode : "manual", seq: 0 };
+  const none = readRules(undefined);
+  if (!file) return { mode: MODES.has(launchMode) ? launchMode : "manual", seq: 0, rules: none };
   const entry = readModeChannel(file);
-  if (!entry) return { mode: "manual", seq: -1, unreadable: true };
-  if (entry.mode === "plan" && entry.sessionId && entry.sessionId !== sessionId) return { mode: "manual", seq: entry.seq, otherSession: true };
-  return { mode: entry.mode, seq: entry.seq };
+  if (!entry) return { mode: "manual", seq: -1, unreadable: true, rules: none };
+  if (entry.mode === "plan" && entry.sessionId && entry.sessionId !== sessionId) {
+    return { mode: "manual", seq: entry.seq, otherSession: true, rules: entry.rules };
+  }
+  return { mode: entry.mode, seq: entry.seq, rules: entry.rules };
 }
 
 function writeAtomically(file, data) {
@@ -104,18 +108,21 @@ function createModeChannels(directory) {
     }
   }
 
-  function open(initialMode) {
+  // `rules`: the person's allow/ask/deny permission rules (permission-rules.cjs), applied in every mode.
+  function open(initialMode, initialRules) {
     const file = path.join(directory, `mode-${crypto.randomBytes(16).toString("hex")}.json`);
     let seq = 0;
     let current;
     let closed = false;
-    function write({ mode, sessionId = null }) {
+    let rules = readRules(initialRules);
+    function write({ mode, sessionId = null, rules: nextRules }) {
       if (closed) throw new Error("permission_channel_closed");
       if (!MODES.has(mode)) throw new Error("权限模式无效");
       if (sessionId !== null && (typeof sessionId !== "string" || !sessionId || sessionId.length > 200)) throw new Error("permission_channel_session_invalid");
-      const entry = { v: VERSION, mode, sessionId: mode === "plan" ? sessionId : null, seq: ++seq };
+      if (nextRules !== undefined) rules = readRules(nextRules);
+      const entry = { v: VERSION, mode, sessionId: mode === "plan" ? sessionId : null, seq: ++seq, rules };
       writeAtomically(file, JSON.stringify(entry));
-      current = { mode: entry.mode, sessionId: entry.sessionId, seq: entry.seq };
+      current = { mode: entry.mode, sessionId: entry.sessionId, seq: entry.seq, rules };
       return current;
     }
     write({ mode: MODES.has(initialMode) ? initialMode : "manual" });

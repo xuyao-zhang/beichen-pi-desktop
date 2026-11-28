@@ -74,9 +74,14 @@ type ShellHost = {
   withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T>;
 };
 
+type Rules = { deny: string[]; ask: string[]; allow: string[] };
 type ModeChannel = {
-  effectiveMode(file: string | undefined, sessionId: string, launchMode: string): { mode: string; seq: number };
+  effectiveMode(file: string | undefined, sessionId: string, launchMode: string): { mode: string; seq: number; rules: Rules };
   takeComment(file: string | undefined, approvalId: string): string | undefined;
+};
+type RuleEngine = {
+  applyRules(rules: Rules, decision: "allow" | "confirm" | "deny", input: { tool: string; input: unknown; cwd: string; sensitive: boolean }):
+    { decision: "allow" | "confirm" | "deny"; effect?: "deny" | "ask" | "allow"; rule?: string };
 };
 type PlanArtifacts = {
   openNativeArtifactStore(databasePath: string, stateDirectory: string): {
@@ -140,6 +145,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   const { POWERSHELL_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
     sensitiveEdits, revalidateToolPath, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
   const { effectiveMode, takeComment } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
+  const { applyRules } = require("../../electron/workbench/permission-rules.cjs") as RuleEngine;
   const text = require("../../electron/workspace/text-tools.cjs") as TextTools;
   const search = require("../../electron/workspace/search-tools.cjs") as SearchTools;
   const { grepWorkspace } = require("../../electron/workspace/workspace-search.cjs") as WorkspaceSearch;
@@ -545,15 +551,23 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     admitted.delete(event.toolCallId);
-    const { mode, seq } = modeOf(ctx);
+    const { mode, seq, rules } = modeOf(ctx);
     // Keep the offered tools current as early as possible; this call itself is decided by `mode` below.
     if (mode !== toolsMode) applyTools(mode);
     // Classify on the model's original arguments, before prepareTool rewrites
-    // paths to their checked absolute form.
-    let decision = permissionFor(mode, event.toolName, event.input, ctx.cwd);
+    // paths to their checked absolute form. The person's allow/ask/deny rules apply on top of the mode.
+    const asked = structuredClone(event.input);
+    const protectedEdit = sensitiveEdits(event.toolName, asked, ctx.cwd).length > 0;
+    const ruleFor = (candidate: string) => applyRules(rules, permissionFor(candidate, event.toolName, asked, ctx.cwd),
+      { tool: event.toolName, input: asked, cwd: ctx.cwd, sensitive: protectedEdit });
+    const ruled = ruleFor(mode);
+    let decision = ruled.decision;
     const sensitive = decision === "confirm" ? sensitiveEdits(event.toolName, event.input, ctx.cwd) : [];
     approvedPreimages.delete(event.toolCallId);
     if (ctx.mode !== "rpc" || decision === "deny") {
+      if (ctx.mode === "rpc" && ruled.effect === "deny") {
+        return { block: true, reason: `你的权限规则拒绝此操作：${ruled.rule} · Your permission rule denies this: Deny ${ruled.rule}.` };
+      }
       return { block: true, reason: ctx.mode === "rpc" && mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
     }
     try {
@@ -567,7 +581,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       const nonTextWrite = event.toolName === "write" && (replacement || await replacesNonText((event.input as { path?: string }).path));
       // The same decision under another mode, for an approval card that is open when the mode changes.
       const decideFor = (candidate: string) => {
-        const next = permissionFor(candidate, event.toolName, original, ctx.cwd);
+        const next = ruleFor(candidate).decision;
         return next === "allow" && nonTextWrite && candidate !== "bypass" ? "confirm" as const : next;
       };
       if (decision === "allow" && nonTextWrite && mode !== "bypass") decision = "confirm";
@@ -592,7 +606,8 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         // "审批 · Approval:" names this card, so the desktop can close it if a mode change decides it.
         const answer = ctx.hasUI ? await askOnce(ctx, `工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
           (approvalLine) => [`允许这一次操作？`, "", summary, ...(notes.length ? ["", ...notes] : []), ...(networkLine.length ? ["", ...networkLine] : []),
-            ...(previewNotes.length ? ["", ...previewNotes] : []), "", approvalLine, ...diffBlock].join("\n"), decideFor, seq)
+            ...(previewNotes.length ? ["", ...previewNotes] : []), ...(ruled.effect === "ask" ? ["", `规则 · Rule: ask ${ruled.rule}`] : []),
+            "", approvalLine, ...diffBlock].join("\n"), decideFor, seq)
           : { decision: "deny" as const, mode: undefined, nonce: "" };
         if (answer.mode !== undefined) {
           if (answer.decision === "deny") return { block: true, reason: answer.mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };

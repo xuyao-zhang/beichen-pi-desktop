@@ -305,6 +305,6 @@ async function prepareTool(tool, input, cwd) {
 
 module.exports = {
   normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
-  revalidateToolPath, sensitiveEditReason, sensitiveEdits, protectedPathCatalog,
+  revalidateToolPath, sensitiveEditReason, sensitiveEdits, protectedPathCatalog, editTargets,
   POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK, PLAN_BLOCK, MODE_BLOCK,
 };

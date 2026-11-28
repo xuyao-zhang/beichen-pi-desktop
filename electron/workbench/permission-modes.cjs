@@ -17,6 +17,7 @@
 const permissionPreferences = require("./permission-preferences.cjs");
 const { normalizePermissionMode, SUBMIT_PLAN_TOOL } = require("./permissions.cjs");
 const { createModeChannels, PERMISSION_CHANNEL_ENV } = require("./permission-mode-channel.cjs");
+const { readRules } = require("./permission-rules.cjs");
 
 const PLAN_TITLE = "北辰计划 · Plan";
 const PLAN_DECISIONS = new Set(["accept-edits", "manual", "keep-planning"]);
@@ -48,7 +49,7 @@ function createPermissionModes({ directory, runtime, writeAppSettings, readAppSe
   // Composed into the backend's project-env binding: the channel file and the Plan tool.
   function bindBackend(record, backend) {
     if (!workspaceToolsEnabled(backend.config)) return undefined;
-    const channel = channels.open(normalizePermissionMode(backend.config.permissionMode));
+    const channel = channels.open(normalizePermissionMode(backend.config.permissionMode), readRules(readAppSettings()?.permissionRules));
     backend.permissionChannel = channel;
     return {
       environment: { [PERMISSION_CHANNEL_ENV]: channel.file },
@@ -150,6 +151,15 @@ function createPermissionModes({ directory, runtime, writeAppSettings, readAppSe
     return true;
   }
 
+  /** Hands changed permission rules to the window's running Pi; they apply from its next tool call. */
+  function publishRules(record, rules) {
+    const channel = record.backend?.permissionChannel;
+    const current = channel?.current();
+    if (!current || record.closed) return false;
+    channel.write({ mode: current.mode, sessionId: current.sessionId, rules: readRules(rules) });
+    return true;
+  }
+
   function isPlanDialog(record, id) {
     return record.planDialogs?.backend === record.backend && record.planDialogs.ids.has(id);
   }
@@ -179,7 +189,7 @@ function createPermissionModes({ directory, runtime, writeAppSettings, readAppSe
     return config;
   }
 
-  return Object.freeze({ bindBackend, switchMode, live, trackDialog, isPlanDialog, decide, denyWithComment });
+  return Object.freeze({ bindBackend, switchMode, live, trackDialog, isPlanDialog, decide, denyWithComment, publishRules });
 }
 
 module.exports = { createPermissionModes, parsePlanTitle, PLAN_TITLE, PLAN_DECISIONS };
