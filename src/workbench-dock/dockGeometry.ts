@@ -1,7 +1,7 @@
 import { groupForPane, type DockAxis, type DockGroup, type DockLayout, type DockNode } from "./dockLayout.ts";
 
 export const DOCK_GAP = 6;
-export const DOCK_HEADER = 34;
+export const DOCK_HEADER = 42;
 export type DockSize = { width: number; height: number };
 export interface DockBounds extends DockSize { left: number; top: number }
 export interface DockGroupFrame {
@@ -20,6 +20,34 @@ export interface DockDividerFrame {
 
 export const clampDockRatio = (value: number, minimum: number, maximum: number) => Math.min(maximum, Math.max(minimum, value));
 
+/** Minimum outer size of a dock subtree, including tab rails and split gaps. */
+export function measureDock(node: DockNode, sizes: ReadonlyMap<string, DockSize>, out?: Map<string, DockSize>): DockSize {
+  let width = 0;
+  let height = 0;
+  if (node.kind === "group") {
+    for (const pane of node.panes) {
+      const hint = sizes.get(pane);
+      width = Math.max(width, Number.isFinite(hint?.width) ? Math.max(1, hint!.width) : 140);
+      height = Math.max(height, Number.isFinite(hint?.height) ? Math.max(1, hint!.height) : 52);
+    }
+    // Pane minimums describe content, with the tab rail above it.
+    height += DOCK_HEADER;
+  } else {
+    const first = measureDock(node.first, sizes, out);
+    const second = measureDock(node.second, sizes, out);
+    if (node.axis === "inline") {
+      width = first.width + DOCK_GAP + second.width;
+      height = Math.max(first.height, second.height);
+    } else {
+      width = Math.max(first.width, second.width);
+      height = first.height + DOCK_GAP + second.height;
+    }
+  }
+  const result = { width, height };
+  out?.set(node.id, result);
+  return result;
+}
+
 export function dockFrame(layout: DockLayout, size: DockSize, sizes: ReadonlyMap<string, DockSize>) {
   const groups: DockGroupFrame[] = [];
   const dividers: DockDividerFrame[] = [];
@@ -28,32 +56,7 @@ export function dockFrame(layout: DockLayout, size: DockSize, sizes: ReadonlyMap
   if (selected) return { groups: [{ group: selected, bounds: root }], dividers };
 
   const minimum = new Map<string, DockSize>();
-  function measure(node: DockNode): DockSize {
-    let width = 0;
-    let height = 0;
-    if (node.kind === "group") {
-      for (const pane of node.panes) {
-        const hint = sizes.get(pane);
-        width = Math.max(width, Number.isFinite(hint?.width) ? Math.max(1, hint!.width) : 140);
-        height = Math.max(height, Number.isFinite(hint?.height) ? Math.max(1, hint!.height) : 52);
-      }
-      // Pane minimums describe content, with the tab rail above it.
-      height += DOCK_HEADER;
-    } else {
-      const first = measure(node.first);
-      const second = measure(node.second);
-      if (node.axis === "inline") {
-        width = first.width + DOCK_GAP + second.width;
-        height = Math.max(first.height, second.height);
-      } else {
-        width = Math.max(first.width, second.width);
-        height = first.height + DOCK_GAP + second.height;
-      }
-    }
-    const result = { width, height };
-    minimum.set(node.id, result);
-    return result;
-  }
+  const measure = (node: DockNode) => measureDock(node, sizes, minimum);
 
   function place(node: DockNode, bounds: DockBounds) {
     if (node.kind === "group") { groups.push({ group: node, bounds }); return; }

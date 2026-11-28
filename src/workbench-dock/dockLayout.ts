@@ -180,3 +180,76 @@ export function restoreDockPane(layout: DockLayout, source: "minimized" | "close
     [source]: list.filter((item) => item !== entry) };
   return { layout: restored, entry };
 }
+
+export function dockPaneIds(tree: DockNode | null): string[] {
+  if (!tree) return [];
+  return tree.kind === "group" ? [...tree.panes] : [...dockPaneIds(tree.first), ...dockPaneIds(tree.second)];
+}
+
+export function firstDockGroup(tree: DockNode | null): DockGroup | undefined {
+  if (!tree) return undefined;
+  return tree.kind === "group" ? tree : firstDockGroup(tree.first);
+}
+
+/** Adds supplied panes that the saved arrangement has never placed, so new panels appear without resetting a layout. */
+export function ensureDockPanes(layout: DockLayout, panes: readonly string[], groupId = "dock-primary"): DockLayout {
+  const placed = new Set([...dockPaneIds(layout.tree), ...layout.minimized.map((entry) => entry.paneId),
+    ...layout.closed.map((entry) => entry.paneId)]);
+  const missing = [...new Set(panes)].filter((pane) => validDockId(pane) && !placed.has(pane));
+  if (!missing.length) return layout;
+  const target = firstDockGroup(layout.tree);
+  if (!layout.tree || !target) {
+    const id = dockNode(layout.tree, groupId) ? nodeId() : groupId;
+    return { ...layout, tree: dockGroup(id, missing) };
+  }
+  const tree = updateNode(layout.tree, target.id, () => ({ ...target, panes: [...target.panes, ...missing] }));
+  return { ...layout, tree };
+}
+
+/**
+ * Makes one pane current. A pane that was minimized or closed returns to its saved position and the
+ * removed entry is returned so the renderer can apply its saved scroll and focus.
+ */
+export function revealDockPane(layout: DockLayout, paneId: string): { layout: DockLayout; entry?: DockReturn } {
+  if (!validDockId(paneId)) return { layout };
+  if (groupForPane(layout.tree, paneId)) return { layout: activateDockPane(layout, paneId) };
+  for (const source of ["closed", "minimized"] as const) {
+    if (layout[source].some((entry) => entry.paneId === paneId)) {
+      const restored = restoreDockPane(layout, source, paneId);
+      return { layout: activateDockPane(restored.layout, paneId), entry: restored.entry };
+    }
+  }
+  return { layout: activateDockPane(ensureDockPanes(layout, [paneId]), paneId) };
+}
+
+/** Moves a pane into an existing group at a tab index. */
+export function moveDockPaneToGroup(layout: DockLayout, paneId: string, groupId: string, index: number): DockLayout {
+  const target = dockNode(layout.tree, groupId);
+  if (!layout.tree || target?.kind !== "group" || !groupForPane(layout.tree, paneId)) return layout;
+  const current = target.panes.indexOf(paneId);
+  const bounded = Math.max(0, Math.min(target.panes.length, Number.isSafeInteger(index) ? index : target.panes.length));
+  if (current >= 0) {
+    const panes = target.panes.filter((pane) => pane !== paneId);
+    const position = Math.min(panes.length, bounded > current ? bounded - 1 : bounded);
+    panes.splice(position, 0, paneId);
+    if (panes.every((pane, i) => pane === target.panes[i]) && target.active === paneId) return layout;
+    return { ...layout, tree: updateNode(layout.tree, groupId, () => ({ ...target, panes, active: paneId })) };
+  }
+  const removed = withoutPane(layout.tree, paneId);
+  const group = removed?.tree && dockNode(removed.tree, groupId);
+  if (!removed?.tree || group?.kind !== "group") return layout;
+  return { ...layout, tree: updateNode(removed.tree, groupId, () => insertTab(group, paneId, bounded)), maximized: undefined };
+}
+
+/** Places a pane along one outer edge of the whole dock, spanning every existing group. */
+export function dockPaneAtEdge(layout: DockLayout, paneId: string, placement: Exclude<DockPlacement, "before-tab" | "after-tab">): DockLayout {
+  if (!layout.tree) return layout;
+  const removed = withoutPane(layout.tree, paneId);
+  if (!removed?.tree) return layout;
+  const axis = placement === "left" || placement === "right" ? "inline" : "block";
+  const forward = placement === "left" || placement === "top";
+  const single = dockGroup(nodeId(), [paneId]);
+  const split: DockSplit = { kind: "split", id: nodeId(), axis, ratio: forward ? 1 / 3 : 2 / 3,
+    first: forward ? single : removed.tree, second: forward ? removed.tree : single };
+  return { ...layout, tree: split, maximized: undefined };
+}
