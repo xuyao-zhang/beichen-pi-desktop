@@ -199,6 +199,13 @@ contextBridge.exposeInMainWorld("beichen", {
     onChanged: (callback) => subscribe("browser-verification:changed", callback),
   },
   gitPublish: gitPublishBridge(),
+  // r2-safety: Settings → Safety.
+  safety: {
+    status: () => ipcRenderer.invoke("safety:status"),
+    setBypass: (input) => ipcRenderer.invoke("safety:set-bypass", input),
+    revokeTrust: (input) => ipcRenderer.invoke("safety:revoke-trust", input),
+    onChanged: (callback) => subscribe("safety:changed", () => callback()),
+  },
   operator: {
     available: () => ipcRenderer.invoke("operator:available"),
     interview: (command) => ipcRenderer.invoke("operator:interview", command),
@@ -311,6 +318,7 @@ contextBridge.exposeInMainWorld("beichen", {
   runContext: {
     view: () => ipcRenderer.invoke("workbench-run:context"),
     setNetwork: (input) => ipcRenderer.invoke("workbench-run:set-network", input),
+    setTrust: (input) => ipcRenderer.invoke("workbench-run:set-trust", input),
     audit: () => ipcRenderer.invoke("workbench-run:audit"),
     onChanged: (callback) => subscribe("workbench-run:changed", () => callback()),
   },

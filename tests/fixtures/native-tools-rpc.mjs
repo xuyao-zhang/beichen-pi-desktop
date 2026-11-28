@@ -201,7 +201,7 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
       },
       // Runs one tool call. `answer` (true/false) answers the approval prompt
       // the call raises; leaving it undefined asserts that no prompt appears.
-      async tool(name, input, { answer } = {}) {
+      async tool(name, input, { answer, beforeAnswer } = {}) {
         const id = `native-${++calls}`;
         const before = confirms().length;
         const reply = new Promise((resolve) => {
@@ -212,6 +212,8 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
         if (answer !== undefined) {
           await api.waitFor(() => confirms().length > before, `approval for ${name}`);
           prompt = confirms()[before];
+          // Lets a test act while the approval card is open, e.g. change the file it shows.
+          await beforeAnswer?.(prompt);
           answered.add(prompt.id);
           api.send({ type: "extension_ui_response", id: prompt.id, confirmed: answer });
         }

@@ -20,6 +20,7 @@ const { registerEscalationIpc } = require("../escalations/ipc.cjs");
 const { startOutsideFileEndpoint } = require("../escalations/broker.cjs");
 const { createWorktreeService } = require("../workspace/worktree-service.cjs");
 const { isInside, pathKey } = require("../workspace/workspace-paths.cjs");
+const { createProjectTrust } = require("./project-trust.cjs");
 
 const OUTSIDE_FILE_TOOL = "beichen_outside_file";
 const NETWORK_CONSENT = "internet-client-for-this-session";
@@ -35,7 +36,7 @@ function exactKeys(value, keys) {
 function installProjectEnvironmentDesktop({
   ipcMain, dialog, safeStorage, recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata,
   permissionMode, getPowerShellHost, life, nativePolicyVerified, readRunState, paths, protectedRoots = [], extensionPath,
-  chooseFolder = createProjectFolderPicker(dialog),
+  chooseFolder = createProjectFolderPicker(dialog), restartForTrust,
 }) {
   const required = [recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata, permissionMode, getPowerShellHost, life,
     nativePolicyVerified, readRunState];
@@ -44,6 +45,8 @@ function installProjectEnvironmentDesktop({
     throw issue("project_environment_authority_required");
   }
   const registry = createWorktreeService({ stateDir: paths.workspaceStateDir });
+  // Explicit, revocable per-folder workspace trust (project-trust.cjs). Pi itself always runs with --no-approve.
+  const projectTrust = createProjectTrust({ stateDir: paths.appStateDir });
   const epochs = new WeakMap();
   const endpoints = new Set();
   let disposed = false;
@@ -161,12 +164,18 @@ function installProjectEnvironmentDesktop({
 
   // Run context and explicit network policy for the composer header.
   async function networkView(scope) {
-    if (!scope.worktree) return { policy: "blocked", granted: "blocked", supported: false, reason: "managed_worktree_required" };
+    if (!scope.worktree) return { policy: "blocked", granted: "blocked", supported: false, reason: "network_policy_managed_worktree_required" };
     const host = getPowerShellHost();
     const current = await host.networkPolicy({ sessionId: scope.sessionId, cwd: scope.cwd }).catch((error) =>
-      ({ policy: "blocked", granted: "blocked", reason: error?.message }));
-    return { ...current, supported: process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
-      ...(scope.mode === "plan" ? { reason: "plan_mode_read_only" } : {}) };
+      ({ policy: "blocked", granted: "blocked", reason: "network_policy_unreadable", detail: String(error?.message ?? "").slice(0, 300) }));
+    const { policy, granted, grantId, capabilitySid } = current;
+    // A grant the native host cannot honour is reported, never silently applied.
+    const reason = scope.mode === "plan" ? "network_policy_plan_read_only" : current.reason === "network_policy_unreadable" ? current.reason :
+      granted === "internet-client" && policy !== "internet-client" ? "network_policy_native_unavailable" : undefined;
+    return { policy, granted, ...(grantId ? { grantId } : {}), ...(capabilitySid ? { capabilitySid } : {}),
+      supported: process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
+      ...(reason ? { reason } : {}), ...(current.detail || (reason && current.reason && current.reason !== reason) ?
+        { detail: String(current.detail ?? current.reason).slice(0, 300) } : {}) };
   }
 
   async function runContext(record) {
@@ -181,24 +190,37 @@ function installProjectEnvironmentDesktop({
     ]);
     await assertSame(record, scope);
     const shellAvailable = shell.shell?.available === true && policy === true && scope.mode !== "plan";
+    // Stable diagnostic codes for the bilingual renderer; the host's own text stays as detail.
+    const shellReason = shell.shell?.available ? undefined : !scope.worktree ? "project_environment_managed_worktree_required" :
+      "project_environment_native_shell_unavailable";
+    const detail = typeof shell.shell?.reason === "string" ? shell.shell.reason.slice(0, 300) : undefined;
     return {
       scope: { sessionId: scope.sessionId, cwd: scope.cwd, ...(scope.taskId ? { taskId: scope.taskId } : {}) },
       environment: { id: "local", kind: "local", backend: process.platform === "win32" ? "windows-appcontainer" : process.platform,
-        verified: shell.shell?.available === true, ...(shell.shell?.available ? {} : { reason: shell.shell?.reason }) },
+        verified: shell.shell?.available === true, ...(shellReason ? { reason: shellReason, ...(detail ? { detail } : {}) } : {}) },
       project: project ? { title: project.title, folders: project.folders.length,
         references: project.folders.filter((folder) => !folder.primary).length,
         referenceRoot: project.folders.find((folder) => folder.id === project.referenceRootId)?.label } :
         { title: path.basename(scope.cwd), folders: 1, references: 0 },
       worktree: scope.worktree ? { id: scope.worktree.id, branch: scope.worktree.branch, root: scope.worktree.root } : null,
       permission: { mode: scope.mode, nativePolicy: policy === true, shell: shellAvailable,
-        ...(shellAvailable ? {} : { reason: scope.mode === "plan" ? "plan_mode_read_only" : policy !== true ? "native_policy_unverified" : shell.shell?.reason }) },
+        ...(shellAvailable ? {} : { reason: scope.mode === "plan" ? "project_environment_plan_read_only" :
+          policy !== true ? "project_environment_native_policy_unverified" : shellReason }) },
       network,
       model: state?.model ? { provider: state.model.provider, id: state.model.id, ...(state.model.name ? { name: state.model.name } : {}) } : null,
       thinking: typeof state?.thinkingLevel === "string" ? state.thinkingLevel : undefined,
       // Plan mode runs this session as a read-only planner; the other modes execute.
       role: { id: scope.mode === "plan" ? "planner" : "executor",
         ...(typeof state?.profile === "string" && state.profile ? { profile: state.profile.slice(0, 40) } : {}) },
+      trust: trustView(scope.cwd),
     };
+  }
+
+  function trustView(cwd) {
+    try {
+      const { state, resources, decidedAt } = projectTrust.view(cwd);
+      return { state, resources: resources.slice(0, 16), ...(decidedAt ? { decidedAt } : {}) };
+    } catch { return { state: "none", resources: [] }; }
   }
 
   const runRoutes = {
@@ -223,6 +245,22 @@ function installProjectEnvironmentDesktop({
         input.policy);
       send(record, RUN_PREFIX + "changed");
       return { policy: result.policy, changed: result.changed, ...(result.grantedAt ? { grantedAt: result.grantedAt } : {}) };
+    },
+    // A trust decision applies to the folder (or, for a managed Worktree, its repository) and reloads Pi.
+    async "set-trust"(record, input) {
+      if (!exactKeys(input, ["decision"]) || !["trusted", "untrusted", "reset"].includes(input.decision)) {
+        throw issue("project_environment_request_invalid");
+      }
+      const scope = await nativeScope(record);
+      const current = life(record);
+      if (current?.run || current?.submitting || current?.stop || current?.transition) throw issue("project_environment_run_active");
+      await assertSame(record, scope);
+      const before = projectTrust.piArgs(scope.cwd);
+      projectTrust.decide(scope.cwd, input.decision);
+      // Reload Pi only when the resources it should load changed.
+      if (JSON.stringify(before) !== JSON.stringify(projectTrust.piArgs(scope.cwd))) await restartForTrust?.(record);
+      send(record, RUN_PREFIX + "changed");
+      return trustView(scope.cwd);
     },
     async audit(record, input) {
       if (input !== undefined) throw issue("project_environment_request_invalid");
@@ -261,7 +299,13 @@ function installProjectEnvironmentDesktop({
   function bindBackend(record, backend) {
     if (disposed || !extensionPath) return undefined;
     const endpoint = startOutsideFileEndpoint({
-      async authorize({ sessionId, cwd }) {
+      async authorize({ sessionId, cwd }, { signal } = {}) {
+        // A tool call that reaches the broker during Stop is answered only
+        // after Pi's abort is in effect, so it cannot start another turn.
+        if (escalations.fenced(record)) {
+          await escalations.released(record, signal);
+          throw issue("escalation_cancelled");
+        }
         if (record.backend !== backend || life(record)?.stop) throw issue("escalation_scope_unavailable");
         const scope = await nativeScope(record);
         const actual = await fs.realpath(cwd).catch(() => undefined);
@@ -292,6 +336,9 @@ function installProjectEnvironmentDesktop({
 
   return Object.freeze({
     bindBackend,
+    /** Pi arguments for the trusted text resources of `cwd`; none unless the person trusted the folder. */
+    trustArgs(cwd) { try { return projectTrust.piArgs(cwd); } catch { return []; } },
+    trust: Object.freeze({ list: () => projectTrust.list(), revoke: (folder) => projectTrust.revoke(folder) }),
     async prepareProjectReferences(record, message, references, options) {
       if (!Array.isArray(references) || !references.length) return message;
       return projectSet.preparePrompt(record, message, references, options);
@@ -300,9 +347,15 @@ function installProjectEnvironmentDesktop({
       cancelRecord(record);
       send(record, RUN_PREFIX + "changed");
     },
+    onStopRequested(record) {
+      // Stop fences the window's outside-file approvals at once: a click that
+      // lands before Pi applies the abort cannot authorize a read or write.
+      try { escalations.fence(record); } catch { /* A disposed service has nothing pending. */ }
+      send(record, "outside-approval:changed");
+    },
     onStop(record) {
-      // Stop settles every pending outside-file card for this window and
-      // closes in-flight broker connections, so nothing runs after Stop.
+      // After Pi's abort: settle every pending outside-file card for this window
+      // and close in-flight broker connections, so nothing runs after Stop.
       cancelRecord(record);
       record.backend?.projectEnvBinding?.cancelCurrent();
     },

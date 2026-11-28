@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +9,9 @@ const TOOL_NAME = "apply_patch";
 const MULTI_EDIT_TOOL = "multi_edit";
 const MAX_PATCH_BYTES = 1_048_576;
 const MAX_DIFF_TEXT = 12_000;
+// The diff is stored with the tool result in the session; deleting a large
+// file must not grow the session record without bound.
+const MAX_DIFF_DETAILS = 1_048_576;
 const PATCH_MARKS = { add: "A", update: "M", delete: "D", move: "R" } as const;
 
 type Change = { action: "add" | "update" | "delete" | "move"; path: string; from?: string };
@@ -54,6 +59,7 @@ export default function workbenchTools(pi: ExtensionAPI) {
   const { createPatchHost } = require("../../electron/workbench/patch-host.cjs") as { createPatchHost(stateDir: string): PatchHost };
   const { WorkspaceCheckpoints } = require("../../electron/workspace/checkpoints.cjs") as { WorkspaceCheckpoints: new (input: { stateDir: string }) => CheckpointService };
   const { parsePatch } = require("../../electron/workspace/patch-format.cjs") as { parsePatch(input: string): { file: string; destination?: string }[] };
+  const { relativePath } = require("../../electron/workspace/workspace-paths.cjs") as { relativePath(input: string): string };
   const { parseMissionWriteScope, assertMissionPatchScope } = require("../../electron/workspace/mission-write-scope.cjs") as {
     parseMissionWriteScope(raw: string | undefined): MissionFileClaim[] | undefined;
     assertMissionPatchScope(root: string, patch: string, claims: MissionFileClaim[]): Promise<void>;
@@ -80,7 +86,7 @@ export default function workbenchTools(pi: ExtensionAPI) {
       required: ["patch"],
       additionalProperties: false,
     },
-    async execute(_id, { patch }, signal, _onUpdate, ctx) {
+    async execute(id, { patch }, signal, _onUpdate, ctx) {
       if (ctx.mode !== "rpc" || !pi.getActiveTools().includes(TOOL_NAME) || !await host.available(ctx.cwd)) {
         throw new Error("Transactional patching is unavailable in this workspace.");
       }
@@ -88,12 +94,25 @@ export default function workbenchTools(pi: ExtensionAPI) {
         throw new Error("Provide patch text up to 1 MiB in UTF-8.");
       }
       signal?.throwIfAborted();
+      // A patch approved on its exact diff applies only to the bytes that diff was computed from.
+      const approved = (globalThis as typeof globalThis & { [key: symbol]: Map<string, { path: string; sha: string | null }[]> | undefined })[
+        Symbol.for("beichen.approved-preimages")];
+      const preimages = approved?.get(id);
+      approved?.delete(id);
       const apply = async () => {
+        if (preimages) {
+          const { preimagesUnchanged } = require("../../electron/workspace/approval-preview.cjs") as {
+            preimagesUnchanged(items: { path: string; sha: string | null }[]): Promise<{ changed?: string }>;
+          };
+          const { changed } = await preimagesUnchanged(preimages);
+          if (changed) throw new Error(`The file changed after the patch was approved, so nothing was written: ${changed}. Read it again and propose the patch anew.`);
+        }
         if (missionScope) await assertMissionPatchScope(ctx.cwd, patch, missionScope);
         signal?.throwIfAborted();
         return host.apply(ctx.cwd, patch);
       };
       const result = await (native ? native.withWorkspaceWriteLease(ctx.cwd, apply) : apply());
+      await refreshReadLedger(ctx.cwd, result.changes.map(({ path: changed }) => changed));
       // One line per net file change with its line counts, followed by the
       // git-compatible diff of the committed transaction (also in details.diff).
       const files = result.files ?? [];
@@ -102,12 +121,14 @@ export default function workbenchTools(pi: ExtensionAPI) {
           `${PATCH_MARKS[action]} ${from ? `${from} → ` : ""}${path}${binary ? " (binary)" : ` (+${additions} −${deletions})`}`)
         : result.changes.map(({ action, path, from }) => `${action} ${from ? `${from} → ` : ""}${path}`);
       const diff = result.diff ?? "";
+      const stored = diff.length > MAX_DIFF_DETAILS;
+      const where = stored ? `the tool details keep its first ${MAX_DIFF_DETAILS} characters` : "the complete diff is in the tool details";
       const shown = diff.length > MAX_DIFF_TEXT
-        ? `${diff.slice(0, MAX_DIFF_TEXT)}\n[Diff truncated after ${MAX_DIFF_TEXT} characters; the complete diff is in the tool details.]`
+        ? `${diff.slice(0, MAX_DIFF_TEXT)}\n[Diff truncated after ${MAX_DIFF_TEXT} characters; ${where}.]`
         : diff;
       return {
         content: [{ type: "text", text: [`Applied workspace patch.`, ...summary, ...(shown ? ["", shown.trimEnd()] : [])].join("\n") }],
-        details: result,
+        details: stored ? { ...result, diff: diff.slice(0, MAX_DIFF_DETAILS), diffTruncated: true } : result,
       };
     },
   });
@@ -143,15 +164,39 @@ export default function workbenchTools(pi: ExtensionAPI) {
         }
         const result = await applyMultiEdit({ cwd: ctx.cwd, stateDir, input, signal, withNativeLease: native?.withWorkspaceWriteLease,
           async beforeCommit({ paths }) {
-            await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${MULTI_EDIT_TOOL} ${paths[0]}`, paths });
+            await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${MULTI_EDIT_TOOL} ${paths[0]}`, paths })
+              .catch((error) => warnCheckpoint(ctx, error));
           },
         });
+        await refreshReadLedger(ctx.cwd, result.changes.map(({ path: changed }) => changed));
         const text = result.changes.length
           ? result.changes.map(({ path, replacements }) => `${path} · ${replacements} replacements`).join("\n")
           : "The ordered edits produced identical file contents.";
         return { content: [{ type: "text", text }], details: result };
       },
     });
+  }
+
+  // The permission extension's read ledger (workbench-permissions.ts) follows this process's own patches,
+  // so a later edit is not reported as stale and a later overwrite does not ask for a fresh read.
+  async function refreshReadLedger(cwd: string, files: string[]) {
+    const ledger = (globalThis as typeof globalThis & { [key: symbol]: Map<string, { sha: string; complete: boolean }> | undefined })[
+      Symbol.for("beichen.read-ledger")];
+    if (!ledger) return;
+    for (const file of files) {
+      const absolute = path.resolve(cwd, file);
+      const key = process.platform === "win32" ? absolute.toLowerCase() : absolute;
+      const seen = ledger.get(key);
+      if (!seen) continue;
+      const bytes = await readFile(absolute).catch(() => undefined);
+      if (bytes) ledger.set(key, { sha: createHash("sha256").update(bytes).digest("hex"), complete: seen.complete });
+      else ledger.delete(key);
+    }
+  }
+
+  function warnCheckpoint(ctx: ExtensionContext, error: unknown) {
+    const reason = (error instanceof Error ? error.message : String(error)).slice(0, 240);
+    ctx.ui.notify(`未能保存文件检查点，此次修改无法从检查点撤销：${reason} · Could not save a file checkpoint, so this change cannot be undone from checkpoints: ${reason}`, "warning");
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -194,8 +239,9 @@ export default function workbenchTools(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.mode !== "rpc" || !["write", "edit", TOOL_NAME].includes(event.toolName)) return;
+    let paths: string[];
     try {
-      let paths: string[];
+      // The target must be a valid path inside the workspace; anything else is refused here.
       const args = event.input as Record<string, unknown>;
       if (event.toolName === TOOL_NAME) {
         if (typeof args.patch !== "string" || Buffer.byteLength(args.patch, "utf8") > MAX_PATCH_BYTES) throw new Error("补丁文本无效");
@@ -203,9 +249,15 @@ export default function workbenchTools(pi: ExtensionAPI) {
       } else {
         paths = [snapshotPath(ctx.cwd, args.path ?? args.file_path)];
       }
+      for (const target of paths) relativePath(target);
+    } catch (error) {
+      return { block: true, reason: `文件修改的目标路径无效：${error instanceof Error ? error.message : String(error)} · The edit target is not a valid workspace path.` };
+    }
+    try {
       await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${event.toolName} ${paths[0] ?? ""}`, paths });
     } catch (error) {
-      return { block: true, reason: `文件修改需要可恢复的检查点：${error instanceof Error ? error.message : String(error)}` };
+      // A checkpoint is a convenience for undo, never a gate: the edit proceeds and the user is told it has no restore point.
+      warnCheckpoint(ctx, error);
     }
   });
 }

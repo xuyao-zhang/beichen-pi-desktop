@@ -41,9 +41,8 @@ function readLimits(file) {
 
 function writeLimits(file, limits) {
   fsSync.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const staged = file + "." + process.pid + ".tmp";
-  fsSync.writeFileSync(staged, JSON.stringify(limits), { mode: 0o600 });
-  fsSync.renameSync(staged, file);
+  // Flushed before the rename, so a crash never leaves a torn limits file.
+  require("../config/atomic-json.cjs").writeJsonAtomic(file, limits, { backup: false });
 }
 
 function text(value, max, field) {

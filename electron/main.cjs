@@ -28,7 +28,7 @@ const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require(
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
 const { WorkspaceCheckpoints } = require("./workspace/checkpoints.cjs");
 const { runNativeBranchSummary } = require("./workbench/summary.cjs");
-const { normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
+const { normalizePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLICY_REQUIRED, POWERSHELL_TOOL } =
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 // Native tools: pinned ripgrep/fd for every Pi child (see electron/workspace/search-tools.cjs).
@@ -84,10 +84,25 @@ const { bindDesktopSkillLibrary } = require("./skill-library/desktop.cjs");
 const { createNativeAssistScope } = require("./skill-library/native-scope.cjs");
 const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assist/desktop.cjs");
 const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
+// r2-safety: crash-safe settings files.
+const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
+// r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
+const permissionPreferences = require("./workbench/permission-preferences.cjs");
+const { watchRenderer } = require("./app/renderer-recovery.cjs");
+const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
+const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
 
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
 app.setAppUserModelId("com.beichen.pi");
+
+// r2-safety: one instance per profile. A second launch hands its arguments to this process and exits;
+// requests that arrive before the first window exists are handled once startup finishes.
+const singleInstance = require("./app/single-instance.cjs");
+const pendingSecondInstances = [];
+let handleSecondInstance = (request) => { if (pendingSecondInstances.length < 8) pendingSecondInstances.push(request); };
+const primaryInstance = singleInstance.acquireSingleInstance(app, { onSecondInstance: (request) => handleSecondInstance(request) });
+if (!primaryInstance) app.exit(0);
 
 for (const stream of [process.stdout, process.stderr]) {
   stream?.on?.("error", (error) => {
@@ -205,16 +220,29 @@ function readJson(filePath, fallback = {}) {
   }
 }
 
-function writeAppSettings(updater) {
-  const filePath = appSettingsPath();
-  const current = readJson(filePath, {});
-  const next = typeof updater === "function" ? updater(current) : updater;
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  return next;
+// r2-safety: app settings are written atomically (temp file, fsync, rename). An unreadable file is moved
+// aside and the last good copy restored instead of being overwritten from an empty object.
+let appSettingsRecovery;
+function noteSettingsRecovery(read) {
+  if (read.status !== "corrupt") return;
+  appSettingsRecovery = { recovered: read.recovered ?? "none", reason: read.reason, at: Date.now(),
+    ...(read.preserved ? { preserved: read.preserved } : {}), ...(read.locked ? { locked: true } : {}) };
+  process.stderr.write(`App settings were unreadable (${read.reason}); recovered from ${appSettingsRecovery.recovered}.\n`);
 }
 
-function customApiEntries(settings = readJson(appSettingsPath(), {})) {
+function readAppSettings() {
+  const read = readStateFile(appSettingsPath());
+  noteSettingsRecovery(read);
+  return read.value;
+}
+
+function writeAppSettings(updater) {
+  const { value, read } = updateStateFile(appSettingsPath(), updater);
+  noteSettingsRecovery(read);
+  return value;
+}
+
+function customApiEntries(settings = readAppSettings()) {
   return Array.isArray(settings.customApis)
     ? settings.customApis.filter((entry) => entry && typeof entry.providerId === "string" && entry.providerId.startsWith(CUSTOM_PROVIDER_PREFIX))
     : [];
@@ -271,18 +299,18 @@ function readModelsConfig() {
   }
 }
 
-function syncCustomModelsFile(settings = readJson(appSettingsPath(), {})) {
+function syncCustomModelsFile(settings = readAppSettings()) {
   const entries = customApiEntries(settings);
   const managedProviderIds = Array.isArray(settings.managedCustomProviderIds) ? settings.managedCustomProviderIds : [];
   const filePath = path.join(PI_AGENT_DIR, "models.json");
   if (!entries.length && !managedProviderIds.length && !fs.existsSync(filePath)) return entries;
   const next = mergeManagedProviders(readModelsConfig(), entries, managedProviderIds);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  // The user's own models.json: replaced atomically, never backed up next to it.
+  writeJsonAtomic(filePath, next, { backup: false });
   return entries;
 }
 
-function applyCustomApiEnvironment(settings = readJson(appSettingsPath(), {})) {
+function applyCustomApiEnvironment(settings = readAppSettings()) {
   for (const envName of activeCustomApiEnvNames) delete process.env[envName];
   activeCustomApiEnvNames.clear();
   for (const entry of customApiEntries(settings)) {
@@ -689,6 +717,8 @@ function getWorkbench() {
       onStopRequested(record, session) {
         // Invalidate concurrent operator authorizations; settlement waits until Pi has applied its abort.
         fenceBackendOperator(record, "stop");
+        // Outside-file cards refuse decisions now and settle only in onStopAborted.
+        projectEnvironment.onStopRequested(record);
         // Git publication runs outside the Agent loop, so its pending commit or push stops immediately.
         gitPublishHost.stopScope({ cwd: record.config.cwd, sessionId: session?.id });
       },
@@ -785,6 +815,8 @@ function makeBackend(record, config) {
       revokeAssistScope(record);
     }
     if (channel === "pi:event") composerAssist.observe(record, backend, payload);
+    // r2-safety: remember dialogs only the renderer can answer, so a renderer crash can settle them.
+    if (channel === "pi:event") trackRendererDialog(record, backend, payload);
     if (backend === record.backend && channel === "pi:event" && payload.type === "tool_execution_end" &&
       payload.toolName === "publish_artifact" && !payload.isError) invalidateWorkbenchArtifacts([record]);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
@@ -871,6 +903,9 @@ class PiBackend {
       args.push("--no-tools", "--no-skills", "--no-extensions", "--no-prompt-templates", "--no-context-files");
     } else if (this.config.surface === "chatgpt") {
       args.push("--no-tools");
+    } else if (!workspaceToolsEnabled(this.config)) {
+      // r2-safety: an unknown surface or route never starts Pi with built-in tools the permission extension does not gate.
+      args.push("--no-tools", "--no-skills", "--no-extensions", "--no-prompt-templates");
     } else {
       const tools = ["read", POWERSHELL_TOOL, "edit", "write", "grep", "find", "ls"];
       if (this.contextEnabled) tools.push("beichen_recall_tool_result");
@@ -892,6 +927,8 @@ class PiBackend {
       if (this.documents) args.push("--extension", this.documents.extension);
       if (this.composerAssist) args.push("--extension", resolveComposerExtension());
       for (const extension of this.projectEnvBinding?.extensions ?? []) args.push("--extension", extension);
+      // r2-safety: a folder the person explicitly trusted adds its skills and prompt templates (text only).
+      args.push(...projectEnvironment.trustArgs(this.config.cwd));
     }
 
     return args;
@@ -1261,7 +1298,7 @@ class PiBackend {
 }
 
 function createInitialConfig(overrides = {}) {
-  const appSettings = readJson(appSettingsPath(), {});
+  const appSettings = readAppSettings();
   const piDefaults = getPiDefaults();
   const stored = appSettings.defaults || {};
   // createInitialConfig is only called from createWindow after app.whenReady(),
@@ -1286,7 +1323,9 @@ function createInitialConfig(overrides = {}) {
     provider: overrides.provider || stored.provider || piDefaults.provider,
     modelId: overrides.modelId || stored.modelId || piDefaults.modelId,
     thinkingLevel: overrides.thinkingLevel || stored.thinkingLevel || getProfile(profile).recommendedThinking,
-    permissionMode: normalizePermissionMode(overrides.permissionMode ?? stored.permissionMode),
+    // r2-safety: an explicit override (a fork of this window) keeps its mode; a fresh window or restart uses the folder's remembered mode.
+    permissionMode: overrides.permissionMode && (overrides.permissionMode !== "bypass" || permissionPreferences.bypassUnlocked(appSettings))
+      ? normalizePermissionMode(overrides.permissionMode) : permissionPreferences.resolveStartupMode(appSettings, cwd).mode,
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     composerSuggestions: (overrides.composerSuggestions ?? stored.composerSuggestions) === true,
@@ -1338,7 +1377,27 @@ function createWindow(overrides = {}) {
   });
 
   win.once("ready-to-show", () => win.show());
+  // r2-safety: a crashed or hung renderer reloads into the same running session (electron/app/renderer-recovery.cjs).
+  record.rendererWatch = watchRenderer(win, {
+    onGone(details) {
+      record.rendererRecovered = details;
+      settleOrphanedDialogs(record);
+    },
+    onGiveUp() {
+      const zh = app.getLocale().toLowerCase().startsWith("zh");
+      void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,
+        buttons: zh ? ["重新加载", "关闭窗口"] : ["Reload", "Close window"],
+        message: zh ? "此窗口多次意外退出。" : "This window stopped unexpectedly several times.",
+        detail: zh ? "会话仍在后台运行。可以重新加载窗口，或关闭它。" : "The session is still running. Reload the window or close it." })
+        .then(({ response }) => {
+          if (win.isDestroyed()) return;
+          if (response === 0) win.webContents.reload();
+          else win.close();
+        }, () => undefined);
+    },
+  });
   win.on("closed", () => {
+    record.rendererWatch?.dispose();
     rejectAuthPromptsForSender(webContentsId);
     const current = windows.get(webContentsId);
     if (current) {
@@ -2157,7 +2216,7 @@ async function performBackendRestart(record, patch) {
   const preferencePatch = {
     ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
     ...(Object.hasOwn(patch, "contextTargetTokens") ? { contextTargetTokens: normalizeContextTarget(patch.contextTargetTokens) } : {}),
-    ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: requirePermissionMode(patch.permissionMode) } : {}),
+    ...(Object.hasOwn(patch, "permissionMode") ? { permissionMode: permissionPreferences.requireSelectableMode(readAppSettings(), patch.permissionMode) } : {}),
     ...(Object.hasOwn(patch, "composerSuggestions") ? { composerSuggestions: patch.composerSuggestions === true } : {}),
   };
   const preferenceKeys = Object.keys(preferencePatch);
@@ -2198,6 +2257,9 @@ async function performBackendRestart(record, patch) {
   const nextConfig = {
     ...record.config,
     ...(model?.provider && model?.id ? { provider: model.provider, modelId: model.id } : {}),
+    // r2-safety: a different folder opens in its own remembered mode unless this change picks one.
+    ...(cwdChanged && !Object.hasOwn(patch, "permissionMode")
+      ? { permissionMode: permissionPreferences.resolveStartupMode(readAppSettings(), patch.cwd).mode } : {}),
     ...patch,
     thinkingLevel,
     inheritSessionSelection: false,
@@ -2208,21 +2270,26 @@ async function performBackendRestart(record, patch) {
   const nextBackend = makeBackend(record, nextConfig);
   nextBackend.start();
   try {
-    writeAppSettings((current) => ({
-      ...current,
-      defaults: {
-        ...(current.defaults || {}),
-        ...(preferencesOnly ? {} : {
-          cwd: nextConfig.cwd,
-          surface: nextConfig.surface,
-          profile: nextConfig.profile,
-          provider: nextConfig.provider,
-          modelId: nextConfig.modelId,
-          thinkingLevel: nextConfig.thinkingLevel,
-        }),
-        ...preferencePatch,
-      },
-    }));
+    const { permissionMode: chosenMode, ...storedPreferences } = preferencePatch;
+    writeAppSettings((current) => {
+      const next = {
+        ...current,
+        defaults: {
+          ...(current.defaults || {}),
+          ...(preferencesOnly ? {} : {
+            cwd: nextConfig.cwd,
+            surface: nextConfig.surface,
+            profile: nextConfig.profile,
+            provider: nextConfig.provider,
+            modelId: nextConfig.modelId,
+            thinkingLevel: nextConfig.thinkingLevel,
+          }),
+          ...storedPreferences,
+        },
+      };
+      // r2-safety: never store Plan or Bypass; remember the others for this folder.
+      return permissionPreferences.rememberMode(next, nextConfig.cwd, chosenMode);
+    });
   } catch (error) {
     await nextBackend.stop();
     throw error;
@@ -2307,7 +2374,7 @@ async function restartWindowsForRegistryChange(targetRecord, patchForRecord) {
 }
 
 async function saveCustomApi(record, input) {
-  const currentSettings = readJson(appSettingsPath(), {});
+  const currentSettings = readAppSettings();
   const entries = customApiEntries(currentSettings);
   const requestedProviderId = typeof input?.providerId === "string" ? input.providerId : undefined;
   const existing = requestedProviderId ? entries.find((entry) => entry.providerId === requestedProviderId) : undefined;
@@ -2369,7 +2436,7 @@ async function deleteCustomApi(record, providerId) {
   if (typeof providerId !== "string" || !providerId.startsWith(CUSTOM_PROVIDER_PREFIX)) {
     throw new Error("自定义 API 标识无效");
   }
-  const currentSettings = readJson(appSettingsPath(), {});
+  const currentSettings = readAppSettings();
   const entries = customApiEntries(currentSettings);
   const removed = entries.find((entry) => entry.providerId === providerId);
   if (!removed) throw new Error("自定义 API 已不存在");
@@ -2487,7 +2554,7 @@ async function beginAuthFlow(record, providerId, type) {
 ipcMain.handle("app:bootstrap", async (event) => {
   const record = recordForEvent(event);
   ensureBackend(record);
-  const settings = readJson(appSettingsPath(), {});
+  const settings = readAppSettings();
   const visualThemeArg = process.argv.find((arg) => arg.startsWith("--capture-theme="));
   const localeArg = process.argv.find((arg) => arg.startsWith("--capture-locale="));
   const settingsTabArg = process.argv.find((arg) => arg.startsWith("--capture-settings="));
@@ -2514,11 +2581,42 @@ ipcMain.handle("app:bootstrap", async (event) => {
       ?.slice("--capture-model-submenu=".length),
     sidebarCollapsedOverride: process.argv.includes("--capture-sidebar-collapsed"),
     searchOpenOverride: process.argv.includes("--capture-search-open"),
+    // r2-safety: the renderer reloaded after a crash or hang; shown once.
+    rendererRecovered: takeRendererRecovery(record),
   };
 });
 
+function takeRendererRecovery(record) {
+  const recovered = record.rendererRecovered;
+  record.rendererRecovered = undefined;
+  return recovered ? { reason: String(recovered.reason ?? "crashed").slice(0, 40), at: recovered.at } : undefined;
+}
+
+const RENDERER_DIALOGS = new Set(["select", "confirm", "input", "editor"]);
+function trackRendererDialog(record, backend, payload) {
+  if (payload?.type !== "extension_ui_request" || !RENDERER_DIALOGS.has(payload.method) || typeof payload.id !== "string") return;
+  if (record.openDialogs?.backend !== backend) record.openDialogs = { backend, ids: new Set() };
+  record.openDialogs.ids.add(payload.id);
+  // Answered ids are not removed here; a late cancel for one is ignored by Pi. Keep the set small.
+  if (record.openDialogs.ids.size > 32) record.openDialogs.ids.delete(record.openDialogs.ids.values().next().value);
+}
+
+// Approval dialogs live only in the renderer. When it dies they are answered as cancelled,
+// so the tool call that waits on them ends instead of hanging until Stop.
+function settleOrphanedDialogs(record) {
+  const tracked = record.openDialogs?.backend === record.backend ? [...record.openDialogs.ids] : [];
+  record.openDialogs = undefined;
+  const ids = new Set([...(workbenchRuntime?.life(record).run?.waiting ?? []), ...tracked]);
+  for (const id of ids) {
+    if (!record.backend) break;
+    void getWorkbench().raw(record, { type: "extension_ui_response", id, cancelled: true }).catch(() => undefined);
+  }
+}
+
 ipcMain.handle("pi:command", async (event, payload) => {
   const record = recordForEvent(event);
+  // r2-safety: a window may send only the Pi commands it needs, with their known fields.
+  assertRendererCommand(payload);
   if (record.config.surface === "codex" && payload?.type === "prompt" && workflowCommandIntent(payload.message)) {
     throw new Error("请在工作流面板中审核此工作流命令。");
   }
@@ -2530,11 +2628,18 @@ ipcMain.handle("pi:command", async (event, payload) => {
   }
   return getWorkbench().command(record, payload);
 });
-ipcMain.handle("pi:raw", (event, payload) => getWorkbench().raw(recordForEvent(event), payload));
+ipcMain.handle("pi:raw", async (event, payload) => {
+  const record = recordForEvent(event);
+  // r2-safety: raw input is only an answer to a dialog Pi opened for this window.
+  const pending = new Set([...(workbenchRuntime?.life(record).run?.waiting ?? []),
+    ...(record.openDialogs?.backend === record.backend ? record.openDialogs.ids : [])]);
+  return getWorkbench().raw(record, assertRendererRaw(payload, pending));
+});
 
 ipcMain.handle("backend:restart", async (event, patch) => {
   if (patch && Object.hasOwn(patch, "sessionPath")) throw new Error("请选择工作台中的 Pi 会话");
-  return restartBackend(recordForEvent(event), patch || {});
+  // r2-safety: only the fields the window's controls offer, with known values.
+  return restartBackend(recordForEvent(event), validateRendererRestartPatch(patch) || {});
 });
 ipcMain.handle("backend:set-model", async (event, provider, modelId) =>
   setRuntimeModel(recordForEvent(event), provider, modelId));
@@ -2618,13 +2723,17 @@ ipcMain.handle("workbench:permissions", async (event) => {
     backend.nativePermissionPolicyAvailable(),
   ]);
   const native = await getPowerShellHost().inspect({ sessionId: state?.sessionId, cwd: record.config.cwd });
+  // r2-safety: the picker offers Bypass only after the Settings unlock and leaves Plan for the folder's mode.
+  const preferences = readAppSettings();
+  Object.assign(native, { bypassUnlocked: permissionPreferences.bypassUnlocked(preferences),
+    rememberedMode: permissionPreferences.resolveStartupMode(preferences, record.config.cwd).mode });
   if (!verified) return { ...native, mode, shell: { available: false, reason: POLICY_REQUIRED } };
   if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。 · Plan mode allows reading and searching only." } };
   return { ...native, mode };
 });
 ipcMain.handle("workbench:permissions-mode", (event, mode) => {
   const record = recordForEvent(event);
-  return restartBackend(record, { permissionMode: requirePermissionMode(mode) });
+  return restartBackend(record, { permissionMode: permissionPreferences.requireSelectableMode(readAppSettings(), mode) });
 });
 ipcMain.handle("workbench:capabilities", async (event) => {
   const record = recordForEvent(event);
@@ -3415,7 +3524,8 @@ ipcMain.handle("app:accept-security-notice", () => {
 
 ipcMain.handle("window:new", (event) => {
   const record = recordForEvent(event);
-  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined });
+  // r2-safety: a new window starts in the folder's remembered mode, never in this window's Plan or Bypass.
+  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
   return win.webContents.id;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
@@ -3426,6 +3536,18 @@ ipcMain.handle("window:toggle-maximize", (event) => {
   return win.isMaximized();
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
+
+// --- r2-safety: Settings → Safety (Bypass unlock, settings file health) ---
+require("./workbench/safety-ipc.cjs").registerSafetyIpc({
+  ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
+  settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
+  projectTrust: () => projectEnvironment.trust,
+  notify() {
+    for (const record of windows.values()) {
+      if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("safety:changed");
+    }
+  },
+});
 
 // --- project-env: multi-folder projects, execution environments, network policy, outside-file approvals ---
 const { installProjectEnvironmentDesktop } = require("./project-env/desktop.cjs");
@@ -3450,10 +3572,13 @@ const projectEnvironment = installProjectEnvironmentDesktop({
       : path.join(ROOT_DIR, "output", "native", "beichen-approved-file.exe") },
   protectedRoots: [app.getPath("userData"), PI_AGENT_DIR],
   extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "outside-files.ts")),
+  // r2-safety: a trust decision reloads Pi so it loads (or drops) the folder's skills and prompts.
+  restartForTrust: (record) => restartBackend(record, {}),
 });
 // --- end project-env ---
 
 app.whenReady().then(async () => {
+  if (!primaryInstance) return;
   let forkArgs;
   try {
     forkArgs = parseForkArgs(process.argv);
@@ -3463,7 +3588,7 @@ app.whenReady().then(async () => {
     return;
   }
   try {
-    const settings = readJson(appSettingsPath(), {});
+    const settings = readAppSettings();
     syncCustomModelsFile(settings);
     applyCustomApiEnvironment(settings);
   } catch (error) {
@@ -3543,10 +3668,37 @@ app.whenReady().then(async () => {
     createWindow(overrides);
   }
   worktreeArchiveIpc.wake();
+  handleSecondInstance = (request) => { void openSecondInstance(request); };
+  for (const request of pendingSecondInstances.splice(0)) handleSecondInstance(request);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+// r2-safety: a later launch opens its fork or folder here, or brings the most recent window to the front.
+async function openSecondInstance({ argv, cwd }) {
+  if (appShutdownStarted) return;
+  try {
+    let fork;
+    try { fork = parseForkArgs(argv); } catch { fork = undefined; }
+    if (fork) {
+      const branch = await getWorkbench().forkById(fork);
+      singleInstance.focusWindow(createWindow({ surface: "codex", routeTier: "full", cwd: branch.cwd, sessionPath: branch.path, inheritSessionSelection: true }));
+      return;
+    }
+    const folder = singleInstance.folderArgument(argv, cwd, { exclude: [app.getAppPath(), app.getPath("userData")] });
+    const open = [...windows.values()].filter((record) => !record.closed && !record.window.isDestroyed());
+    if (folder) {
+      const existing = open.find((record) => pathsEqual(record.config.cwd, folder));
+      singleInstance.focusWindow(existing ? existing.window : createWindow({ cwd: folder, routeTier: "full", sessionPath: undefined }));
+      return;
+    }
+    if (open.length) singleInstance.focusWindow(open.at(-1).window);
+    else createWindow();
+  } catch (error) {
+    process.stderr.write(`Second launch request failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

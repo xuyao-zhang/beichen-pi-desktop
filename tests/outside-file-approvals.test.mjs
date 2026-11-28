@@ -173,6 +173,68 @@ test("scope changes, Stop, timeout and a replaced path deny delayed one-use requ
   assert.deepEqual(await fs.readFile(f.file), original);
 });
 
+test("Stop fences outside-file approvals at once and settles them only after the abort", async (t) => {
+  const f = await fixture(t);
+  let slow;
+  const core = f.service({ resolveScope: async (record) => {
+    if (slow) await slow.promise;
+    return [f.actor, f.other].includes(record) ? record.scope : null;
+  } });
+  const settledAt = (receipt) => { const seen = { at: undefined }; void receipt.then(() => { seen.at = "settled"; }); return seen; };
+
+  // A click after the Stop request authorizes nothing and leaves the card for the settlement.
+  const card = await core.propose(f.actor, read(f.file));
+  const delivered = settledAt(card.result);
+  assert.equal(core.fence(f.actor), true);
+  assert.equal(core.fence(f.actor), false);
+  assert.equal((await core.list(f.actor)).stopping, true);
+  assert.equal((await core.list(f.other)).stopping, false);
+  await assert.rejects(choose(core, f.actor, card, "once"), /escalation_stopped/);
+  await assert.rejects(choose(core, f.actor, card, "project"), /escalation_stopped/);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(delivered.at, undefined, "the card stays unsettled while fenced");
+  core.cancel(f.actor);
+  assert.equal((await card.result).state, "cancelled");
+  // A click that started before Stop and is still verifying its scope is refused too.
+  const racing = await core.propose(f.actor, read(f.file));
+  const racingDelivered = settledAt(racing.result);
+  slow = Promise.withResolvers();
+  const click = choose(core, f.actor, racing, "once");
+  core.fence(f.actor);
+  slow.resolve();
+  slow = undefined;
+  await assert.rejects(click, /escalation_stopped/);
+  // A tool request that arrives during Stop is answered only after the settlement.
+  const lateController = new AbortController();
+  let lateOutcome;
+  const late = core.propose(f.actor, read(f.file), { signal: lateController.signal }).then(() => "proposed", (error) => error.code);
+  void late.then((value) => { lateOutcome = value; });
+  // The other window is not fenced.
+  const elsewhere = await core.propose(f.other, read(f.file));
+  assert.equal(elsewhere.request.state, "pending");
+  await choose(core, f.other, elsewhere, "deny");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(racingDelivered.at, undefined, "the earlier card stays unsettled while fenced");
+  assert.equal(lateOutcome, undefined, "a late request is not answered before the abort");
+  assert.equal((await core.list(f.actor)).pending.find(({ id }) => id === racing.request.id).state, "pending");
+
+  // The host settles after Pi applied its abort.
+  core.cancel(f.actor);
+  assert.equal(await late, "escalation_cancelled");
+  const outcome = await racing.result;
+  assert.equal(outcome.state, "cancelled");
+  assert.equal(outcome.data, undefined);
+  assert.equal((await core.list(f.actor)).stopping, false);
+  assert.deepEqual(await fs.readFile(f.file), Buffer.from("private fixture bytes α\r\n"));
+  const audit = (await core.list(f.actor)).audit;
+  assert.ok(!audit.some((entry) => [card.request.id, racing.request.id].includes(entry.id) && entry.state === "approved"));
+
+  // After the settlement the next run asks and works normally.
+  const next = await core.propose(f.actor, read(f.file));
+  await choose(core, f.actor, next, "once");
+  assert.equal((await next.result).state, "completed");
+});
+
 test("the UI IPC handles decisions only and keeps approved bytes private to the host requester", async (t) => {
   const f = await fixture(t);
   const core = f.service();

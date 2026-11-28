@@ -166,7 +166,9 @@ void (async () => {
     models: [{ id: "fixture-model", name: "Fixture Reasoner", reasoning: true, contextWindow: 32768, maxTokens: 4096 }],
   } } }));
   fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ defaults: { cwd: project, surface: "codex",
-    profile: "codex", provider: "fixture", modelId: "fixture-model", contextPolicy: "off", permissionMode: "bypass" } }));
+    profile: "codex", provider: "fixture", modelId: "fixture-model", contextPolicy: "off", permissionMode: "bypass" },
+    // Bypass is unlocked in Settings → Safety, but a stored Bypass from an older version is never restored.
+    permissions: { bypassUnlocked: true } }));
 
   require("../electron/main.cjs");
   await app.whenReady();
@@ -226,7 +228,7 @@ void (async () => {
   assert.match(header.Environment.title, /Verified/);
   assert.equal(header.Project.value, "project");
   assert.match(header.Worktree.title, new RegExp(path.basename(worktree).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.equal(header.Permission.value, "Bypass Permissions");
+  assert.equal(header.Permission.value, "Auto", "a stored Bypass is not restored on start");
   assert.equal(header.Network.value, "Blocked");
   assert.equal(header.Model.value, "Fixture Reasoner");
   assert.equal(header.Role.value, "Executor");
@@ -530,12 +532,26 @@ void (async () => {
   const otherCwd = (await js("window.beichen.bootstrap()")).config.cwd;
   assert.equal(path.resolve(otherCwd).toLowerCase(), path.resolve(otherProject).toLowerCase());
   await until(chips, (value) => value.Project?.value === "other project", "header names the other project");
+  // Bypass does not follow the window into a different project: it opens in that folder's remembered mode.
+  await until(chips, (value) => value.Permission?.value === "Auto", "other project in its own mode");
   const otherTool = await nativeSession(otherCwd, otherState.sessionId, shellEnv(), "outside-files.ts", ["beichen_outside_file"]);
   pending = otherTool.call("beichen_outside_file", { action: "read", path: notes });
   await awaitCard("other project asks");
   await decide("Deny");
   await assert.rejects(pending, /denied/);
   step("cross-project-isolated");
+
+  // Bilingual rendering of the same live context.
+  await click(".locale-toggle", null, "switch to Chinese");
+  const zh = await until(() => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) =>
+    [item.querySelector(".wb-run-chip-label")?.textContent ?? "", item.querySelector(".wb-run-chip-value")?.textContent ?? ""]))),
+  (value) => value["环境"] && value["网络"] && value["角色"] && value["思考"], "Chinese run context");
+  assert.equal(zh["网络"], "已阻止");
+  assert.equal(zh["角色"], "执行");
+  assert.equal(zh["权限"], "自动");
+  report.headerZh = zh;
+  await capture(".composer", "composer-header-zh.png");
+  await click(".locale-toggle", null, "switch back to English");
 
   assert.equal(report.providerRequests, 0);
   assert.deepEqual(report.forbidden, []);

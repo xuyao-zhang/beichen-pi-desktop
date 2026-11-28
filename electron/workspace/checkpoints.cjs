@@ -236,7 +236,8 @@ class WorkspaceCheckpoints {
   constructor({ stateDir, limits = {} }) {
     if (typeof stateDir !== "string" || !path.isAbsolute(stateDir)) throw new Error("检查点需要应用专用状态目录");
     this.stateDir = stateDir;
-    this.limits = { maxFiles: 12_000, maxFileBytes: 32 * MiB, maxWorkspaceBytes: 256 * MiB, maxStoreBytes: 1_500 * MiB, ...limits };
+    this.limits = { maxFiles: 12_000, maxFileBytes: 32 * MiB, maxWorkspaceBytes: 256 * MiB, maxStoreBytes: 1_500 * MiB,
+      maxCheckpointsPerSession: 200, ...limits };
   }
 
   async scope(cwd, sessionId) {
@@ -282,19 +283,43 @@ class WorkspaceCheckpoints {
       const insertBlob = db.prepare("INSERT OR IGNORE INTO checkpoint_blobs VALUES (?, ?)");
       for (const [key, data] of snapshot.data) insertBlob.run(key, data);
       db.prepare("INSERT OR IGNORE INTO checkpoint_manifests VALUES (?, ?)").run(sha, text);
-      const { bytes } = db.prepare(`SELECT (SELECT COALESCE(SUM(length(data)), 0) FROM checkpoint_blobs)
-        + (SELECT COALESCE(SUM(length(CAST(entries AS BLOB))), 0) FROM checkpoint_manifests) AS bytes`).get();
-      if (bytes > this.limits.maxStoreBytes) throw new Error("应用检查点存储已达到容量，现有检查点已保留");
       db.prepare(`INSERT INTO checkpoints (id, session_id, entry_id, cwd, scope_key, created_at, reason, label, file_count, total_bytes, manifest_sha)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(id, scoped.sessionId, input.entryId ?? null, scoped.root, pathKey(scoped.root), Date.now(), input.reason,
           String(input.label ?? "").slice(0, 320).replace(/\s+/g, " ").trim().slice(0, 120), snapshot.files.length, snapshot.bytes, sha);
+      this.retain(db, scoped, id);
       const row = db.prepare("SELECT * FROM checkpoints WHERE id = ?").get(id);
       db.exec("COMMIT");
       return publicCheckpoint(row);
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
+    }
+  }
+
+  // Bounded retention, inside the save transaction: each session keeps its newest
+  // checkpoints for this folder, and the store stays under its byte budget by
+  // dropping the oldest checkpoints of any session (never the one just saved).
+  // Blobs and manifests no checkpoint refers to any more are removed.
+  retain(db, scoped, keepId) {
+    const storeBytes = () => db.prepare(`SELECT (SELECT COALESCE(SUM(length(data)), 0) FROM checkpoint_blobs)
+      + (SELECT COALESCE(SUM(length(CAST(entries AS BLOB))), 0) FROM checkpoint_manifests) AS bytes`).get().bytes;
+    const collect = () => {
+      db.exec("DELETE FROM checkpoint_manifests WHERE sha NOT IN (SELECT manifest_sha FROM checkpoints)");
+      db.exec(`DELETE FROM checkpoint_blobs WHERE sha NOT IN (
+        SELECT json_extract(file.value, '$.sha') FROM checkpoint_manifests AS manifest, json_each(manifest.entries, '$.files') AS file)`);
+    };
+    const stale = db.prepare(`DELETE FROM checkpoints WHERE session_id = ? AND scope_key = ? AND seq NOT IN (
+      SELECT seq FROM checkpoints WHERE session_id = ? AND scope_key = ? ORDER BY seq DESC LIMIT ?)`)
+      .run(scoped.sessionId, pathKey(scoped.root), scoped.sessionId, pathKey(scoped.root), this.limits.maxCheckpointsPerSession);
+    if (stale.changes) collect();
+    const oldest = db.prepare("SELECT seq FROM checkpoints WHERE id <> ? ORDER BY seq ASC LIMIT 1");
+    const remove = db.prepare("DELETE FROM checkpoints WHERE seq = ?");
+    while (storeBytes() > this.limits.maxStoreBytes) {
+      const next = oldest.get(keepId);
+      if (!next) throw new Error("应用检查点存储已达到容量，现有检查点已保留 · The checkpoint store is full");
+      remove.run(next.seq);
+      collect();
     }
   }
 

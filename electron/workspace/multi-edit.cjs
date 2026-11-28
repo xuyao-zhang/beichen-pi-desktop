@@ -179,4 +179,20 @@ async function applyMultiEdit({ cwd, stateDir, input, signal, withNativeLease, b
   return withNativeLease ? withNativeLease(root, run) : run();
 }
 
-module.exports = { parseMultiEdit, applyMultiEdit };
+// Read-only: the diff multi_edit would produce and each file's current SHA-256.
+async function previewMultiEdit({ cwd, input, signal }) {
+  const { unifiedDiff } = require("./unified-diff.cjs");
+  const groups = parseMultiEdit(input);
+  const root = await realDirectory(cwd);
+  const entries = [];
+  const preimages = [];
+  for (const group of groups) {
+    const original = await capture(root, group.path, signal);
+    const data = rewrite(original.bytes, group.edits, group.path);
+    preimages.push({ path: path.join(root, group.path), sha: original.sha });
+    if (!data.equals(original.bytes)) entries.push({ action: "update", path: group.path, before: original.bytes, after: data });
+  }
+  return { ...unifiedDiff(entries), preimages };
+}
+
+module.exports = { parseMultiEdit, applyMultiEdit, previewMultiEdit };

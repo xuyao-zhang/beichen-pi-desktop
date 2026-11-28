@@ -175,3 +175,28 @@
 .wb-project-env-audit :is([data-outcome="failed"], [data-outcome="interrupted"]) .wb-audit-outcome { color: var(--wb-fail); }
 .wb-project-env-audit [data-outcome="running"] .wb-audit-outcome { color: var(--wb-wait); }
 .wb-project-env summary { cursor: pointer; font-size: 12px; }
+/* r2-safety: workspace trust in the project inspector. */
+.wb-project-trust { display: grid; gap: 6px; }
+.wb-project-trust h3 { display: flex; align-items: center; gap: 5px; }
+.wb-project-trust h3 > svg { flex: none; color: var(--wb-meta); }
+.wb-project-trust[data-trust="undecided"] h3 > svg { color: var(--wb-wait); }
+.wb-project-trust[data-trust="trusted"] h3 > svg { color: var(--wb-good); }
+.wb-project-trust p { margin: 0; color: var(--wb-meta); font-size: 11px; line-height: 1.5; }
+.wb-project-trust ul { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.wb-project-trust li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; font-size: 11px; }
+.wb-project-trust li > svg { color: var(--wb-meta); }
+.wb-project-trust li[data-effect="text"] > svg { color: var(--wb-info); }
+.wb-project-trust li small { color: var(--wb-meta); font-size: 10px; }
+.wb-project-trust .wb-project-trust-error { color: var(--wb-fail); }
+.wb-project-trust-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-project-trust-actions button {
+  min-height: 26px;
+  padding: 2px 9px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11px;
+}
+.wb-project-trust-actions button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }

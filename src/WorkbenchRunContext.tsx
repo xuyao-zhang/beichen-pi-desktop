@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, WifiOff, X } from "lucide-react";
+import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, ShieldQuestion, WifiOff, X } from "lucide-react";
 import type { Locale } from "./types";
 import type { ProjectReference } from "./projectSetTypes";
 import type { WorkbenchRunContext, WorkbenchRunContextApi } from "./runContextTypes";
 import { friendlyIssue, issueCode, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { projectTrustCopy } from "./WorkbenchProjectTrust";
 import "./workbenchRunContext.css";
 
 type Scoped<T> = { scope: string; value: T };
@@ -87,7 +88,7 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
   return <ul className="wb-run-context" aria-label={text.runContext}>
     <Chip icon={<Monitor size={12} aria-hidden="true" />} label={text.environment}
       value={`${envName}${env.backend === "windows-appcontainer" ? " · AppContainer" : ""}`}
-      detail={env.verified ? text.verified : env.reason || text.unverified} tone={env.verified ? "good" : "wait"} onClick={onOpen} />
+      detail={env.verified ? text.verified : friendlyIssue(locale, env.reason, text.unverified).message} tone={env.verified ? "good" : "wait"} onClick={onOpen} />
     <Chip icon={<FolderTree size={12} aria-hidden="true" />} label={text.project}
       value={context.project.references ? `${context.project.title} ${text.references(context.project.references)}` : context.project.title}
       detail={text.folders(context.project.folders)} onClick={onOpen} />
@@ -99,12 +100,15 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
       detail={`${text.nativeShell}: ${context.permission.shell ? text.available : text.notAvailable}`} tone={context.permission.nativePolicy ? undefined : "wait"} />
     <Chip icon={internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />} label={text.network}
       value={internet ? text.internetClient : text.blocked}
-      detail={context.network.granted === "internet-client" && !internet ? context.network.reason : internet ? context.network.capabilitySid : undefined}
+      detail={internet ? context.network.capabilitySid : context.network.reason ? friendlyIssue(locale, context.network.reason, text.unavailable).message : undefined}
       tone={internet ? "wait" : undefined} onClick={onOpen} />
     <Chip icon={<Cpu size={12} aria-hidden="true" />} label={text.model} value={model} detail={context.model?.provider} />
     {context.role ? <Chip icon={<Layers size={12} aria-hidden="true" />} label={text.role} value={text[context.role.id]}
       detail={context.role.profile ? `${text.performance}: ${context.role.profile}` : undefined} /> : null}
     <Chip icon={<BrainCircuit size={12} aria-hidden="true" />} label={text.thinking} value={thinkingLevelLabel(locale, context.thinking)} />
+    {context.trust && context.trust.state !== "none" ? <Chip icon={<ShieldQuestion size={12} aria-hidden="true" />}
+      label={projectTrustCopy[locale].chip} value={projectTrustCopy[locale].states[context.trust.state]}
+      tone={context.trust.state === "undecided" ? "wait" : context.trust.state === "trusted" ? "good" : undefined} onClick={onOpen} /> : null}
   </ul>;
 });
 

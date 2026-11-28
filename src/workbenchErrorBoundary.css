@@ -1,0 +1,30 @@
+.wb-error-boundary {
+  display: grid;
+  gap: 8px;
+  margin: 10px;
+  padding: 12px;
+  color: var(--wb-text, inherit);
+  background: var(--wb-panel, transparent);
+  border: 1px solid var(--wb-fail, #c0504d);
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.wb-error-boundary > p { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+.wb-error-boundary > p > svg { flex: none; margin-top: 2px; color: var(--wb-fail, #c0504d); }
+.wb-error-boundary details { color: var(--wb-meta, inherit); }
+.wb-error-boundary code { display: block; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--wb-mono, monospace); }
+.wb-error-boundary .wb-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wb-error-boundary button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  color: var(--wb-text, inherit);
+  background: var(--wb-raised, transparent);
+  border: 1px solid var(--wb-border, currentColor);
+  border-radius: 6px;
+  font: inherit;
+}
+.wb-error-boundary button:focus-visible { outline: 2px solid var(--wb-accent, Highlight); outline-offset: 1px; }

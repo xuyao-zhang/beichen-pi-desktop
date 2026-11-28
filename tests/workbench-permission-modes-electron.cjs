@@ -213,7 +213,8 @@ void (async () => {
     const store = new WorkbenchStore(path.join(profile, "workbench", "state.sqlite"));
     store.addManagedSession(sessionId, { workspaceId: worktree.workspaceId, title: "Permission modes" });
     store.close();
-    fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1, defaults: {
+    fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1,
+      permissions: { bypassUnlocked: true }, defaults: {
       cwd: worktree.cwd, surface: "codex", profile: "codex", provider: "fixture", modelId: "permission-model", permissionMode: "manual",
     } }));
     fs.writeFileSync(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: {
@@ -273,6 +274,9 @@ void (async () => {
       return node ? { tool: node.dataset.tool, sensitive: node.dataset.sensitive === "true", title: node.querySelector("strong")?.textContent,
         mode: node.querySelector(".wb-approval-mode")?.textContent, summary: node.querySelector("pre")?.textContent,
         items: [...node.querySelectorAll(".wb-approval-sensitive li")].map((item) => item.textContent), seen: window.__beichenDockSeen,
+        diff: node.querySelector(".wb-approval-diff pre")?.textContent ?? null, stat: node.querySelector(".wb-approval-diff-stat")?.textContent ?? null,
+        network: node.querySelector(".wb-approval-network")?.textContent ?? null,
+        notes: [...node.querySelectorAll(".wb-approval-note")].map((item) => item.dataset.note),
         buttons: [...node.querySelectorAll("button")].map((button) => button.textContent) } : null;
     });
     const press = (label) => evaluate((text) => {
@@ -334,6 +338,9 @@ void (async () => {
     assert.equal(deniedWrite.shown.title, labels.write);
     assert.equal(deniedWrite.shown.mode, labels.manual);
     assert.equal(deniedWrite.shown.summary, "src/denied.ts");
+    // Manual cards show the exact change, not just the path.
+    assert.match(deniedWrite.shown.diff ?? "", /\+denied/);
+    assert.match(deniedWrite.shown.stat ?? "", /\+1\s+−0/);
     assert.deepEqual(deniedWrite.shown.buttons, [labels.deny, labels.allow]);
     assert.equal(deniedWrite.reply.decision?.block, true);
     const deniedShell = await askAndAnswer("beichen_powershell", { command: "Set-Content -LiteralPath 'shell.txt' -Value 'no'; Remove-Item -LiteralPath 'src/app.ts'" }, false);
@@ -344,6 +351,21 @@ void (async () => {
     const allowed = await askAndAnswer("write", { path: "src/allowed.ts", content: "export const allowed = true;\n" }, true);
     assert.match(allowed.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
     assert.equal(fs.readFileSync(file("src/allowed.ts"), "utf8"), "export const allowed = true;\n");
+    // The diff on the card is computed from the bytes on disk; a change after the card appeared is refused unchanged.
+    fs.writeFileSync(file("src/raced.ts"), "before\n");
+    await watchDock();
+    const raced = await tool("write", { path: "src/raced.ts", content: "after\n" });
+    const racedCard = await until(dock, Boolean, "raced approval dock");
+    assert.match(racedCard.diff ?? "", /-before/);
+    assert.match(racedCard.diff ?? "", /\+after/);
+    await shot("manual-write-diff");
+    fs.writeFileSync(file("src/raced.ts"), "external edit\n");
+    assert.ok(await press(labels.allow), "approve the raced write");
+    const racedReply = await raced.reply;
+    assert.match(racedReply.error ?? JSON.stringify(racedReply), /changed after it was approved/);
+    assert.equal(fs.readFileSync(file("src/raced.ts"), "utf8"), "external edit\n");
+    await until(dock, (value) => !value, "the raced dock closes");
+    fs.rmSync(file("src/raced.ts"));
     const shell = await askAndAnswer("beichen_powershell", { command: "Set-Content -LiteralPath 'manual-shell.txt' -Value 'kernel'" }, true);
     assert.equal(shell.reply.result?.details?.kernelIsolation, true, JSON.stringify(shell.reply));
     record("manual", { deniedLatencyMs: [deniedWrite.latency, deniedShell.latency, deniedPatch.latency], allowedLatencyMs: [allowed.latency, shell.latency],
@@ -359,6 +381,7 @@ void (async () => {
     const beforeSensitive = snapshot();
     const command = await askAndAnswer("beichen_powershell", { command: "Get-ChildItem -Name src" }, false, "accept-edits-command-approval");
     assert.equal(command.shown.summary, "Get-ChildItem -Name src");
+    assert.match(command.shown.network ?? "", /Blocked/);
     const secret = await askAndAnswer("write", { path: ".env", content: "TOKEN=desktop\n" }, false, "accept-edits-sensitive-approval");
     assert.equal(secret.shown.sensitive, true);
     assert.deepEqual(secret.shown.items, [`.env${labels.secrets}`]);
@@ -468,6 +491,35 @@ void (async () => {
     record("native-tools", { readPages: pages.map(({ range, ms }) => ({ start: range.startLine, end: range.endLine, ms })),
       patchFiles: applied.reply.result.details.files, patchMs: applied.elapsed, gitApplyReproduced: true,
       grepMatches: grep.reply.result.details.matches, grepMs: grep.elapsed, findMs: find.elapsed, rejectedOutOfRoot: 4 });
+
+    // Renderer crash: a pending approval only the dead renderer could answer is settled as not approved,
+    // the window reloads into the same Pi child and session, and says so once.
+    await selectMode("manual");
+    current = await awaitMode("manual", "available");
+    const routeBeforeCrash = routes.at(-1);
+    const beforeCrash = snapshot();
+    await watchDock();
+    const orphan = await tool("write", { path: "src/orphaned.ts", content: "never written\n" });
+    await until(dock, Boolean, "approval dock before the crash");
+    const crashedAt = Date.now();
+    window.webContents.forcefullyCrashRenderer();
+    const orphanReply = await orphan.reply;
+    assert.equal(orphanReply.decision?.block, true, "the orphaned approval is answered as not approved");
+    // A script sent to the dead frame never answers; give each probe a short deadline.
+    const probe = (source) => Promise.race([js(source).catch(() => null), delay(750).then(() => null)]);
+    const reloaded = await until(() => probe("Boolean(window.beichen) && document.readyState"), (value) => value === "complete",
+      "renderer reloaded", 30_000);
+    assert.equal(reloaded, "complete");
+    await until(() => probe("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
+      (value) => value === sessionId, "same session after the crash", 30_000);
+    assert.equal(routes.at(-1), routeBeforeCrash, "no new Pi child was started");
+    await until(() => control("manual"), (value) => value?.mode === "manual" && !value.disabled, "picker after reload", 30_000);
+    const toast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /reloaded|重新加载/.test(value),
+      "recovery notice", 15_000);
+    assert.equal(await dock(), null, "no stale approval dock after reload");
+    assert.deepEqual(snapshot(), beforeCrash, "nothing was written");
+    await shot("after-renderer-crash");
+    record("renderer-crash", { recoveredMs: Date.now() - crashedAt, piPid: routeBeforeCrash.pid, toast });
 
     assert.equal(report.providerRequests, 0);
     assert.deepEqual(report.forbiddenNativeCommands, []);

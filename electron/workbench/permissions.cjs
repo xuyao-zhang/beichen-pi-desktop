@@ -22,8 +22,9 @@ const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
 const DELEGATION_TOOLS = new Set(["delegate_task"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
+// An unknown or missing mode fails closed to Manual: every action asks.
 function normalizePermissionMode(mode) {
-  return MODES.has(mode) ? mode : "auto";
+  return MODES.has(mode) ? mode : "manual";
 }
 
 function requirePermissionMode(mode) {
@@ -39,7 +40,17 @@ function hasNativePermissionPolicy(commands, extensionPath) {
 
 const SENSITIVE_NAMES = new Set([".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc", ".netrc", ".gitmodules",
   "agents.md", "agents.override.md", "claude.md", "claude.local.md", "gemini.md", "guardrails.md"]);
-const SENSITIVE_DIRECTORIES = new Set([".claude", ".codex", ".gemini", ".agents", ".pi", ".beichen", ".husky", ".githooks", ".vscode"]);
+const SENSITIVE_DIRECTORIES = new Set([".claude", ".codex", ".gemini", ".agents", ".pi", ".beichen", ".husky", ".githooks", ".vscode",
+  ".idea", ".devcontainer", ".cursor", ".windsurf"]);
+// Files a tool reads or runs on its own: editor/agent wiring, Git filter drivers, direnv, MCP servers.
+for (const name of [".gitattributes", ".envrc", ".mcp.json", ".pre-commit-config.yaml", ".cursorrules", ".windsurfrules"]) SENSITIVE_NAMES.add(name);
+// Dependency lockfiles: a changed resolution or integrity hash can pull different code on the next install.
+const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "cargo.lock",
+  "poetry.lock", "pipfile.lock", "uv.lock", "composer.lock", "gemfile.lock", "go.sum", "packages.lock.json", "flake.lock"]);
+// CI definitions outside .github/workflows.
+const AUTOMATION_NAMES = new Set([".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".travis.yml", "bitbucket-pipelines.yml",
+  "appveyor.yml", ".drone.yml"]);
+const AUTOMATION_DIRECTORIES = new Set([".circleci", ".buildkite"]);
 const PLAN_BLOCK = "Plan 模式只允许读取、检索与发布规划产物；批准实施蓝图后才能修改文件或运行命令。 · " +
   "Plan mode is read-only: read, search and publish the plan, then wait for the blueprint to be approved before editing files or running commands.";
 const MODE_BLOCK = "当前权限模式不允许此工具操作。 · The current permission mode does not allow this tool.";
@@ -52,6 +63,9 @@ function sensitiveEditReason(value) {
   const name = segments.at(-1) ?? "";
   if (/^\.env(?:\..+)?$/.test(name) && !/^\.env\.(?:example|sample|template)$/.test(name)) return "secrets";
   if (SENSITIVE_NAMES.has(name)) return name.endsWith(".md") ? "instructions" : "configuration";
+  if (LOCKFILES.has(name)) return "dependencies";
+  if (AUTOMATION_NAMES.has(name)) return "automation";
+  if (segments.slice(0, -1).some((segment) => AUTOMATION_DIRECTORIES.has(segment))) return "automation";
   const workflows = segments.findIndex((segment, index) => segment === ".github" && segments[index + 1] === "workflows");
   if (workflows >= 0 && workflows < segments.length - 2) return "automation";
   if (segments.slice(0, -1).some((segment) => SENSITIVE_DIRECTORIES.has(segment))) return "configuration";
@@ -74,12 +88,20 @@ function editTargets(tool, input) {
   return [];
 }
 
-function sensitiveEdits(tool, input) {
-  return editTargets(tool, input).map((target) => ({ path: target, reason: sensitiveEditReason(target) }))
+// Absolute targets are classified by their path inside the session directory,
+// so a project that itself lives below, say, a .vscode folder is not flagged.
+function workspaceRelative(value, cwd) {
+  if (typeof cwd !== "string" || !cwd || !(path.isAbsolute(value) || path.win32.isAbsolute(value))) return value;
+  const relative = path.relative(path.resolve(cwd), path.resolve(value));
+  return relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) ? relative : value;
+}
+
+function sensitiveEdits(tool, input, cwd) {
+  return editTargets(tool, input).map((target) => ({ path: target, reason: sensitiveEditReason(workspaceRelative(target, cwd)) }))
     .filter(({ reason }) => reason);
 }
 
-function permissionFor(mode, tool, input) {
+function permissionFor(mode, tool, input, cwd) {
   // These tools interact with the current operator and app-owned session state.
   if (OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool)) return "allow";
   const selected = normalizePermissionMode(mode);
@@ -95,7 +117,7 @@ function permissionFor(mode, tool, input) {
     !mcp && !web && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
   if (selected === "plan" && (shell || writable || connectsMcp || web)) return "deny";
   if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp || web))) return "confirm";
-  if (writable && (selected === "accept-edits" || selected === "auto") && sensitiveEdits(tool, input).length) return "confirm";
+  if (writable && (selected === "accept-edits" || selected === "auto") && sensitiveEdits(tool, input, cwd).length) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
   // user should review an isolated action with a broader possible effect.
   const command = typeof input?.command === "string" ? input.command.trim() : "";

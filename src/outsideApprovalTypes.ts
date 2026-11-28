@@ -28,6 +28,8 @@ export type OutsideApprovalView = {
   audit: OutsideAudit[];
   recovery: { id: string; state: string; file: string }[];
   updateAvailable: boolean;
+  /** Stop was requested; decisions are refused until the cards are settled. */
+  stopping?: boolean;
 };
 export type OutsideApprovalApi = {
   view(): Promise<OutsideApprovalView>;

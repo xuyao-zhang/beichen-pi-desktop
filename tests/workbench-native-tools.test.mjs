@@ -119,6 +119,9 @@ test("T03 real Pi write and edit keep encodings and line endings and report perm
   const created = await client.tool("write", { path: "notes/新 文件.md", content: "# 标题\r\nline 🧭\n" });
   assert.match(text(created), /Successfully wrote/);
   assert.deepEqual(await fs.readFile(f.file("notes/新 文件.md")), Buffer.from("# 标题\r\nline 🧭\n", "utf8"));
+  // Replacing an existing file takes a complete read first.
+  assert.match((await client.tool("write", { path: "src/lf.ts", content: "x\n" })).error, /Read the whole file before overwriting it: src\/lf\.ts/);
+  await client.tool("read", { path: "src/lf.ts" });
   await client.tool("write", { path: "src/lf.ts", content: "export const replaced = true;\n" });
   assert.equal(await fs.readFile(f.file("src/lf.ts"), "utf8"), "export const replaced = true;\n");
 
@@ -134,6 +137,7 @@ test("T03 real Pi write and edit keep encodings and line endings and report perm
   assert.match(mixed.error, /混用换行符.*mixes line endings.*apply_patch or multi_edit/s);
   const legacy = await client.tool("edit", { path: "src/gbk.txt", edits: [{ oldText: "x", newText: "y" }] });
   assert.match(legacy.error, /不是 UTF-8 文本.*not UTF-8 text.*src\/gbk\.txt/s);
+  await client.tool("read", { path: "src/locked.txt" });
   const readOnly = await client.tool("write", { path: "src/locked.txt", content: "changed\n" });
   assert.match(readOnly.error, /无法写入 src\/locked\.txt：文件为只读或权限不足（EPERM） · Cannot write src\/locked\.txt: the file is read-only or access is denied \(EPERM\)/);
   const readOnlyEdit = await client.tool("edit", { path: "src/locked.txt", edits: [{ oldText: "read", newText: "write" }] });
@@ -357,6 +361,130 @@ test("E08 Manual asks for every operation and a rejection leaves disk and Git un
   assert.deepEqual(Object.keys(changed.files).filter((name) => !(name in baseline.files)).sort(), ["shell.txt", "src/new.ts"]);
   assert.equal(changed.head, baseline.head);
   assert.equal(changed.index, baseline.index);
+});
+
+test("Manual cards carry the exact diff, and an approved change refuses bytes that changed after the card", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\r\nexport const b = 2;\r\n", "src/c.ts": "c\n" } });
+  const client = await f.start("manual");
+  const diffOf = (prompt) => prompt.message.split("\n差异 · Diff:\n")[1] ?? "";
+  // edit: the card shows the change in the file's own CRLF lines; allowing it writes exactly that.
+  const edited = await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "export const b = 2;", newText: "export const b = 20;" }] }, { answer: true });
+  assert.match(diffOf(edited.prompt), /^-export const b = 2;\r$/m);
+  assert.match(diffOf(edited.prompt), /^\+export const b = 20;\r$/m);
+  assert.equal(await fs.readFile(f.file("src/a.ts"), "utf8"), "export const a = 1;\r\nexport const b = 20;\r\n");
+  // write and apply_patch: a change to the file while the card is open is refused and the bytes stay as the other writer left them.
+  const racedWrite = await client.tool("write", { path: "src/c.ts", content: "approved\n" },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\n") });
+  assert.match(diffOf(racedWrite.prompt), /^-c$/m);
+  assert.match(racedWrite.error ?? JSON.stringify(racedWrite), /changed after it was approved/);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\n");
+  const racedPatch = await client.tool("apply_patch", { patch: document("*** Update File: src/c.ts", "@@", "-changed by the user", "+patched") },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\nagain\n") });
+  assert.match(diffOf(racedPatch.prompt), /^\+patched$/m);
+  assert.match(racedPatch.error ?? JSON.stringify(racedPatch), /changed after the patch was approved/);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\nagain\n");
+  // multi_edit carries the approved revision itself.
+  const racedMulti = await client.tool("multi_edit", { files: [{ path: "src/c.ts", edits: [{ oldText: "again", newText: "once" }] }] },
+    { answer: true, beforeAnswer: () => fs.writeFile(f.file("src/c.ts"), "changed by the user\nagain\nand again\n") });
+  assert.match(racedMulti.error ?? JSON.stringify(racedMulti), /stale|revision/i);
+  assert.equal(await fs.readFile(f.file("src/c.ts"), "utf8"), "changed by the user\nagain\nand again\n");
+});
+
+test("replacing a non-UTF-8 file or writing U+FFFD asks in every mode but Bypass, and lockfiles are protected", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const gbk = Buffer.from([0x5b, 0xd6, 0xd0, 0xce, 0xc4, 0x5d, 0x0d, 0x0a]);
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "a\n", "package-lock.json": "{}\n" } });
+  await fs.writeFile(f.file("legacy.ini"), gbk);
+  const auto = await f.start("auto");
+  await auto.tool("write", { path: "src/b.ts", content: "ordinary text runs at once\n" });
+  const legacy = await auto.tool("write", { path: "legacy.ini", content: "[en]\r\n" }, { answer: false });
+  assert.match(legacy.prompt.message, /^预览 · Preview: encoding$/m);
+  assert.deepEqual(await fs.readFile(f.file("legacy.ini")), gbk, "a denied replacement leaves the GBK bytes intact");
+  const damaged = await auto.tool("write", { path: "src/c.ts", content: "broken � text\n" }, { answer: false });
+  assert.match(damaged.prompt.message, /^预览 · Preview: replacement-character$/m);
+  // Pi's edit refuses non-UTF-8 files outright instead of rewriting them.
+  const refused = await auto.tool("edit", { path: "legacy.ini", edits: [{ oldText: "[", newText: "(" }] });
+  assert.match(refused.error ?? JSON.stringify(refused), /not UTF-8/);
+  const lock = await auto.tool("write", { path: "package-lock.json", content: "{\"lockfileVersion\": 3}\n" }, { answer: false });
+  assert.match(lock.prompt.message, /敏感文件 · Sensitive: package-lock\.json \(dependencies\)/);
+  assert.equal(await fs.readFile(f.file("package-lock.json"), "utf8"), "{}\n");
+  await auto.close();
+  const bypass = await f.start("bypass");
+  await bypass.tool("read", { path: "legacy.ini" });
+  await bypass.tool("write", { path: "legacy.ini", content: "[en]\r\n" });
+  assert.equal(await fs.readFile(f.file("legacy.ini"), "utf8"), "[en]\r\n");
+});
+
+test("an overwrite needs a complete read of the current bytes and an edit says when the file changed since it was read", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const pages = Array.from({ length: 2600 }, (_, index) => `line ${index}`).join("\n") + "\n";
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\n", "big.txt": pages } });
+  const client = await f.start("bypass");
+  const unread = await client.tool("write", { path: "src/a.ts", content: "replaced\n" });
+  assert.match(unread.error, /覆盖已有文件前请先完整读取：src\/a\.ts · Read the whole file before overwriting it/);
+  // One page of a long file is not a complete read.
+  await client.tool("read", { path: "big.txt", limit: 10 });
+  assert.match((await client.tool("write", { path: "big.txt", content: "short\n" })).error, /Read the whole file/);
+  assert.equal(await fs.readFile(f.file("big.txt"), "utf8"), pages);
+  // After a full read the overwrite works, and the agent's own result counts as read.
+  await client.tool("read", { path: "src/a.ts" });
+  await client.tool("write", { path: "src/a.ts", content: "export const a = 2;\n" });
+  await client.tool("write", { path: "src/a.ts", content: "export const a = 3;\n" });
+  assert.equal(await fs.readFile(f.file("src/a.ts"), "utf8"), "export const a = 3;\n");
+  // The user changes the file in their editor: an overwrite is refused, an edit applies and says so.
+  await fs.writeFile(f.file("src/a.ts"), "export const a = 3;\nexport const user = true;\n");
+  assert.match((await client.tool("write", { path: "src/a.ts", content: "lost\n" })).error, /changed since you read it/);
+  const stale = await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "a = 3", newText: "a = 4" }] });
+  assert.match(text(stale), /changed since you last read it; this edit applied to its current content/);
+  assert.equal(await fs.readFile(f.file("src/a.ts"), "utf8"), "export const a = 4;\nexport const user = true;\n");
+  // A patch the agent applies itself keeps its knowledge current.
+  await client.tool("read", { path: "src/a.ts" });
+  await client.tool("apply_patch", { patch: document("*** Update File: src/a.ts", "@@", "-export const a = 4;", "+export const a = 5;") });
+  const fresh = await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "a = 5", newText: "a = 6" }] });
+  assert.doesNotMatch(text(fresh), /changed since you last read it/);
+  await client.tool("write", { path: "src/a.ts", content: "export const a = 7;\n" });
+  assert.equal(await fs.readFile(f.file("src/a.ts"), "utf8"), "export const a = 7;\n");
+});
+
+test("isolated PowerShell returns Chinese text intact and its own exit code", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "notes.md": "# 北辰笔记\n中文内容\n" } });
+  const client = await f.start("bypass");
+  // The sandbox runs in Constrained Language mode, so PowerShell writes the console code page; the host decodes it.
+  const chinese = await client.tool(POWERSHELL_TOOL, { command: "Write-Output '中文输出'; Get-Content -Encoding UTF8 notes.md" });
+  assert.equal(chinese.result.details.exitCode, 0, text(chinese));
+  assert.match(text(chinese), /中文输出/);
+  assert.match(text(chinese), /北辰笔记[\s\S]*中文内容/);
+  const own = await client.tool(POWERSHELL_TOOL, { command: "Write-Output '退出'; exit 5" });
+  assert.equal(own.result.details.exitCode, 5, text(own));
+  assert.match(text(own), /退出码 5[\s\S]*退出/);
+  const thrown = await client.tool(POWERSHELL_TOOL, { command: "throw '出错了'" });
+  assert.equal(thrown.result.details.exitCode, 1);
+  assert.match(text(thrown), /出错了/);
+});
+
+test("a checkpoint that cannot be saved warns visibly but never blocks the edit", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\n" } });
+  // A file over the 32 MiB checkpoint limit makes every capture in this folder fail.
+  await fs.writeFile(f.file("oversized.bin"), Buffer.alloc(33 * 1024 * 1024, 1));
+  const client = await f.start("auto");
+  await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "1", newText: "2" }] });
+  await client.tool("write", { path: "src/b.ts", content: "export const b = 1;\n" });
+  await client.tool("apply_patch", { patch: document("*** Add File: src/c.ts", "+export const c = 1;") });
+  await client.tool("multi_edit", { files: [{ path: "src/b.ts", edits: [{ oldText: "1", newText: "3" }] }] });
+  assert.deepEqual(await Promise.all(["src/a.ts", "src/b.ts", "src/c.ts"].map((name) => fs.readFile(f.file(name), "utf8"))),
+    ["export const a = 2;\n", "export const b = 3;\n", "export const c = 1;\n"]);
+  await client.waitFor(() => client.ui.filter(({ method, notifyType }) => method === "notify" && notifyType === "warning").length >= 4,
+    "checkpoint warnings");
+  const warning = client.ui.find(({ method }) => method === "notify").message;
+  assert.match(warning, /未能保存文件检查点[\s\S]*Could not save a file checkpoint/);
 });
 
 test("E09 Accept Edits applies ordinary edits at once while commands and sensitive files still ask", {

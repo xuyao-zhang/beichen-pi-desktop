@@ -560,7 +560,8 @@ test("desktop binding gates network consent, refuses Plan and unmanaged sessions
   const planned = await ipcMain.invoke(record, "workbench-run:context");
   assert.deepEqual(planned.role, { id: "planner", profile: "CODEX" });
   assert.equal(planned.permission.shell, false);
-  assert.equal(planned.permission.reason, "plan_mode_read_only");
+  assert.equal(planned.permission.reason, "project_environment_plan_read_only");
+  assert.equal(planned.network.reason, "network_policy_plan_read_only");
   // Blocking stays possible in every mode.
   assert.equal((await ipcMain.invoke(record, "workbench-run:set-network", { policy: "blocked", consent: null })).policy, "blocked");
   record.config.permissionMode = "auto";
@@ -573,7 +574,9 @@ test("desktop binding gates network consent, refuses Plan and unmanaged sessions
   record.sessionId = "plain";
   await assert.rejects(ipcMain.invoke(record, "workbench-run:set-network", { policy: "internet-client", consent: NETWORK_CONSENT }),
     /network_policy_managed_worktree_required/);
-  assert.equal((await ipcMain.invoke(record, "workbench-run:context")).worktree, null);
+  const unmanaged = await ipcMain.invoke(record, "workbench-run:context");
+  assert.equal(unmanaged.worktree, null);
+  assert.equal(unmanaged.network.reason, "network_policy_managed_worktree_required");
 
   // A session switch while the context is being read discards the stale answer.
   record.sessionId = "session-a";

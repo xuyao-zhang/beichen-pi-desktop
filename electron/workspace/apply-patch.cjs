@@ -477,6 +477,15 @@ function planDiff(plan) {
   return unifiedDiff(entries);
 }
 
+// Read-only: the diff the patch would produce against the current files and
+// the SHA-256 of each file it reads (null for one that does not exist yet).
+async function previewPatch({ cwd, patch }) {
+  const operations = parsePatch(patch);
+  const root = await realDirectory(cwd);
+  const plan = await prevalidate(root, operations);
+  return { ...planDiff(plan), preimages: plan.files.map((file) => ({ path: path.join(root, file.relative), sha: file.before?.sha ?? null })) };
+}
+
 async function applyPatch({ cwd, patch, stateDir }) {
   const operations = parsePatch(patch);
   return withWorkspaceLock(cwd, stateDir, async (root, state) => {
@@ -540,4 +549,4 @@ async function restoreWorkspaceImages({ cwd, stateDir, files, afterApply }) {
   });
 }
 
-module.exports = { applyPatch, recoverPatchTransactions, restoreWorkspaceImages, withWorkspaceImageLease };
+module.exports = { applyPatch, previewPatch, recoverPatchTransactions, restoreWorkspaceImages, withWorkspaceImageLease };
