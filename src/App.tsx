@@ -4283,6 +4283,11 @@ export default function App() {
     } else if (key === "escape" && event.shiftKey && !primary && !event.altKey) {
       event.preventDefault();
       markAllSessionsRead();
+    } else if (key === "escape" && !primary && !event.altKey && !event.shiftKey && isStreaming && !stopping &&
+      (document.activeElement === composerRef.current || document.activeElement === document.body)) {
+      // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
+      event.preventDefault();
+      void stopRun();
     } else if (key === "escape" && maxPane) {
       event.preventDefault();
       setMaxPane(null);
@@ -4852,7 +4857,8 @@ export default function App() {
                         <CornerDownLeft size={17} />
                       </button>
                     ) : null}
-                    <button className="send-button stop" aria-label={t("stop")} title={t("stop")} disabled={stopping} onClick={() => void stopRun()}>
+                    <button className="send-button stop" aria-label={t("stop")} title={`${t("stop")} (Esc)`} aria-keyshortcuts="Escape"
+                      disabled={stopping} onClick={() => void stopRun()}>
                       <CircleStop size={19} />
                     </button>
                   </div>

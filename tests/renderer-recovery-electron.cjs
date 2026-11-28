@@ -55,6 +55,7 @@ const fixture = createScriptedOpenAI({
   model: "recovery-model",
   async plan(request, { lastUserText }) {
     const last = lastUserText(request.body);
+    if (last.includes("[HOLD]")) return { label: "hold", hold: true, holdInterval: 40, holdText: "Long answer in progress " };
     return { label: last.includes("second") ? "second" : "first", steps: [{ text: "Fixture reply for: " + last.slice(0, 40) }] };
   },
 });
@@ -182,6 +183,24 @@ void (async () => {
       await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:overview\"] button')].find((button) => button.textContent.includes('Reload panel')).click()");
       const turns = await until(() => js("document.querySelectorAll('#wb-inspector .wb-overview li').length"), (count) => count >= 2, "overview restored");
       return { fallback, transcriptAlive: alive.length > 0, diagnosticsLines: copied.split("\n").length, turnsAfterReload: turns };
+    });
+
+    await step("Esc in the composer stops a running turn and nothing is requested afterwards", async () => {
+      await submit("Keep talking [HOLD]");
+      const held = await until(() => fixture.requests.find((request) => request.label === "hold"), Boolean, "held request");
+      await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), Boolean, "composer streaming");
+      const stop = await js("({ keys: document.querySelector('.send-button.stop')?.getAttribute('aria-keyshortcuts'), title: document.querySelector('.send-button.stop')?.title, placeholder: document.querySelector('.composer textarea').placeholder })");
+      assert.equal(stop.keys, "Escape");
+      assert.match(stop.placeholder, /Esc stops/);
+      await js("document.querySelector('.composer textarea').focus()");
+      const before = fixture.requests.length;
+      key("Escape");
+      await until(() => held.closedAt, Boolean, "provider stream closed by Esc");
+      await idle();
+      await until(() => js("!document.querySelector('.composer.streaming')"), Boolean, "composer idle after Esc");
+      await delay(800);
+      assert.equal(fixture.requests.length, before, "no provider request after the stop");
+      return { stop, closedAfterMs: Math.round(held.closedAt - held.at) };
     });
 
     await step("a crashed renderer reloads into the same Pi session with the unsent draft", async () => {

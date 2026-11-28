@@ -514,11 +514,29 @@ void (async () => {
       assert.deepEqual(groupOf(reopenedPublish, "publish").panes, ["project", "publish"], "publish returns to its group and index");
       await until(() => paneShows("publish"), Boolean, "publish content after reopening");
       await activate("project");
+      // zh/en parity: the English Project pane shows no Chinese host reason.
+      const facts = await until(() => js("document.querySelector('#wb-inspector .wb-project-env-facts')?.textContent ?? ''"), Boolean, "project facts");
+      assert(!/[㐀-鿿]/.test(facts), "untranslated text in the Project pane: " + facts);
       report.contributedPanes = { shown: Object.keys(contributed), splitGroups: projectSplit.groups.length, sideBySide,
         movedInto: groupOf(moved, "project").panes, reopened: groupOf(reopenedPublish, "publish").panes };
 
       await activate("overview");
       await activate("project");
+
+      // V08: with the wide dock the conversation is narrow; the composer toolbar still never overlaps.
+      const toolbar = await page(() => {
+        const left = document.querySelector(".wb-conversation .composer-left");
+        const box = left.getBoundingClientRect();
+        const items = [...left.children].filter((node) => node.getClientRects().length).map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { name: node.className || node.tagName, left: rect.left, right: rect.right };
+        });
+        const overlaps = items.slice(1).filter((item, index) => item.left < items[index].right - 0.5).map((item) => item.name);
+        return { width: Math.round(box.width), conversation: Math.round(document.querySelector(".wb-conversation").getBoundingClientRect().width),
+          overflow: items.some((item) => item.right > box.right + 0.5), overlaps, items: items.length };
+      });
+      assert.deepEqual({ overflow: toolbar.overflow, overlaps: toolbar.overlaps }, { overflow: false, overlaps: [] }, JSON.stringify(toolbar));
+      report.composerToolbar = toolbar;
 
       const final = await dock();
       report.final = final;

@@ -675,6 +675,19 @@
 .wb-conversation .composer textarea::placeholder { color: var(--wb-meta); }
 .wb-conversation .composer-meta { width: min(100%, 820px); color: var(--wb-meta); }
 .wb-conversation .composer-left { min-width: 0; }
+/* The toolbar never overlaps: fixed controls keep their size, the model pill
+   shrinks with the pane (its name ellipsizes) and the suggestions label folds
+   to its icon before anything collides. */
+.wb-conversation .composer-left > * { flex-shrink: 0; }
+.wb-conversation .composer-left > .model-reasoning-control { flex: 0 1 250px; min-width: 96px; }
+.wb-conversation .composer-actions .model-summary-pill { width: 100%; min-width: 0; }
+@container (max-width: 760px) {
+  .wb-conversation .wb-composer-suggestion-toggle > span,
+  .wb-conversation .wb-composer-suggestion-toggle > em { display: none; }
+}
+@container (max-width: 600px) {
+  .wb-conversation .composer-left .cwd-mini { display: none; }
+}
 .wb-conversation .composer-actions { gap: 5px; }
 .wb-conversation .send-button:not(.stop) { color: var(--wb-accent-ink); background: var(--wb-accent); }
 .wb-composer-run-controls { display: flex; flex: none; gap: 5px; }
