@@ -1,3 +1,5 @@
+import { constants as fsConstants } from "node:fs";
+import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -5,10 +7,31 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 type Policy = {
   POWERSHELL_TOOL: string;
   POLICY_COMMAND: string;
+  PLAN_BLOCK: string;
+  MODE_BLOCK: string;
   normalizePermissionMode(value: unknown): string;
   permissionFor(mode: string, tool: string, input: unknown): "allow" | "confirm" | "deny";
   prepareTool(tool: string, input: unknown, cwd: string): Promise<string>;
-  findInWorkspace(pattern: string, directory: string, options: { limit: number }, signal?: AbortSignal): Promise<string[]>;
+  sensitiveEdits(tool: string, input: unknown): { path: string; reason: string }[];
+  revalidateToolPath(cwd: string, absolute: string, options?: { kind?: "file" | "directory" | "any"; allowMissing?: boolean }):
+    Promise<{ root: string; relative: string; absolute: string }>;
+  findInWorkspace(pattern: string, directory: string, options: { limit: number }, signal?: AbortSignal, rg?: string): Promise<string[]>;
+};
+type TextTools = {
+  readRange(input: { data: Buffer; path: string; offset?: number; limit?: number; truncation?: { truncated?: boolean; outputLines: number; firstLineExceedsLimit?: boolean } }): {
+    startLine: number; totalLines: number; nextOffset: number | null;
+  };
+  longLinePage(input: { data: Buffer; startLine: number; totalLines: number }): string;
+  assertEditableText(data: Buffer, label: string): void;
+  writeFailure(error: unknown, label: string): unknown;
+};
+type SearchTools = {
+  resolveSearchTool(name: "rg", options: { exclude: string[] }): Promise<{ path: string } | undefined>;
+  searchToolUnavailableMessage(name: "rg"): string;
+};
+type WorkspaceSearch = {
+  grepWorkspace(input: { cwd: string; target: unknown; rg: string; input: unknown; signal?: AbortSignal }):
+    Promise<{ content: { type: "text"; text: string }[]; details: Record<string, unknown> }>;
 };
 type ShellResult = {
   exitCode: number;
@@ -39,8 +62,11 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     throw new Error("受控工作台启动配置无效");
   }
   const require = createRequire(import.meta.url);
-  const { POWERSHELL_TOOL, POLICY_COMMAND, normalizePermissionMode, permissionFor, prepareTool, findInWorkspace } =
-    require("../../electron/workbench/permissions.cjs") as Policy;
+  const { POWERSHELL_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
+    sensitiveEdits, revalidateToolPath, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
+  const text = require("../../electron/workspace/text-tools.cjs") as TextTools;
+  const search = require("../../electron/workspace/search-tools.cjs") as SearchTools;
+  const { grepWorkspace } = require("../../electron/workspace/workspace-search.cjs") as WorkspaceSearch;
   const { createPowerShellHost } = require("../../electron/workbench/powershell-host.cjs") as {
     createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string }): ShellHost;
   };
@@ -52,26 +78,109 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   // Keep Pi's parameter validation, result formatting and display controls.
   // The external Node runtime cannot resolve package files inside app.asar.
   const bundledSdk = new URL("../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js", import.meta.url);
-  const { createEditToolDefinition, createFindToolDefinition, createWriteToolDefinition } =
+  const { createEditToolDefinition, createFindToolDefinition, createGrepToolDefinition, createReadToolDefinition,
+    createWriteToolDefinition, detectSupportedImageMimeTypeFromFile } =
     await import(bundledSdk.href) as typeof import("@earendil-works/pi-coding-agent");
+  const label = (cwd: string, file: string) => path.relative(cwd, file).replaceAll("\\", "/") || path.basename(file);
+
+  // Read keeps Pi's paging contract. The file bytes Pi decoded are captured so
+  // details.range describes exactly that window, and every access re-checks the
+  // workspace boundary right before the file is opened.
+  pi.registerTool({
+    ...createReadToolDefinition(process.cwd()),
+    async execute(id, params, signal, onUpdate, ctx) {
+      let captured: Buffer | undefined;
+      const scoped = createReadToolDefinition(ctx.cwd, {
+        operations: {
+          access: async (file) => {
+            await revalidateToolPath(ctx.cwd, file);
+            await fs.access(file, fsConstants.R_OK);
+          },
+          readFile: async (file) => {
+            await revalidateToolPath(ctx.cwd, file);
+            captured = await fs.readFile(file);
+            return captured;
+          },
+          detectImageMimeType: detectSupportedImageMimeTypeFromFile,
+        },
+      });
+      const result = await scoped.execute(id, params, signal, onUpdate, ctx);
+      const first = result.content[0];
+      if (!captured || result.content.length !== 1 || first?.type !== "text") return result;
+      const details = (result.details ?? {}) as { truncation?: { truncated?: boolean; outputLines: number; firstLineExceedsLimit?: boolean } };
+      const offset = typeof params.offset === "number" ? params.offset : undefined;
+      const limit = typeof params.limit === "number" ? params.limit : undefined;
+      const range = text.readRange({ data: captured, path: label(ctx.cwd, String(params.path)), offset, limit, truncation: details.truncation });
+      const content = details.truncation?.firstLineExceedsLimit
+        ? [{ type: "text" as const, text: text.longLinePage({ data: captured, startLine: range.startLine, totalLines: range.totalLines }) }]
+        : result.content;
+      return { ...result, content, details: { ...details, range } as typeof result.details };
+    },
+  });
   pi.registerTool({
     ...createWriteToolDefinition(process.cwd()),
     async execute(id, params, signal, onUpdate, ctx) {
-      return host.withWorkspaceWriteLease(ctx.cwd, () => createWriteToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx));
+      const scoped = createWriteToolDefinition(ctx.cwd, {
+        operations: {
+          mkdir: async (directory) => {
+            await revalidateToolPath(ctx.cwd, directory, { kind: "directory", allowMissing: true });
+            await fs.mkdir(directory, { recursive: true });
+          },
+          writeFile: async (file, content) => {
+            await revalidateToolPath(ctx.cwd, file, { allowMissing: true });
+            try { await fs.writeFile(file, content, "utf-8"); }
+            catch (error) { throw text.writeFailure(error, label(ctx.cwd, file)); }
+          },
+        },
+      });
+      return host.withWorkspaceWriteLease(ctx.cwd, () => scoped.execute(id, params, signal, onUpdate, ctx));
     },
   });
   pi.registerTool({
     ...createEditToolDefinition(process.cwd()),
     async execute(id, params, signal, onUpdate, ctx) {
-      return host.withWorkspaceWriteLease(ctx.cwd, () => createEditToolDefinition(ctx.cwd).execute(id, params, signal, onUpdate, ctx));
+      const scoped = createEditToolDefinition(ctx.cwd, {
+        operations: {
+          access: async (file) => {
+            await revalidateToolPath(ctx.cwd, file);
+            await fs.access(file, fsConstants.R_OK | fsConstants.W_OK);
+          },
+          readFile: async (file) => {
+            await revalidateToolPath(ctx.cwd, file);
+            const data = await fs.readFile(file);
+            text.assertEditableText(data, label(ctx.cwd, file));
+            return data;
+          },
+          writeFile: async (file, content) => {
+            await revalidateToolPath(ctx.cwd, file);
+            try { await fs.writeFile(file, content, "utf-8"); }
+            catch (error) { throw text.writeFailure(error, label(ctx.cwd, file)); }
+          },
+        },
+      });
+      return host.withWorkspaceWriteLease(ctx.cwd, () => scoped.execute(id, params, signal, onUpdate, ctx));
+    },
+  });
+  // Grep runs the pinned ripgrep build, re-checks every reported file against
+  // the workspace boundary and returns exact match ranges in details.matches.
+  pi.registerTool({
+    ...createGrepToolDefinition(process.cwd()),
+    description: "Search file contents for a regex or literal pattern within the current workspace. Returns matching lines as path:line: text (context lines as path-line- text), respects .gitignore, and excludes Git metadata, linked directories and shared hard links. Output is limited to 100 matches by default or 50KB.",
+    promptSnippet: "Search workspace file contents for patterns (respects .gitignore)",
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      const rg = await search.resolveSearchTool("rg", { exclude: [ctx.cwd] });
+      if (!rg) throw new Error(search.searchToolUnavailableMessage("rg"));
+      signal?.throwIfAborted();
+      return grepWorkspace({ cwd: ctx.cwd, target: params.path, rg: rg.path, input: params, signal });
     },
   });
   const find = createFindToolDefinition(process.cwd());
   pi.registerTool({
     ...find,
-    description: "Find regular files by glob within the current workspace. Directory links, Git metadata and node_modules are excluded.",
-    promptSnippet: "Find workspace files by glob",
+    description: "Find regular files by glob within the current workspace, including hidden files. Respects .gitignore; directory links, Git metadata, node_modules and shared hard links are excluded. Paths are returned relative to the search directory in sorted order.",
+    promptSnippet: "Find workspace files by glob (respects .gitignore)",
     async execute(id, params, signal, onUpdate, ctx) {
+      const rg = await search.resolveSearchTool("rg", { exclude: [ctx.cwd] });
       const scoped = createFindToolDefinition(ctx.cwd, {
         operations: {
           exists: async (location) => {
@@ -79,7 +188,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
             await prepareTool("find", input, ctx.cwd);
             return true;
           },
-          glob: (pattern, location, options) => findInWorkspace(pattern, location, options, signal),
+          glob: (pattern, location, options) => findInWorkspace(pattern, location, options, signal, rg?.path),
         },
       });
       return scoped.execute(id, params, signal, onUpdate, ctx);
@@ -138,18 +247,26 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     admitted.delete(event.toolCallId);
+    // Classify on the model's original arguments, before prepareTool rewrites
+    // paths to their checked absolute form.
     const decision = permissionFor(mode, event.toolName, event.input);
-    if (ctx.mode !== "rpc" || decision === "deny") return { block: true, reason: "当前权限模式不允许此工具操作。" };
+    const sensitive = decision === "confirm" ? sensitiveEdits(event.toolName, event.input) : [];
+    if (ctx.mode !== "rpc" || decision === "deny") {
+      return { block: true, reason: ctx.mode === "rpc" && mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
+    }
     try {
       const summary = await prepareTool(event.toolName, event.input, ctx.cwd);
       if (event.toolName === POWERSHELL_TOOL) {
         const availability = await host.inspect(scope(ctx));
-        if (!availability.shell.available) return { block: true, reason: availability.shell.reason || "原生隔离不可用。" };
+        if (!availability.shell.available) return { block: true, reason: availability.shell.reason || "原生隔离不可用。 · Native isolation is unavailable." };
       }
       if (decision === "confirm") {
+        // The desktop approval card parses this layout: a question line, the
+        // operation summary, then optional "敏感文件 · Sensitive:" lines.
+        const notes = sensitive.map((item) => `敏感文件 · Sensitive: ${item.path} (${item.reason})`);
         const confirmed = ctx.hasUI && await ctx.ui.confirm(`工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
-          `允许这一次操作？\n\n${summary}`, { signal: ctx.signal });
-        if (!confirmed) return { block: true, reason: "操作未获得本次授权。" };
+          [`允许这一次操作？`, "", summary, ...(notes.length ? ["", ...notes] : [])].join("\n"), { signal: ctx.signal });
+        if (!confirmed) return { block: true, reason: "操作未获得本次授权。 · This operation was not approved." };
       }
       ctx.signal?.throwIfAborted();
       if (event.toolName === POWERSHELL_TOOL) admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary });

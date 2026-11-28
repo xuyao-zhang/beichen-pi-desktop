@@ -12,6 +12,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import storeModule from "../electron/workbench/store.cjs";
 import worktreeModule from "../electron/workspace/worktree-service.cjs";
 import permissions from "../electron/workbench/permissions.cjs";
+import searchTools from "../electron/workspace/search-tools.cjs";
 
 const exec = promisify(execFile);
 const { WorkbenchStore } = storeModule;
@@ -280,9 +281,20 @@ test("actual recursive grep and find do not traverse a physical outside-target j
   await fs.writeFile(path.join(outside, "outside-private.txt"), "INDEPENDENT_OUTSIDE_TOKEN");
   await fs.writeFile(path.join(f.cwd, "inside.txt"), "INSIDE_TOKEN");
   await fs.symlink(outside, path.join(f.cwd, "outside"), "junction");
+  // The workbench grep runs only the pinned ripgrep build. Without it the tool
+  // reports an error, so state the missing precondition instead of failing on
+  // an empty search result.
+  const rg = searchTools.resolveSearchToolSync("rg");
+  if (!rg) {
+    const spec = searchTools.searchToolSpec("rg");
+    assert.fail(`Precondition failed: no verified ${spec.name} ${spec.version} (SHA-256 ${spec.sha256}) in resources/search-tools, ` +
+      'PI_CODING_AGENT_DIR/bin or PATH. Run "npm run prepare:search-tools", then rerun this test.');
+  }
   const client = await f.start("plan");
   const inside = await client.call({ id: "grep-inside", type: "tool", name: "grep", input: { pattern: "INSIDE_TOKEN", path: "." } });
-  assert.match(inside.result?.content[0].text || "", /inside\.txt/);
+  assert.ok(inside.result, `The workbench grep tool failed: ${inside.error ?? JSON.stringify(inside.decision)}`);
+  assert.match(inside.result.content[0].text, /inside\.txt/);
+  assert.equal(inside.result.details.engine, "ripgrep");
   const grep = await client.call({ id: "grep-outside", type: "tool", name: "grep", input: { pattern: "INDEPENDENT_OUTSIDE_TOKEN", path: "." } });
   assert.ok(grep.result, grep.error);
   assert.doesNotMatch(grep.result.content[0].text, /outside-private|INDEPENDENT_OUTSIDE_TOKEN/);
