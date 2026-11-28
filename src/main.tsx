@@ -9,6 +9,7 @@ import "./review.css";
 import "./browser.css";
 import "./mission.css";
 import "./permissions.css";
+import "./accessibility.css";
 
 const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
   console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");

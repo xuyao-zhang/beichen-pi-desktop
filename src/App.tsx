@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   memo,
   useMemo,
@@ -115,6 +116,7 @@ import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
 import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
+import { ModalCard } from "./WorkbenchModal";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
@@ -378,6 +380,7 @@ const UI = {
     confirm: "确认",
     continue: "继续",
     pluginRequest: "插件请求",
+    inputPlaceholder: "请输入",
     silentWorking: "正在静默执行",
     style: "主题",
     language: "语言",
@@ -569,6 +572,7 @@ const UI = {
     confirm: "Confirm",
     continue: "Continue",
     pluginRequest: "Plugin request",
+    inputPlaceholder: "Type here",
     silentWorking: "Working silently",
     style: "Theme",
     language: "Language",
@@ -1693,10 +1697,7 @@ function AuthPromptModal({
 
   if (prompt.type === "select") {
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card auth-modal">
-          <div className="modal-icon"><Sparkles size={20} /></div>
-          <h3>{prompt.message}</h3>
+      <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}>
           <div className="auth-options">
             {prompt.options?.map((option) => (
               <button key={option.id} onClick={() => onSubmit(option.id)}>
@@ -1708,27 +1709,22 @@ function AuthPromptModal({
           <div className="modal-actions">
             <button type="button" onClick={onCancel}>{t("cancel")}</button>
           </div>
-        </div>
-      </div>
+      </ModalCard>
     );
   }
 
   return (
-    <div className="modal-backdrop">
-      <form
-        className="modal-card auth-modal"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit(value);
-        }}
-      >
-        <div className="modal-icon"><Sparkles size={20} /></div>
-        <h3>{prompt.message}</h3>
+    <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(value);
+      }}>
         <input
           autoFocus
           type={prompt.type === "secret" ? "password" : "text"}
           value={value}
-          placeholder={prompt.placeholder || "请输入"}
+          placeholder={prompt.placeholder || t("inputPlaceholder")}
+          aria-label={prompt.message}
           onChange={(event) => setValue(event.target.value)}
         />
         <div className="modal-actions">
@@ -1738,8 +1734,7 @@ function AuthPromptModal({
             <ArrowUp size={15} />
           </button>
         </div>
-      </form>
-    </div>
+    </ModalCard>
   );
 }
 
@@ -1766,12 +1761,11 @@ function ExtensionModal({
       setResponding(false);
     }
   };
+  const messageId = useId();
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card extension-modal">
-        <div className="modal-icon"><Puzzle size={20} /></div>
-        <h3>{dialog.title || t("pluginRequest")}</h3>
-        {dialog.message ? <p>{dialog.message}</p> : null}
+    <ModalCard className="extension-modal" icon={<Puzzle size={20} />} title={dialog.title || t("pluginRequest")}
+      describedBy={dialog.message ? messageId : undefined} onEscape={responding ? undefined : () => void respond({ cancelled: true })}>
+        {dialog.message ? <p id={messageId}>{dialog.message}</p> : null}
         {dialog.method === "select" ? (
           <div className="auth-options">
             {dialog.options?.map((option) => (
@@ -1783,6 +1777,7 @@ function ExtensionModal({
             autoFocus
             disabled={responding}
             value={value}
+            aria-label={dialog.title || t("pluginRequest")}
             placeholder={dialog.placeholder}
             onChange={(event) => setValue(event.target.value)}
           />
@@ -1797,19 +1792,17 @@ function ExtensionModal({
             {t("confirm")}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalCard>
   );
 }
 
 function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAccept: () => void }) {
   const zh = locale === "zh";
+  const bodyId = useId();
   return (
-    <div className="modal-backdrop security-notice-backdrop">
-      <div className="modal-card security-notice-modal">
-        <div className="modal-icon"><EyeOff size={20} /></div>
-        <h3>{zh ? "使用前请确认安全边界" : "Understand the security boundary"}</h3>
-        <p>{zh
+    <ModalCard className="security-notice-modal" backdropClassName="security-notice-backdrop" icon={<EyeOff size={20} />}
+      title={zh ? "使用前请确认安全边界" : "Understand the security boundary"} describedBy={bodyId}>
+        <p id={bodyId}>{zh
           ? "北辰 Pi 的 Agent 模式不是安全沙箱。确认后，它可以在你选择的工作目录中读取和修改文件、执行 PowerShell，并加载 Pi 技能与扩展。"
           : "Beichen Pi Agent mode is not a security sandbox. It can read and modify files, execute PowerShell, and load Pi skills and extensions in the workspace you select."}</p>
         <ul>
@@ -1822,8 +1815,7 @@ function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAccept: (
           <button type="button" onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
           <button className="primary-button" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
         </div>
-      </div>
-    </div>
+    </ModalCard>
   );
 }
 
@@ -5019,7 +5011,10 @@ export default function App() {
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
-      {toast ? <div className="toast"><Sparkles size={15} />{toast}</div> : null}
+      {/* A polite live region: screen readers hear each toast without losing their place. */}
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {toast ? <div className="toast"><Sparkles size={15} aria-hidden="true" />{toast}</div> : null}
+      </div>
     </div>
   );
 }
