@@ -192,7 +192,8 @@
 .wb-approval-dock .wb-approval-note { display: flex; align-items: flex-start; gap: 5px; margin: 4px 0 0; color: var(--wb-meta); font-size: 11px; line-height: 1.45; }
 .wb-approval-dock .wb-approval-note > svg { flex: none; margin-top: 2px; color: var(--wb-wait); }
 .wb-approval-dock .wb-approval-keys { display: block; margin-top: 4px; color: var(--wb-meta); font-size: 10px; }
-.wb-approval-diff { margin-top: 6px; min-width: 0; }
+.wb-approval-diff { flex: 1 1 100%; width: 100%; margin-top: 6px; min-width: 0; }
+.wb-approval-diff pre { box-sizing: border-box; width: 100%; }
 .wb-approval-diff-head { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
 .wb-approval-diff-stat ins { color: var(--wb-good); text-decoration: none; }
 .wb-approval-diff-stat del { color: var(--wb-fail); text-decoration: none; }
@@ -216,3 +217,4 @@
 .wb-approval-diff-line[data-kind="hunk"] { color: var(--wb-info); }
 .wb-approval-diff-line[data-kind="meta"] { color: var(--wb-meta); }
 .wb-approval-diff small { color: var(--wb-meta); font-size: 10px; }
+.wb-approval-body > .wb-approval-keys, .wb-approval-body > .wb-approval-network, .wb-approval-body > .wb-approval-note { flex: 1 0 100%; }
