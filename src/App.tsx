@@ -104,6 +104,7 @@ import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
+import { useInspectorDock } from "./workbench-dock/useInspectorDock";
 import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 import { accumulateReportedTokens, CUSTOM_API_PRESETS, extensionDialogInitialValue, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, remainingCustomApiPresets, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, tokenSegmentWidth, workspaceLabel, type CustomApiPreset } from "./uiUtils";
 import type {
@@ -3547,28 +3548,34 @@ export default function App() {
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
-  const inspectorTab = (preferredInspectorTab === "worktrees" && !worktreesAvailable) ||
-    (preferredInspectorTab === "files" && !reviewFilesAvailable) || (preferredInspectorTab === "changes" && !reviewChangesAvailable) ||
-    (preferredInspectorTab === "documents" && !documentsApi) ||
-    (preferredInspectorTab === "rewind" && !rewindAvailable) || (preferredInspectorTab === "browser" && !browserAvailable) ||
-    (preferredInspectorTab === "browser-verification" && !browserVerification) ||
-    (preferredInspectorTab === "web" && !webSettings) || (preferredInspectorTab === "operator" && !operatorApi) ||
-    (preferredInspectorTab === "artifacts" && !artifactsAvailable) || (preferredInspectorTab === "side-chat" && !sideChatOpen) ||
-    (preferredInspectorTab === "terminal" && !terminalApi) || (preferredInspectorTab === "index" && !workspaceIndex) ||
-    (preferredInspectorTab === "rules" && !workbenchRules) || (preferredInspectorTab === "ecosystem" && !ecosystemApi) ||
-    (preferredInspectorTab === "archives" && !worktreeArchiveApi)
-    ? "overview" : preferredInspectorTab;
+  const inspectorPaneAvailable = (tab: InspectorTab) => !((tab === "worktrees" && !worktreesAvailable && !lifecycleApi) ||
+    (tab === "files" && !reviewFilesAvailable) || (tab === "changes" && !reviewChangesAvailable) ||
+    (tab === "documents" && !documentsApi) ||
+    (tab === "rewind" && !rewindAvailable) || (tab === "browser" && !browserAvailable) ||
+    (tab === "browser-verification" && !browserVerification) ||
+    (tab === "web" && !webSettings) || (tab === "operator" && !operatorApi) ||
+    (tab === "artifacts" && !artifactsAvailable) || (tab === "side-chat" && !sideChatOpen) ||
+    (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
+    (tab === "rules" && !workbenchRules) || (tab === "ecosystem" && !ecosystemApi) ||
+    (tab === "archives" && !worktreeArchiveApi));
+  const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "overview";
+  // ---- Inspector dock (W11–W13): arrangement, per-pane visibility and pane maximize ----
+  const selectInspectorTabRef = useRef<(tab: InspectorTab) => void>(() => undefined);
+  const inspectorDock = useInspectorDock({ layout: workbenchLayout, update: updateWorkbenchLayout, available: inspectorPaneAvailable,
+    current: inspectorTab, maxPane, setMaxPane, activate: (tab) => selectInspectorTabRef.current(tab) });
+  const inspectorShows = (tab: InspectorTab) => inspectorVisible && inspectorDock.shows(tab);
+  // ---- end inspector dock ----
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
-  const browserVerificationVisible = Boolean(browserVerification && inspectorVisible && inspectorTab === "browser-verification");
-  const browserVisible = browserAvailable && inspectorVisible && inspectorTab === "browser";
-  const webSettingsVisible = Boolean(webSettings && inspectorVisible && inspectorTab === "web");
-  const artifactsVisible = artifactsAvailable && inspectorVisible && inspectorTab === "artifacts";
+  const browserVerificationVisible = Boolean(browserVerification && inspectorShows("browser-verification"));
+  const browserVisible = browserAvailable && inspectorShows("browser");
+  const webSettingsVisible = Boolean(webSettings && inspectorShows("web"));
+  const artifactsVisible = artifactsAvailable && inspectorShows("artifacts");
   const mountBrowserVerification = useVisitedInspector(browserVerificationVisible, indexScope);
   const mountBrowserPreview = useVisitedInspector(browserVisible, "window");
   const mountWebSettings = useVisitedInspector(webSettingsVisible, indexScope);
-  const operatorInspectorVisible = inspectorVisible && inspectorTab === "operator";
+  const operatorInspectorVisible = inspectorShows("operator");
   const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
-  const terminalVisible = Boolean(terminalApi && inspectorVisible && inspectorTab === "terminal");
+  const terminalVisible = Boolean(terminalApi && inspectorShows("terminal"));
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
   }, [terminalVisible]);
@@ -3580,7 +3587,8 @@ export default function App() {
   const toggleMaxPane = (pane: WorkbenchPane) => {
     const visible = pane === "navigation" ? workbenchLayout.navigation : pane === "inspector" ? workbenchLayout.inspector : true;
     const target = visible ? pane : "conversation";
-    setMaxPane((current) => current === target ? null : target);
+    if (target === "inspector") inspectorDock.toggleMaximized();
+    else setMaxPane((current) => current === target ? null : target);
   };
   const openSettingsTab = (tab: string) => {
     setSettingsTab(tab);
@@ -3656,6 +3664,12 @@ export default function App() {
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "terminal"));
     setTerminalFocusRequest((value) => value + 1);
   };
+  const selectInspectorTab = (tab: InspectorTab) => {
+    if (tab === "side-chat") showSideChat();
+    else if (tab === "terminal") focusTerminal();
+    else updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
+  };
+  selectInspectorTabRef.current = selectInspectorTab;
   const insertReviewText = (value: string) => {
     setInput((current) => [current.trimEnd(), value].filter(Boolean).join("\n\n"));
     focusComposer();
@@ -3871,7 +3885,7 @@ export default function App() {
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
       tab: "files" as const, label: review.files,
-      panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorVisible && inspectorTab === "files"} busy={busy}
+      panel: <WorkbenchFileEditor cwd={config.cwd} active={inspectorShows("files")} busy={busy}
         revision={workbenchRevision} text={review} onSaved={refreshWorkbenchViews} onQuote={insertReviewText}
         sourceRequest={sourceRequest} onDocument={documentsApi ? (path) => {
           setDocumentTarget({ scope: indexScope, source: { path } });
@@ -3880,7 +3894,7 @@ export default function App() {
     }] : []),
     ...(documentsApi ? [{
       tab: "documents" as const, label: documentTitle,
-      panel: inspectorVisible && inspectorTab === "documents" ? <Suspense fallback={null}>
+      panel: inspectorShows("documents") ? <Suspense fallback={null}>
         <DeferredDocumentPreview scopeKey={indexScope} locale={locale} actions={documentsApi}
           source={nextDocument?.source} attachment={nextDocument?.attachment}
           onAttachPdfPage={sessionStats?.sessionId ? (evidence) => {
@@ -3894,25 +3908,25 @@ export default function App() {
     }] : []),
     ...(reviewChangesAvailable ? [{
       tab: "changes" as const, label: review.changes,
-      panel: <WorkbenchDiff cwd={config.cwd} active={inspectorVisible && inspectorTab === "changes"} busy={busy}
+      panel: <WorkbenchDiff cwd={config.cwd} active={inspectorShows("changes")} busy={busy}
         revision={workbenchRevision} text={review} onChanged={refreshWorkbenchViews} onReview={insertReviewText} />,
     }] : []),
     ...(workspaceIndex ? [{
       tab: "index" as const, label: workspaceIndexTitle(locale),
-      panel: inspectorVisible && inspectorTab === "index" ? <Suspense fallback={null}>
+      panel: inspectorShows("index") ? <Suspense fallback={null}>
         <DeferredIndexPanel key={indexScope} api={workspaceIndex} locale={locale}
           branch={indexBranch?.scope === indexScope ? indexBranch.hit : undefined} onOpen={openIndexSource} />
       </Suspense> : null,
     }] : []),
     ...(workbenchRules ? [{
       tab: "rules" as const, label: rulesTitle,
-      panel: inspectorVisible && inspectorTab === "rules" ? <Suspense fallback={null}>
+      panel: inspectorShows("rules") ? <Suspense fallback={null}>
         <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
       </Suspense> : null,
     }] : []),
     ...(ecosystemApi ? [{
       tab: "ecosystem" as const, label: ecosystem.title,
-      panel: inspectorVisible && inspectorTab === "ecosystem" ? <Suspense fallback={null}>
+      panel: inspectorShows("ecosystem") ? <Suspense fallback={null}>
         <DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
           onOpenProject={async (selected) => {
             if (busy) throw new Error("ecosystem_unavailable");
@@ -3923,7 +3937,7 @@ export default function App() {
     }] : []),
     ...(worktreeArchiveApi && sessionStats?.sessionId ? [{
       tab: "archives" as const, label: archiveTitle,
-      panel: inspectorVisible && inspectorTab === "archives" ? <Suspense fallback={null}>
+      panel: inspectorShows("archives") ? <Suspense fallback={null}>
         <DeferredArchivePanel key={JSON.stringify([config.cwd, sessionStats.sessionId])} api={worktreeArchiveApi}
           locale={locale} sessionId={sessionStats.sessionId} onSaved={refreshWorkbenchViews} onRestored={selectSession} />
       </Suspense> : null,
@@ -3931,7 +3945,7 @@ export default function App() {
     ...(rewindAvailable ? [{
       tab: "rewind" as const, label: rewind.title,
       panel: <WorkbenchRewind sessionId={sessionStats?.sessionId} tree={treeInView} locale={locale}
-        active={inspectorVisible && inspectorTab === "rewind"} busy={busy} revision={workbenchRevision}
+        active={inspectorShows("rewind")} busy={busy} revision={workbenchRevision}
         onRestoring={setRewinding} onRestored={(result) => refreshAfterRewind(result.conversationRestored ? result.session : undefined)}
         onSummarized={refreshAfterRewind} />,
     }] : []),
@@ -3972,8 +3986,8 @@ export default function App() {
       </Suspense> : null,
     }] : []),
     ...(sideChatApi ? [{
-      tab: "side-chat" as const, label: side.title,
-      panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorVisible && inspectorTab === "side-chat"}
+      tab: "side-chat" as const, label: side.title, offered: sideChatOpen,
+      panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
         scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} />,
     }] : []),
     ...(terminalApi ? [{
@@ -4388,21 +4402,16 @@ export default function App() {
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
-            visible={inspectorVisible} tab={inspectorTab} side={workbenchLayout.inspectorSide}
-            maximized={maxPane === "inspector"}
+            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={inspectorDock.controls}
             worktrees={lifecycleApi ? <WorkbenchLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
-              revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"}
+              revision={workbenchRevision} active={inspectorShows("worktrees")}
               onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast} /> :
               worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
-                revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
+                revision={workbenchRevision} active={inspectorShows("worktrees")} /> : undefined}
             review={reviewPanels}
-            onTab={(tab) => {
-              if (tab === "side-chat") showSideChat();
-              else if (tab === "terminal") focusTerminal();
-              else updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
-            }}
+            onTab={selectInspectorTab}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
-            onClose={toggleInspector} onMaximize={() => toggleMaxPane("inspector")} onJump={jumpToTurn} onUsage={openUsage} />
+            onClose={toggleInspector} onJump={jumpToTurn} onUsage={openUsage} />
         </> : null}
       </div>
 

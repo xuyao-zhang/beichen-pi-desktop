@@ -1,0 +1,329 @@
+/* Flexible dock surface for the workbench inspector. Colors come from the workbench tokens so the
+   warm obsidian and parchment tones apply unchanged; motion uses the shared 160ms ease-out curve. */
+.wb-dock-surface {
+  --wb-dock-motion: var(--wb-motion, 160ms cubic-bezier(.16, 1, .3, 1));
+  --wb-dock-rail: 42px;
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-dock {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout paint;
+}
+.wb-dock-group,
+.wb-dock-pane,
+.wb-dock-divider {
+  position: absolute;
+  box-sizing: border-box;
+}
+.wb-dock-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--wb-panel);
+  transition: left var(--wb-dock-motion), top var(--wb-dock-motion), width var(--wb-dock-motion), height var(--wb-dock-motion);
+}
+/* Hosts keep the block or flex display their content classes give them (.wb-pane-scroll, .wb-review-surface). */
+.wb-dock-pane {
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wb-strong-border) transparent;
+  transition: left var(--wb-dock-motion), top var(--wb-dock-motion), width var(--wb-dock-motion), height var(--wb-dock-motion);
+  animation: wb-dock-reveal var(--wb-dock-motion) both;
+}
+.wb-dock-pane[hidden] { display: none !important; }
+.wb-dock.is-static .wb-dock-group,
+.wb-dock.is-static .wb-dock-pane { transition: none; }
+.wb-dock.is-dragging .wb-dock-pane { pointer-events: none; }
+@keyframes wb-dock-reveal {
+  from { opacity: .55; }
+  to { opacity: 1; }
+}
+
+/* Tab rail */
+.wb-dock-rail {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 var(--wb-dock-rail);
+  min-width: 0;
+  gap: 2px;
+  padding-inline: 6px 4px;
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-dock-tabs {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  min-width: 0;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.wb-dock-tabs::-webkit-scrollbar { display: none; }
+.wb-dock-tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 188px;
+  border-radius: 5px 5px 0 0;
+  transition: background var(--wb-dock-motion), opacity var(--wb-dock-motion);
+}
+.wb-dock-tab::after {
+  position: absolute;
+  inset: auto 6px -1px;
+  height: 2px;
+  border-radius: 2px;
+  content: "";
+  background: transparent;
+  transition: background var(--wb-dock-motion);
+}
+.wb-dock-tab[data-active="true"]::after { background: var(--wb-accent); }
+.wb-dock-tab:hover { background: var(--wb-hover); }
+.wb-dock-tab[data-dragging="true"] { opacity: .45; }
+.wb-dock-tab > [role="tab"] {
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 0 4px 0 7px;
+  border: 0;
+  color: var(--wb-meta);
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  transition: color var(--wb-dock-motion);
+}
+.wb-dock-tab[data-active="true"] > [role="tab"],
+.wb-dock-tab > [role="tab"]:hover { color: var(--wb-text); }
+.wb-dock-tab > [role="tab"]:focus-visible { outline-offset: -2px; }
+.wb-dock-tab-close {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+  margin-inline-end: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--wb-meta);
+  background: transparent;
+  opacity: 0;
+  transition: opacity var(--wb-dock-motion), background var(--wb-dock-motion), color var(--wb-dock-motion);
+}
+.wb-dock-tab[data-active="true"] .wb-dock-tab-close,
+.wb-dock-tab:hover .wb-dock-tab-close,
+.wb-dock-tab:focus-within .wb-dock-tab-close { opacity: .85; }
+.wb-dock-tab-close:hover { color: var(--wb-text); background: var(--wb-raised); opacity: 1; }
+.wb-dock-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0;
+}
+.wb-dock-actions .wb-pane-controls { gap: 0; }
+.wb-dock-action,
+.wb-dock-actions .wb-icon-button {
+  display: grid;
+  width: 24px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  color: var(--wb-meta);
+  background: transparent;
+  transition: background var(--wb-dock-motion), color var(--wb-dock-motion);
+}
+.wb-dock-action:hover,
+.wb-dock-action[aria-expanded="true"],
+.wb-dock-action[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); }
+
+/* Dividers between groups */
+.wb-dock-divider {
+  z-index: 4;
+  touch-action: none;
+}
+.wb-dock-divider.inline { cursor: col-resize; }
+.wb-dock-divider.block { cursor: row-resize; }
+.wb-dock-divider::before,
+.wb-dock-divider::after {
+  position: absolute;
+  content: "";
+}
+/* A wider invisible grip than the hairline makes the split easy to catch. */
+.wb-dock-divider.inline::before { inset: 0 -3px; }
+.wb-dock-divider.block::before { inset: -3px 0; }
+.wb-dock-divider::after {
+  background: var(--wb-border);
+  transition: background var(--wb-dock-motion), box-shadow var(--wb-dock-motion);
+}
+.wb-dock-divider.inline::after { inset: 0 calc(50% - .5px); }
+.wb-dock-divider.block::after { inset: calc(50% - .5px) 0; }
+.wb-dock-divider:hover::after,
+.wb-dock-divider:focus-visible::after,
+.wb-dock-divider[data-active="true"]::after { background: var(--wb-accent); box-shadow: 0 0 0 1px var(--wb-accent); }
+/* The accent hairline is the focus indicator; the generic outline would draw a second box around the grip. */
+.wb-dock .wb-dock-divider:focus-visible { outline: none; }
+
+/* Group options menu */
+.wb-dock-menu {
+  position: absolute;
+  z-index: 12;
+  top: calc(var(--wb-dock-rail) - 2px);
+  right: 6px;
+  display: grid;
+  min-width: 176px;
+  padding: 4px;
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 7px;
+  background: var(--wb-raised);
+  box-shadow: 0 10px 26px rgb(0 0 0 / .22);
+  animation: wb-dock-menu-in var(--wb-dock-motion) both;
+}
+.wb-dock-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--wb-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+}
+.wb-dock-menu button:hover:not(:disabled),
+.wb-dock-menu button:focus-visible { background: var(--wb-hover); outline: none; }
+.wb-dock-menu button:disabled { color: var(--wb-meta); opacity: .55; }
+.wb-dock-menu svg { flex: none; color: var(--wb-meta); }
+.wb-dock-menu hr { width: 100%; height: 1px; margin: 3px 0; border: 0; background: var(--wb-border); }
+@keyframes wb-dock-menu-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Drag feedback */
+.wb-dock-drop {
+  position: absolute;
+  z-index: 8;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 72%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  pointer-events: none;
+  transition: left var(--wb-dock-motion), top var(--wb-dock-motion), width var(--wb-dock-motion), height var(--wb-dock-motion);
+}
+.wb-dock-insertion {
+  position: absolute;
+  z-index: 9;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--wb-accent);
+  pointer-events: none;
+}
+.wb-dock-ghost {
+  position: absolute;
+  z-index: 10;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 4px 9px;
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 5px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  box-shadow: 0 6px 16px rgb(0 0 0 / .2);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: .78;
+}
+.wb-dock-ghost[data-droppable="true"] { border-color: var(--wb-accent); opacity: .95; }
+body[data-dock-dragging="true"] { cursor: grabbing; }
+body[data-dock-dragging="true"] * { cursor: grabbing !important; }
+
+/* Minimized tray and empty state */
+.wb-dock-tray {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 6px;
+  border-top: 1px solid var(--wb-border);
+  background: var(--wb-panel);
+}
+.wb-dock-tray button,
+.wb-dock-empty button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  color: var(--wb-meta);
+  background: var(--wb-raised);
+  font: inherit;
+  font-size: 11.5px;
+  transition: color var(--wb-dock-motion), border-color var(--wb-dock-motion), background var(--wb-dock-motion);
+}
+.wb-dock-tray button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-dock-tray button:hover,
+.wb-dock-empty button:hover { color: var(--wb-text); border-color: var(--wb-strong-border); background: var(--wb-hover); }
+.wb-dock-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--wb-meta);
+  font-size: 12px;
+  text-align: center;
+}
+.wb-dock-empty p { max-width: 280px; margin: 0; line-height: 1.55; }
+.wb-dock-empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.wb-dock-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  margin: -1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Workbench panes revealed by maximize or restore fade in on the same curve. */
+.wb-body > .wb-pane:not([hidden]) { animation: wb-dock-reveal var(--wb-motion, 160ms cubic-bezier(.16, 1, .3, 1)) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-dock-surface { --wb-dock-motion: 0ms; }
+  .wb-dock-pane,
+  .wb-dock-menu,
+  .wb-body > .wb-pane:not([hidden]) { animation: none; }
+}
