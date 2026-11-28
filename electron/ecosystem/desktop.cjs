@@ -73,7 +73,9 @@ async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord,
     await broker.start();
     dispose = registerEcosystemIpc({ ipcMain, recordForEvent, authorizeRecord, importer: createEcosystemImporter({ store, home, appData }),
       store, gateway, notify });
-    return { broker, close };
+    // Host-side consumers (the skill library adoption) read authorized snapshots only.
+    const snapshots = Object.freeze({ list: () => store.list(), item: (id) => store.item(id), readItem: (id, kind) => store.readItem(id, kind) });
+    return { broker, close, store: snapshots };
   } catch (error) {
     await close();
     throw error;

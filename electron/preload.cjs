@@ -245,6 +245,24 @@ contextBridge.exposeInMainWorld("beichen", {
     saveHook: (input) => ipcRenderer.invoke("workbench:rules-hook-save", input),
     setHookEnabled: (input) => ipcRenderer.invoke("workbench:rules-hook-enable", input),
   },
+  // Skill library and composer assist (E22/E23/W16/W19).
+  skills: {
+    view: () => ipcRenderer.invoke("skills:view"),
+    setProject: (input) => ipcRenderer.invoke("skills:set-project", input),
+    adopt: (input) => ipcRenderer.invoke("skills:adopt", input),
+    open: (input) => ipcRenderer.invoke("skills:open", input),
+    previewImport: () => ipcRenderer.invoke("skills:preview-import"),
+    import: (input) => ipcRenderer.invoke("skills:import", input),
+    cancelImport: (input) => ipcRenderer.invoke("skills:cancel-import", input),
+    export: (input) => ipcRenderer.invoke("skills:export", input),
+    run: (input) => ipcRenderer.invoke("skills:run", input),
+    stop: () => ipcRenderer.invoke("skills:stop"),
+  },
+  composerAssist: {
+    view: () => ipcRenderer.invoke("composer-assist:view"),
+    quote: (input) => ipcRenderer.invoke("composer-assist:quote", input),
+    onChanged: (callback) => subscribe("composer-assist:changed", () => callback()),
+  },
   worktreeArchives: {
     list: () => ipcRenderer.invoke("workbench:archive-list"),
     plan: (input) => ipcRenderer.invoke("workbench:archive-plan", input),

@@ -1,0 +1,123 @@
+.wb-composer-ghost-layer { position: relative; min-width: 0; }
+
+.wb-composer-ghost {
+  position: absolute;
+  inset-block-start: var(--wb-ghost-top, 7px);
+  inset-inline: var(--wb-ghost-inset, 9px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  pointer-events: none;
+  color: var(--wb-meta);
+  font: inherit;
+}
+
+.wb-composer-ghost > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-composer-ghost kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--wb-border);
+  border-radius: 3px;
+  background: var(--wb-raised);
+  font: 11px var(--wb-mono);
+}
+
+.wb-quoteable-message { min-width: 0; }
+.wb-inline-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  margin-block-start: 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  font: inherit;
+}
+.wb-inline-quote:hover { border-color: var(--wb-accent); }
+.wb-inline-quote:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-inline-quote:disabled { opacity: .6; }
+.wb-quote-error { color: var(--wb-fail); margin: 4px 0 0; }
+
+/* Integrated composer: the ghost aligns with the sibling textarea's first line. */
+.composer:has(> .wb-composer-ghost-anchored) { position: relative; }
+.wb-composer-ghost-anchored { z-index: 1; font-family: inherit; }
+.wb-composer-ghost-anchored kbd { flex: none; }
+
+.wb-composer-suggestion-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.wb-composer-suggestion-toggle em { font-style: normal; color: var(--wb-meta); }
+.wb-composer-suggestion-toggle[aria-checked="true"] em { color: var(--wb-accent); }
+.wb-composer-suggestion-toggle:not(:disabled):hover { border-color: var(--wb-border); }
+.wb-composer-suggestion-toggle:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-composer-suggestion-toggle:disabled { opacity: .55; cursor: default; }
+
+.wb-quote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 4px;
+  padding: 0 4px;
+  list-style: none;
+}
+.wb-quote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 3px 2px 7px;
+  border: 1px solid var(--wb-border);
+  border-inline-start: 2px solid var(--wb-accent);
+  border-radius: 4px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  font-size: 12px;
+}
+.wb-quote-chip-role { flex: none; color: var(--wb-meta); }
+.wb-quote-chip-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-quote-chip button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  color: var(--wb-meta);
+  background: transparent;
+}
+.wb-quote-chip button:not(:disabled):hover { color: var(--wb-text); background: var(--wb-hover); }
+.wb-quote-chip button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 0; }
+
+.wb-sent-quotes { display: grid; gap: 4px; margin-block-start: 6px; }
+.wb-sent-quote, .message-content .wb-sent-quote {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 3px 8px;
+  border: 0;
+  border-inline-start: 2px solid var(--wb-accent);
+  color: var(--wb-meta);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.wb-sent-quote small { font-size: 11px; }
+.composer-actions .wb-composer-suggestion-toggle { flex: none; font-size: 12px; white-space: nowrap; }
+.composer-actions .wb-composer-suggestion-toggle[aria-checked="true"] { color: var(--wb-accent); }
+.composer-actions .wb-composer-suggestion-toggle em { font-size: 11px; }
+@media (max-width: 760px) { .composer-actions .wb-composer-suggestion-toggle > span { display: none; } }
