@@ -118,6 +118,7 @@ import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
 import { ModalCard } from "./WorkbenchModal";
 import { blockedLocalCommand } from "./localCommandGuard";
+import { adjacentTurn, turnKey } from "./turnNavigation";
 import { WorkbenchNotificationSettings } from "./WorkbenchNotificationSettings";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
@@ -4293,6 +4294,21 @@ export default function App() {
     } else if (key === "escape" && maxPane) {
       event.preventDefault();
       setMaxPane(null);
+    } else if (turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
+      altGraph: event.getModifierState("AltGraph") }, document.activeElement) && conversationVisible && workbenchTurns.length) {
+      // "[" and "]" move between user turns while reading the transcript (W07).
+      const direction = event.key === "[" ? "previous" : "next";
+      const rowIndex = new Map(conversationRows.rows.map((row, index) => [row.id, index]));
+      const turnRows = workbenchTurns.map((turn) => rowIndex.get(turn.id)).filter((index): index is number => index !== undefined);
+      // The reference is the focused transcript row, else the end when following new output, else the top visible row.
+      const focusedRow = document.activeElement?.closest<HTMLElement>("[data-transcript-row]")?.dataset.transcriptRow;
+      const position = transcriptViewport.current?.capture();
+      const anchor = focusedRow && rowIndex.has(focusedRow) ? { index: rowIndex.get(focusedRow) as number, offset: 0 }
+        : position?.following ? { index: conversationRows.rows.length, offset: 0 } : position?.anchor;
+      const target = adjacentTurn(turnRows, anchor, direction);
+      if (target === undefined) return;
+      event.preventDefault();
+      jumpToTurn(conversationRows.rows[target].id);
     } else if (key === "f6" && !primary && !event.altKey) {
       const panes = [...document.querySelectorAll<HTMLElement>("[data-workbench-pane]")]
         .filter((pane) => !pane.hidden && pane.getClientRects().length)

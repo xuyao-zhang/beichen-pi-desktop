@@ -98,6 +98,7 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 | `Esc Esc`（空输入框） | 打开回退时间轴 |
 | `Esc`（运行中，焦点在输入舱） | 停止当前回合（菜单、建议与对话框先处理 `Esc`） |
 | `Ctrl+Alt+A` · `Shift+Esc` | 打开下一个需要处理的会话 · 全部标为已读 |
+| `[` · `]`（焦点不在输入框时） | 跳到上一个 · 下一个用户回合 |
 | `Ctrl+N` · ``Ctrl+` `` | 新会话 · 聚焦终端 |
 | `Ctrl+Shift+M` · `Ctrl+Shift+T` · `Ctrl+Shift+L` | 最大化/还原面板 · 恢复最近关闭的面板 · 编码视图与 Mission Control 切换 |
 | `F6` / `Shift+F6` | 在导航、对话和检视器之间移动焦点（终端内同样有效） |

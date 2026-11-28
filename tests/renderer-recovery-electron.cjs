@@ -203,6 +203,24 @@ void (async () => {
       return { stop, closedAfterMs: Math.round(held.closedAt - held.at) };
     });
 
+    await step("[ and ] move between user turns outside the composer", async () => {
+      const focusedTurn = () => js("document.activeElement?.closest('[data-transcript-row]')?.textContent?.replace(/\\s+/g, ' ').trim().slice(0, 60) ?? null");
+      await js("document.activeElement?.blur(); true");
+      const visited = [];
+      for (const [keyName, expected] of [["[", "Keep talking [HOLD]"], ["[", "second question"], ["[", "first question"], ["]", "second question"]]) {
+        web.sendInputEvent({ type: "char", keyCode: keyName });
+        web.sendInputEvent({ type: "keyDown", keyCode: keyName });
+        web.sendInputEvent({ type: "keyUp", keyCode: keyName });
+        const text = await until(focusedTurn, (value) => typeof value === "string" && value.includes(expected), "turn " + expected);
+        visited.push(text);
+      }
+      await js("document.querySelector('.composer textarea').focus()");
+      key("]");
+      await delay(150);
+      assert.equal(await js("document.activeElement === document.querySelector('.composer textarea')"), true, "the composer keeps brackets as text");
+      return { visited };
+    });
+
     await step("a crashed renderer reloads into the same Pi session with the unsent draft", async () => {
       const before = await state();
       await type("unsent draft that must survive a renderer crash");
