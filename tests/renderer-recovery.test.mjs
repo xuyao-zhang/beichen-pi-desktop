@@ -114,3 +114,33 @@ test("choosing Reload after a crash loop starts a fresh count, so the next crash
   assert.equal(contents.reloads, 4, "the first crash after Reload reloads without asking");
   assert.equal(gaveUp.length, 1);
 });
+
+test("a reload of a loaded page (Ctrl+R) settles the old page's dialogs once; the first load and same-document navigation do not", () => {
+  const { win, contents } = fakeWindow();
+  const time = clockAndTimers();
+  const replaced = [];
+  const gone = [];
+  watchRenderer(win, { ...time, onReplaced: (details) => replaced.push(details.reason), onGone: (details) => gone.push(details.reason) });
+  const navigate = (details) => contents.emit("did-start-navigation", { url: "file:///index.html", ...details });
+  navigate({ isMainFrame: true, isSameDocument: false });
+  assert.deepEqual(replaced, [], "the first load has nothing to settle");
+  contents.emit("did-finish-load");
+  navigate({ isMainFrame: true, isSameDocument: true });
+  navigate({ isMainFrame: false, isSameDocument: false });
+  assert.deepEqual(replaced, [], "hash changes and subframes keep the page");
+  navigate({ isMainFrame: true, isSameDocument: false });
+  assert.deepEqual(replaced, ["reload"]);
+  navigate({ isMainFrame: true, isSameDocument: false });
+  assert.deepEqual(replaced, ["reload"], "settled once until the new page has loaded");
+  contents.emit("did-finish-load");
+  // Older Electron signature: (event, url, isInPlace, isMainFrame).
+  contents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+  assert.deepEqual(replaced, ["reload", "reload"]);
+  contents.emit("did-finish-load");
+  // A crash settles through onGone; its own reload does not settle a second time.
+  contents.emit("render-process-gone", {}, { reason: "crashed" });
+  time.advance(300);
+  navigate({ isMainFrame: true, isSameDocument: false });
+  assert.deepEqual(gone, ["crashed"]);
+  assert.deepEqual(replaced, ["reload", "reload"]);
+});

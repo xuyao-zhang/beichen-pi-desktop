@@ -1449,6 +1449,8 @@ function createWindow(overrides = {}) {
       record.rendererRecovered = details;
       settleOrphanedDialogs(record);
     },
+    // r3-safety: a reload (Ctrl+R) also leaves the old page's approval and plan cards unanswerable: settle them as not approved.
+    onReplaced() { settleOrphanedDialogs(record); },
     onGiveUp() {
       const zh = app.getLocale().toLowerCase().startsWith("zh");
       void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,

@@ -725,6 +725,23 @@ void (async () => {
     await shot("after-renderer-crash");
     record("renderer-crash", { recoveredMs: Date.now() - crashedAt, piPid: routeBeforeCrash.pid, toast });
 
+    // r3-safety: a plain reload (Ctrl+R) also leaves the old page's approval card unanswerable: it is settled as not approved.
+    const beforeReload = snapshot();
+    await watchDock();
+    const reloadOrphan = await tool("write", { path: "src/reload-orphan.ts", content: "never written\n" });
+    await until(dock, Boolean, "approval dock before the reload");
+    const reloadedAt = Date.now();
+    window.webContents.reload();
+    const reloadReply = await reloadOrphan.reply;
+    assert.equal(reloadReply.decision?.block, true, "the reloaded page's approval is answered as not approved");
+    assert.match(reloadReply.decision?.reason ?? "", /not approved/);
+    await until(() => probe("Boolean(window.beichen) && document.readyState"), (value) => value === "complete", "page reloaded", 30_000);
+    await until(() => control("manual"), (value) => value?.mode === "manual" && !value.disabled, "picker after the reload", 30_000);
+    assert.equal(await dock(), null, "no stale approval dock after the reload");
+    assert.equal(routes.at(-1), routeBeforeCrash, "the same Pi child");
+    assert.deepEqual(snapshot(), beforeReload, "nothing was written");
+    record("renderer-reload", { settledMs: Date.now() - reloadedAt, piPid: routeBeforeCrash.pid });
+
     assert.equal(report.providerRequests, 0);
     assert.deepEqual(report.forbiddenNativeCommands, []);
     // r3-safety: every mode change of the run, Plan approvals included, kept the first Pi child.
