@@ -2,6 +2,7 @@
 
 const { fork } = require("node:child_process");
 const fs = require("node:fs/promises");
+const { realpathSync } = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { directStat } = require("../ecosystem/source-files.cjs");
@@ -36,6 +37,18 @@ function validQuestion(question) {
     Buffer.byteLength(question) <= MAX_QUESTION_BYTES;
 }
 
+// The Electron binary runs the role as Node only when it is the host's own
+// executable, compared by canonical location (a junctioned install included).
+function hostExecutable(runtime) {
+  if (!process.versions.electron) return false;
+  const physical = (location) => {
+    let value = location;
+    try { value = realpathSync.native(location); } catch { /* compare the given location */ }
+    return process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
+  };
+  return physical(runtime) === physical(process.execPath);
+}
+
 function workerEnvironment(input) {
   return Object.fromEntries(Object.entries(input).filter(([key]) => !/^(?:BEICHEN_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$|NODE_PATH$|PI_CODING_AGENT_DIR$)/i.test(key)));
 }
@@ -64,7 +77,7 @@ function createSkillRoleTransport({ resolveNodeRuntime, resolvePiBundle, resolve
     try {
       const env = workerEnvironment(childEnvironment(record));
       env.PI_CODING_AGENT_DIR = agentDir;
-      if (process.versions.electron && path.relative(runtime, process.execPath) === "") env.ELECTRON_RUN_AS_NODE = "1";
+      if (hostExecutable(runtime)) env.ELECTRON_RUN_AS_NODE = "1";
       await assertCurrent();
       signal?.throwIfAborted();
       child = fork(entry, [], { execPath: runtime, execArgv: [], cwd: root, env, windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });

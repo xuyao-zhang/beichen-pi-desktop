@@ -4,6 +4,7 @@
 // authoritative Code-window scope; this module owns only the dialogs, the
 // lazily opened app-owned library and the separate role transport.
 
+const fs = require("node:fs");
 const path = require("node:path");
 const { createSkillLibrary } = require("./library.cjs");
 const { registerSkillLibraryIpc } = require("./ipc.cjs");
@@ -57,15 +58,32 @@ function createSkillPackDialogs({ dialog, ownerWindow, locale = () => "en" }) {
   };
 }
 
+// The role transport only launches direct (unlinked) files. The app's own
+// install may sit behind a directory junction (a portable folder, a dev
+// checkout), so its trusted locations are canonicalized first; the transport
+// then verifies the canonical files themselves.
+function canonical(resolve) {
+  return (...args) => {
+    const location = resolve(...args);
+    if (typeof location !== "string" || !path.isAbsolute(location)) return location;
+    try { return fs.realpathSync.native(location); } catch { return location; }
+  };
+}
+
+function canonicalRole(role) {
+  return { ...role, resolveNodeRuntime: canonical(role.resolveNodeRuntime), resolvePiBundle: canonical(role.resolvePiBundle),
+    resolveRoleHost: canonical(role.resolveRoleHost), agentDirectory: canonical(role.agentDirectory) };
+}
+
 function bindDesktopSkillLibrary({ ipcMain, dialog, recordForEvent, canAccess, scopeForRecord, readNativeState, stateDir,
   getEcosystemStore = () => undefined, ownerWindow = (record) => record?.window, locale, role }) {
   if (typeof stateDir !== "string" || !path.isAbsolute(stateDir)) throw new Error("skill_state_unavailable");
   let library;
   const getLibrary = () => library ??= createSkillLibrary({ stateDir, getEcosystemStore });
   const dialogs = dialog ? createSkillPackDialogs({ dialog, ownerWindow, locale }) : undefined;
-  const openRoleTransport = role ? createSkillRoleTransport(role) : undefined;
+  const openRoleTransport = role ? createSkillRoleTransport(canonicalRole(role)) : undefined;
   return registerSkillLibraryIpc({ ipcMain, recordForEvent, canAccess, scopeForRecord, getLibrary,
     openPackDialog: dialogs?.open, savePackDialog: dialogs?.save, openRoleTransport, readNativeState });
 }
 
-module.exports = { bindDesktopSkillLibrary, createSkillPackDialogs, packFilename };
+module.exports = { bindDesktopSkillLibrary, canonicalRole, createSkillPackDialogs, packFilename };
