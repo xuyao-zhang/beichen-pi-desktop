@@ -99,7 +99,7 @@ export function WorkbenchManagedSessionDialog({ text, locale, close, snapshotPre
   </WorkbenchDialog>;
 }
 
-export function WorkbenchLifecycle({ api, cwd, active, locale, busy, revision, onCreated, onChanged, onError }: {
+export function WorkbenchLifecycle({ api, cwd, active, locale, busy, revision, onCreated, onChanged, onError, checkoutRequest }: {
   api: NonNullable<Window["beichen"]["workspaceLifecycle"]>;
   cwd: string;
   active: boolean;
@@ -109,6 +109,7 @@ export function WorkbenchLifecycle({ api, cwd, active, locale, busy, revision, o
   onCreated: (result: LifecycleCreateResult) => Promise<void>;
   onChanged: () => void;
   onError: (message: string) => void;
+  checkoutRequest?: { workspaceId: string; nonce: number };
 }) {
   const [inventory, setInventory] = useState<{ cwd: string; items: LifecycleCheckout[] } | null>(null);
   const [error, setError] = useState("");
@@ -126,7 +127,7 @@ export function WorkbenchLifecycle({ api, cwd, active, locale, busy, revision, o
   return <>
     {error ? <p className="wb-error" role="alert">{error}</p> : null}
     <WorkspaceLifecyclePanel api={api} projectKey={cwd} locale={locale} busy={busy}
-      worktrees={inventory?.cwd === cwd ? inventory.items : []} onCreated={onCreated} onChanged={onChanged}
+      worktrees={inventory?.cwd === cwd ? inventory.items : []} onCreated={onCreated} onChanged={onChanged} checkoutRequest={checkoutRequest}
       onReview={api.openReview ? (receipt, file) => { void api.openReview?.({ mergeId: receipt.mergeId, ...(file ? { path: file } : {}) }).catch(notifyFailure); } : undefined}
       onOpenRecovery={api.openRecovery ? (id) => { void api.openRecovery?.(id).catch(notifyFailure); } : undefined} />
   </>;

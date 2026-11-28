@@ -3,6 +3,7 @@ import { GitBranch, RefreshCw, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import type { ReviewCopy } from "./reviewCopy";
 import { buildDiffRows } from "./reviewRows";
+import { SyntaxText, useSyntaxModule } from "./SyntaxText";
 import type { ReviewSide, WorkspaceChanges, WorkspaceDiff, WorkspaceDiffLine, WorkspaceReviewComment } from "./reviewTypes";
 import { workbenchLayoutKey } from "./workbenchState";
 
@@ -20,6 +21,8 @@ function DiffScroller({ diff, split, text, mutating, onHunk, onComment }: {
   onComment?: (anchor: CommentAnchor) => void;
 }) {
   const rows = useMemo(() => buildDiffRows(diff.hunks, split), [diff.hunks, split]);
+  const syntax = useSyntaxModule();
+  const language = useMemo(() => syntax?.syntaxLanguage(diff.path), [diff.path, syntax]);
   const viewport = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(260);
@@ -41,7 +44,7 @@ function DiffScroller({ diff, split, text, mutating, onHunk, onComment }: {
     <div className="wb-diff-segment" data-kind={line?.kind} role="cell">
       {side !== "new" ? gutter(hunkId, "old", line?.oldLine) : null}
       {side !== "old" ? gutter(hunkId, "new", line?.newLine) : null}
-      <code title={line?.text}>{line?.text ?? ""}</code>
+      <code title={line?.text}><SyntaxText text={line?.text ?? ""} language={language} tokenize={syntax?.tokenizeLine} /></code>
     </div>
   );
   return (

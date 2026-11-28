@@ -1,0 +1,67 @@
+/* "/" command menu docked above the composer. Token-only, shares the mention popup geometry. */
+.wb-slash-menu {
+  position: absolute;
+  z-index: 36;
+  inset-inline-start: 0;
+  bottom: calc(100% + 7px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(520px, 100%);
+  max-height: min(340px, 48vh);
+  padding: 5px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 9px;
+  box-shadow: var(--wb-shadow-pop, 0 8px 30px rgba(0, 0, 0, .18));
+  animation: wb-layer-in var(--wb-duration, 160ms) var(--wb-ease, ease-out);
+}
+.wb-slash-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.wb-slash-group + .wb-slash-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--wb-border); }
+.wb-slash-heading {
+  padding: 4px 7px 3px;
+  color: var(--wb-meta);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+.wb-slash-option {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: calc(var(--wb-row, 34px) - 4px);
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wb-slash-option:hover,
+.wb-slash-option[aria-selected="true"] { background: var(--wb-hover); }
+.wb-slash-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--wb-accent); }
+.wb-slash-option code {
+  color: var(--wb-text);
+  font: 560 12px/1.4 var(--wb-font-mono, var(--wb-mono));
+  white-space: nowrap;
+}
+.wb-slash-option code span { color: var(--wb-meta); font-weight: 400; }
+.wb-slash-description {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wb-meta);
+  font-size: var(--wb-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-slash-option small {
+  padding: 1px 6px;
+  color: var(--wb-meta);
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  font-size: 10.5px;
+}
+.wb-slash-menu > p { margin: 4px 7px 2px; color: var(--wb-meta); font-size: 11px; }
+.wb-slash-menu > p[role="status"] { font-size: var(--wb-size); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-slash-menu { animation: none; }
+}

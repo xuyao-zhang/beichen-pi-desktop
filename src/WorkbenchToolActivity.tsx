@@ -1,13 +1,19 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight, SquareTerminal } from "lucide-react";
 import { textFromContent } from "./messageUtils";
-import type { ToolRun } from "./types";
+import type { Locale, ToolRun } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import { useTranscriptDisclosure } from "./transcript/TranscriptDisclosure";
+import {
+  classifyToolRun,
+  describeToolSummary,
+  formatToolDuration,
+  summarizeToolRuns,
+  toolKindLabel,
+  toolRunCommand,
+  toolRunDetail,
+} from "./toolActivitySummary";
 
-const EXPLORATION = new Set(["read", "grep", "find", "ls", "glob"]);
-const COMMANDS = new Set(["bash", "powershell", "shell", "terminal"]);
-const EDITS = new Set(["write", "edit", "apply_patch", "multiedit"]);
 const MAX_VISIBLE_OUTPUT = 20_000;
 
 function outputText(value: unknown) {
@@ -23,63 +29,69 @@ function outputText(value: unknown) {
   return value === undefined ? "" : JSON.stringify(value, null, 2);
 }
 
-function ToolStep({ run, text }: { run: ToolRun; text: WorkbenchText }) {
+function argumentsText(run: ToolRun) {
+  const command = toolRunCommand(run);
+  if (command) return command;
+  if (run.args === undefined || run.args === null) return "";
+  return typeof run.args === "string" ? run.args : JSON.stringify(run.args, null, 2);
+}
+
+function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; locale: Locale }) {
   const [open, setOpen] = useTranscriptDisclosure(`tool:${run.id}`);
   const [copied, setCopied] = useState(false);
-  const output = open ? outputText(run.result ?? run.partial ?? run.args) : "";
+  const kind = classifyToolRun(run);
+  const detail = toolRunDetail(run);
+  const input = open ? argumentsText(run) : "";
+  const evidence = run.result ?? run.partial;
+  const output = open && evidence !== undefined ? outputText(evidence) : "";
   const label = run.status === "unreported" ? text.requested : run.status === "error" ? text.failed
     : run.status === "done" ? text.completed : text.running;
 
   return (
-    <details className="wb-tool-step" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary data-status={run.status}>
-        <ChevronRight size={13} /><code>{run.name}</code><span>{label}</span>
+    <details className="wb-tool-step" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary data-status={run.status} title={detail || run.name}>
+        <ChevronRight size={13} aria-hidden="true" />
+        <code>{run.name}</code>
+        {detail ? <span className="wb-tool-detail">{detail}</span> : null}
+        <span className="wb-tool-state">{label}</span>
       </summary>
-      {output ? (
-        <>
-          <pre>{output.length > MAX_VISIBLE_OUTPUT ? `${output.slice(0, MAX_VISIBLE_OUTPUT)}\n…` : output}</pre>
-          {output.length > MAX_VISIBLE_OUTPUT ? (
-            <button type="button" onClick={() => void navigator.clipboard.writeText(output).then(() => setCopied(true), () => setCopied(false))}>
-              {copied ? text.copied : text.copyResult}
-            </button>
+      {open ? (
+        <div className="wb-tool-evidence">
+          {input ? <div className="wb-tool-input" role="group" aria-label={toolKindLabel(locale, kind)}><code>{input}</code></div> : null}
+          {output ? (
+            <>
+              <pre className="wb-tool-output">{output.length > MAX_VISIBLE_OUTPUT ? `${output.slice(0, MAX_VISIBLE_OUTPUT)}\n…` : output}</pre>
+              {output.length > MAX_VISIBLE_OUTPUT ? (
+                <button type="button" onClick={() => void navigator.clipboard.writeText(output).then(() => setCopied(true), () => setCopied(false))}>
+                  {copied ? text.copied : text.copyResult}
+                </button>
+              ) : null}
+            </>
           ) : null}
-        </>
+        </div>
       ) : null}
     </details>
   );
 }
 
-export function WorkbenchToolActivity({ runs, text }: { runs: ToolRun[]; text: WorkbenchText }) {
+export function WorkbenchToolActivity({ runs, text, locale = "en" }: { runs: ToolRun[]; text: WorkbenchText; locale?: Locale }) {
   const [open, setOpen] = useTranscriptDisclosure("activity");
+  const summary = useMemo(() => summarizeToolRuns(runs), [runs]);
   if (!runs.length) return null;
-  const tally = { explore: 0, commandRuns: 0, editRuns: 0, otherRuns: 0 };
-  let startedAt = Infinity;
-  let endedAt = 0;
-  let active = false;
-  let failed = false;
-  for (const run of runs) {
-    const name = run.name.toLowerCase();
-    const kind = EXPLORATION.has(name) ? "explore" : COMMANDS.has(name) ? "commandRuns" : EDITS.has(name) ? "editRuns" : "otherRuns";
-    tally[kind] += 1;
-    startedAt = Math.min(startedAt, run.startedAt ?? Infinity);
-    endedAt = Math.max(endedAt, run.endedAt ?? 0);
-    active ||= run.status === "running";
-    failed ||= run.status === "error";
-  }
-  const outcome = failed ? "error" : active ? "running" : "idle";
   return (
-    <details className="wb-tool-group" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary aria-label={text.toolWork} data-status={outcome}>
-        <i /><SquareTerminal size={15} />
+    <details className="wb-tool-group" data-tool-total={summary.total} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary aria-label={describeToolSummary(locale, text.toolWork, summary)} data-status={summary.status}>
+        <i aria-hidden="true" /><SquareTerminal size={15} aria-hidden="true" />
         <span className="wb-tool-counts">
-          {(Object.keys(tally) as Array<keyof typeof tally>).filter((key) => tally[key]).map((key) => (
-            <span key={key}>{text[key]} <strong>{tally[key]}</strong></span>
+          {summary.counts.map(({ kind, count }) => (
+            <span key={kind} data-kind={kind}>{toolKindLabel(locale, kind)} <strong>{count}</strong></span>
           ))}
+          {summary.failed ? <span className="wb-tool-failed">{text.failed} <strong>{summary.failed}</strong></span> : null}
         </span>
-        {endedAt > startedAt && !active ? <time>{((endedAt - startedAt) / 1000).toFixed(1)} s</time> : null}
-        <ChevronRight className="wb-tool-chevron" size={14} />
+        {summary.durationMs !== null ? <time>{formatToolDuration(locale, summary.durationMs)}</time> : null}
+        <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
       </summary>
-      {open ? <div className="wb-tool-steps">{runs.map((run) => <ToolStep run={run} text={text} key={run.id} />)}</div> : null}
+      {open ? <div className="wb-tool-steps">{runs.map((run) => <ToolStep run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
     </details>
   );
 }

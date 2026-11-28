@@ -43,6 +43,7 @@ import {
   MessageSquare,
   Mic,
   Minimize2,
+  Moon,
   Orbit,
   Palette,
   PanelLeft,
@@ -57,6 +58,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Sun,
   SquarePen,
   SquareTerminal,
   Trash2,
@@ -70,6 +72,8 @@ import { applyAssistantStreamEvent } from "./liveMessage";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
 import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
+import { switchThemeAtomically } from "./themeSwitch";
+import { holdDialogFocus, trapTabKey } from "./dialogFocus";
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
@@ -82,16 +86,16 @@ import { WorkbenchForkDialog, WorkbenchLifecycle, WorkbenchManagedSessionDialog,
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import { WorkbenchFileEditor, type WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
+import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
+import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
+import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWorktrees";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
 import type { IndexHit } from "../electron/indexing/contracts";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { artifactText } from "./artifactCopy";
-import { WorkbenchMissions } from "./WorkbenchMissions";
-import { automationCopy } from "./automationPanelCopy";
-import { workflowCopy } from "./workbenchWorkflowCopy";
-import { ecosystemCopy } from "./ecosystemPanelCopy";
+import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
@@ -171,6 +175,8 @@ const DeferredOperatorPanel = lazy(() => import("./WorkbenchOperatorPanel").then
   ({ default: WorkbenchOperatorPanel })));
 const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
   ({ default: WorkbenchWebToolsSettings })));
+// Mission plans load with Mission Control, not with the first Code render.
+const DeferredMissions = lazy(() => import("./WorkbenchMissions").then(({ WorkbenchMissions }) => ({ default: WorkbenchMissions })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
   ({ default: WorkbenchArtifacts })));
 const DeferredGitPublish = lazy(() => import("./WorkbenchGitPublishInspector").then(({ WorkbenchGitPublishInspector }) =>
@@ -1031,7 +1037,40 @@ function ModelReasoningControl({
   const [open, setOpen] = useState(initialOpen);
   const [submenu, setSubmenu] = useState<"model" | "thinking" | null>(initialSubmenu || null);
   const hostRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const keyboardOpen = useRef(false);
   const modelName = activeModel?.name || configuredModelId || (locale === "zh" ? "选择模型" : "Choose model");
+  // Keyboard: the menu takes focus when opened by keyboard, arrows move within a column,
+  // Right/Left enter and leave a submenu, and Escape steps back out to the pill.
+  const focusIn = (selector: string) => requestAnimationFrame(() => {
+    const items = [...(hostRef.current?.querySelectorAll<HTMLButtonElement>(selector) ?? [])].filter((item) => !item.disabled);
+    (items.find((item) => item.getAttribute("aria-selected") === "true") ?? items[0])?.focus();
+  });
+  useEffect(() => {
+    if (open && keyboardOpen.current) focusIn(".model-config-row");
+    keyboardOpen.current = false;
+  }, [open]);
+  const menuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const inSubmenu = Boolean(target.closest(".model-submenu"));
+    const column = [...(target.closest(inSubmenu ? ".model-submenu" : ".model-reasoning-popover")
+      ?.querySelectorAll<HTMLButtonElement>(inSubmenu ? "[role=option]:not(:disabled)" : ".model-config-row") ?? [])];
+    const index = column.indexOf(target as HTMLButtonElement);
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && column.length) {
+      event.preventDefault();
+      column[(index + column.length + (event.key === "ArrowDown" ? 1 : -1)) % column.length]?.focus();
+    } else if (event.key === "ArrowRight" && !inSubmenu && target.classList.contains("model-config-row")) {
+      event.preventDefault();
+      const next = index === 0 ? "model" : "thinking";
+      setSubmenu(next);
+      focusIn(next === "model" ? ".model-list-submenu [role=option]" : ".thinking-list-submenu [role=option]");
+    } else if (event.key === "ArrowLeft" && inSubmenu) {
+      event.preventDefault();
+      const row = submenu === "thinking" ? 1 : 0;
+      setSubmenu(null);
+      requestAnimationFrame(() => hostRef.current?.querySelectorAll<HTMLButtonElement>(".model-config-row")[row]?.focus());
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -1042,9 +1081,17 @@ function ModelReasoningControl({
       }
     };
     const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (submenu) setSubmenu(null);
-      else setOpen(false);
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      const inside = hostRef.current?.contains(document.activeElement);
+      if (submenu) {
+        const row = submenu === "thinking" ? 1 : 0;
+        setSubmenu(null);
+        if (inside) requestAnimationFrame(() => hostRef.current?.querySelectorAll<HTMLButtonElement>(".model-config-row")[row]?.focus());
+      } else {
+        setOpen(false);
+        if (inside) pillRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", escape);
@@ -1064,7 +1111,7 @@ function ModelReasoningControl({
   return (
     <div className={`model-reasoning-control ${open ? "open" : ""}`} ref={hostRef}>
       {open ? (
-        <div className="model-reasoning-popover">
+        <div className="model-reasoning-popover" onKeyDown={menuKey}>
           <button
             type="button"
             className={`model-config-row ${submenu === "model" ? "emphasized" : ""}`}
@@ -1142,11 +1189,14 @@ function ModelReasoningControl({
         </div>
       ) : null}
       <button
+        ref={pillRef}
         type="button"
         className="model-summary-pill"
         aria-expanded={open}
+        aria-haspopup="menu"
         disabled={busy}
-        onClick={() => {
+        onClick={(event) => {
+          keyboardOpen.current = !open && event.detail === 0;
           setOpen((value) => !value);
           if (open) setSubmenu(null);
         }}
@@ -2043,14 +2093,22 @@ function SettingsPanel(props: SettingsPanelProps) {
   const guideEntries = MODE_GUIDE[props.locale];
 
   return (
-    <div className="settings-layer" onMouseDown={props.onClose}>
-      <section className="settings-panel" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="settings-layer" onMouseDown={props.onClose}
+      onKeyDown={(event) => {
+        if (trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".settings-panel"))) return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }}>
+      <section className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" tabIndex={-1}
+        ref={holdDialogFocus} onMouseDown={(event) => event.stopPropagation()}>
         <header>
           <div>
             <span>北辰 Pi</span>
-            <h2>{props.t("settings")}</h2>
+            <h2 id="settings-panel-title">{props.t("settings")}</h2>
           </div>
-          <button className="icon-button" onClick={props.onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" aria-label={props.locale === "zh" ? "关闭设置" : "Close settings"} onClick={props.onClose}><X size={18} aria-hidden="true" /></button>
         </header>
         <div className="settings-body">
           <nav className="settings-nav">
@@ -2059,10 +2117,12 @@ function SettingsPanel(props: SettingsPanelProps) {
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   className={props.activeTab === tab.id ? "active" : ""}
+                  aria-current={props.activeTab === tab.id ? "page" : undefined}
                   onClick={() => props.setActiveTab(tab.id)}
                 >
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                   {tab.label}
                 </button>
               );
@@ -2438,7 +2498,7 @@ export default function App() {
   indexScopeRef.current = indexScope;
   const candidateEcosystem = fullCode ? window.beichen.ecosystem : undefined;
   const ecosystemApi = candidateEcosystem && ecosystemReadyScope === indexScope ? candidateEcosystem : undefined;
-  const ecosystem = ecosystemCopy(locale);
+  const ecosystem = { title: surfaceLabels(locale).ecosystem };
   const candidateOperator = fullCode && sessionStats?.sessionId ? window.beichen.operator : undefined;
   const operatorApi = candidateOperator && operatorReadyScope === indexScope ? candidateOperator : undefined;
   const operatorLabel = locale === "zh" ? "问答与任务" : "Questions and tasks";
@@ -2490,9 +2550,9 @@ export default function App() {
   const wb = workbenchText(locale);
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const automationApi = fullCode ? window.beichen.automations : undefined;
-  const automationLabel = automationApi ? automationCopy(locale).heading : undefined;
+  const automationLabel = automationApi ? surfaceLabels(locale).automation : undefined;
   const workflowApi = fullCode ? window.beichen.workflows : undefined;
-  const workflowLabel = workflowApi ? workflowCopy(locale).title : undefined;
+  const workflowLabel = workflowApi ? surfaceLabels(locale).workflows : undefined;
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
@@ -3104,7 +3164,7 @@ export default function App() {
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
         setToast(attachments.length ? (locale === "zh" ? "请先从工作流命令中移除附件。" : "Remove attachments before opening a workflow command.") :
-          workflowCopy(locale).networkFailure);
+          surfaceLabels(locale).workflowFailure);
         return;
       }
       try {
@@ -3114,7 +3174,7 @@ export default function App() {
         setInput("");
         setWorkbenchView("workflow");
         setMaxPane(null);
-      } catch { setToast(workflowCopy(locale).networkFailure); }
+      } catch { setToast(surfaceLabels(locale).workflowFailure); }
       return;
     }
     if (codeSurface && /^\/grill-me(?:\s|$)/i.test(message)) {
@@ -3246,6 +3306,7 @@ export default function App() {
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (workspaceIndex && mentions.keyDown(event)) return;
+    if (slash.keyDown(event)) return;
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
@@ -3555,6 +3616,7 @@ export default function App() {
     const order: VisualTheme[] = ["codex", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
     setTheme(order[(order.indexOf(theme) + 1) % order.length]);
   };
+  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => current === "cream" ? "codex" : "cream"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(
@@ -3610,7 +3672,7 @@ export default function App() {
   const silentWorking = t("silentWorking");
   const renderTranscriptRow = useCallback(({ value }: TranscriptRow<ConversationRow>) => {
     if (value.kind === "tool-activity") {
-      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} /> : null;
+      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /> : null;
     }
     if (value.kind === "silent-run") return <div className={`silent-run silent-${contextProfile}`} aria-label={silentWorking}>
       <span className="silent-orbit"><i /><i /><i /></span>
@@ -3635,7 +3697,7 @@ export default function App() {
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
         thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench />
-      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} /> : null}
+      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
   }, [canForkMessage, canShowFork, contextProfile, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
@@ -3911,11 +3973,44 @@ export default function App() {
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
+    { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
+    { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
+      action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
     ...(isStreaming ? [{ id: "stop", label: wb.stop, action: () => void stopRun() }] : []),
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
   }));
+  // Command center: Worktree checkout opens the lifecycle confirmation for that Worktree, keyboard first.
+  const commandWorktrees = useCommandWorktrees(lifecycleApi, commandCenterOpen, indexScope);
+  const [checkoutRequest, setCheckoutRequest] = useState<CheckoutRequest | null>(null);
+  const worktreeCommands = busy ? [] : commandWorktrees.map((item) => ({
+    id: `worktree-${item.workspaceId}`, group: wb.worktrees, label: `${wb.checkoutWorktree} · ${item.title}`, detail: item.branch,
+    action: () => { setCheckoutRequest({ scope: indexScope, workspaceId: item.workspaceId, nonce: Date.now() }); openInspectorTab("worktrees"); },
+  }));
+  // Slash menu: composer commands grouped by function; Pi runtime commands are inserted and sent as typed.
+  const slashCodeSurface = workbench && config?.surface === "codex";
+  const slashCommands = [
+    ...builtinSlashCommands(locale, {
+      new: !busy ? () => void newSession() : undefined,
+      fork: !busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession
+        ? () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); } : undefined,
+      rewind: rewindAvailable ? showRewind : undefined,
+      compact: !busy && messages.length ? () => void compactSession() : undefined,
+      btw: Boolean(sideChatApi),
+      "grill-me": Boolean(operatorApi),
+      plan: Boolean(workflowApi), swarm: Boolean(workflowApi), "run-workflow": Boolean(workflowApi),
+      mission: missionAvailable ? () => setView(missionVisible ? "code" : "mission") : undefined,
+      changes: reviewChangesAvailable ? () => openInspectorTab("changes") : undefined,
+      terminal: terminalApi ? focusTerminal : undefined,
+      usage: () => { setView("code"); openUsage(); },
+      model: () => openSettingsTab("models"),
+      settings: () => openSettingsTab("general"),
+    }),
+    ...piSlashCommands(commands),
+  ];
+  const slash = useWorkbenchSlashMenu({ draft: input, commands: slashCommands, textareaRef: composerRef, setDraft: setInput,
+    disabled: !slashCodeSurface || !securityNoticeAccepted });
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       workbenchFork || document.querySelector("dialog[open]"));
@@ -4149,9 +4244,9 @@ export default function App() {
           ) : null}
         </button>
         <div className="window-controls">
-          <button onClick={() => window.beichen.minimize()}><Minimize2 size={14} /></button>
-          <button onClick={() => window.beichen.toggleMaximize()}><Square size={12} /></button>
-          <button className="close-button" onClick={() => window.beichen.close()}><X size={15} /></button>
+          <button type="button" aria-label={locale === "zh" ? "最小化窗口" : "Minimize window"} title={locale === "zh" ? "最小化窗口" : "Minimize window"} onClick={() => window.beichen.minimize()}><Minimize2 size={14} aria-hidden="true" /></button>
+          <button type="button" aria-label={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} title={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} onClick={() => window.beichen.toggleMaximize()}><Square size={12} aria-hidden="true" /></button>
+          <button type="button" className="close-button" aria-label={locale === "zh" ? "关闭窗口" : "Close window"} title={locale === "zh" ? "关闭窗口" : "Close window"} onClick={() => window.beichen.close()}><X size={15} aria-hidden="true" /></button>
         </div>
       </header>
 
@@ -4259,9 +4354,9 @@ export default function App() {
             <MissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
               onOpen={openMissionTask}
-              planPanel={missionPlansAvailable ? <WorkbenchMissions cwd={config.cwd} locale={locale} models={engineModels}
+              planPanel={missionPlansAvailable ? <Suspense fallback={null}><DeferredMissions cwd={config.cwd} locale={locale} models={engineModels}
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
-                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /> : undefined}
+                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /></Suspense> : undefined}
             />
           </main>
         ) : null}
@@ -4323,10 +4418,12 @@ export default function App() {
                 <ChevronDown size={13} />
               </button>
               <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
-              <button className="icon-button theme-toggle"
+              {/* Visual system: atomic hot switch between Warm Obsidian and Parchment. */}
+              <button type="button" className="icon-button theme-toggle" data-theme-target={workbench ? (theme === "cream" ? "charcoal" : "parchment") : undefined}
+                aria-label={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
                 title={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
-                onClick={workbench ? () => setTheme((current) => current === "cream" ? "codex" : "cream") : cycleTheme}>
-                <Palette size={16} />
+                onClick={workbench ? toggleWorkbenchTone : cycleTheme}>
+                {workbench ? theme === "cream" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" /> : <Palette size={16} aria-hidden="true" />}
               </button>
               <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
               {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
@@ -4382,7 +4479,7 @@ export default function App() {
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
-            <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex ? "wb-mention-anchor" : ""}`}
+            <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex || slashCodeSurface ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
                 event.preventDefault();
@@ -4405,7 +4502,12 @@ export default function App() {
                           {attachment.name} · {locale === "zh" ? `第 ${attachment.evidence.page} 页` : `Page ${attachment.evidence.page}`}
                           {attachment.evidence.truncated ? (locale === "zh" ? " · 片段" : " · Excerpt") : ""}
                         </span>}
-                      <button aria-label={`${t("cancel")} · ${attachment.name}`} onClick={() => replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index))}><X size={12} /></button>
+                      <button type="button" aria-label={`${locale === "zh" ? "移除附件" : "Remove attachment"} · ${attachment.name}`}
+                        title={locale === "zh" ? "移除附件" : "Remove attachment"}
+                        onClick={() => {
+                          replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index));
+                          composerRef.current?.focus({ preventScroll: true });
+                        }}><X size={12} aria-hidden="true" /></button>
                     </div>
                   ))}
                 </div>
@@ -4413,14 +4515,14 @@ export default function App() {
               <textarea
                 ref={composerRef}
                 aria-label={workbench ? wb.focusComposer : t("ask")}
-                {...(workspaceIndex ? mentions.aria : {})}
+                {...(slash.open ? slash.aria : workspaceIndex ? mentions.aria : {})}
                 value={input}
                 onChange={(event) => workspaceIndex ? mentions.input(event.currentTarget) : setInput(event.currentTarget.value)}
                 onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
-                onFocus={workspaceIndex ? (event) => mentions.focus(event.currentTarget) : undefined}
-                onBlur={workspaceIndex ? mentions.blur : undefined}
-                onCompositionStart={workspaceIndex ? mentions.compositionStart : undefined}
-                onCompositionEnd={workspaceIndex ? (event) => mentions.compositionEnd(event.currentTarget) : undefined}
+                onFocus={(event) => { slash.focus(); if (workspaceIndex) mentions.focus(event.currentTarget); }}
+                onBlur={() => { slash.blur(); if (workspaceIndex) mentions.blur(); }}
+                onCompositionStart={() => { slash.compositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
+                onCompositionEnd={(event) => { slash.compositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
@@ -4431,6 +4533,7 @@ export default function App() {
                   : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
+              <WorkbenchSlashMenu controller={slash} locale={locale} />
               {workspaceIndex ? <>
                 <WorkbenchMentions controller={mentions} locale={locale} />
                 <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
@@ -4440,16 +4543,18 @@ export default function App() {
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={workbench && documentsApi ? "image/*,application/pdf,.pdf" : "image/*"}
                     multiple
                     hidden
                     onChange={(event) => {
                       const files = event.currentTarget.files ? Array.from(event.currentTarget.files) : null;
                       event.currentTarget.value = "";
-                      void addAttachments(files);
+                      // Attach: images join the composer; a PDF opens the page preview, the same path as drop and paste.
+                      if (workbench && files) receiveComposerFiles(files);
+                      else void addAttachments(files);
                     }}
                   />
-                  <button title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} /></button>
+                  <button type="button" aria-label={t("attach")} title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} aria-hidden="true" /></button>
                   {documentsApi ? <button type="button" aria-label={documentTitle} title={documentTitle} onClick={() => openInspectorTab("documents")}>
                     <FileCode2 size={18} />
                   </button> : null}
@@ -4534,7 +4639,8 @@ export default function App() {
             maximized={maxPane === "inspector"}
             worktrees={lifecycleApi ? <WorkbenchLifecycle api={lifecycleApi} cwd={config.cwd} locale={locale} busy={busy}
               revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"}
-              onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast} /> :
+              onCreated={completeManagedSession} onChanged={refreshWorkbenchViews} onError={setToast}
+              checkoutRequest={checkoutRequest?.scope === indexScope ? checkoutRequest : undefined} /> :
               worktreesAvailable ? <WorkbenchWorktrees text={wb} cwd={config.cwd}
                 revision={workbenchRevision} active={inspectorVisible && inspectorTab === "worktrees"} /> : undefined}
             review={reviewPanels}
@@ -4549,7 +4655,7 @@ export default function App() {
       </div>
 
       {workbench && commandCenterOpen ? (
-        <WorkbenchCommandCenter text={wb} actions={commandActions} results={commandResults}
+        <WorkbenchCommandCenter text={wb} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
           query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
       ) : null}
       {workbench && messageMenu ? <WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
@@ -4609,7 +4715,7 @@ export default function App() {
         locale={locale}
         theme={theme}
         t={t}
-        onTheme={setTheme}
+        onTheme={(next) => switchThemeAtomically(() => setTheme(next))}
       />
 
       {authPrompt ? (
