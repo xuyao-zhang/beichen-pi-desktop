@@ -19,8 +19,9 @@ const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
+// An unknown or missing mode fails closed to Manual: every action asks.
 function normalizePermissionMode(mode) {
-  return MODES.has(mode) ? mode : "auto";
+  return MODES.has(mode) ? mode : "manual";
 }
 
 function requirePermissionMode(mode) {

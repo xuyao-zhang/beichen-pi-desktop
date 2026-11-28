@@ -1,0 +1,41 @@
+.wb-safety-settings .wb-safety-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 8px;
+}
+.wb-safety-settings .wb-safety-card > header { display: flex; align-items: center; gap: 8px; }
+.wb-safety-settings .wb-safety-card > header > svg { flex: none; color: var(--wb-good); }
+.wb-safety-settings .wb-safety-card[data-bypass="unlocked"] { border-color: var(--wb-wait); }
+.wb-safety-settings .wb-safety-card[data-bypass="unlocked"] > header > svg,
+.wb-safety-settings .wb-safety-card[data-settings="recovered"] > header > svg { color: var(--wb-wait); }
+.wb-safety-settings .wb-safety-card p { margin: 0; color: var(--wb-meta); font-size: 12px; line-height: 1.55; }
+.wb-safety-settings .wb-safety-state { margin-inline-start: auto; color: var(--wb-meta); font-size: 11px; }
+.wb-safety-settings .wb-safety-error { color: var(--wb-fail); }
+.wb-safety-settings .wb-safety-card > button,
+.wb-safety-settings .wb-safety-actions button { justify-self: start; }
+.wb-safety-settings .wb-safety-confirm {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--wb-wait);
+  border-radius: 6px;
+}
+.wb-safety-settings .wb-safety-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wb-safety-settings .wb-safety-danger {
+  min-height: 30px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-text);
+  background: transparent;
+  border: 1px solid var(--wb-wait);
+  border-radius: 6px;
+}
+.wb-safety-settings button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-safety-settings code.wb-path { overflow-wrap: anywhere; }

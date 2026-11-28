@@ -155,6 +155,7 @@ declare global {
       webSettings?: WebToolsSettingsApi;
       operator?: WorkbenchOperatorApi & { available(): Promise<boolean>; interview(command: string): Promise<void> };
       gitPublish?: GitPublishPanelApi;
+      safety?: import("./safetyTypes").SafetyApi;
       listWorkbenchArtifacts?(): Promise<ArtifactMetadata[]>;
       readWorkbenchArtifact?(input: { id: string; revision?: number }): Promise<ArtifactRecord>;
       evaluateWorkbenchArtifact?(input: { id: string; revision: number; contentHash: string; controls: Record<string, Cell> }): Promise<EvaluatedArtifact>;

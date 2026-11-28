@@ -28,6 +28,9 @@ export const permissionCopy = {
     } as Record<string, string>,
     planNotice: "Plan mode is read-only. Review the plan, then approve it to let the agent edit.",
     approvePlan: "Approve plan and accept edits", approveStepwise: "Approve, ask for each step",
+    bypassBanner: "Bypass Permissions is on: actions in the Worktree run without asking. It ends when Beichen restarts.",
+    bypassLeave: "Return to Manual",
+    bypassLocked: "Bypass Permissions is locked. Unlock it in Settings → Safety first.",
   },
   zh: {
     permissions: "权限", manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批",
@@ -51,6 +54,9 @@ export const permissionCopy = {
     } as Record<string, string>,
     planNotice: "规划模式只读。审阅计划后批准，Agent 才能开始编辑。",
     approvePlan: "批准计划并接受编辑", approveStepwise: "批准，逐步审批",
+    bypassBanner: "已开启跳过逐项审批：工作树内的操作不再询问。北辰重启后自动结束。",
+    bypassLeave: "恢复手动审批",
+    bypassLocked: "跳过逐项审批已锁定，请先在 设置 → 安全 中解锁。",
   },
 };
 

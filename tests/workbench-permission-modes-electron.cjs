@@ -213,7 +213,8 @@ void (async () => {
     const store = new WorkbenchStore(path.join(profile, "workbench", "state.sqlite"));
     store.addManagedSession(sessionId, { workspaceId: worktree.workspaceId, title: "Permission modes" });
     store.close();
-    fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1, defaults: {
+    fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1,
+      permissions: { bypassUnlocked: true }, defaults: {
       cwd: worktree.cwd, surface: "codex", profile: "codex", provider: "fixture", modelId: "permission-model", permissionMode: "manual",
     } }));
     fs.writeFileSync(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: {

@@ -22,7 +22,9 @@ export function WorkbenchPermissions({ status, locale, busy, onMode }: {
       {enabled ? <Shield size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
       <select aria-label={text.permissions} aria-describedby={describedBy}
         value={status.mode} disabled={busy} onChange={(event) => onMode(event.currentTarget.value as WorkbenchPermissionMode)}>
-        {PERMISSION_MODES.map((mode) => <option key={mode} value={mode} title={text.modeHint[mode]}>{text[mode]}</option>)}
+        {/* Bypass is listed only once unlocked in Settings → Safety; the main process refuses it otherwise. */}
+        {PERMISSION_MODES.filter((mode) => mode !== "bypass" || status.bypassUnlocked || status.mode === "bypass")
+          .map((mode) => <option key={mode} value={mode} title={text.modeHint[mode]}>{text[mode]}</option>)}
       </select>
       <span id={hintId} className="wb-permission-hint">{text.modeHint[status.mode]}</span>
     </div>
@@ -46,6 +48,14 @@ export function WorkbenchShellRestriction({ status, locale, busy = false, onMode
         <button type="button" disabled={busy} onClick={() => onMode("manual")}>{text.approveStepwise}</button>
         <button type="button" className="wb-plan-approve" disabled={busy} onClick={() => onMode("accept-edits")}>{text.approvePlan}</button>
       </div>
+    </div>;
+  }
+  // Bypass keeps a persistent warning with a one-step way back.
+  if (status.mode === "bypass") {
+    return <div className="wb-bypass-banner" id="wb-shell-restriction" role="note">
+      <ShieldAlert size={13} aria-hidden="true" />
+      <span>{text.bypassBanner}</span>
+      {onMode ? <button type="button" disabled={busy} onClick={() => onMode("manual")}>{text.bypassLeave}</button> : null}
     </div>;
   }
   if (status.shell.available) return null;

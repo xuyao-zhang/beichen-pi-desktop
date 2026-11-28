@@ -102,6 +102,9 @@ import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+// r2-safety: Settings → Safety.
+import { WorkbenchSafetySettings } from "./WorkbenchSafetySettings";
+import { ShieldCheck as SafetyIcon } from "lucide-react";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { ProjectReferenceChips, useProjectReferences, useRunContext, WorkbenchRunContextBar } from "./WorkbenchRunContext";
 import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
@@ -2118,6 +2121,7 @@ function SettingsPanel(props: SettingsPanelProps) {
     { id: "plugins", label: props.t("plugins"), icon: Puzzle },
     { id: "performance", label: props.t("performance"), icon: Gauge },
     { id: "context", label: props.t("context"), icon: Layers },
+    ...(window.beichen.safety ? [{ id: "safety", label: props.locale === "zh" ? "安全" : "Safety", icon: SafetyIcon }] : []),
     { id: "guide", label: props.t("guide"), icon: BookOpen },
   ];
   const themeOptions: Array<{ id: VisualTheme; label: UIKey; description: UIKey }> = [
@@ -2341,6 +2345,7 @@ function SettingsPanel(props: SettingsPanelProps) {
             ) : null}
 
             {props.activeTab === "context" ? <ContextSettings {...props} /> : null}
+            {props.activeTab === "safety" && window.beichen.safety ? <WorkbenchSafetySettings api={window.beichen.safety} locale={props.locale} /> : null}
 
             {props.activeTab === "guide" ? (
               <div className="settings-section guide-section">
@@ -2735,9 +2740,12 @@ export default function App() {
     const inspect = window.beichen.getWorkbenchPermissions;
     if (!fullCode || !inspect) return;
     let current = true;
-    void inspect().then((status) => { if (current) setPermissions({ scope: permissionScope, status }); },
+    const load = () => void inspect().then((status) => { if (current) setPermissions({ scope: permissionScope, status }); },
       () => { if (current) setPermissions(null); });
-    return () => { current = false; };
+    load();
+    // r2-safety: the Bypass unlock in Settings → Safety changes which modes the picker offers.
+    const stopSafety = window.beichen.safety?.onChanged(load);
+    return () => { current = false; stopSafety?.(); };
   }, [fullCode, permissionScope, workbenchRevision]);
 
   useEffect(() => {
@@ -3522,6 +3530,13 @@ export default function App() {
         restoreFullAfterLightRef.current = false;
         const restored = await restartWith({ routeTier: "full" }, { background: true });
         if (!restored) return;
+      }
+      // r2-safety: Plan belongs to one session; a new session starts in the folder's remembered mode.
+      const leavePlan = configRef.current?.permissionMode === "plan" ? permissionStatus?.rememberedMode : undefined;
+      if (leavePlan && leavePlan !== "plan" && window.beichen.setWorkbenchPermissionMode) {
+        const next = await window.beichen.setWorkbenchPermissionMode(leavePlan);
+        configRef.current = next;
+        setConfig(next);
       }
       const result = await command<any>({ type: "new_session" });
       if (!result?.cancelled) {

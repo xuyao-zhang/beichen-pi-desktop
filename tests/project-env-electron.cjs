@@ -166,7 +166,9 @@ void (async () => {
     models: [{ id: "fixture-model", name: "Fixture Reasoner", reasoning: true, contextWindow: 32768, maxTokens: 4096 }],
   } } }));
   fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ defaults: { cwd: project, surface: "codex",
-    profile: "codex", provider: "fixture", modelId: "fixture-model", contextPolicy: "off", permissionMode: "bypass" } }));
+    profile: "codex", provider: "fixture", modelId: "fixture-model", contextPolicy: "off", permissionMode: "bypass" },
+    // Bypass is unlocked in Settings → Safety, but a stored Bypass from an older version is never restored.
+    permissions: { bypassUnlocked: true } }));
 
   require("../electron/main.cjs");
   await app.whenReady();
@@ -226,7 +228,7 @@ void (async () => {
   assert.match(header.Environment.title, /Verified/);
   assert.equal(header.Project.value, "project");
   assert.match(header.Worktree.title, new RegExp(path.basename(worktree).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.equal(header.Permission.value, "Bypass Permissions");
+  assert.equal(header.Permission.value, "Auto", "a stored Bypass is not restored on start");
   assert.equal(header.Network.value, "Blocked");
   assert.equal(header.Model.value, "Fixture Reasoner");
   assert.equal(header.Role.value, "Executor");

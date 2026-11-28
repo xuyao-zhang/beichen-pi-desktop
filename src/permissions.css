@@ -159,3 +159,31 @@
   font-size: 11px;
 }
 .wb-plan-gate button:disabled { opacity: 0.55; }
+/* r2-safety: Bypass keeps a persistent warm-amber warning while it is on. */
+.wb-permission-control[data-mode="bypass"] > svg,
+.wb-permission-control[data-mode="bypass"] select { color: var(--wb-wait); border-color: var(--wb-wait); }
+.wb-bypass-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin: 6px 4px 0;
+  padding: 4px 8px;
+  color: var(--wb-text);
+  border: 1px solid var(--wb-wait);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.wb-bypass-banner > svg { flex: none; color: var(--wb-wait); }
+.wb-bypass-banner > span { flex: 1 1 220px; min-width: 0; }
+.wb-bypass-banner button {
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font-size: 11px;
+}
+.wb-bypass-banner button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
