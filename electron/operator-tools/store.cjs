@@ -65,10 +65,17 @@ function createOperatorStore(stateDir) {
     }));
   }
 
-  function begin(scope, input, source, owner, now) {
+  // isLive(id) reports whether a pending row still has an in-memory waiter in this process. A row without one
+  // (a failed settlement write, or a previous process whose PID was reused) can never be answered, so it is
+  // closed here instead of blocking every later question in the scope.
+  function begin(scope, input, source, owner, now, isLive = () => true) {
     const key = scopeKey(scope);
     const fingerprint = hash(JSON.stringify([source, input]));
     return using(true, (db) => transaction(db, () => {
+      const orphaned = db.prepare("UPDATE operator_questions SET status='interrupted',cause='restart',finished=? WHERE id=? AND status='pending'");
+      for (const { id } of db.prepare("SELECT id FROM operator_questions WHERE scope=? AND status='pending'").all(key)) {
+        if (!isLive(id)) orphaned.run(now, id);
+      }
       const saved = db.prepare("SELECT * FROM operator_questions WHERE scope=? AND request=?").get(key, input.requestId);
       if (saved) {
         if (saved.fingerprint !== fingerprint) throw problem("operator_request_changed");
@@ -121,12 +128,13 @@ function createOperatorStore(stateDir) {
     }) ?? OFF;
   }
 
-  function view(scope) {
+  function view(scope, isLive = () => true) {
     const key = scopeKey(scope);
     return using(false, (db) => {
       const latest = db.prepare("SELECT * FROM operator_questions WHERE scope=? AND status<>'pending' ORDER BY created DESC,rowid DESC LIMIT 16")
         .all(key).map(questionView);
-      const pending = questionView(db.prepare("SELECT * FROM operator_questions WHERE scope=? AND status='pending'").get(key));
+      const row = db.prepare("SELECT * FROM operator_questions WHERE scope=? AND status='pending'").get(key);
+      const pending = row && isLive(row.id) ? questionView(row) : undefined;
       const checklist = todoView(db.prepare("SELECT * FROM operator_todos WHERE scope=?").get(key));
       const rawMode = db.prepare("SELECT state FROM operator_grill WHERE scope=?").get(key);
       return { checklist, pending, latest, interview: rawMode ? JSON.parse(rawMode.state) : OFF };

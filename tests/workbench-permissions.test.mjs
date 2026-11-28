@@ -292,3 +292,18 @@ test("actual recursive grep and find do not traverse a physical outside-target j
   const read = await client.call({ id: "read-outside", type: "tool", name: "read", input: { path: "outside/outside-private.txt" } });
   assert.equal(read.decision.block, true);
 });
+
+test("the actual permission gate lets AskUserQuestion and TodoWrite through in every mode", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await fixture(t);
+  for (const mode of ["manual", "accept-edits", "plan", "auto", "bypass"]) {
+    const client = await f.start(mode);
+    for (const name of ["AskUserQuestion", "TodoWrite"]) {
+      const outcome = await client.call({ id: `${mode}-${name}`, type: "tool", name, input: {} });
+      // The gate allowed the call; this fixture registers no operator tools, so execution then finds none.
+      assert.equal(outcome.decision?.block, undefined, `${mode} blocked ${name}: ${outcome.decision?.reason}`);
+      assert.equal(outcome.error, "Requested tool is inactive");
+    }
+  }
+});

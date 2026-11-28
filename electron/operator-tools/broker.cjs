@@ -156,7 +156,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
   function beginQuestion(binding, observed, input, source, signal) {
     if (pending.size >= MAX_PENDING) throw problem("operator_capacity");
     if (signal.aborted) throw problem("operator_request_closed");
-    const { existing, pending: proposed } = store.begin(observed, input, source, binding.id, clock());
+    const { existing, pending: proposed } = store.begin(observed, input, source, binding.id, clock(), (id) => pending.has(id));
     if (existing) return packetResult(existing);
     const done = Promise.withResolvers();
     const entry = { scope: observed, binding, question: proposed, done };
@@ -286,7 +286,7 @@ function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } 
     })();
   }
 
-  return Object.freeze({ start, bind, view: (scope) => store.view(normalizedScope(scope)), cancelScope,
+  return Object.freeze({ start, bind, view: (scope) => store.view(normalizedScope(scope), (id) => pending.has(id)), cancelScope,
     answer: (scope, input) => changeQuestion(scope, input, true), cancel: (scope, input) => changeQuestion(scope, input, false), dispose });
 }
 

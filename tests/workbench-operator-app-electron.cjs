@@ -281,6 +281,13 @@ void (async () => {
     assert(settled.latest.some(({ responses }) => responses?.some(({ text }) => text === exactText)));
     assert(settled.latest.some(({ cause }) => cause === "stop"));
     assert(settled.latest.some(({ cause }) => cause === "scope-changed"));
+    // T13: the reopened session shows the saved steps and their states in the sticky composer checklist.
+    const restored = await until(() => js("Array.from(document.querySelectorAll('.wb-operator-dock .wb-operator-checklist li')).map((row) => [row.className, row.innerText])"),
+      (rows) => rows.length === items.length, "restored checklist rows");
+    assert.deepEqual(restored.map(([state]) => state), items.map(({ status }) => "wb-task-" + status));
+    assert(restored.every(([, label], index) => label.includes(items[index].content)));
+    assert(restored[1][1].includes("Measuring"));
+    report.restoredChecklistUi = restored.map(([state, label]) => ({ state, label }));
     await click(".wb-inspector-tabs button", "Questions and tasks");
     await until(() => js("Boolean(document.querySelector('.wb-operator-inspector .wb-operator-history'))"), Boolean, "operator history");
     await click(".wb-operator-history summary");

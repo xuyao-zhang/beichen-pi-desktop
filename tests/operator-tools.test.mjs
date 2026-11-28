@@ -327,3 +327,23 @@ test("the largest schema-valid multibyte question and checklist fit the bounded 
   const written = await runner.getToolDefinition("TodoWrite").execute("big-todo", { todos: items }, undefined, undefined, context);
   assert.equal(written.details.items.length, 48);
 });
+
+test("a pending row without a live waiter is hidden and closed instead of blocking the scope", async (t) => {
+  const f = await fixture(t);
+  const first = newClient(f.binding);
+  const claim = { sessionId: f.scope.sessionId, cwd: f.scope.cwd };
+  const abandoned = first.request("ask", claim, { requestId: "abandoned", questions: questions.slice(0, 1) }, undefined, 30_000).catch((error) => error);
+  const card = await until(() => f.broker.view(f.scope).pending, "first question never opened");
+  // A second broker on the same database models a restarted app whose previous PID still looks alive.
+  const restarted = await f.server();
+  assert.equal(restarted.view(f.scope).pending, undefined);
+  const binding = restarted.bind({ resolveScope: () => f.scope });
+  const asked = newClient(binding).request("ask", claim, { requestId: "after-restart", questions: questions.slice(0, 1) }, undefined, 30_000);
+  const fresh = await until(() => restarted.view(f.scope).pending, "the orphaned row blocked a new question");
+  assert.notEqual(fresh.id, card.id);
+  assert.equal(restarted.view(f.scope).latest.find(({ id }) => id === card.id)?.status, "interrupted");
+  await restarted.answer(f.scope, { id: fresh.id, responses: [{ id: "approach", choices: ["keep"] }] });
+  assert.equal((await asked).status, "answered");
+  await f.broker.dispose();
+  await abandoned;
+});

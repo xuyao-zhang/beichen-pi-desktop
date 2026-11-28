@@ -2707,8 +2707,7 @@ function bindBackendOperator(record, backend) {
 
 function fenceBackendOperator(record, cause) {
   try { record.backend?.operatorBinding?.fence(cause); }
-  catch { process.stderr.write("Operator question fence unavailable.
-"); }
+  catch { process.stderr.write("Operator question fence unavailable.\n"); }
 }
 
 function cancelBackendOperator(record, cause) {
@@ -2716,10 +2715,20 @@ function cancelBackendOperator(record, cause) {
   catch { process.stderr.write("Operator question settlement unavailable.\n"); }
 }
 
-function notifyOperatorChanged({ scope }) {
+function notifyOperatorChanged({ type, scope }) {
   if (!workbenchRuntime) return;
   for (const record of windows.values()) {
-    if (!canAccessOperator(record)) continue;
+    if (!canAccessOperator(record)) {
+      // A question closed because this window's Pi process exited or is restarting: let the renderer drop the
+      // card now and read the durable outcome again once the replacement process is ready.
+      if (type !== "question-closed" || record.closed || record.window.isDestroyed() ||
+        workbenchRuntime.life(record).session?.id !== scope.sessionId) continue;
+      record.window.webContents.send("operator:changed");
+      void Promise.resolve(record.backendRestartPromise).catch(() => undefined).then(() => {
+        if (!record.closed && !record.window.isDestroyed()) record.window.webContents.send("operator:changed");
+      });
+      continue;
+    }
     void captureOperatorScope(record).then(({ scope: current }) => {
       if (canAccessOperator(record) && current.sessionId === scope.sessionId && current.taskId === (scope.taskId ?? null) &&
         pathsEqual(current.cwd, scope.cwd) && current.sessionId === workbenchRuntime.life(record).session?.id) {

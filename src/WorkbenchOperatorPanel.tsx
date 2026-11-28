@@ -46,12 +46,20 @@ function timeLeft(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+// Half-filled answers survive moving the card between the composer dock and the inspector tab.
+const drafts = new Map<string, Map<string, Entry>>();
+function keepDraft(id: string, value: Map<string, Entry>) {
+  drafts.delete(id);
+  drafts.set(id, value);
+  while (drafts.size > 16) drafts.delete(drafts.keys().next().value!);
+}
+
 function QuestionCard({ card, text, api, refresh, focusQuestion }: {
   card: OperatorCard; text: Copy; api: WorkbenchOperatorApi; refresh: () => void; focusQuestion: boolean;
 }) {
   const identifier = useId();
   const form = useRef<HTMLFormElement>(null);
-  const [responses, setResponses] = useState(() => new Map<string, Entry>());
+  const [responses, setResponses] = useState(() => drafts.get(card.id) ?? new Map<string, Entry>());
   const [clock, setClock] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,19 +68,27 @@ function QuestionCard({ card, text, api, refresh, focusQuestion }: {
 
   useEffect(() => {
     const interval = window.setInterval(() => setClock(Date.now()), 1_000);
-    if (focusQuestion) form.current?.querySelector<HTMLElement>("input, textarea")?.focus({ preventScroll: true });
+    // Never take focus from a field the operator is typing in: Space, Enter or Escape would then answer or cancel.
+    const active = document.activeElement;
+    const typingElsewhere = active instanceof HTMLElement && active !== document.body && !form.current?.contains(active) &&
+      (active.isContentEditable || active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
+    if (focusQuestion && !typingElsewhere) form.current?.querySelector<HTMLElement>("input, textarea")?.focus({ preventScroll: true });
     return () => window.clearInterval(interval);
   }, [focusQuestion]);
 
   function change(id: string, update: (value: Entry) => Entry) {
-    setResponses((previous) => new Map(previous).set(id, update(previous.get(id) ?? emptyEntry())));
+    setResponses((previous) => {
+      const next = new Map(previous).set(id, update(previous.get(id) ?? emptyEntry()));
+      keepDraft(card.id, next);
+      return next;
+    });
   }
 
   async function send(operation: () => Promise<OperatorCard>) {
     if (busy) return;
     setBusy(true);
     setError("");
-    try { await operation(); }
+    try { await operation(); drafts.delete(card.id); }
     catch (failure) { setError(errorText(failure, text)); }
     finally { setBusy(false); refresh(); }
   }

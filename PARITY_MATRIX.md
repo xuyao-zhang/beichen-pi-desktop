@@ -52,8 +52,8 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [x] **T10 · Codex · I/V** TypeScript 和 JavaScript 的跨文件定义与引用在 Windows 隔离桌面定位到实际源码的 UTF-16 范围。首次查询耗时 27.9ms，40 次热查询 P95 为 2.5ms。 [索引测试](tests/workspace-index.test.mjs)。
 - [ ] **T11 · Claude · I/H/U** Windows PowerShell 与已配置的 WSL2 Bash 各自拥有持久 PTY，切换后可继续原目录与交互状态。
 - [ ] **T12 · Claude · I/P** WebSearch 按实际搜索条件返回可追溯来源，WebFetch 按地址提取正文并记录网络失败。原生工具、桌面设置及本机 HTTP 验收已通过，真实模型发起的验收仍待进行。
-- [ ] **T13 · Claude · I/U** TodoWrite 更新吸顶 Checklist，并在重新打开会话后显示已保存的步骤与状态。
-- [ ] **T14 · Claude · I/U** AskUserQuestion 展示结构化单选与多选卡，答案以结构化数据回到原任务。
+- [x] **T13 · Claude · I/U** TodoWrite 更新吸顶 Checklist，并在重新打开会话后显示已保存的步骤与状态。真实 Pi 扩展注册的 TodoWrite 经本地命名管道写入应用 SQLite，按会话、规范化目录和任务 ID 隔离，按 expectedRevision 拒绝过期更新，重放同一调用 ID 保持幂等。隔离 Electron 在 `49c1b91`+ 的 RTX 5080 ANGLE/D3D11 下由实际工作台打开会话，关闭重启后输入舱的吸顶清单按原顺序显示 `completed`/`in_progress` 状态及进行中的 activeForm，检查器历史同时回读。路径经 junction 打开时以规范路径授权，OpenAI Responses 形式的 `call|item` 调用 ID 可用。模型请求为零。证据为本机 TEMP 中的 `beichen-operator-app-qa-claude-8EnewV/report.json` 与 `report-reopen.json`，以及解包目录内固定 Node 24.19.0 的包内验证。 [原生工具测试](tests/operator-tools.test.mjs)、[桌面测试](tests/workbench-operator-app-electron.cjs)、[包内验证](tests/workbench-operator-packaged.mjs)。
+- [x] **T14 · Claude · I/U** AskUserQuestion 展示结构化单选与多选卡，答案以结构化数据回到原任务。真实 Pi RPC 子进程向本机脚本化回环模型发起回合，模型调用 AskUserQuestion 后，桌面卡片显示单选与多选问题。提交答案后，同一回合的下一次模型请求携带按选项顺序规范化的结构化工具结果，随后回合正常结束。隔离 Electron 渲染器验证单选、限定数量多选、补充文本与 Esc 取消，新卡片不会抢走正在其他输入框中的键盘焦点。在卡片等待期间 Stop 时，先隔离授权并等待 Pi 应用中止，再结束问题：真实 Pi 竞态测试在新顺序下 9/9 次没有后续模型请求，旧顺序 9/9 次出现请求。同目录切换会话、A→B→A 与重启后均拒绝旧答案。证据为本机 TEMP 中的 `beichen-operator-app-qa-claude-8EnewV/report.json`。 [回合与竞态测试](tests/operator-stop-race.test.mjs)、[渲染器测试](tests/operator-renderer-electron.cjs)、[桌面测试](tests/workbench-operator-app-electron.cjs)。
 - [ ] **T15 · Claude · I/U** `/grill-me` 能发起连续的问题与实质决策，已回答选择进入会话状态。
 
 ## G Git、Diff 与工作树生命周期

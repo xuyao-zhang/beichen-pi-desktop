@@ -118,8 +118,12 @@ async function run() {
     await until(() => evalInWindow("Boolean(document.querySelector('.wb-operator-history'))"), "the answer receipt is missing");
     await click(".wb-operator-history summary");
     assert.equal(await evalInWindow("document.querySelector('.wb-operator-history').innerText.includes('Keyboard scope')"), true);
+    // A question that opens while the operator types elsewhere must not take keyboard focus.
+    await evalInWindow("(() => { const field = document.createElement('textarea'); field.id = 'typing-elsewhere'; document.body.append(field); field.focus(); })()");
     const reopened = exec(executable, [actor, "cancel"], { env: { ...process.env, ...binding.environment }, windowsHide: true });
     await until(() => evalInWindow("Boolean(document.querySelector('.wb-operator-fields textarea'))"), "the cancel question is missing");
+    assert.equal(await evalInWindow("document.activeElement?.id"), "typing-elsewhere");
+    await evalInWindow("document.getElementById('typing-elsewhere').remove()");
     await evalInWindow(`document.querySelector('.wb-operator-fields textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(JSON.parse((await reopened).stdout).cause, "operator");
     selected = foreign;
@@ -135,7 +139,7 @@ async function run() {
     await broker.start();
     assert.equal(broker.view(scope).checklist.revision, 1);
     assert.equal(broker.view(scope).latest.length, 2);
-    Object.assign(report, { choiceAndTextRoundTrip: true, keyboardCancel: true, currentScopeOnly: true, checklistReopened: true,
+    Object.assign(report, { choiceAndTextRoundTrip: true, keyboardCancel: true, focusKeptWhileTyping: true, currentScopeOnly: true, checklistReopened: true,
       tones: ["charcoal", "parchment"], locales: ["en", "zh"], ok: true });
   } finally {
     dispose?.();
