@@ -41,6 +41,32 @@ export const permissionCopy = {
     bypassBanner: "Bypass Permissions is on: actions in the Worktree run without asking. It ends when Beichen restarts.",
     bypassLeave: "Return to Manual",
     bypassLocked: "Bypass Permissions is locked. Unlock it in Settings → Safety first.",
+    planCard: {
+      title: "Plan ready for review", revision: (revision: number) => `Revision ${revision}`, announce: "The agent submitted a plan for review.",
+      region: "Proposed plan", feedbackLabel: "What should change?", feedbackHint: "Optional. Sent back to the agent with Keep planning.",
+      feedbackPlaceholder: "Tell the agent what to plan differently",
+      approveEdits: "Approve and accept edits", approveEditsHint: "Workspace edits apply at once; commands and sensitive files still ask.",
+      approveManual: "Approve, ask for each step", approveManualHint: "Every change and command asks first.",
+      keepPlanning: "Keep planning", keys: "Ctrl+Enter in the feedback box keeps planning",
+    },
+    settled: {
+      allow: (mode: string) => `The pending action now runs under ${mode}.`,
+      deny: (mode: string) => `The pending action was refused: ${mode} does not allow it.`,
+    },
+    errors: {
+      permission_mode_stopping: "The run is stopping. Change the mode once it has stopped.",
+      permission_mode_switching: "The session is switching. Try again in a moment.",
+      permission_mode_scope_changed: "The session changed while switching modes. Pick the mode again.",
+      permission_bypass_locked: "Bypass Permissions is locked. Unlock it in Settings → Safety first.",
+      permission_mode_invalid: "That permission mode is not available.",
+      plan_decision_stopped: "The run is stopping, so this plan can no longer be approved.",
+      plan_decision_unknown: "This plan card is no longer open.",
+      plan_decision_not_planning: "The session already left Plan mode.",
+      plan_decision_unavailable: "The agent is not running, so the plan cannot be approved here.",
+      plan_decision_invalid: "That plan decision is not valid.",
+      plan_decision_required: "Answer the plan with its own buttons.",
+    } as Record<string, string>,
+    planFailed: "The decision did not reach the agent. Try again.",
   },
   zh: {
     permissions: "权限", manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批",
@@ -76,6 +102,32 @@ export const permissionCopy = {
     bypassBanner: "已开启跳过逐项审批：工作树内的操作不再询问。北辰重启后自动结束。",
     bypassLeave: "恢复手动审批",
     bypassLocked: "跳过逐项审批已锁定，请先在 设置 → 安全 中解锁。",
+    planCard: {
+      title: "计划待审阅", revision: (revision: number) => `第 ${revision} 版`, announce: "Agent 提交了计划，等待审阅。",
+      region: "拟议计划", feedbackLabel: "需要改什么？", feedbackHint: "可选。选择“继续规划”时会发回给 Agent。",
+      feedbackPlaceholder: "告诉 Agent 计划要怎样调整",
+      approveEdits: "批准并接受编辑", approveEditsHint: "工作区编辑直接生效，命令和敏感文件仍需审批。",
+      approveManual: "批准，逐步审批", approveManualHint: "每次修改和命令都先询问。",
+      keepPlanning: "继续规划", keys: "在反馈框中按 Ctrl+Enter 继续规划",
+    },
+    settled: {
+      allow: (mode: string) => `待审批的操作已按“${mode}”执行。`,
+      deny: (mode: string) => `待审批的操作已被拒绝：“${mode}”不允许它。`,
+    },
+    errors: {
+      permission_mode_stopping: "正在停止当前运行，停止后再切换权限模式。",
+      permission_mode_switching: "会话正在切换，请稍后再试。",
+      permission_mode_scope_changed: "切换期间会话已变化，请重新选择权限模式。",
+      permission_bypass_locked: "跳过逐项审批已锁定，请先在 设置 → 安全 中解锁。",
+      permission_mode_invalid: "该权限模式不可用。",
+      plan_decision_stopped: "正在停止当前运行，这份计划已无法批准。",
+      plan_decision_unknown: "这张计划卡片已关闭。",
+      plan_decision_not_planning: "会话已经离开规划模式。",
+      plan_decision_unavailable: "Agent 没有运行，无法在这里批准计划。",
+      plan_decision_invalid: "计划决定无效。",
+      plan_decision_required: "请用计划卡片上的按钮作答。",
+    } as Record<string, string>,
+    planFailed: "决定未送达 Agent，请重试。",
   },
 };
 
@@ -90,6 +142,8 @@ export interface ApprovalRequest {
   notes?: { note: string; label: string }[];
   /** The exact unified diff the change produces, computed from the bytes on disk. */
   diff?: { text: string; truncatedLines?: number; additions: number; deletions: number };
+  /** The card's own name; a mode change that decides the card announces it. */
+  approvalId?: string;
 }
 
 const TITLE_PREFIX = "工作台权限 · ";
@@ -99,6 +153,28 @@ const NETWORK = "网络 · Network:";
 const PREVIEW = /^预览 · Preview: ([a-z-]+)$/;
 const DIFF = "差异 · Diff:";
 const TRUNCATED = /^… 差异已截断 · Diff truncated \((\d+)\)$/;
+const APPROVAL = /^审批 · Approval: ([a-f0-9]{24})$/;
+export const PLAN_TITLE = "北辰计划 · Plan";
+
+/** A plan card's title → the stored plan artifact it shows ("北辰计划 · Plan · <id>#<revision>"). */
+export function parsePlanCard(title: string | undefined) {
+  if (!title?.startsWith(PLAN_TITLE)) return undefined;
+  const match = /^ · ([A-Za-z\d][A-Za-z\d._-]{0,127})#(\d{1,9})$/.exec(title.slice(PLAN_TITLE.length));
+  return { artifact: match ? { id: match[1], revision: Number(match[2]) } : null };
+}
+
+/** "settled <name> <allow|deny> <mode>" from the permission extension, or undefined. */
+export function parseSettledApproval(text: unknown) {
+  const match = typeof text === "string" ? /^settled ([a-f0-9]{24}) (allow|deny) ([a-z-]+)$/.exec(text) : null;
+  return match ? { approvalId: match[1], decision: match[2] as "allow" | "deny", mode: match[3] as WorkbenchPermissionMode } : undefined;
+}
+
+const ERROR_PREFIX = /^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/;
+/** A permission-mode or plan-decision failure from the main process in the window's language. */
+export function describePermissionError(error: unknown, locale: Locale) {
+  const raw = (error instanceof Error ? error.message : typeof error === "string" ? error : "").replace(ERROR_PREFIX, "").trim();
+  return permissionCopy[locale].errors[raw] ?? (raw || permissionCopy[locale].planFailed);
+}
 
 // The workbench permission extension sends a fixed layout: the title names the
 // tool, the message holds the question, the operation summary and optional
@@ -112,6 +188,7 @@ export function parseApprovalRequest(title: string | undefined, message: string 
   const summary: string[] = [];
   const notes: NonNullable<ApprovalRequest["notes"]> = [];
   let network: string | undefined;
+  let approvalId: string | undefined;
   // Everything after the diff marker is the diff, verbatim.
   const diffAt = tool ? lines.indexOf(DIFF) : -1;
   const diffLines = diffAt >= 0 ? lines.splice(diffAt).slice(1) : [];
@@ -121,7 +198,10 @@ export function parseApprovalRequest(title: string | undefined, message: string 
   for (const line of lines) {
     const match = SENSITIVE.exec(line);
     const preview = tool ? PREVIEW.exec(line) : null;
-    if (tool && line.startsWith(NETWORK)) {
+    const named = tool ? APPROVAL.exec(line) : null;
+    if (named) {
+      approvalId = named[1];
+    } else if (tool && line.startsWith(NETWORK)) {
       network = line.slice(NETWORK.length).trim();
     } else if (preview) {
       notes.push({ note: preview[1], label: (text.previewNotes as Record<string, string>)[preview[1]] ?? preview[1] });
@@ -139,5 +219,5 @@ export function parseApprovalRequest(title: string | undefined, message: string 
     additions: diffLines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length,
     deletions: diffLines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length } : undefined;
   return { tool, label, summary: summary.join("\n"), sensitive, ...(network ? { network } : {}), ...(notes.length ? { notes } : {}),
-    ...(diff ? { diff } : {}) };
+    ...(diff ? { diff } : {}), ...(approvalId ? { approvalId } : {}) };
 }

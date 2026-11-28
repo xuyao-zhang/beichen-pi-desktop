@@ -24,15 +24,24 @@ const { pathToFileURL } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow } = require("electron");
 
+// A throw while this file loads leaves Electron running: report a missing prerequisite and exit non-zero instead.
+function prerequisite(condition, message) {
+  if (condition) return;
+  console.error(`Precondition failed: ${message}`);
+  process.exit(1);
+}
+prerequisite(process.env.BEICHEN_PERMISSION_APP_QA && fs.existsSync(process.env.BEICHEN_PERMISSION_APP_QA), "set BEICHEN_PERMISSION_APP_QA to an empty temporary directory");
 const root = fs.realpathSync.native(process.env.BEICHEN_PERMISSION_APP_QA);
-assert.equal(fs.readdirSync(root).length, 0, "use an empty temporary profile");
+prerequisite(fs.readdirSync(root).length === 0, "use an empty temporary profile");
 const requireGpu = process.argv.includes("--require-RTX5080");
 const locale = process.env.BEICHEN_QA_LOCALE === "zh" ? "zh" : "en";
 const labels = {
   en: { deny: "Deny", allow: "Allow once", write: "Write file", manual: "Manual", secrets: "Secrets or credentials",
-    instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only" },
+    instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only",
+    planCard: "Plan ready for review", keepPlanning: "Keep planning", approveEdits: "Approve and accept edits", revision: "Revision" },
   zh: { deny: "拒绝", allow: "仅允许一次", write: "写入文件", manual: "手动审批", secrets: "密钥或凭据",
-    instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读" },
+    instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读",
+    planCard: "计划待审阅", keepPlanning: "继续规划", approveEdits: "批准并接受编辑", revision: "第" },
 }[locale];
 const project = path.join(root, "project");
 const profile = path.join(root, "app");
@@ -58,9 +67,10 @@ delete process.env.VITE_DEV_SERVER_URL;
 
 const repo = path.resolve(__dirname, "..");
 const helper = path.join(repo, "output", "native", "beichen-windows-sandbox.exe");
-assert.ok(fs.existsSync(helper), "Run npm run prepare:sandbox first: the desktop app needs output/native/beichen-windows-sandbox.exe");
+prerequisite(fs.existsSync(helper), "Run npm run prepare:sandbox first: the desktop app needs output/native/beichen-windows-sandbox.exe");
 const searchTools = require("../electron/workspace/search-tools.cjs");
-assert.ok(searchTools.resolveSearchToolSync("rg"), "Run npm run prepare:search-tools first: the pinned ripgrep is missing");
+const { readModeChannel } = require("../electron/workbench/permission-mode-channel.cjs");
+prerequisite(searchTools.resolveSearchToolSync("rg"), "Run npm run prepare:search-tools first: the pinned ripgrep is missing");
 
 const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
 const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_OPTIONAL_LOCKS: "0" };
@@ -162,7 +172,7 @@ children.spawn = function spawnWithToolControl(command, args, options) {
   fs.mkdirSync(control);
   const route = { index, control, mode: options.env.BEICHEN_WORKBENCH_PERMISSION_MODE, tools: args[args.indexOf("--tools") + 1]?.split(","),
     extensions: args.flatMap((value, position) => value === "--extension" ? [path.basename(args[position + 1])] : []),
-    searchTools: options.env.BEICHEN_WORKBENCH_SEARCH_TOOLS ?? null };
+    searchTools: options.env.BEICHEN_WORKBENCH_SEARCH_TOOLS ?? null, channel: options.env.BEICHEN_WORKBENCH_PERMISSION_CHANNEL ?? null };
   routes.push(route);
   const child = spawn.call(this, command, [driver, ...args.slice(1)], {
     ...options, env: { ...options.env, BEICHEN_QA_CONTROL: control, BEICHEN_QA_SDK: sdkUrl },
@@ -246,7 +256,9 @@ void (async () => {
     const awaitMode = async (mode, shell) => {
       const state = await until(() => control(mode), (value) => value?.mode === mode && value.value === mode && !value.disabled &&
         (!shell || value.shell === shell), `permission control ${mode}`);
-      const route = await until(() => routes.at(-1), (value) => value?.mode === mode, `Pi child for ${mode}`);
+      // The mode changes in place: the same Pi child reads it from its mode channel.
+      const route = await until(() => routes.at(-1), (value) => value?.channel && readModeChannel(value.channel)?.mode === mode,
+        `live mode ${mode}`);
       await until(() => js("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
         (value) => value === sessionId, `${mode} session`);
       return { state, route };
@@ -280,7 +292,8 @@ void (async () => {
         buttons: [...node.querySelectorAll("button")].map((button) => button.textContent) } : null;
     });
     const press = (label) => evaluate((text) => {
-      const button = [...document.querySelectorAll(".wb-approval-dock button, .wb-plan-gate button")].find((node) => node.textContent.trim() === text && !node.disabled);
+      const button = [...document.querySelectorAll(".wb-approval-dock button, .wb-plan-gate button, .wb-plan-card button")]
+        .find((node) => node.textContent.trim() === text && !node.disabled);
       if (!button) return false;
       button.click();
       return true;
@@ -410,6 +423,68 @@ void (async () => {
     assert.match(executed.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
     record("plan", { gate, blockedReason: blocked.reply.decision.reason, approvedMode: current.state.mode, executorWriteMs: executed.elapsed });
 
+    // r3-safety: the in-session Plan loop. The agent submits a plan; the card shows it; Keep planning sends the
+    // feedback back; approving switches the same Pi child to Accept Edits before the agent hears the answer.
+    const planRoute = routes.at(-1);
+    await selectMode("plan");
+    current = await awaitMode("plan");
+    const planCard = () => evaluate(() => {
+      const node = document.querySelector(".wb-plan-card");
+      return node ? { title: node.querySelector("header strong")?.textContent, revision: node.querySelector(".wb-plan-card-revision")?.textContent ?? null,
+        body: node.querySelector(".wb-plan-card-body")?.textContent, artifact: node.dataset.planArtifact ?? null,
+        buttons: [...node.querySelectorAll("button")].map((button) => button.textContent),
+        region: node.querySelector("[role=region]")?.getAttribute("aria-label") } : null;
+    });
+    const firstPlan = "# Rename the export\n\n## Change\nRename app to main in src/app.ts.\n\n## Verify\nGrep for the new name.";
+    const submitted = await tool("beichen_submit_plan", { plan: firstPlan });
+    const shownPlan = await until(planCard, Boolean, "plan card");
+    assert.equal(shownPlan.title, labels.planCard);
+    assert.equal(shownPlan.body, firstPlan);
+    assert.match(shownPlan.revision ?? "", new RegExp(labels.revision));
+    assert.ok(shownPlan.artifact, "the plan is stored as an artifact");
+    assert.deepEqual(shownPlan.buttons.slice(-1), [labels.approveEdits]);
+    // The picker waits while the plan card is open.
+    assert.equal((await control("plan")).disabled, true);
+    await shot("plan-card");
+    await evaluate((value) => {
+      const area = document.querySelector(".wb-plan-card textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, value);
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }, "Also update the README.");
+    assert.ok(await press(labels.keepPlanning), "keep planning");
+    const feedbackReply = await submitted.reply;
+    assert.match(feedbackReply.result?.content?.[0]?.text ?? JSON.stringify(feedbackReply), /keep planning[\s\S]*Also update the README\./);
+    await until(planCard, (value) => !value, "the plan card closes after feedback");
+    assert.equal(readModeChannel(planRoute.channel).mode, "plan");
+    const revised = await tool("beichen_submit_plan", { plan: firstPlan + "\n\n## Docs\nUpdate the README." });
+    const shownRevision = await until(planCard, (value) => value && value.artifact !== shownPlan.artifact, "revised plan card");
+    assert.match(shownRevision.artifact, /#2$/);
+    assert.ok(await press(labels.approveEdits), "approve the plan");
+    const approvedReply = await revised.reply;
+    assert.match(approvedReply.result?.content?.[0]?.text ?? JSON.stringify(approvedReply), /approved the plan[\s\S]*Accept Edits/);
+    current = await awaitMode("accept-edits", "available");
+    const afterPlan = await noPrompt("write", { path: "src/after-plan.ts", content: "export const afterPlan = true;\n" });
+    assert.match(afterPlan.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
+    assert.equal(routes.at(-1), planRoute, "the plan was approved in the same Pi child");
+
+    // r3-safety: an approval card open while the mode changes is decided again: Accept Edits lets the write run.
+    await selectMode("manual");
+    current = await awaitMode("manual", "available");
+    await watchDock();
+    const pendingWrite = await tool("write", { path: "src/released.ts", content: "export const released = true;\n" });
+    await until(dock, Boolean, "approval dock before the mode change");
+    assert.equal((await control("manual")).disabled, false, "the picker stays usable while an approval card is open");
+    await selectMode("accept-edits");
+    const releasedReply = await pendingWrite.reply;
+    assert.match(releasedReply.result?.content?.[0]?.text ?? JSON.stringify(releasedReply), /Successfully wrote/);
+    await until(dock, (value) => !value, "the settled card closes");
+    const settledToast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /Accept Edits|接受编辑/.test(value),
+      "settled notice");
+    current = await awaitMode("accept-edits", "available");
+    assert.equal(routes.at(-1), planRoute);
+    record("plan-loop", { piPid: planRoute.pid, artifact: shownRevision.artifact, feedbackReturned: true, settledToast });
+
     // Auto: safe in-scope commands run, risky ones ask, the kernel blocks escapes.
     await selectMode("auto");
     current = await awaitMode("auto", "available");
@@ -487,7 +562,7 @@ void (async () => {
     assert.deepEqual(grep.reply.result.details.matches.map(({ path: name, line, ranges }) => [name, line, ranges]),
       [["lib/patched.ts", 1, [[1, 21]]], ["src/app.ts", 1, [[1, 17]]]]);
     const find = await noPrompt("find", { pattern: "**/*.TS" });
-    assert.equal(find.reply.result.content[0].text, "lib/format.ts\nlib/patched.ts\nsrc/app.ts\nsrc/plan.ts");
+    assert.equal(find.reply.result.content[0].text, "lib/format.ts\nlib/patched.ts\nsrc/after-plan.ts\nsrc/app.ts\nsrc/plan.ts\nsrc/released.ts");
     record("native-tools", { readPages: pages.map(({ range, ms }) => ({ start: range.startLine, end: range.endLine, ms })),
       patchFiles: applied.reply.result.details.files, patchMs: applied.elapsed, gitApplyReproduced: true,
       grepMatches: grep.reply.result.details.matches, grepMs: grep.elapsed, findMs: find.elapsed, rejectedOutOfRoot: 4 });
@@ -523,6 +598,8 @@ void (async () => {
 
     assert.equal(report.providerRequests, 0);
     assert.deepEqual(report.forbiddenNativeCommands, []);
+    // r3-safety: every mode change of the run, Plan approvals included, kept the first Pi child.
+    assert.equal(routes.length, 1, `mode changes started ${routes.length} Pi children`);
     report.result = "passed";
   } catch (error) {
     status = 1;

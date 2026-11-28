@@ -115,6 +115,8 @@ contextBridge.exposeInMainWorld("beichen", {
   stopWorkbenchRun: () => ipcRenderer.invoke("workbench:stop"),
   getWorkbenchPermissions: () => ipcRenderer.invoke("workbench:permissions"),
   setWorkbenchPermissionMode: (mode) => ipcRenderer.invoke("workbench:permissions-mode", mode),
+  // r3-safety: answer a beichen_submit_plan card (approve into a mode, or keep planning with feedback).
+  decideWorkbenchPlan: (input) => ipcRenderer.invoke("workbench:plan-decision", input),
   getWorkbenchCapabilities: () => ipcRenderer.invoke("workbench:capabilities"),
   listWorkbenchWorktrees: () => ipcRenderer.invoke("workbench:worktrees"),
   getWorkbenchWorktreeStatus: (workspaceId) => ipcRenderer.invoke("workbench:worktree-status", workspaceId),

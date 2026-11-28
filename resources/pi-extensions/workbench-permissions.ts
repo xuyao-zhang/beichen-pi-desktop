@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 
 type Policy = {
   POWERSHELL_TOOL: string;
+  SUBMIT_PLAN_TOOL: string;
   POLICY_COMMAND: string;
   PLAN_BLOCK: string;
   MODE_BLOCK: string;
@@ -73,8 +74,58 @@ type ShellHost = {
   withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T>;
 };
 
+type ModeChannel = {
+  effectiveMode(file: string | undefined, sessionId: string, launchMode: string): { mode: string; seq: number };
+};
+type PlanArtifacts = {
+  openNativeArtifactStore(databasePath: string, stateDirectory: string): {
+    publish(scope: unknown, input: unknown): Promise<{ id: string; revision: number }>;
+    close(): void;
+  };
+  resolveArtifactScope(databasePath: string, root: string, sessionId: string, taskId?: string): Promise<unknown>;
+};
+type PlanDecision = { decision: "accept-edits" | "manual" | "keep-planning"; feedback?: string };
+
+// The desktop's plan card. The title carries the stored artifact, the editor text is the plan.
+const PLAN_TITLE = "北辰计划 · Plan";
+// A permission card the extension settled itself because the mode changed while it was open.
+const APPROVAL_STATUS = "beichen.approval";
+const APPROVAL_LINE = "审批 · Approval: ";
+const PLAN_LIMIT = 48 * 1024;
+
 function scope(ctx: ExtensionContext) {
   return { sessionId: ctx.sessionManager.getSessionId(), cwd: ctx.cwd };
+}
+
+// Markdown → the plan artifact shape (overview plus one section per top-level heading).
+function planArtifactContent(title: string, plan: string) {
+  const lines = plan.replace(/\r\n/g, "\n").split("\n");
+  const sections: { id: string; title: string; body: string }[] = [];
+  const overview: string[] = [];
+  let current: { title: string; body: string[] } | undefined;
+  // Sections start at the outermost heading level below the document title (## when the plan has a # title).
+  const levels = lines.map((line) => /^(#{1,3})\s+\S/.exec(line)?.[1].length ?? 0);
+  const split = levels.some((level) => level === 2) ? 2 : levels.some((level) => level === 3) ? 3 : 1;
+  for (const [index, line] of lines.entries()) {
+    const heading = levels[index] === split ? /^#{1,3}\s+(.+?)\s*#*\s*$/.exec(line) : null;
+    if (levels[index] && levels[index] < split && !current) continue;
+    if (heading) {
+      if (current) sections.push({ id: `s${sections.length + 1}`, title: current.title, body: current.body.join("\n").trim() || current.title });
+      current = { title: heading[1].slice(0, 400), body: [] };
+    } else if (current) current.body.push(line);
+    else overview.push(line);
+  }
+  if (current) sections.push({ id: `s${sections.length + 1}`, title: current.title, body: current.body.join("\n").trim() || current.title });
+  const clip = (value: string, bytes: number) => {
+    const buffer = Buffer.from(value, "utf8");
+    return buffer.length <= bytes ? value : buffer.subarray(0, bytes - 8).toString("utf8").replace(/�+$/, "") + "\n…";
+  };
+  const intro = overview.join("\n").trim();
+  return {
+    overview: clip(intro || title, 16_000),
+    sections: (sections.length ? sections : [{ id: "s1", title, body: plan.trim() }]).slice(0, 80)
+      .map((section) => ({ ...section, body: clip(section.body, 24_000) })),
+  };
 }
 
 export default async function workbenchPermissions(pi: ExtensionAPI) {
@@ -85,8 +136,9 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     throw new Error("受控工作台启动配置无效");
   }
   const require = createRequire(import.meta.url);
-  const { POWERSHELL_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
+  const { POWERSHELL_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
     sensitiveEdits, revalidateToolPath, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
+  const { effectiveMode } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
   const text = require("../../electron/workspace/text-tools.cjs") as TextTools;
   const search = require("../../electron/workspace/search-tools.cjs") as SearchTools;
   const { grepWorkspace } = require("../../electron/workspace/workspace-search.cjs") as WorkspaceSearch;
@@ -94,9 +146,14 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     createPowerShellHost(input: { stateDir: string; sessionDatabase: string; helperPath: string }): ShellHost;
   };
   const { previewChange, preimagesUnchanged, replacesNonText } = require("../../electron/workspace/approval-preview.cjs") as PreviewTools;
-  const mode = normalizePermissionMode(process.env.BEICHEN_WORKBENCH_PERMISSION_MODE);
+  // The launch mode applies only without the desktop's mode channel (Mission workers, fixtures). With the channel,
+  // the mode is read again on every tool call and turn, so a change in the desktop applies without restarting Pi.
+  const launchMode = normalizePermissionMode(process.env.BEICHEN_WORKBENCH_PERMISSION_MODE);
+  const channelFile = process.env.BEICHEN_WORKBENCH_PERMISSION_CHANNEL || undefined;
+  if (channelFile !== undefined && !path.isAbsolute(channelFile)) throw new Error("受控工作台启动配置无效");
+  const modeOf = (ctx: ExtensionContext) => effectiveMode(channelFile, ctx.sessionManager.getSessionId(), launchMode);
   const host = createPowerShellHost({ stateDir: stateDir!, sessionDatabase: sessionDatabase!, helperPath: helperPath! });
-  const admitted = new Map<string, { sessionId: string; command: string; network: NetworkPolicy }>();
+  const admitted = new Map<string, { sessionId: string; command: string; network: NetworkPolicy; mode: string }>();
   const shared = globalThis as typeof globalThis & { [APPROVED_PREIMAGES]?: Map<string, Preimage[]>; [READ_LEDGER]?: Map<string, Seen> };
   const approvedPreimages = shared[APPROVED_PREIMAGES] ??= new Map<string, Preimage[]>();
   // What this Pi process has read of each file: the SHA-256 of the bytes and whether every page was read.
@@ -301,7 +358,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         throw new Error("PowerShell 操作没有当前会话的一次性授权");
       }
       signal?.throwIfAborted();
-      const result = await host.run({ ...current, command, signal, network: permit.network, permissionMode: mode });
+      const result = await host.run({ ...current, command, signal, network: permit.network, permissionMode: permit.mode });
       const standard = [result.stdout, result.stderr].filter(Boolean).join("\n");
       const text = result.cancelled ? "受控 PowerShell 已停止" : `受控 PowerShell 退出码 ${result.exitCode}`;
       return {
@@ -316,25 +373,180 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     },
   });
 
+  // Plan offers only what Plan allows plus beichen_submit_plan; leaving Plan brings the hidden tools back.
+  // Pi rebuilds the tool list before every model request, so this applies from the next request of the same turn.
+  let requestedPlan = false;
+  let toolsMode: string | undefined;
+  const planHidden = new Set<string>();
+  function applyTools(mode: string) {
+    const active = pi.getActiveTools();
+    let next: string[];
+    if (mode === "plan") {
+      for (const name of active) if (permissionFor("plan", name, undefined) === "deny") planHidden.add(name);
+      next = active.filter((name) => !planHidden.has(name));
+      if (requestedPlan && !next.includes(SUBMIT_PLAN_TOOL)) next.push(SUBMIT_PLAN_TOOL);
+    } else {
+      next = [...active.filter((name) => name !== SUBMIT_PLAN_TOOL), ...[...planHidden].filter((name) => !active.includes(name))];
+      planHidden.clear();
+    }
+    toolsMode = mode;
+    if (next.length !== active.length || next.some((name, index) => name !== active[index])) pi.setActiveTools(next);
+  }
+  const syncTools = (ctx: ExtensionContext) => {
+    const { mode } = modeOf(ctx);
+    if (mode !== toolsMode) applyTools(mode);
+  };
+
   pi.on("session_start", async (_event, ctx) => {
     admitted.clear();
     const active = pi.getActiveTools();
-    requestedShell ||= active.includes(POWERSHELL_TOOL);
-    if (mode === "plan") {
-      pi.setActiveTools(active.filter((name) => permissionFor(mode, name, undefined) !== "deny"));
-    } else if (requestedShell) {
+    requestedShell ||= active.includes(POWERSHELL_TOOL) || planHidden.has(POWERSHELL_TOOL);
+    requestedPlan ||= active.includes(SUBMIT_PLAN_TOOL);
+    if (requestedShell) {
       const { shell } = await host.inspect(scope(ctx));
-      if (!shell.available && active.includes(POWERSHELL_TOOL)) {
+      const listed = active.includes(POWERSHELL_TOOL) || planHidden.has(POWERSHELL_TOOL);
+      if (!shell.available && listed) {
+        planHidden.delete(POWERSHELL_TOOL);
         pi.setActiveTools(active.filter((name) => name !== POWERSHELL_TOOL));
-      } else if (shell.available && !active.includes(POWERSHELL_TOOL)) {
+      } else if (shell.available && !listed) {
         pi.setActiveTools([...active, POWERSHELL_TOOL]);
       }
     }
+    applyTools(modeOf(ctx).mode);
   });
+  pi.on("before_agent_start", (_event, ctx) => { syncTools(ctx); });
+  pi.on("turn_end", (_event, ctx) => { syncTools(ctx); });
   pi.on("agent_end", () => { admitted.clear(); });
+
+  // Plan's exit: the person reads the plan on a card and approves it into Accept Edits or Manual, or asks for
+  // more planning with feedback. The desktop switches the mode before it answers, so the same turn continues.
+  const artifactDatabase = process.env.BEICHEN_ARTIFACT_DATABASE;
+  const artifactsAllowed = process.env.BEICHEN_ARTIFACT_ACCESS === "publish" && Boolean(artifactDatabase && path.isAbsolute(artifactDatabase));
+  let planStore: ReturnType<PlanArtifacts["openNativeArtifactStore"]> | undefined;
+  const planArtifacts = new Map<string, { id: string; revision: number }>();
+  async function storePlan(ctx: ExtensionContext, title: string, plan: string) {
+    if (!artifactsAllowed) return undefined;
+    const { openNativeArtifactStore, resolveArtifactScope } = require("../../electron/artifacts/native.cjs") as PlanArtifacts;
+    const sessionId = ctx.sessionManager.getSessionId();
+    const bound = await resolveArtifactScope(artifactDatabase!, ctx.cwd, sessionId, process.env.BEICHEN_ARTIFACT_TASK_ID || undefined);
+    planStore ??= openNativeArtifactStore(artifactDatabase!, stateDir!);
+    const previous = planArtifacts.get(sessionId);
+    const content = planArtifactContent(title, plan);
+    const published = await planStore.publish(bound, previous
+      ? { id: previous.id, baseRevision: previous.revision, kind: "plan", title, content }
+      : { kind: "plan", title, content });
+    planArtifacts.set(sessionId, { id: published.id, revision: published.revision });
+    return published;
+  }
+  pi.on("session_shutdown", () => { planStore?.close(); planStore = undefined; });
+  const MODE_RESULT: Record<string, string> = {
+    "accept-edits": "Accept Edits: workspace edits apply without asking; commands and sensitive files still ask.",
+    manual: "Manual: every edit, search and command asks the person first.",
+  };
+
+  pi.registerTool({
+    name: SUBMIT_PLAN_TOOL,
+    label: "Submit plan",
+    description: "Present the finished implementation plan to the person for approval while Plan mode is active. Give the whole plan in Markdown: " +
+      "the goal, the files to change and how, the order of steps and how each will be verified. The person approves it (the session leaves " +
+      "Plan mode and you continue implementing in this same turn) or asks you to keep planning with feedback.",
+    promptSnippet: "Present the plan for approval (Plan mode only)",
+    promptGuidelines: [
+      "Plan mode is active: only read, search and plan. Editing files and running commands are blocked until the plan is approved.",
+      "When the plan is complete, call beichen_submit_plan with the whole plan in Markdown and follow its result.",
+    ],
+    executionMode: "sequential",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", minLength: 1, maxLength: 200 },
+        plan: { type: "string", minLength: 1, maxLength: PLAN_LIMIT },
+      },
+      required: ["plan"],
+      additionalProperties: false,
+    },
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      if (ctx.mode !== "rpc" || !ctx.hasUI) throw new Error("计划审批需要北辰桌面。 · Plan approval needs the Beichen desktop.");
+      const before = modeOf(ctx);
+      if (before.mode !== "plan") {
+        throw new Error(`当前不是 Plan 模式。 · Plan mode is not active; the session is in ${before.mode}. Continue under that mode.`);
+      }
+      const plan = String((params as { plan: string }).plan).trim();
+      if (!plan) throw new Error("计划为空。 · The plan is empty.");
+      const title = String((params as { title?: string }).title ?? "").trim() || /^#{1,3}\s+(.+)$/m.exec(plan)?.[1]?.trim().slice(0, 200) || "Plan";
+      signal?.throwIfAborted();
+      const artifact = await storePlan(ctx, title, plan).catch(() => undefined);
+      const stopped = new Promise<undefined>((resolve) => {
+        if (ctx.signal?.aborted) resolve(undefined);
+        ctx.signal?.addEventListener("abort", () => resolve(undefined), { once: true });
+      });
+      const answer = await Promise.race([ctx.ui.editor(`${PLAN_TITLE}${artifact ? ` · ${artifact.id}#${artifact.revision}` : ""}`, plan), stopped]);
+      signal?.throwIfAborted();
+      let decision: PlanDecision | undefined;
+      try {
+        const parsed = typeof answer === "string" ? JSON.parse(answer) as PlanDecision : undefined;
+        if (parsed && ["accept-edits", "manual", "keep-planning"].includes(parsed.decision)) decision = parsed;
+      } catch { decision = undefined; }
+      const details = { decision: decision?.decision ?? "dismissed", artifact: artifact ?? null };
+      if (!decision) {
+        return { content: [{ type: "text", text: "The person closed the plan without approving it. Plan mode stays on: do not edit files or run " +
+          "commands. Stop here and wait for their next message." }], details: { ...details, mode: modeOf(ctx).mode } };
+      }
+      if (decision.decision === "keep-planning") {
+        const feedback = typeof decision.feedback === "string" ? decision.feedback.trim().slice(0, 8_000) : "";
+        return { content: [{ type: "text", text: "The person wants you to keep planning. Plan mode stays on." +
+          (feedback ? `\n\nTheir feedback:\n${feedback}` : "") + "\n\nRevise the plan, then call beichen_submit_plan again." }],
+          details: { ...details, mode: "plan", feedback } };
+      }
+      // The desktop wrote the chosen mode before answering; an answer without that switch approves nothing.
+      const after = modeOf(ctx);
+      if (after.mode !== decision.decision) {
+        throw new Error("计划批准未能切换权限模式，仍处于 Plan 模式。 · The approval did not switch the permission mode; Plan mode is still on.");
+      }
+      applyTools(after.mode);
+      return { content: [{ type: "text", text: `The person approved the plan. The permission mode is now ${MODE_RESULT[after.mode]}` +
+        " Implement the approved plan now, step by step, and verify each step." }], details: { ...details, mode: after.mode } };
+    },
+  });
+
+  // An open permission card is decided again when the person changes the mode: a mode that allows the call lets
+  // it run, a mode that forbids it (Plan) refuses it, and any other answer keeps the card waiting for them. Only a
+  // change the desktop wrote can settle the card, and never once Pi applied Stop (ctx.signal).
+  async function askOnce(ctx: ExtensionContext, title: string, message: (approvalLine: string) => string,
+    decide: (mode: string) => "allow" | "confirm" | "deny", decidedAt: number) {
+    const nonce = createHash("sha256").update(`${Date.now()}:${Math.random()}:${title}`).digest("hex").slice(0, 24);
+    const controller = new AbortController();
+    const signal = ctx.signal ? AbortSignal.any([ctx.signal, controller.signal]) : controller.signal;
+    // A change after the call was classified but before the card opened is caught on the first check.
+    let seq = decidedAt;
+    let settled: { decision: "allow" | "deny"; mode: string } | undefined;
+    const timer = setInterval(() => {
+      if (settled || ctx.signal?.aborted) return;
+      const current = modeOf(ctx);
+      if (current.seq === seq) return;
+      seq = current.seq;
+      const decision = decide(current.mode);
+      if (decision === "confirm") return;
+      settled = { decision, mode: current.mode };
+      controller.abort();
+    }, 100);
+    try {
+      const confirmed = await ctx.ui.confirm(title, message(`${APPROVAL_LINE}${nonce}`), { signal });
+      if (settled) {
+        ctx.ui.setStatus(APPROVAL_STATUS, `settled ${nonce} ${settled.decision} ${settled.mode}`);
+        return settled;
+      }
+      return { decision: confirmed ? "allow" as const : "deny" as const, mode: undefined };
+    } finally {
+      clearInterval(timer);
+    }
+  }
 
   pi.on("tool_call", async (event, ctx) => {
     admitted.delete(event.toolCallId);
+    const { mode, seq } = modeOf(ctx);
+    // Keep the offered tools current as early as possible; this call itself is decided by `mode` below.
+    if (mode !== toolsMode) applyTools(mode);
     // Classify on the model's original arguments, before prepareTool rewrites
     // paths to their checked absolute form.
     let decision = permissionFor(mode, event.toolName, event.input, ctx.cwd);
@@ -344,14 +556,20 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       return { block: true, reason: ctx.mode === "rpc" && mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
     }
     try {
+      const original = structuredClone(event.input);
       const summary = await prepareTool(event.toolName, event.input, ctx.cwd);
       // Manual-mode cards show the exact change. Replacing a file that is not UTF-8 text, or writing text
       // that already contains U+FFFD replacement characters, asks explicitly in every mode but Bypass.
       const writes = ["write", "edit", "multi_edit", "apply_patch"].includes(event.toolName);
       const replacement = event.toolName === "write" && typeof (event.input as { content?: unknown }).content === "string" &&
         ((event.input as { content: string }).content).includes("�");
-      if (event.toolName === "write" && decision === "allow" && mode !== "bypass" &&
-        (replacement || await replacesNonText((event.input as { path?: string }).path))) decision = "confirm";
+      const nonTextWrite = event.toolName === "write" && (replacement || await replacesNonText((event.input as { path?: string }).path));
+      // The same decision under another mode, for an approval card that is open when the mode changes.
+      const decideFor = (candidate: string) => {
+        const next = permissionFor(candidate, event.toolName, original, ctx.cwd);
+        return next === "allow" && nonTextWrite && candidate !== "bypass" ? "confirm" as const : next;
+      };
+      if (decision === "allow" && nonTextWrite && mode !== "bypass") decision = "confirm";
       const preview = writes && decision === "confirm" ? await previewChange(event.toolName, event.input, ctx.cwd).catch(() => undefined) : undefined;
       let network: NetworkPolicy = "blocked";
       if (event.toolName === POWERSHELL_TOOL) {
@@ -370,11 +588,15 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         const previewNotes = [...(preview?.note ? [`预览 · Preview: ${preview.note}`] : []), ...(replacement ? ["预览 · Preview: replacement-character"] : [])];
         const diffBlock = preview?.diff ? ["", "差异 · Diff:", preview.diff,
           ...(preview.truncated ? [`… 差异已截断 · Diff truncated (${preview.totalLines})`] : [])] : [];
-        const confirmed = ctx.hasUI && await ctx.ui.confirm(`工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
-          [`允许这一次操作？`, "", summary, ...(notes.length ? ["", ...notes] : []), ...(networkLine.length ? ["", ...networkLine] : []),
-            ...(previewNotes.length ? ["", ...previewNotes] : []), ...diffBlock].join("\n"), { signal: ctx.signal });
-        if (!confirmed) return { block: true, reason: "操作未获得本次授权。 · This operation was not approved." };
-        if (preview?.preimages.length) {
+        // "审批 · Approval:" names this card, so the desktop can close it if a mode change decides it.
+        const answer = ctx.hasUI ? await askOnce(ctx, `工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
+          (approvalLine) => [`允许这一次操作？`, "", summary, ...(notes.length ? ["", ...notes] : []), ...(networkLine.length ? ["", ...networkLine] : []),
+            ...(previewNotes.length ? ["", ...previewNotes] : []), "", approvalLine, ...diffBlock].join("\n"), decideFor, seq)
+          : { decision: "deny" as const, mode: undefined };
+        if (answer.mode !== undefined) {
+          if (answer.decision === "deny") return { block: true, reason: answer.mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
+        } else if (answer.decision !== "allow") return { block: true, reason: "操作未获得本次授权。 · This operation was not approved." };
+        if (answer.mode === undefined && preview?.preimages.length) {
           approvedPreimages.set(event.toolCallId, preview.preimages);
           // multi_edit verifies the approved revision itself, atomically with the write.
           if (event.toolName === "multi_edit") {
@@ -388,7 +610,9 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         }
       }
       ctx.signal?.throwIfAborted();
-      if (event.toolName === POWERSHELL_TOOL) admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary, network });
+      if (event.toolName === POWERSHELL_TOOL) {
+        admitted.set(event.toolCallId, { sessionId: scope(ctx).sessionId, command: summary, network, mode: modeOf(ctx).mode });
+      }
     } catch (error) {
       return { block: true, reason: error instanceof Error ? error.message : String(error) };
     }

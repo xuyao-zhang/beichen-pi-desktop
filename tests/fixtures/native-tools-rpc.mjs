@@ -164,13 +164,14 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
   ].join("\n"));
 
   let calls = 0;
-  async function start(mode, { tools = TOOLS } = {}) {
+  // `env` adds launch variables, for example the desktop's permission mode channel.
+  async function start(mode, { tools = TOOLS, env: extraEnv = {} } = {}) {
     const env = searchTools.searchToolsEnvironment({
       ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: agentDir,
       BEICHEN_FIXTURE_SDK: sdk, BEICHEN_FIXTURE_DATA: JSON.stringify({ cwd, agentDir, sessionFile: session.file,
         extensionPaths: [extensions.permissions, extensions.tools], tools }),
       BEICHEN_WORKBENCH_WORKSPACE_STATE: stateDir, BEICHEN_WORKBENCH_SESSION_DATABASE: database,
-      BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_PERMISSION_MODE: mode,
+      BEICHEN_WORKBENCH_SANDBOX_HELPER: helperPath, BEICHEN_WORKBENCH_PERMISSION_MODE: mode, ...extraEnv,
     }, { exclude: [cwd] });
     const child = spawn(nativeNode, [driver], { cwd, windowsHide: true, stdio: ["pipe", "pipe", "pipe", "ipc"], env });
     const exited = once(child, "exit");
@@ -191,7 +192,7 @@ export async function nativeToolsFixture(t, { files = {}, prefix = "beichen-nati
     child.on("message", (message) => requests.get(message.id)?.(message));
     const confirms = () => ui.filter(({ method }) => method === "confirm");
     const api = {
-      mode, ui, confirms, stderr: () => stderr,
+      mode, ui, confirms, stderr: () => stderr, pid: child.pid,
       send(payload) { child.stdin.write(JSON.stringify(payload) + "\n"); },
       async waitFor(condition, label, timeout = 14_000) {
         const ready = Date.now();

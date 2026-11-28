@@ -103,6 +103,9 @@ import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+// r3-safety: the in-session Plan loop card and live permission-mode messages.
+import { WorkbenchPlanApproval, type PlanDecision } from "./WorkbenchPlanApproval";
+import { describePermissionError, parsePlanCard, parseSettledApproval, permissionCopy } from "./permissionCopy";
 // r2-safety: Settings → Safety.
 import { WorkbenchSafetySettings } from "./WorkbenchSafetySettings";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
@@ -2420,6 +2423,9 @@ function SettingsPanel(props: SettingsPanelProps) {
 export default function App() {
   const [theme, setTheme] = useState<VisualTheme>(() => (window.localStorage.getItem("beichen-theme-v1.1") as VisualTheme) || "codex");
   const [locale, setLocale] = useState<Locale>(() => (window.localStorage.getItem("beichen-locale-v1.1") as Locale) || "zh");
+  // r3-safety: Pi event handlers are registered once; they read the current language here.
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [config, setConfig] = useState<WindowConfig | null>(null);
   const [workbenchLayout, updateWorkbenchLayout] = useWorkbenchLayout(config?.cwd ?? "");
@@ -3002,6 +3008,15 @@ export default function App() {
           break;
         case "extension_ui_request":
           if (event.method === "notify") setToast(event.message || "插件通知");
+          // r3-safety: a mode change decided an open approval card; close that card and say what happened.
+          else if (event.method === "setStatus" && event.statusKey === "beichen.approval") {
+            const settled = parseSettledApproval(event.statusText);
+            if (settled) {
+              const copy = permissionCopy[localeRef.current];
+              setExtensionDialog((current) => current?.method === "confirm" && current.message?.includes(`审批 · Approval: ${settled.approvalId}`) ? null : current);
+              setToast(copy.settled[settled.decision](copy[settled.mode] ?? settled.mode));
+            }
+          }
           else if (event.method === "set_editor_text") setInput(event.text || "");
           else if (event.method === "setTitle" && event.title) document.title = event.title;
           else if (["select", "confirm", "input", "editor"].includes(event.method)) {
@@ -3908,6 +3923,9 @@ export default function App() {
   }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
+  // r3-safety: a beichen_submit_plan card is answered only through decideWorkbenchPlan.
+  const planDialog = fullCode && window.beichen.decideWorkbenchPlan && extensionDialog?.method === "editor" &&
+    parsePlanCard(extensionDialog.title) ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
@@ -4063,20 +4081,27 @@ export default function App() {
     await loadEngineState();
     setSessions(await window.beichen.listSessions());
   };
+  // r3-safety: a running workbench Pi switches modes in place, also mid-turn and with an approval card open
+  // (the card is decided again under the new mode). Only a plan card waits for its own answer.
   const changePermissionMode = async (mode: WorkbenchPermissionMode) => {
     const change = window.beichen.setWorkbenchPermissionMode;
-    if (!change || busy || extensionDialog || mode === permissionStatus?.mode) return;
-    setSwitching(true);
+    if (!change || switching || planDialog || mode === permissionStatus?.mode) return;
     try {
       const next = await change(mode);
       configRef.current = next;
       setConfig(next);
-      await loadEngineState();
     } catch (error) {
-      setToast(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSwitching(false);
+      setToast(describePermissionError(error, locale));
     }
+  };
+  const decidePlan = async (decision: PlanDecision, feedback: string) => {
+    const dialogId = planDialog?.id;
+    const decide = window.beichen.decideWorkbenchPlan;
+    if (!dialogId || !decide) return;
+    const next = await decide({ id: dialogId, decision, ...(feedback.trim() ? { feedback } : {}) });
+    configRef.current = next;
+    setConfig(next);
+    setExtensionDialog((current) => current?.id === dialogId ? null : current);
   };
   const completeManagedSession = async (result: LifecycleCreateResult) => {
     if ("session" in result && !result.cancelled && !result.openedInNewWindow) {
@@ -4772,6 +4797,7 @@ export default function App() {
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension} /> : null}
+            {planDialog ? <WorkbenchPlanApproval key={planDialog.id} dialog={planDialog} locale={locale} onDecide={decidePlan} /> : null}
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
@@ -4867,7 +4893,7 @@ export default function App() {
                     <button className="cwd-mini" title={config.cwd} onClick={() => void pickDirectory()}><Folder size={14} /><span>{workspaceLabel(config.cwd)}</span></button>
                   ) : null}
                   {permissionStatus && window.beichen.setWorkbenchPermissionMode ? (
-                    <WorkbenchPermissions status={permissionStatus} locale={locale} busy={busy || Boolean(extensionDialog)}
+                    <WorkbenchPermissions status={permissionStatus} locale={locale} busy={switching || Boolean(planDialog)}
                       onMode={(mode) => void changePermissionMode(mode)} />
                   ) : null}
                   <ModelReasoningControl
@@ -4905,7 +4931,7 @@ export default function App() {
                 )}
               </div>
               {permissionStatus && window.beichen.setWorkbenchPermissionMode ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
-                busy={busy || Boolean(extensionDialog)} onMode={(mode) => void changePermissionMode(mode)} /> : null}
+                busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} /> : null}
             </div>
             <div className="composer-meta">
               <span>{config.surface === "codex" ? activeProfile?.label : "CHATGPT"} · {t("thinkingStrength")} {thinkingLevel.toUpperCase()}</span>
@@ -5045,7 +5071,7 @@ export default function App() {
         />
       ) : null}
 
-      {extensionDialog && !dockedApproval ? (
+      {extensionDialog && !dockedApproval && !planDialog ? (
         <ExtensionModal
           key={extensionDialog.id}
           dialog={extensionDialog}
