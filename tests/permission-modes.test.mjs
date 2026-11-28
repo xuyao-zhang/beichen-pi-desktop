@@ -201,3 +201,16 @@ test("a denial note is stored for its card before the card is answered, once, an
   binding.close();
   assert.deepEqual(fs.readdirSync(path.join(h.directory, "modes-2")), []);
 });
+
+test("changed permission rules reach the running Pi's channel and keep its mode and Plan session", async (t) => {
+  const h = harness(t, { mode: "manual" });
+  await h.modes.switchMode(h.record, "plan");
+  assert.equal(h.modes.publishRules(h.record, { deny: ["Edit(./private/**)"], ask: ["Bash(x)"], allow: [] }), true);
+  assert.deepEqual(readModeChannel(h.channelFile), { mode: "plan", sessionId: "session-a", seq: 3,
+    rules: { deny: ["Edit(private/**)"], ask: [], allow: [] } });
+  // A later mode change keeps the rules.
+  await h.modes.switchMode(h.record, "auto");
+  assert.deepEqual(readModeChannel(h.channelFile).rules, { deny: ["Edit(private/**)"], ask: [], allow: [] });
+  h.record.backend = { ...h.backend, permissionChannel: undefined };
+  assert.equal(h.modes.publishRules(h.record, { deny: [] }), false, "a window without a running channel is skipped");
+});
