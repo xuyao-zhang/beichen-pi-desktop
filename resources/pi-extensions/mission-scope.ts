@@ -5,6 +5,7 @@ import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROTECTED = new Set([".git", ".codex", ".claude", ".gemini", ".pi"]);
+const DECISION_TOOL = "request_decision";
 
 function scopeAllows(root: string, target: string) {
   const relative = path.relative(root, target);
@@ -29,6 +30,45 @@ export default function missionScope(pi: ExtensionAPI) {
   if (artifacts) {
     allowedNames.add("read_artifact");
     allowedNames.add("publish_artifact");
+  }
+  const decisions = process.env.BEICHEN_MISSION_DECISIONS === "1";
+  if (decisions) {
+    allowedNames.add(DECISION_TOOL);
+    pi.registerTool({
+      name: DECISION_TOOL,
+      label: "Request owner decision",
+      description: "Pause this background task and ask the workbench owner to choose one of 2–6 explicit options. Use it only when the choice changes scope, risk or the plan. The result is the selected option, or a dismissal when the owner declines to choose.",
+      promptSnippet: "Ask the workbench owner to choose between explicit options",
+      executionMode: "sequential",
+      parameters: {
+        type: "object",
+        properties: {
+          question: { type: "string", minLength: 1, maxLength: 480 },
+          options: { type: "array", minItems: 2, maxItems: 6, items: { type: "string", minLength: 1, maxLength: 200 } },
+        },
+        required: ["question", "options"],
+        additionalProperties: false,
+      },
+      async execute(_id, input, signal, _update, ctx) {
+        if (ctx.mode !== "rpc" || !ctx.hasUI) throw new Error("Owner decisions are unavailable for this worker.");
+        const { question, options } = input as { question: unknown; options: unknown };
+        if (typeof question !== "string" || !question.trim() || question.includes("\0") || question.length > 480) {
+          throw new Error("Provide one short question for the owner.");
+        }
+        const choices = Array.isArray(options)
+          ? [...new Set(options.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean))]
+          : [];
+        if (choices.length < 2 || choices.length > 6 || choices.some((item) => item.length > 200 || item.includes("\0"))) {
+          throw new Error("Provide 2–6 distinct options of up to 200 characters.");
+        }
+        const choice = await ctx.ui.select(question.trim(), choices, { signal });
+        if (choice === undefined || !choices.includes(choice)) {
+          return { content: [{ type: "text", text: "The owner dismissed this decision without choosing. Do not assume an answer." }],
+            details: { dismissed: true } };
+        }
+        return { content: [{ type: "text", text: `Owner decision: ${choice}` }], details: { choice } };
+      },
+    });
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -57,6 +97,7 @@ export default function missionScope(pi: ExtensionAPI) {
       return;
     }
     if (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact")) return;
+    if (decisions && event.toolName === DECISION_TOOL) return;
     const requested = args.path ?? args.file_path ?? ".";
     if (typeof requested !== "string" || !requested || requested.includes("\0")) return { block: true, reason: "Use a path inside this managed checkout." };
     const expanded = /^~[/\\]/.test(requested) ? path.join(os.homedir(), requested.slice(2)) : requested;

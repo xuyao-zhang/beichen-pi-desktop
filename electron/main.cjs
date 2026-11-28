@@ -2526,8 +2526,10 @@ ipcMain.handle("workbench:update-session", async (event, id, patch) => {
 });
 ipcMain.handle("workbench:list-tasks", (event) => {
   recordForEvent(event);
-  const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool }) =>
-    ({ id, title, cwd, updatedAt, state, missionState, activeTool }));
+  // Mission rows carry display telemetry only; worker sessions stay private.
+  const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, kind, reason,
+    startedAt, finishedAt, run }) => ({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, kind, reason,
+    startedAt, finishedAt, run }));
   return [...getWorkbench().listTasks(), ...missions];
 });
 ipcMain.handle("workbench:open-task", (event, id) => openWorkbenchTask(recordForEvent(event), id));
@@ -2997,8 +2999,18 @@ const missionIpc = registerMissionIpc({
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
     worker: backgroundWorkerOptions(),
+    // Mission Control limits and read-only access to each worker's artifacts.
+    settingsPath: path.join(app.getPath("userData"), "workbench", "mission-scheduler.json"),
+    artifacts: lazyArtifactReader(),
   }),
 });
+
+function lazyArtifactReader() {
+  let store;
+  const open = () => store ??= openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
+  return { list: (scope) => open().list(scope), read: (scope, id, revision) => open().read(scope, id, revision),
+    close: () => { store?.close(); store = undefined; } };
+}
 
 const disposeWorkflows = registerWorkflowIpc({
   ipcMain,
@@ -3021,7 +3033,8 @@ const disposeWorkflows = registerWorkflowIpc({
     try {
       artifacts = openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
       return new WorkflowService({ databasePath: workflowDatabasePath(), missionAdapter: missions, artifactStore: artifacts,
-        ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged });
+        ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
+        resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId) });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});

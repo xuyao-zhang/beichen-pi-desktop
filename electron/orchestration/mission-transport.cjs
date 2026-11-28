@@ -8,6 +8,7 @@ const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const DECISION_TOOL = "request_decision";
 const ROLE_PROMPTS = {
   planner: "Read this checkout and the project instructions. Produce a practical implementation plan with risks and verification steps. The checkout is read-only for this role.",
   executor: "Work only in the selected managed checkout. Follow the project instructions and apply validated file changes with apply_patch. Report the changes and the checks that were actually possible.",
@@ -20,9 +21,12 @@ function validSelection(value) {
     && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
 }
 
-function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline }) {
+function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, decisions = false }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
   const tools = ["read", "grep", "find", "ls"];
+  // A host that can route answers back to this worker may let it pause for
+  // a structured owner decision. Unattended dispatchers leave it out.
+  if (decisions) tools.push(DECISION_TOOL);
   const args = ["--mode", "rpc", "--approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
     "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role],
     "--extension", scopeExtension];
@@ -127,7 +131,7 @@ function piRpcTransport(child) {
 
 function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
   resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
-  childEnvironment = () => process.env, validateCheckout, offline = false }) {
+  childEnvironment = () => process.env, validateCheckout, offline = false, decisions = false }) {
   return async (task, { signal }) => {
     const { role, selection, workflowWriteScope } = task.payload;
     if (workflowWriteScope !== undefined && role !== "executor") throw new Error("Only Workflow Executors have a write scope");
@@ -137,7 +141,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const artifactExtension = resolveArtifactExtension?.();
     const databasePath = artifactExtension ? resolveArtifactDatabase?.() : "";
     if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
-    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline });
+    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, decisions });
     if (!task.resource.worktreeId) throw new Error("Mission workers require a managed checkout");
     await validateCheckout(task.resource.worktreeId, task.cwd);
     await fs.access(scopeExtension);
@@ -153,6 +157,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,
       BEICHEN_ARTIFACT_DATABASE: databasePath, BEICHEN_ARTIFACT_ACCESS: artifactExtension ? "publish" : "",
       BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",
+      BEICHEN_MISSION_DECISIONS: decisions ? "1" : "",
     };
     if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";
     const child = spawn(runtime, [resolvePiCli(), ...args], { cwd: task.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -177,4 +182,4 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
   };
 }
 
-module.exports = { createMissionTransportFactory, validSelection, workerParams };
+module.exports = { createMissionTransportFactory, validSelection, workerParams, DECISION_TOOL };

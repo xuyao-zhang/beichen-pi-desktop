@@ -72,14 +72,20 @@ function createPiTaskAdapter({ open, beforePrompt }) {
               case "agent_start":
                 entered = true;
                 lastReason = undefined;
-                report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid });
+                // The model and reasoning level are the ones Pi reported after
+                // loading this worker, so the run log records the actual role.
+                report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid, role: task.payload?.role,
+                  model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel } });
                 break;
               case "message_end":
-                if (event.message?.role === "assistant") lastReason = event.message.stopReason;
+                if (event.message?.role === "assistant") {
+                  lastReason = event.message.stopReason;
+                  report({ kind: "turn", usage: { input: event.message.usage?.input, output: event.message.usage?.output } });
+                }
                 break;
               case "tool_execution_start":
                 tools.set(event.toolCallId, event.toolName);
-                report({ kind: "tool", activeTool: event.toolName });
+                report({ kind: "tool", activeTool: event.toolName, toolStarted: true });
                 break;
               case "tool_execution_end":
                 tools.delete(event.toolCallId);

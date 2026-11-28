@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs/promises");
+const fsSync = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { isPathInside, pathsEqual } = require("../runtime-utils.cjs");
@@ -13,6 +14,34 @@ const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 const ROLE = new Set(["planner", "executor", "reviewer"]);
 const MiB = 1024 * 1024;
+// Pi worker process reservation. A local inference server's capacity is
+// governed by the explicit local-endpoint slot limit, not per-worker memory.
+const WORKER_MEMORY = { local: 512 * MiB, remote: 256 * MiB };
+const DEFAULT_LIMITS = { concurrency: 2, localModelConcurrency: 1 };
+
+function schedulerLimits(value) {
+  const concurrency = Number.isSafeInteger(value?.concurrency) && value.concurrency >= 1 && value.concurrency <= 10
+    ? value.concurrency : DEFAULT_LIMITS.concurrency;
+  const local = Number.isSafeInteger(value?.localModelConcurrency) && value.localModelConcurrency >= 1
+    ? value.localModelConcurrency : DEFAULT_LIMITS.localModelConcurrency;
+  return { concurrency, localModelConcurrency: Math.min(local, concurrency) };
+}
+
+function readLimits(file) {
+  if (!file) return DEFAULT_LIMITS;
+  try {
+    const info = fsSync.lstatSync(file, { throwIfNoEntry: false });
+    if (!info || !info.isFile() || info.isSymbolicLink() || info.size > 4096) return DEFAULT_LIMITS;
+    return schedulerLimits(JSON.parse(fsSync.readFileSync(file, "utf8")));
+  } catch { return DEFAULT_LIMITS; }
+}
+
+function writeLimits(file, limits) {
+  fsSync.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const staged = file + "." + process.pid + ".tmp";
+  fsSync.writeFileSync(staged, JSON.stringify(limits), { mode: 0o600 });
+  fsSync.renameSync(staged, file);
+}
 
 function text(value, max, field) {
   if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Invalid Mission ${field}`);
@@ -48,7 +77,8 @@ function isLocal(baseUrl) {
 }
 
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
-  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false, workflowAccess }) {
+  autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false, workflowAccess,
+  settingsPath, artifacts }) {
   const preparingWorktrees = new Map();
   async function validateCheckout(workspaceId, cwd) {
     const status = await workspace.status({ workspaceId });
@@ -73,7 +103,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     signal.throwIfAborted();
     assertWorkflowCheckout(scope);
   }
-  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout });
+  // Mission workers answer owner decisions through this dispatcher's inbox.
+  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout, decisions: true });
   const pi = createPiTaskAdapter({
     async open(task, { signal }) {
       await verifyWorkflowTask(task, signal);
@@ -92,7 +123,8 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     prepare: pi.prepare,
   };
   const scheduler = new MissionScheduler({
-    ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify, canDispatch: () => !isShuttingDown(),
+    ...readLimits(settingsPath), ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify,
+    canDispatch: () => !isShuttingDown(),
   });
   if (autoDispatch) scheduler.start();
 
@@ -135,6 +167,18 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       selections.set(task.key, { selection, localModel: local });
     }
     return selections;
+  }
+
+  // A worker publishes artifacts under its own task, session and checkout.
+  // Reads use exactly that authority and stay read-only from the deck.
+  async function taskArtifactScope(record, taskId) {
+    if (!artifacts) throw new Error("Mission artifacts are unavailable");
+    const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+    if (!task) throw new Error("Mission task not found");
+    const plan = await scopedPlan(record, task.missionId);
+    if (!task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task has not opened a Pi session");
+    const root = await fs.realpath(task.cwd);
+    return { plan, scope: { root, sessionId: task.sessionId, taskId: task.id } };
   }
 
   async function prepareWorktree(plan, workspaceKey, known, fresh) {
@@ -213,7 +257,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           const worker = worktrees.get(task.workspaceKey);
           const { selection, localModel } = selections.get(task.key);
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
-            resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: (localModel ? 4096 : 256) * MiB },
+            resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: localModel ? WORKER_MEMORY.local : WORKER_MEMORY.remote },
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope } };
         }) }, {
           beforePublish: assertPreparing,
@@ -261,6 +305,44 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       await scopedPlan(record, task.missionId);
       return scheduler.replyApproval(task.id, input.requestId, input);
     },
+    async inbox(record) {
+      const cwd = await authorizedCwd(record);
+      const plans = new Map(scheduler.store.plans().filter((plan) => pathsEqual(plan.cwd, cwd)).map((plan) => [plan.id, plan]));
+      const pending = scheduler.pendingApprovals([...plans.keys()]);
+      if (!pathsEqual(await authorizedCwd(record), cwd)) throw new Error("The Mission project has changed");
+      return pending.map((item) => ({ ...item, planTitle: plans.get(item.missionId)?.title ?? "", connected: scheduler.connected(item.taskId) }));
+    },
+    async events(record, input) {
+      const plan = await scopedPlan(record, typeof input === "string" ? input : input?.missionId);
+      return scheduler.missionEvents(plan.id, { after: input?.after, limit: input?.limit });
+    },
+    async schedulerSettings(record) {
+      await authorizedCwd(record);
+      return scheduler.limits();
+    },
+    async configureScheduler(record, input) {
+      await authorizedCwd(record);
+      const limits = { concurrency: input?.concurrency, localModelConcurrency: input?.localModelConcurrency };
+      if (!Number.isSafeInteger(limits.concurrency) || limits.concurrency < 1 || limits.concurrency > 10 ||
+          !Number.isSafeInteger(limits.localModelConcurrency) || limits.localModelConcurrency < 1 ||
+          limits.localModelConcurrency > limits.concurrency) throw new Error("Choose 1–10 parallel workers and no more local slots than workers");
+      const applied = scheduler.configure(limits);
+      if (settingsPath) writeLimits(settingsPath, applied);
+      notify();
+      return applied;
+    },
+    async taskArtifacts(record, input) {
+      const { scope, plan } = await taskArtifactScope(record, typeof input === "string" ? input : input?.taskId);
+      const listed = await artifacts.list(scope);
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      return listed;
+    },
+    async taskArtifact(record, input) {
+      const { scope, plan } = await taskArtifactScope(record, input?.taskId);
+      const artifact = await artifacts.read(scope, id(input?.id, "artifact ID"), input?.revision);
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      return artifact;
+    },
     async approvalMission(record, taskId) {
       const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
       if (!task) throw new Error("Mission task not found");
@@ -285,7 +367,9 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       return Boolean(preparing && preparing !== exceptMission) || scheduler.list().some((task) => task.missionId !== exceptMission &&
         task.resource.worktreeId === workspaceId && (ACTIVE.has(task.state) || task.resourcesHeld));
     },
-    close: () => scheduler.close(),
+    async close() {
+      try { await scheduler.close(); } finally { artifacts?.close?.(); }
+    },
   };
 }
 
@@ -296,7 +380,9 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
   const routes = {
     "workbench:mission-list": "list", "workbench:mission-create": "create", "workbench:mission-start": "start",
     "workbench:mission-cancel": "cancel", "workbench:mission-cancel-task": "cancelTask", "workbench:mission-approvals": "approvals",
-    "workbench:mission-approval-reply": "reply",
+    "workbench:mission-approval-reply": "reply", "workbench:mission-inbox": "inbox", "workbench:mission-events": "events",
+    "workbench:mission-scheduler": "schedulerSettings", "workbench:mission-scheduler-configure": "configureScheduler",
+    "workbench:mission-task-artifacts": "taskArtifacts", "workbench:mission-task-artifact": "taskArtifact",
   };
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
@@ -313,7 +399,11 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
       pending.add(operation);
       try {
         const result = await operation;
-        return method === "list" && isWorkflowAttempt ? result.filter(({ id }) => !isWorkflowAttempt(id)) : result;
+        if (method === "list" && isWorkflowAttempt) return result.filter(({ id }) => !isWorkflowAttempt(id));
+        // Workflow-owned requests stay listed so the inbox can route them
+        // to the Workflow panel, which owns their answer channel.
+        if (method === "inbox") return result.map((item) => ({ ...item, workflowAttempt: Boolean(isWorkflowAttempt?.(item.missionId)) }));
+        return result;
       }
       finally { pending.delete(operation); }
     });

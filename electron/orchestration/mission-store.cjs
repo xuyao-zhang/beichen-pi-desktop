@@ -17,7 +17,26 @@ function processExists(pid) {
   }
 }
 
+const RUN_COLUMNS = `r.role AS run_role, r.provider AS run_provider, r.model_id AS run_model_id, r.thinking_level AS run_thinking_level,
+  r.tool_calls AS run_tool_calls, r.turns AS run_turns, r.input_tokens AS run_input_tokens, r.output_tokens AS run_output_tokens,
+  r.last_tool AS run_last_tool`;
+
+// Telemetry recorded from the worker's own Pi events. The model assignment
+// is the state Pi reported after loading the worker, not the request.
+function runTelemetry(row) {
+  if (row.run_tool_calls === undefined || row.run_tool_calls === null) return undefined;
+  return {
+    ...(row.run_role ? { role: row.run_role } : {}),
+    ...(row.run_provider && row.run_model_id
+      ? { model: { provider: row.run_provider, modelId: row.run_model_id, thinkingLevel: row.run_thinking_level } } : {}),
+    toolCalls: row.run_tool_calls, turns: row.run_turns,
+    tokens: { input: row.run_input_tokens, output: row.run_output_tokens },
+    ...(row.run_last_tool ? { lastTool: row.run_last_tool } : {}),
+  };
+}
+
 function publicTask(row) {
+  const run = runTelemetry(row);
   const resource = {
     memoryBytes: row.memory_bytes,
     localModel: Boolean(row.local_model),
@@ -31,6 +50,7 @@ function publicTask(row) {
     startedAt: row.started_at ?? undefined, finishedAt: row.finished_at ?? undefined,
     ...(row.state === "interrupted" && row.worker_pid ? { resourcesHeld: true } : {}),
     ...(row.result_json ? { result: JSON.parse(row.result_json) } : {}),
+    ...(run ? { run } : {}),
   };
 }
 
@@ -83,6 +103,13 @@ class MissionStore {
         );
         PRAGMA user_version = 1;
       `);
+      // Additive run telemetry. Older builds ignore this table, so the shared
+      // Mission database keeps its schema version for every dispatcher.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS task_runs (
+        task_id TEXT PRIMARY KEY REFERENCES tasks(id), role TEXT, provider TEXT, model_id TEXT, thinking_level TEXT,
+        tool_calls INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0, last_tool TEXT, updated_at INTEGER NOT NULL
+      )`);
     } catch (error) {
       this.db.close();
       throw error;
@@ -265,10 +292,37 @@ class MissionStore {
       if (update.kind === "started" && row.state === "starting") {
         this.db.prepare("UPDATE tasks SET state='running',started_at=?,updated_at=?,session_id=?,worker_pid=COALESCE(?,worker_pid) WHERE id=?")
           .run(now, now, update.sessionId ?? null, update.workerPid ?? null, taskId);
-        this.event(taskId, now, "started", "running");
+        const model = update.model;
+        this.db.prepare(`INSERT INTO task_runs (task_id,role,provider,model_id,thinking_level,updated_at) VALUES (?,?,?,?,?,?)
+          ON CONFLICT(task_id) DO UPDATE SET role=excluded.role,provider=excluded.provider,model_id=excluded.model_id,
+          thinking_level=excluded.thinking_level,updated_at=excluded.updated_at`)
+          .run(taskId, update.role ?? null, model?.provider ?? null, model?.modelId ?? null, model?.thinkingLevel ?? null, now);
+        const assignment = { ...(update.role ? { role: update.role } : {}),
+          ...(model ? { provider: model.provider, modelId: model.modelId, thinkingLevel: model.thinkingLevel } : {}) };
+        this.event(taskId, now, "started", "running", Object.keys(assignment).length ? assignment : undefined);
         return true;
       }
       if (row.state === "starting") return false;
+      if (update.kind === "turn") {
+        const input = update.usage?.input ?? 0;
+        const output = update.usage?.output ?? 0;
+        this.db.prepare(`INSERT INTO task_runs (task_id,turns,input_tokens,output_tokens,updated_at) VALUES (?,1,?,?,?)
+          ON CONFLICT(task_id) DO UPDATE SET turns=turns+1,input_tokens=input_tokens+excluded.input_tokens,
+          output_tokens=output_tokens+excluded.output_tokens,updated_at=excluded.updated_at`).run(taskId, input, output, now);
+        this.db.prepare("UPDATE tasks SET updated_at=? WHERE id=?").run(now, taskId);
+        const { turns } = this.db.prepare("SELECT turns FROM task_runs WHERE task_id=?").get(taskId);
+        this.event(taskId, now, "turn", row.state, { turn: turns, input, output });
+        return true;
+      }
+      if (update.kind === "tool" && update.toolStarted && update.activeTool) {
+        this.db.prepare(`INSERT INTO task_runs (task_id,tool_calls,last_tool,updated_at) VALUES (?,1,?,?)
+          ON CONFLICT(task_id) DO UPDATE SET tool_calls=tool_calls+1,last_tool=excluded.last_tool,updated_at=excluded.updated_at`)
+          .run(taskId, update.activeTool, now);
+        const { tool_calls: toolCalls } = this.db.prepare("SELECT tool_calls FROM task_runs WHERE task_id=?").get(taskId);
+        this.db.prepare("UPDATE tasks SET active_tool=?,updated_at=? WHERE id=?").run(update.activeTool, now, taskId);
+        this.event(taskId, now, "tool", row.state, { activeTool: update.activeTool, toolCalls });
+        return true;
+      }
       if (update.kind === "awaiting_input" && update.request) {
         const inserted = this.db.prepare("INSERT OR IGNORE INTO approvals VALUES (?,?,?,'pending',?,?)")
           .run(taskId, update.request.id, JSON.stringify(update.request), now, now).changes;
@@ -334,9 +388,10 @@ class MissionStore {
   }
 
   list(missionId = undefined) {
+    const select = `SELECT t.*, ${RUN_COLUMNS} FROM tasks t LEFT JOIN task_runs r ON r.task_id=t.id`;
     const rows = missionId === undefined
-      ? this.db.prepare("SELECT * FROM tasks ORDER BY updated_at DESC,seq DESC").all()
-      : this.db.prepare("SELECT * FROM tasks WHERE mission_id=? ORDER BY seq").all(missionId);
+      ? this.db.prepare(`${select} ORDER BY t.updated_at DESC,t.seq DESC`).all()
+      : this.db.prepare(`${select} WHERE t.mission_id=? ORDER BY t.seq`).all(missionId);
     const dependencyIds = new Map();
     for (const row of this.db.prepare("SELECT * FROM dependencies ORDER BY prerequisite_id").all()) {
       if (!dependencyIds.has(row.task_id)) dependencyIds.set(row.task_id, []);
@@ -351,6 +406,23 @@ class MissionStore {
     return this.db.prepare(`SELECT * FROM events ${where} ORDER BY seq LIMIT ?`).all(...args).map((event) => ({
       sequence: event.seq, taskId: event.task_id, at: event.at, kind: event.kind, state: event.state,
       ...(event.data_json ? { data: JSON.parse(event.data_json) } : {}),
+    }));
+  }
+
+  missionEvents(missionId, { after = 0, limit = 400 } = {}) {
+    return this.db.prepare(`SELECT e.*, t.task_key FROM events e JOIN tasks t ON t.id=e.task_id
+      WHERE t.mission_id=? AND e.seq>? ORDER BY e.seq LIMIT ?`).all(missionId, after, limit).map((event) => ({
+      sequence: event.seq, taskId: event.task_id, taskKey: event.task_key, at: event.at, kind: event.kind, state: event.state,
+      ...(event.data_json ? { data: JSON.parse(event.data_json) } : {}),
+    }));
+  }
+
+  pendingApprovals(missionIds) {
+    const query = this.db.prepare(`SELECT a.*, t.mission_id, t.task_key, t.title AS task_title FROM approvals a
+      JOIN tasks t ON t.id=a.task_id WHERE t.mission_id=? AND a.state IN ('pending','sending')`);
+    return missionIds.flatMap((missionId) => query.all(missionId)).sort((left, right) => left.created_at - right.created_at).map((row) => ({
+      ...JSON.parse(row.request_json), taskId: row.task_id, missionId: row.mission_id, taskKey: row.task_key, taskTitle: row.task_title,
+      state: row.state, createdAt: row.created_at, updatedAt: row.updated_at,
     }));
   }
 
