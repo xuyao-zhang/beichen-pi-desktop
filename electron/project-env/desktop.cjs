@@ -91,8 +91,13 @@ function installProjectEnvironmentDesktop({
     return now;
   }
 
+  // Change notifications carry no data and only prompt the owning renderer to
+  // re-read through the guarded routes, so they are also delivered while a
+  // session switch holds the scope.
   function send(record, channel) {
-    try { if (live(record)) record.window.webContents.send(channel); } catch { /* A closed window has no listener. */ }
+    try {
+      if (!disposed && record && !record.closed && !record.window?.isDestroyed()) record.window.webContents.send(channel);
+    } catch { /* A closed window has no listener. */ }
   }
 
   // Multi-folder project references. The execution directory always stays the
@@ -111,7 +116,20 @@ function installProjectEnvironmentDesktop({
         verified: native?.shell?.available === true };
     },
   });
-  const disposeProjectSet = registerProjectSetIpc({ ipcMain, recordForEvent, canAccess: live, getService: () => projectSet, chooseFolder });
+  // Membership changes refresh the composer header of the owning window.
+  const notifyingProjectSet = Object.freeze({
+    ...projectSet,
+    async addPickedFolder(actor, ...rest) {
+      try { return await projectSet.addPickedFolder(actor, ...rest); } finally { send(actor, RUN_PREFIX + "changed"); }
+    },
+    async remove(actor, ...rest) {
+      try { return await projectSet.remove(actor, ...rest); } finally { send(actor, RUN_PREFIX + "changed"); }
+    },
+    async selectReferenceRoot(actor, ...rest) {
+      try { return await projectSet.selectReferenceRoot(actor, ...rest); } finally { send(actor, RUN_PREFIX + "changed"); }
+    },
+  });
+  const disposeProjectSet = registerProjectSetIpc({ ipcMain, recordForEvent, canAccess: live, getService: () => notifyingProjectSet, chooseFolder });
 
   // Execution environments. Local is the only routed target on this host;
   // WSL, containers and SSH keep their native probes and stay unselectable.
