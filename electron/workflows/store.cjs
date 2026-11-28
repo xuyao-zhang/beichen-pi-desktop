@@ -62,7 +62,10 @@ class WorkflowStore {
         " artifact_revision INTEGER NOT NULL,content_hash TEXT NOT NULL,summary TEXT NOT NULL,at INTEGER NOT NULL," +
         " UNIQUE(attempt_id,task_id,artifact_id,artifact_revision));" +
         "CREATE TABLE IF NOT EXISTS workflow_failures(attempt_id TEXT NOT NULL REFERENCES workflow_attempts(id),task_key TEXT NOT NULL," +
-        " task_id TEXT NOT NULL,signature TEXT NOT NULL,evidence TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(attempt_id,task_key));",
+        " task_id TEXT NOT NULL,signature TEXT NOT NULL,evidence TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(attempt_id,task_key));" +
+        // Additive: the Integrate stage record (one reviewed combined change per attempt).
+        "CREATE TABLE IF NOT EXISTS workflow_integrations(id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL REFERENCES workflow_intents(id)," +
+        " attempt_id TEXT NOT NULL,state TEXT NOT NULL,detail TEXT NOT NULL,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);",
       );
       this.transaction(() => {
         const version = this.db.prepare("PRAGMA user_version").get().user_version;
@@ -285,7 +288,7 @@ class WorkflowStore {
     });
   }
 
-  linkVerification(body, taskId, artifact, now = Date.now()) {
+  linkVerification(body, taskId, artifact, now = Date.now(), checks = undefined) {
     return this.transaction(() => {
       const current = this.row(body.id);
       if (!current || current.attempt_id !== body.activeAttemptId) throw issue("attempt_changed");
@@ -293,12 +296,19 @@ class WorkflowStore {
         .get(body.activeAttemptId, taskId, artifact.id, artifact.revision);
       if (previous) return this.verifications(body.id).find((entry) => entry.id === previous.id);
       const id = crypto.randomUUID();
+      // A check counts as passed only when it is bound to host-recorded
+      // evidence; an unproven pass is kept as a claim, a refuted one as such.
+      const bound = checks ?? artifact.content.checks.map((check) => ({ ...check, evidence: "claimed" }));
       const summary = {
         title: artifact.title,
-        passed: artifact.content.checks.filter(({ state }) => state === "passed").length,
-        failed: artifact.content.checks.filter(({ state }) => state === "failed").length,
-        skipped: artifact.content.checks.filter(({ state }) => state === "skipped").length,
+        passed: bound.filter(({ state, evidence }) => state === "passed" && evidence === "bound").length,
+        failed: bound.filter(({ state }) => state === "failed").length,
+        skipped: bound.filter(({ state }) => state === "skipped").length,
+        claimed: bound.filter(({ state, evidence }) => state === "passed" && evidence === "claimed").length,
+        contradicted: bound.filter(({ evidence }) => evidence === "contradicted").length,
         recordings: artifact.content.recordingIds.length,
+        checks: bound.map(({ id, label, state, evidence, toolCallId, tool, exitCode, taskKey }) => ({ id, label, state, evidence,
+          ...(toolCallId ? { toolCallId } : {}), ...(tool ? { tool } : {}), ...(exitCode !== undefined ? { exitCode } : {}), ...(taskKey ? { taskKey } : {}) })),
       };
       this.db.prepare("INSERT INTO workflow_verification VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id, body.id, body.activeAttemptId, taskId, artifact.id, artifact.revision, artifact.contentHash, JSON.stringify(summary), now);
@@ -318,6 +328,23 @@ class WorkflowStore {
   layout(attemptId) {
     const row = this.db.prepare("SELECT layout FROM workflow_attempts WHERE id=?").get(attemptId);
     return row?.layout ? JSON.parse(row.layout) : undefined;
+  }
+
+  integration(workflowId) {
+    const row = this.db.prepare("SELECT * FROM workflow_integrations WHERE workflow_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(workflowId);
+    return row ? { id: row.id, workflowId: row.workflow_id, attemptId: row.attempt_id, state: row.state, ...JSON.parse(row.detail),
+      createdAt: row.created_at, updatedAt: row.updated_at } : undefined;
+  }
+
+  saveIntegration(workflowId, attemptId, id, state, detail, now = Date.now()) {
+    return this.transaction(() => {
+      const existing = this.db.prepare("SELECT created_at FROM workflow_integrations WHERE id=?").get(id);
+      if (existing) this.db.prepare("UPDATE workflow_integrations SET state=?,detail=?,updated_at=? WHERE id=?").run(state, JSON.stringify(detail), now, id);
+      else this.db.prepare("INSERT INTO workflow_integrations VALUES(?,?,?,?,?,?,?)").run(id, workflowId, attemptId, state, JSON.stringify(detail), now, now);
+      this.event(workflowId, attemptId, "integration_" + state, now, { id, ...(detail.head ? { head: detail.head } : {}),
+        ...(detail.files ? { files: detail.files.length } : {}), ...(detail.conflicts?.length ? { conflicts: detail.conflicts.length } : {}) });
+      return this.integration(workflowId);
+    });
   }
 
   attempts(id) {

@@ -25,7 +25,13 @@ function inspect(body) {
   const users = messages.filter((message) => message.role === "user").map((message) => textOf(message.content));
   const marker = /\[\[script:([a-z0-9-]+)(?::([a-z0-9-]+))?\]\]/i.exec(users.join("\n"));
   const toolResults = messages.filter((message) => message.role === "tool").map((message) => ({ id: message.tool_call_id, text: textOf(message.content) }));
+  // Multi-turn sessions: the latest user message and the replies since it.
+  const lastUserIndex = messages.findLastIndex((message) => message.role === "user");
+  const latest = /\[\[script:([a-z0-9-]+)\]\]/i.exec(users.at(-1) ?? "");
   return {
+    lastUser: users.at(-1) ?? "",
+    lastScript: latest?.[1],
+    stepInTurn: lastUserIndex < 0 ? 0 : messages.slice(lastUserIndex + 1).filter((message) => message.role === "assistant").length,
     model: body?.model,
     reasoningEffort: body?.reasoning_effort,
     role: ROLE_MARKERS.find(([, text]) => system.includes(text))?.[0],

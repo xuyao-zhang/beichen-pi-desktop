@@ -2,25 +2,13 @@
    Every color derives from the workbench tokens, so the warm obsidian and
    parchment tones each keep one low-saturation accent. */
 
-.wb-diff {
-  --wb-syntax-keyword: color-mix(in srgb, var(--wb-accent) 88%, var(--wb-text));
-  --wb-syntax-string: color-mix(in srgb, var(--wb-good) 86%, var(--wb-text));
-  --wb-syntax-number: color-mix(in srgb, var(--wb-wait) 86%, var(--wb-text));
-  --wb-syntax-comment: var(--wb-meta);
-  --wb-syntax-type: color-mix(in srgb, var(--wb-wait) 58%, var(--wb-text));
-  --wb-syntax-function: color-mix(in srgb, var(--wb-accent) 52%, var(--wb-text));
-  --wb-syntax-property: color-mix(in srgb, var(--wb-good) 54%, var(--wb-text));
-  --wb-syntax-operator: color-mix(in srgb, var(--wb-meta) 70%, var(--wb-text));
-}
-
-.wb-diff .wb-tok-keyword, .wb-diff .wb-tok-tag { color: var(--wb-syntax-keyword); }
-.wb-diff .wb-tok-string { color: var(--wb-syntax-string); }
-.wb-diff .wb-tok-number { color: var(--wb-syntax-number); }
-.wb-diff .wb-tok-comment { color: var(--wb-syntax-comment); font-style: italic; }
-.wb-diff .wb-tok-type, .wb-diff .wb-tok-attribute { color: var(--wb-syntax-type); }
-.wb-diff .wb-tok-function { color: var(--wb-syntax-function); }
-.wb-diff .wb-tok-property { color: var(--wb-syntax-property); }
-.wb-diff .wb-tok-operator { color: var(--wb-syntax-operator); }
+/* Token colours are the workbench syntax palette (--wb-syn-*), shared with
+   Markdown fences and audited for contrast in both tones. The Diff-only kinds
+   mix an audited colour toward the text colour, which can only raise contrast. */
+.wb-diff .wb-syn-tag { color: var(--wb-syn-keyword); }
+.wb-diff .wb-syn-attribute { color: var(--wb-syn-type); }
+.wb-diff .wb-syn-property { color: color-mix(in srgb, var(--wb-syn-string) 62%, var(--wb-text)); }
+.wb-diff .wb-syn-operator { color: color-mix(in srgb, var(--wb-syn-comment) 60%, var(--wb-text)); }
 
 .wb-diff-totals {
   display: inline-flex;
@@ -58,9 +46,9 @@
   border: 1px solid var(--wb-border);
   border-radius: 4px;
 }
-.wb-review-actions .wb-diff-segmented button { border: 0; border-radius: 0; }
-.wb-review-actions .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
-.wb-review-actions .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+.wb-diff .wb-diff-segmented button { border: 0; border-radius: 0; }
+.wb-diff .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
+.wb-diff .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
 
 .wb-diff .wb-diff-danger-quiet:not(:disabled):hover { color: var(--wb-fail); border-color: color-mix(in srgb, var(--wb-fail) 55%, var(--wb-border)); }
 .wb-diff .wb-diff-danger {
@@ -187,3 +175,51 @@
   overflow: hidden;
 }
 .wb-diff .wb-review-notes[open] > ul { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+
+/* Review scope: "This turn" (app checkpoints) next to the uncommitted Git tree. */
+.wb-diff[hidden] { display: none; }
+.wb-diff-scope {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-start;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+}
+.wb-diff-scope button { border: 0; border-radius: 0; }
+.wb-diff-scope button + button { border-inline-start: 1px solid var(--wb-border); }
+.wb-diff-scope button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+.wb-turn-spacer { flex: 1; }
+.wb-turn-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-turn-state[data-state="live"] { color: var(--wb-text); border-color: color-mix(in srgb, var(--wb-accent) 60%, var(--wb-border)); }
+.wb-turn-origin {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-turn-origin > span { flex: none; white-space: nowrap; }
+.wb-turn-origin q {
+  overflow: hidden;
+  color: var(--wb-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-turn-note { margin: 0; color: var(--wb-meta); font-size: 11px; }
+
+.wb-branch-diff > .wb-review-toolbar:first-of-type { flex-wrap: wrap; row-gap: 4px; }
+.wb-branch-base { display: inline-flex; gap: 6px; align-items: center; color: var(--wb-meta); font-size: 11px; white-space: nowrap; }
+.wb-branch-base select { max-width: 22ch; }
+.wb-branch-merge-base { color: var(--wb-meta); font: 11px var(--wb-mono); }

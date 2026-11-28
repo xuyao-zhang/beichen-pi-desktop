@@ -23,6 +23,8 @@ export type WorkflowStep = {
   model: WorkflowModel; workspaceKey: string; fileScope: string[];
   writeScope?: { path: string; kind: "file" | "directory" }[];
   verification?: string[];
+  /** Reviewed command prefixes an Executor may run in its sandbox without asking. */
+  commands?: string[];
 };
 export interface WorkflowGuardrailPolicy {
   pauseAfter: number; escalate: boolean; maxReasoning: string; source: "GUARDRAILS.md" | null;
@@ -88,7 +90,10 @@ export interface WorkflowVerification {
   attemptId: string;
   taskId: string;
   artifact: WorkflowArtifactPointer;
-  summary: { title: string; passed: number; failed: number; skipped: number; recordings: number };
+  /** passed counts only checks bound to host-recorded evidence; claimed are unproven passes. */
+  summary: { title: string; passed: number; failed: number; skipped: number; claimed?: number; contradicted?: number; recordings: number;
+    checks?: Array<{ id: string; label: string; state: "passed" | "failed" | "skipped"; evidence: "bound" | "claimed" | "contradicted";
+      toolCallId?: string; tool?: string; exitCode?: number; taskKey?: string }> };
   at: number;
 }
 

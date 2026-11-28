@@ -37,10 +37,15 @@ async function sessionWorktree(sessionDatabase, id) {
   finally { db.close(); }
 }
 
-function createHookRuntime({ stateDir, workspaceStateDir, sessionDatabase, helperPath }) {
+// workspaceBinding: a background Mission worker is bound by the app that
+// launched it to one managed worktree; its session is not in the desktop
+// catalog, so the binding replaces that lookup. Registry checks still apply.
+function createHookRuntime({ stateDir, workspaceStateDir, sessionDatabase, helperPath, workspaceBinding }) {
   if (![stateDir, workspaceStateDir, sessionDatabase, helperPath].every((item) => typeof item === "string" && path.isAbsolute(item))) {
     throw new Error("Lifecycle hooks require app-owned Workbench and native runtime locations");
   }
+  if (workspaceBinding !== undefined && (typeof workspaceBinding?.workspaceId !== "string" ||
+    !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(workspaceBinding.workspaceId))) throw new Error("Invalid managed worktree binding for hooks");
   const store = createHookStore(stateDir);
   const sessions = createRuleSessionStore(stateDir);
   const nativeQueues = new Map();
@@ -52,7 +57,7 @@ function createHookRuntime({ stateDir, workspaceStateDir, sessionDatabase, helpe
   const powerShell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
   async function scopeFor({ sessionId, cwd }) {
-    const workspaceId = await sessionWorktree(sessionDatabase, sessionId);
+    const workspaceId = workspaceBinding?.workspaceId ?? await sessionWorktree(sessionDatabase, sessionId);
     if (!workspaceId) {
       const scope = await workspaceScope({ cwd });
       return { sessionId, cwd: scope.cwd, checkoutRoot: scope.root, project: await projectId(scope), projectRoot: scope.root };

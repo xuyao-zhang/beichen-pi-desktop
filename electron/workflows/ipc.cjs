@@ -29,6 +29,9 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
     "workflow:cancel": (record, data) => runtime().cancel(record, data?.id),
     "workflow:approvals": (record, data) => runtime().approvals(record, data?.id),
     "workflow:approval-reply": (record, data) => runtime().reply(record, data?.id, data),
+    "workflow:integration-prepare": (record, data) => runtime().prepareIntegration(record, data?.id),
+    "workflow:integration-apply": (record, data) => runtime().applyIntegration(record, data?.id, data),
+    "workflow:integration-discard": (record, data) => runtime().discardIntegration(record, data?.id, data),
     "workflow:command": async (record, data) => {
       await authorizedRoot(record);
       return commandIntent(data?.text);

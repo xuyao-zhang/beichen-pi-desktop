@@ -197,10 +197,14 @@ function evaluateInteractive(content, input = {}) {
 function verification(value) {
   object(value, ["overview", "checks", "recordingIds"], "verification report");
   const checks = array(value.checks, 1, 100, "verification checks").map((item) => {
-    object(item, ["id", "label", "state", "evidence", "source"], "verification check");
+    object(item, ["id", "label", "state", "evidence", "source", "toolCallId"], "verification check");
     if (!["passed", "failed", "skipped"].includes(item.state)) invalid("check state");
+    // A check may cite the tool call that proves it; the host binds the
+    // citation to its own record of that call before counting the check.
+    if (item.toolCallId !== undefined && (typeof item.toolCallId !== "string" || !/^[\w.:-]{1,128}$/.test(item.toolCallId))) invalid("check tool call ID");
     return { id: identifier(item.id, "check ID"), label: text(item.label, 512, "check label"), state: item.state,
-      evidence: optionalText(item.evidence, 8_192, "check evidence"), source: item.source === undefined ? undefined : source(item.source) };
+      evidence: optionalText(item.evidence, 8_192, "check evidence"), source: item.source === undefined ? undefined : source(item.source),
+      ...(item.toolCallId ? { toolCallId: item.toolCallId } : {}) };
   });
   unique(checks, (item) => item.id, "check");
   const recordingIds = array(value.recordingIds ?? [], 0, 20, "recordings").map((value) => identifier(value, "recording ID"));

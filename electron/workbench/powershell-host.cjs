@@ -14,7 +14,16 @@ const MAX_SCRIPT_BYTES = 12_000; // The UTF-16 base64 command must fit CreatePro
 const WORKTREE_REQUIRED = "当前会话尚未绑定受控 Git 工作树。请创建新的工作树会话或从现有会话创建工作树分叉。";
 const PERMISSION_MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
 
-function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
+const WORKSPACE_ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
+
+// workspaceBinding: a background worker (a Mission Executor) is bound by the
+// app that launched it to exactly one managed worktree. Its Pi session is not
+// in the desktop session catalog, so the binding replaces that lookup; the
+// registry, the worktree root and the sandbox checks below still apply.
+function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspaceBinding }) {
+  if (workspaceBinding !== undefined && (typeof workspaceBinding?.workspaceId !== "string" || !WORKSPACE_ID.test(workspaceBinding.workspaceId))) {
+    throw new Error("Invalid managed worktree binding");
+  }
   const registry = createWorktreeService({ stateDir });
   const managedRoot = path.join(stateDir, "git-worktrees");
   const nativeState = path.join(stateDir, "native-isolation");
@@ -31,14 +40,16 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
 
   async function sessionWorkspace(sessionId, cwd) {
     if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId)) throw new Error("当前会话身份无法核验");
-    const info = await statIfPresent(sessionDatabase);
-    if (!info?.isFile() || info.isSymbolicLink()) throw new Error(WORKTREE_REQUIRED);
-    const database = new DatabaseSync(sessionDatabase, { readOnly: true });
-    let workspaceId;
-    try {
-      workspaceId = database.prepare("SELECT workspace_id FROM session_metadata WHERE id = ?").get(sessionId)?.workspace_id;
-    } finally {
-      database.close();
+    let workspaceId = workspaceBinding?.workspaceId;
+    if (!workspaceId) {
+      const info = await statIfPresent(sessionDatabase);
+      if (!info?.isFile() || info.isSymbolicLink()) throw new Error(WORKTREE_REQUIRED);
+      const database = new DatabaseSync(sessionDatabase, { readOnly: true });
+      try {
+        workspaceId = database.prepare("SELECT workspace_id FROM session_metadata WHERE id = ?").get(sessionId)?.workspace_id;
+      } finally {
+        database.close();
+      }
     }
     if (!workspaceId) throw new Error(WORKTREE_REQUIRED);
     const worktree = await registry.status({ workspaceId });

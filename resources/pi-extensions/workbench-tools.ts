@@ -16,7 +16,7 @@ type PatchHost = {
   apply(cwd: string, patch: string): Promise<{ changes: Change[]; diff?: string; files?: FileDiff[] }>;
   recover(cwd: string): Promise<{ recovered: boolean }>;
 };
-type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool"; label: string; paths?: string[] };
+type CheckpointSource = { cwd: string; sessionId: string; entryId: string | null; reason: "prompt" | "tool" | "turn_end"; label: string; paths?: string[] };
 type CheckpointService = { capture(input: CheckpointSource): Promise<unknown> };
 type WorkspaceLease = { withWorkspaceWriteLease<T>(cwd: string, operation: () => Promise<T>): Promise<T> };
 type MissionFileClaim = { path: string; kind: "file" | "directory" };
@@ -178,6 +178,17 @@ export default function workbenchTools(pi: ExtensionAPI) {
       await checkpoints.capture({ ...checkpointSource(ctx), reason: "prompt", label: userText(event.message.content).slice(0, 320) });
     } catch (error) {
       ctx.ui.notify(`未能保存提问前的文件检查点：${error instanceof Error ? error.message : String(error)}`, "warning");
+    }
+  });
+
+  // Seal the turn once Pi will not continue on its own: the "this turn"
+  // review compares this image with the prompt checkpoint above.
+  pi.on("agent_settled", async (_event, ctx) => {
+    if (ctx.mode !== "rpc") return;
+    try {
+      await checkpoints.capture({ ...checkpointSource(ctx), reason: "turn_end", label: "" });
+    } catch (error) {
+      ctx.ui.notify(`未能保存本轮结束时的文件检查点：${error instanceof Error ? error.message : String(error)}`, "warning");
     }
   });
 

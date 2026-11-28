@@ -265,6 +265,12 @@ test("slash intents and unauthorized senders never launch a plan", async (t) => 
 
 test("an explicitly started read-only Planner binds published Plan and verification evidence to its native task", { timeout: 25_000 }, async (t) => {
   const f = await fixture(t);
+  // The Reviewer model is optional: an unset role arrives as an undefined property over IPC.
+  const optional = await f.service.createPlanner(f.record, { title: "Planner without reviewer", goal: "Plan without a reviewer.",
+    models: { planner: selected.planner, executor: selected.executor, reviewer: undefined } });
+  assert.deepEqual(Object.keys(optional.origin.models).sort(), ["executor", "planner"]);
+  await assert.rejects(f.service.createPlanner(f.record, { title: "Bad reviewer", goal: "Plan.",
+    models: { planner: selected.planner, executor: selected.executor, reviewer: { provider: "x" } } }), /workflow_model_configuration_invalid/);
   const planner = await f.service.createPlanner(f.record, { title: "Planner flow", goal: "Inspect and plan the requested project changes.", models: selected });
   assert.equal(planner.tasks.length, 1);
   assert.equal(planner.tasks[0].role, "planner");
@@ -301,9 +307,12 @@ test("an explicitly started read-only Planner binds published Plan and verificat
               const plan = await f.artifacts.publish(scope, planInput());
               const checks = await f.artifacts.publish(scope, { kind: "verification", title: "Fixture verification",
                 content: { overview: "Native registry and scoped artifact were observed.",
-                  checks: [{ id: "started", label: "Native Pi child started", state: "passed" }], recordingIds: [] } });
+                  checks: [{ id: "started", label: "Native Pi child started", state: "passed", toolCallId: "call-observed" },
+                    { id: "claimed", label: "Unproven claim", state: "passed", toolCallId: "call-never-made" }], recordingIds: [] } });
               published.resolve({ plan, checks, scope, taskId: task.id });
-              return { state: "completed" };
+              // The host ledger: only this call was actually observed.
+              return { state: "completed", ledger: [{ id: "call-observed", name: "read", startedAt: 1, endedAt: 2, isError: false,
+                outputSha256: "a".repeat(64) }] };
             } catch (error) {
               published.reject(error);
               throw error;
@@ -335,7 +344,10 @@ test("an explicitly started read-only Planner binds published Plan and verificat
     /workflow_verification_artifact_unavailable/);
   assert.deepEqual((await f.service.verificationArtifacts(f.record, planner.id, "plan")).map((artifact) => artifact.id), [checks.id]);
   const linked = await f.service.linkVerification(f.record, planner.id, { taskKey: "plan", artifact: pointer(checks) });
-  assert.deepEqual(linked.summary, { title: "Fixture verification", passed: 1, failed: 0, skipped: 0, recordings: 0 });
+  // Only the check bound to a host-recorded call counts as passed; the other stays a claim.
+  assert.deepEqual(linked.summary, { title: "Fixture verification", passed: 1, failed: 0, skipped: 0, claimed: 1, contradicted: 0, recordings: 0,
+    checks: [{ id: "started", label: "Native Pi child started", state: "passed", evidence: "bound", toolCallId: "call-observed", tool: "read", taskKey: "plan" },
+      { id: "claimed", label: "Unproven claim", state: "passed", evidence: "claimed", toolCallId: "call-never-made" }] });
   await f.reopen();
   assert.deepEqual((await f.service.details(f.record, planner.id)).verification, [linked]);
   assert.equal((await f.service.approve(f.record, transferred.id, decision(transferred))).state, "approved");

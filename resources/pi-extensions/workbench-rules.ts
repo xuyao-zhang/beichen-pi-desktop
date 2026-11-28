@@ -44,6 +44,17 @@ function relativeToolPath(cwd: string, input: Record<string, unknown>) {
   return relative || undefined;
 }
 
+// apply_patch names its files inside the patch text: hooks see each one.
+function patchedPaths(input: Record<string, unknown>) {
+  if (typeof input.patch !== "string") return [];
+  const files = new Set<string>();
+  for (const match of input.patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$/gm)) {
+    const file = (match[1] ?? match[2] ?? "").replaceAll("\\", "/");
+    if (file && !file.startsWith("~")) files.add(file);
+  }
+  return [...files];
+}
+
 function collectText(blocks: ToolResultEvent["content"], limit: number) {
   const lines = [];
   let size = 0;
@@ -98,7 +109,11 @@ export default function workbenchRules(pi: ExtensionAPI) {
   };
   const rules = createRulesService({ stateDir: stateDir! });
   const sessions = createRuleSessionStore(stateDir!);
-  const hooks = createHookRuntime({ stateDir: stateDir!, workspaceStateDir: workspaceStateDir!, sessionDatabase: sessionDatabase!, helperPath: helperPath! });
+  // A Mission worker is bound by the app to its own managed worktree.
+  const missionWorkspace = process.env.BEICHEN_MISSION_ROLE ? process.env.BEICHEN_MISSION_WORKSPACE_ID : undefined;
+  const hooks = (createHookRuntime as (input: { stateDir: string; workspaceStateDir: string; sessionDatabase: string; helperPath: string;
+    workspaceBinding?: { workspaceId: string } }) => ReturnType<typeof createHookRuntime>)({ stateDir: stateDir!, workspaceStateDir: workspaceStateDir!,
+    sessionDatabase: sessionDatabase!, helperPath: helperPath!, ...(missionWorkspace ? { workspaceBinding: { workspaceId: missionWorkspace } } : {}) });
   const mode = process.env.BEICHEN_WORKBENCH_PERMISSION_MODE;
   let ending: { stopped: boolean; outcome: "completed" | "error" } | undefined;
 
@@ -143,10 +158,13 @@ export default function workbenchRules(pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.mode !== "rpc") return;
     try {
-      const result = await hooks.dispatch({ ...nativeScope(ctx), mode, signal: ctx.signal, event: "PreToolUse", tool: event.toolName,
-        relativePath: relativeToolPath(ctx.cwd, event.input as Record<string, unknown>) });
-      if (result.decision === "block") return { block: true, reason: result.reason };
-      if (result.decision === "cancel") return { block: true, reason: "已停止当前钩子。" };
+      const input = event.input as Record<string, unknown>;
+      const patched = event.toolName === "apply_patch" ? patchedPaths(input) : [];
+      for (const relativePath of patched.length ? patched : [relativeToolPath(ctx.cwd, input)]) {
+        const result = await hooks.dispatch({ ...nativeScope(ctx), mode, signal: ctx.signal, event: "PreToolUse", tool: event.toolName, relativePath });
+        if (result.decision === "block") return { block: true, reason: result.reason };
+        if (result.decision === "cancel") return { block: true, reason: "已停止当前钩子。" };
+      }
     } catch {
       return { block: true, reason: "无法核验执行前钩子，工具操作已阻止。" };
     }

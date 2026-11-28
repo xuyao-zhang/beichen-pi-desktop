@@ -131,3 +131,25 @@ dialog.wb-workflow-dialog { width: min(680px, calc(100vw - 28px)); }
 ul.wb-workflow-checks { margin: 0; padding-inline-start: 18px; }
 .wb-workflow-step h5 { margin: 8px 0 3px; color: var(--wb-meta); font-size: 11px; font-weight: 600; }
 .wb-workflow-tasks .wb-mission-telemetry { margin-top: 3px; }
+
+/* Evidence-bound verification: a pass counts only when its tool call is on record. */
+.wb-workflow-evidence-checks { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; padding: 0; list-style: none; }
+.wb-workflow-evidence-checks li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.wb-workflow-evidence-checks small { color: var(--wb-meta); }
+.wb-workflow-evidence-checks li[data-evidence="bound"] small { color: var(--wb-good); }
+.wb-workflow-evidence-checks li[data-evidence="claimed"] small { color: var(--wb-wait); }
+.wb-workflow-evidence-checks li[data-evidence="contradicted"] small { color: var(--wb-fail); }
+.wb-workflow-commands { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; padding: 0; list-style: none; }
+.wb-workflow-commands code { padding: 1px 5px; border: 1px solid var(--wb-border); border-radius: 3px; color: var(--wb-text); }
+
+/* Integrate stage: one reviewed combined change from every Executor checkout. */
+.wb-workflow-integration { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--wb-border); border-radius: 5px; }
+.wb-workflow-integration h4 { display: flex; gap: 6px; align-items: center; margin: 0; }
+.wb-workflow-integration[data-state="ready"] { border-color: color-mix(in srgb, var(--wb-accent) 55%, var(--wb-border)); }
+.wb-workflow-integration[data-state="conflicts"] { border-color: color-mix(in srgb, var(--wb-fail) 55%, var(--wb-border)); }
+.wb-workflow-integration-files { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.wb-workflow-integration-files li { display: flex; min-width: 0; gap: 8px; justify-content: space-between; }
+.wb-workflow-integration-files code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-workflow-integration-files small { flex: none; color: var(--wb-meta); }
+.wb-workflow-integration .wb-diff-add { color: var(--wb-good); }
+.wb-workflow-integration .wb-diff-remove { color: var(--wb-fail); }

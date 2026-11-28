@@ -1,4 +1,20 @@
-import type { MissionTaskDraft, MissionWorkerTask } from "./missionTypes.ts";
+import type { MissionTaskDraft, MissionWait, MissionWorkerTask } from "./missionTypes.ts";
+
+type WaitCopy = Record<"waitDependency" | "waitSlots" | "waitLocal" | "waitMemory" | "waitCheckout" | "waitNext" | "waitUnavailable", string>;
+
+/** The sentence a queued task shows for what it waits on. */
+export function missionWaitText(text: WaitCopy, wait: MissionWait) {
+  const fill = (template: string, values: Record<string, string | number>) => template.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
+  switch (wait.kind) {
+    case "dependency": return fill(text.waitDependency, { tasks: wait.tasks.join(", ") });
+    case "slots": return fill(text.waitSlots, { busy: wait.busy, limit: wait.limit });
+    case "local-slots": return fill(text.waitLocal, { busy: wait.busy, limit: wait.limit });
+    case "checkout": return fill(text.waitCheckout, { task: wait.task });
+    case "memory": return text.waitMemory;
+    case "unavailable": return text.waitUnavailable;
+    default: return text.waitNext;
+  }
+}
 
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 const KEY = /^[a-z\d][a-z\d._-]{0,127}$/i;

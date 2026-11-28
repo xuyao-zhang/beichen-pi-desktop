@@ -47,6 +47,7 @@ const { createWebToolsNativeHost } = require("./web-tools/native.cjs");
 const { createOperatorBroker } = require("./operator-tools/broker.cjs");
 const { registerOperatorIpc } = require("./operator-tools/ipc.cjs");
 const { createMissionService, registerMissionIpc } = require("./orchestration/mission-ipc.cjs");
+const { createDelegation, composeBindings } = require("./orchestration/delegation.cjs");
 const { createCodeReviewRecordBinding, createCodeReviewRuntime } = require("./code-review/runtime.cjs");
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
@@ -789,7 +790,9 @@ function makeBackend(record, config) {
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
-    bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config) ? projectEnvironment.bindBackend(record, backend) : undefined,
+    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs).
+    bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
+      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -2706,7 +2709,31 @@ const disposeReview = registerReviewIpc({
     getWorkbench().withWorkspaceMutation(record, () => withNativeWorkspaceMutation(record, operation))),
   beforeSave: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state),
   beforeDiscard: (record, input, state) => getWorkbench().checkpointEditorSave(record, input, state, "discard"),
+  // "This turn" Diff scope over the session's prompt and turn-end checkpoints.
+  turnReview: { scope: (record) => getWorkbench().turnReviewScope(record), service: lazyTurnReview() },
 });
+
+// ---- Workflow Integrate stage (electron/workflows/integration.cjs) ----
+function workflowIntegration() {
+  return {
+    service: require("./workflows/integration.cjs").createWorkflowIntegration({ stateDirectory: workspaceStateDirectory() }),
+    status: (workspaceId) => getWorkbench().workspace.status({ workspaceId }),
+    // The project changes only between runs, under the workspace mutation
+    // fences, and after a Rewind checkpoint of the project as it was.
+    projectWrite: (record, label, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, () =>
+      withNativeWorkspaceMutation(record, async () => {
+        const state = record.backend ? await record.backend.command({ type: "get_state" }, 15_000) : null;
+        if (state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) throw new Error("workflow_integration_project_busy");
+        if (state?.sessionId) await getWorkbench().checkpointProject(record, state, label);
+        return operation();
+      }))),
+  };
+}
+
+function lazyTurnReview() {
+  let review;
+  return () => review ??= require("./workspace/turn-review.cjs").createTurnReview({ checkpoints: getWorkbench().checkpoints });
+}
 const disposeWorkspaceLifecycle = registerWorkspaceLifecycleIpc({
   ipcMain,
   recordForEvent,
@@ -3149,11 +3176,21 @@ const missionIpc = registerMissionIpc({
     notify: notifyMissionChanged,
     isShuttingDown: () => appShutdownStarted,
     isWorkspaceBusy: (cwd) => getWorkbench().hasWorkspaceMutation(cwd),
-    worker: { ...backgroundWorkerOptions(), workerExtras: (task) => codeReviewRuntime.workerExtras(task) },
+    // Mission and Workflow workers carry the project rules and lifecycle hooks.
+    worker: { ...backgroundWorkerOptions(), workerExtras: (task) => codeReviewRuntime.workerExtras(task),
+      resolveRulesExtension, rulesStateDirectory: () => rulesRuntimeOptions().stateDir },
     // Mission Control limits and read-only access to each worker's artifacts.
     settingsPath: path.join(app.getPath("userData"), "workbench", "mission-scheduler.json"),
     artifacts: lazyArtifactReader(),
   }),
+});
+
+// ---- delegate_task: read-only sub-tasks the main Agent hands to fresh Mission workers ----
+const delegation = createDelegation({
+  extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "delegate-tasks.ts")),
+  missions: () => missionIpc.service(),
+  isStopping: (record) => Boolean(getWorkbench().life(record)?.stop),
+  scopeOf: async (record, backend) => ({ sessionId: (await getWorkbench().readState(record, backend))?.sessionId, cwd: record.config.cwd }),
 });
 
 function lazyArtifactReader() {
@@ -3200,7 +3237,8 @@ const disposeWorkflows = registerWorkflowIpc({
       return new WorkflowService({ databasePath: workflowDatabasePath(), missionAdapter: missions, artifactStore: artifacts,
         ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
         verifyCiEvidence: (scope, origin) => gitPublishHost.verifyCiEvidence(scope, origin),
-        resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId) });
+        resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
+        integration: workflowIntegration() });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});

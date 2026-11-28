@@ -49,7 +49,7 @@ function ModelPicker({ label, value, change, copy, models, currentModel, allowed
 
 type CreateRequest = { kind: "workflow"; input: WorkflowDraftInput } | { kind: "planner"; input: WorkflowPlannerInput };
 const split = (value: string, separator: string) => [...new Set(value.split(separator).map((item) => item.trim()).filter(Boolean))];
-type FormStep = WorkflowStepInput & { row: number; dependencyText: string; pathText: string };
+type FormStep = WorkflowStepInput & { row: number; dependencyText: string; pathText: string; commandText?: string };
 
 export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts, modelSettings, busy, issue, close, save }: {
   copy: WorkflowCopy; intent?: WorkflowCommand; capabilities: WorkflowCapabilities; planArtifacts: ArtifactMetadata<"plan">[];
@@ -78,14 +78,16 @@ export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts
       setNotice("");
       if (mode === "planner") {
         if (!planner || !executor || !title.trim() || !goal.trim() || !capabilities.plannerArtifacts) { setNotice(copy.formInvalid); return; }
-        await save({ kind: "planner", input: { title, goal, models: { planner, executor, reviewer } } });
+        await save({ kind: "planner", input: { title, goal, models: { planner, executor, ...(reviewer ? { reviewer } : {}) } } });
       } else if (mode === "plan") {
         const artifact = planArtifacts.find((item) => item.id === selected);
         if (!artifact || !executor) { setNotice(copy.formInvalid); return; }
         await save({ kind: "workflow", input: { source: "plan", title: title.trim() || undefined, artifact: artifactPointer(artifact), models: { executor } } });
       } else {
-        const steps = tasks.map(({ row, dependencyText, pathText, ...task }) =>
-          ({ ...task, dependsOn: split(dependencyText, ","), fileScope: split(pathText, "\n") }));
+        const steps = tasks.map(({ row, dependencyText, pathText, commandText, ...task }) => {
+          const commands = task.role === "executor" ? split(commandText ?? "", "\n") : [];
+          return { ...task, dependsOn: split(dependencyText, ","), fileScope: split(pathText, "\n"), ...(commands.length ? { commands } : {}) };
+        });
         if (!readyAuthoredWorkflow(title, steps)) { setNotice(copy.formInvalid); return; }
         await save({ kind: "workflow", input: { source: "authored", title, tasks: steps } });
       }
@@ -133,6 +135,9 @@ export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts
             <label>{copy.depends}<input value={task.dependencyText} onChange={(event) => updateTask(index, { dependencyText: event.currentTarget.value })} /></label>
             <label>{copy.paths}<textarea rows={2} value={task.pathText} onChange={(event) => updateTask(index, { pathText: event.currentTarget.value })} /></label>
           </div>
+          {task.role === "executor" ? <label>{copy.commands}<textarea rows={2} spellCheck={false} aria-describedby={`wb-workflow-commands-${task.row}`}
+            value={task.commandText ?? ""} onChange={(event) => updateTask(index, { commandText: event.currentTarget.value })} />
+            <small id={`wb-workflow-commands-${task.row}`}>{copy.commandsHelp}</small></label> : null}
           <ModelPicker {...modelSettings} copy={copy} label={copy.chooseModel} value={task.model} change={(model) => updateTask(index, { model })} />
         </fieldset>)}
         <button type="button" disabled={tasks.length >= 50} onClick={() => {
@@ -187,6 +192,8 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
           <code>{(step.writeScope?.map(({ path, kind }) => kind === "directory" ? path + "/" : path) ?? step.fileScope).join("\n")}</code></> : null}
         {step.verification?.length ? <><h5>{copy.checks}</h5><ul className="wb-workflow-checks">
           {step.verification.map((check, index) => <li key={index}>{check}</li>)}</ul></> : null}
+        {step.commands?.length ? <><h5>{copy.commands}</h5><ul className="wb-workflow-commands">
+          {step.commands.map((command) => <li key={command}><code>{command}</code></li>)}</ul></> : null}
       </details>)}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>

@@ -17,6 +17,9 @@ const SCANS = new Set(["grep", "find", "ls"]);
 const INTERNAL_ARTIFACT_TOOLS = new Set(["read_artifact", "publish_artifact"]);
 const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
+// delegate_task starts a read-only worker in its own checkout; that worker's
+// own commands and decisions go through the Mission inbox.
+const DELEGATION_TOOLS = new Set(["delegate_task"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 function normalizePermissionMode(mode) {
@@ -78,7 +81,7 @@ function sensitiveEdits(tool, input) {
 
 function permissionFor(mode, tool, input) {
   // These tools interact with the current operator and app-owned session state.
-  if (OPERATOR_TOOLS.has(tool)) return "allow";
+  if (OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool)) return "allow";
   const selected = normalizePermissionMode(mode);
   // The trusted broker shows its own exact file approval card for every
   // request without a saved grant. Plan mode keeps the read action only.
@@ -221,7 +224,7 @@ async function prepareTool(tool, input, cwd) {
     return (input.action === "read" ? "读取 " : "更新 ") + input.path;
   }
   if (tool === "beichen_recall_tool_result") return tool;
-  if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool)) return tool;
+  if (INTERNAL_ARTIFACT_TOOLS.has(tool) || OPERATOR_TOOLS.has(tool) || DELEGATION_TOOLS.has(tool)) return tool;
   if (WEB_TOOLS.has(tool)) {
     const { fetchInput, searchInput } = require("../web-tools/policy.cjs");
     if (tool === "web_search") return searchInput(input).query;

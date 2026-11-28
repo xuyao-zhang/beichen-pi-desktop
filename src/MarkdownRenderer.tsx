@@ -1,7 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { SyntaxText } from "./SyntaxText";
-import { syntaxLanguage, tokenizeLine } from "./syntaxHighlight";
+import { syntaxLanguage, tokenizeBlock } from "./syntaxHighlight";
 
 export default function MarkdownRenderer({ children }: { children: string }) {
   return (
@@ -12,7 +12,7 @@ export default function MarkdownRenderer({ children }: { children: string }) {
         code: ({ className, children: source }) => {
           const language = className ? syntaxLanguage(className) : undefined;
           return <code className={className || "inline-code"} data-language={language}>
-            {language && typeof source === "string" ? <SyntaxText text={source} language={language} tokenize={tokenizeLine} /> : source}
+            {language && typeof source === "string" ? <SyntaxText text={source} language={language} tokenize={tokenizeBlock} /> : source}
           </code>;
         },
       }}

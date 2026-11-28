@@ -14,7 +14,7 @@ export type View = { id: string; title: string; datasetId: string; filter?: { co
   | { kind: "metric"; aggregate: "count" } | { kind: "metric"; aggregate: "sum" | "mean"; valueColumn: string });
 export type InteractiveArtifact = { controls: Control[]; datasets: Array<{ id: string; columns: Column[]; rows: Cell[][] }>; views: View[] };
 export type VerificationArtifact = { overview: string; checks: Array<{ id: string; label: string; state: "passed" | "failed" | "skipped";
-  evidence?: string; source?: SourceLink }>; recordingIds: string[] };
+  evidence?: string; source?: SourceLink; toolCallId?: string }>; recordingIds: string[] };
 export type ArtifactContent = { plan: PlanArtifact; architecture: ArchitectureArtifact; interactive: InteractiveArtifact; verification: VerificationArtifact };
 export type ArtifactKind = keyof ArtifactContent;
 export type ArtifactMetadata<K extends ArtifactKind = ArtifactKind> = { id: string; kind: K; title: string; revision: number;

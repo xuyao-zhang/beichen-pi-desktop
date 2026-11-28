@@ -362,6 +362,22 @@ class WorkbenchRuntime {
     return { cwd: record.config.cwd, sessionId: state.sessionId };
   }
 
+  // A Rewind point before an app-initiated project change (Workflow integration).
+  async checkpointProject(record, state, label) {
+    const scope = this.checkpointScope(record, state);
+    const timeline = await record.backend.command({ type: "get_entries" }, RPC_CONTROL_TIMEOUT);
+    this.assertOpen(record);
+    const hasMessages = timeline?.entries?.some(({ type }) => ["message", "custom_message", "compaction", "branch_summary"].includes(type));
+    await this.checkpoints.capture({ ...scope, entryId: hasMessages ? timeline.leafId : null, reason: "editor", label });
+  }
+
+  // ---- "This turn" review scope (electron/workspace/turn-review.cjs) ----
+  async turnReviewScope(record) {
+    const life = this.life(record);
+    if (life.transition) await life.transition;
+    return this.checkpointScope(record, await this.readState(record));
+  }
+
   async listCheckpoints(record) {
     const life = this.life(record);
     if (life.transition) await life.transition;

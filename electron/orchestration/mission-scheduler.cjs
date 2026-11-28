@@ -5,6 +5,17 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { MissionStore } = require("./mission-store.cjs");
+const { normalizeReport, normalizeLedger, bindChecks } = require("./task-result.cjs");
+const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
+
+const HOLDING = new Set(["starting", "running", "awaiting_input", "cancelling"]);
+
+// The same checkout and path exclusivity claim() applies, on public tasks.
+function sharesCheckout(left, right) {
+  return Boolean((left.resource.worktreeId && left.resource.worktreeId === right.resource.worktreeId)
+    || (left.resource.affinity && left.resource.affinity === right.resource.affinity)
+    || pathsEqual(left.cwd, right.cwd) || isPathInside(left.cwd, right.cwd) || isPathInside(right.cwd, left.cwd));
+}
 
 const MiB = 1024 * 1024;
 const IDENTIFIER = /^[a-z\d][a-z\d._-]{0,127}$/i;
@@ -57,7 +68,39 @@ function validateGraph(tasks) {
   for (const { key } of tasks) visit(key);
 }
 
-function executionResult(result) {
+const CHANGE_STATUSES = new Set(["added", "modified", "deleted", "reverted"]);
+const MAX_CHANGES = 500;
+
+// Structured evidence a worker run produced: the validated finish_task report,
+// the host-observed tool ledger, checks bound to that ledger, and the checkout
+// changes the host measured. Only host-observed values become evidence.
+function structuredResult(result) {
+  const output = {};
+  const ledger = normalizeLedger(result.ledger);
+  if (ledger.length) output.ledger = ledger;
+  if (result.report !== undefined) {
+    try {
+      output.report = normalizeReport(result.report);
+      output.checks = bindChecks(output.report.checks, ledger);
+    } catch { output.reportRejected = true; }
+  }
+  if (Array.isArray(result.changes?.changes)) {
+    output.changes = result.changes.changes.slice(0, MAX_CHANGES).filter((item) => typeof item?.path === "string" && item.path.length <= 1024 &&
+      CHANGE_STATUSES.has(item.status) && (item.sha256 === null || (typeof item.sha256 === "string" && item.sha256.length <= 128)))
+      .map(({ path: file, status, sha256 }) => ({ path: file, status, sha256 }));
+    if (result.changes.truncated || result.changes.changes.length > MAX_CHANGES) output.changesTruncated = true;
+  }
+  return output;
+}
+
+function resultCounts(structured) {
+  if (!structured.report && !structured.ledger && !structured.changes) return undefined;
+  const checks = structured.checks ?? [];
+  return { reported: Boolean(structured.report), toolCalls: structured.ledger?.length ?? 0, changedFiles: structured.changes?.length ?? 0,
+    checks: { bound: checks.filter((check) => check.evidence === "bound").length, claimed: checks.filter((check) => check.evidence !== "bound").length } };
+}
+
+function executionResult(result, payload) {
   if (!result || !["completed", "failed", "cancelled"].includes(result.state)) throw new Error("Worker returned no terminal state");
   if (result.state === "completed" && ((Number.isSafeInteger(result.exitCode) && result.exitCode !== 0) || result.signal)) {
     throw new Error("Worker completion contradicts its actual process exit");
@@ -67,8 +110,18 @@ function executionResult(result) {
     if (Number.isSafeInteger(result[key])) summary[key] = result[key];
   }
   if (typeof result.signal === "string" && /^SIG[A-Z0-9]+$/.test(result.signal)) summary.signal = result.signal;
-  const reason = typeof result.reason === "string" && AFFINITY.test(result.reason) ? result.reason : undefined;
-  return { state: result.state, reason, result: Object.keys(summary).length ? summary : undefined };
+  let reason = typeof result.reason === "string" && AFFINITY.test(result.reason) ? result.reason : undefined;
+  const structured = structuredResult(result);
+  let state = result.state;
+  // A task configured to require a result fails without a valid finish_task.
+  if (state === "completed" && payload?.resultPolicy === "required" && !structured.report) {
+    state = "failed";
+    reason = "no-result";
+  }
+  const stored = { ...summary, ...structured };
+  const counts = resultCounts(structured);
+  return { state, reason, result: Object.keys(stored).length ? stored : undefined,
+    event: Object.keys(summary).length || counts ? { ...summary, ...(counts ? { counts } : {}) } : undefined };
 }
 
 class MissionScheduler {
@@ -253,7 +306,7 @@ class MissionScheduler {
           if (update.kind === "started") started = true;
           this.notify();
         }
-      } }));
+      } }), task.payload);
       if (!started && outcome.state === "completed") outcome = { state: "failed", reason: "no-observed-start" };
     } catch (error) {
       if (!job.controller.signal.aborted) this.onError(error);
@@ -291,6 +344,33 @@ class MissionScheduler {
   }
 
   list(missionId) { return this.store.list(missionId); }
+
+  // Why each queued task of a mission is still waiting, from the same
+  // conditions claim() applies in the same order. Read-only.
+  waitReasons(missionId) {
+    const all = this.store.list();
+    const byId = new Map(all.map((task) => [task.id, task]));
+    const holding = all.filter((task) => HOLDING.has(task.state) || (task.state === "interrupted" && task.resourcesHeld));
+    const used = holding.reduce((sum, task) => sum + task.resource.memoryBytes, 0);
+    const models = holding.filter((task) => task.resource.localModel).length;
+    let free = 0;
+    try { free = this.freeMemory(); } catch { free = 0; }
+    const budget = Math.min(this.memoryBudgetBytes, free - this.reserveBytes);
+    const reasons = new Map();
+    for (const task of all) {
+      if (task.missionId !== missionId || task.state !== "queued") continue;
+      const pending = task.dependsOn.map((id) => byId.get(id)).filter((item) => item && item.state !== "completed");
+      const blocker = holding.find((held) => sharesCheckout(task, held));
+      const reason = pending.length ? { kind: "dependency", tasks: pending.map((item) => item.title) }
+        : !this.adapters.has(task.kind) ? { kind: "unavailable" }
+          : holding.length >= this.concurrency ? { kind: "slots", busy: holding.length, limit: this.concurrency }
+            : task.resource.localModel && models >= this.localModelConcurrency ? { kind: "local-slots", busy: models, limit: this.localModelConcurrency }
+              : used + task.resource.memoryBytes > budget ? { kind: "memory" }
+                : blocker ? { kind: "checkout", task: blocker.title } : { kind: "next" };
+      reasons.set(task.id, reason);
+    }
+    return reasons;
+  }
 
   approvals(missionId) { return this.store.approvals(identifier(missionId, "mission ID")); }
 

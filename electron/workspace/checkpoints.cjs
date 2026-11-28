@@ -12,7 +12,9 @@ const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, st
 
 const run = promisify(execFile);
 const OMITTED = new Set([".git", ".codex", ".claude", ".gemini", ".pi", ".cache", ".next", ".nuxt", ".venv", "venv", "node_modules", "vendor", "dist", "build", "coverage", "target"]);
-const REASONS = new Set(["prompt", "tool", "editor", "discard", "before_restore"]);
+// turn_end seals the workspace when Pi settles after a prompt; it is the exact
+// "after" side of the "this turn" review scope and is not a Rewind target.
+const REASONS = new Set(["prompt", "tool", "editor", "discard", "before_restore", "turn_end"]);
 const DIGEST = /^[a-f\d]{64}$/;
 const APP_ID = /^[a-z\d][a-z\d._-]{0,159}$/i;
 const NOFOLLOW = process.platform === "win32" ? 0 : (constants.O_NOFOLLOW || 0);
@@ -313,8 +315,42 @@ class WorkspaceCheckpoints {
 
   async list(input) {
     const scoped = await this.scope(input.cwd, input.sessionId);
-    return this.withDb(scoped, (db) => db.prepare("SELECT * FROM checkpoints WHERE session_id = ? AND scope_key = ? ORDER BY seq DESC")
+    return this.withDb(scoped, (db) => db.prepare("SELECT * FROM checkpoints WHERE session_id = ? AND scope_key = ? AND reason <> 'turn_end' ORDER BY seq DESC")
       .all(scoped.sessionId, pathKey(scoped.root)).map(publicCheckpoint));
+  }
+
+  /**
+   * The latest turn of this session: the workspace when the last user message
+   * started it, and the workspace when Pi settled after it. A turn that has not
+   * settled yet (or has no seal) is compared with the live workspace instead.
+   * `read(file)` returns a verified image of either side.
+   */
+  async turn(input, consumer) {
+    const scoped = await this.scope(input.cwd, input.sessionId);
+    return this.withDb(scoped, async (db) => {
+      const select = `SELECT c.*, m.entries FROM checkpoints c INNER JOIN checkpoint_manifests m ON m.sha = c.manifest_sha
+        WHERE c.session_id = ? AND c.scope_key = ?`;
+      const start = db.prepare(`${select} AND c.reason = 'prompt' ORDER BY c.seq DESC LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root));
+      if (!start) return consumer(undefined);
+      const end = db.prepare(`${select} AND c.reason = 'turn_end' AND c.seq > ? ORDER BY c.seq LIMIT 1`).get(scoped.sessionId, pathKey(scoped.root), start.seq);
+      const before = JSON.parse(start.entries);
+      const live = end ? undefined : await scanWorkspace(scoped.root, { limits: this.limits, keepBytes: "small", reuse: before.files,
+        strictPaths: [...new Set([...before.strictPaths, ...before.files.map((file) => file.path)])] });
+      const after = end ? JSON.parse(end.entries) : live;
+      const stored = db.prepare("SELECT data FROM checkpoint_blobs WHERE sha = ?");
+      const read = async (file) => {
+        if (!file) return Buffer.alloc(0);
+        let data = stored.get(file.sha)?.data ?? live?.data.get(file.sha);
+        if (!data && live) {
+          const location = await inspectWorkspacePath(scoped.root, file.path);
+          data = location.info ? await fs.readFile(location.absolute) : undefined;
+        }
+        if (!data || digest(data) !== file.sha) throw new Error(`检查点数据无法校验：${file.path}`);
+        return Buffer.from(data);
+      };
+      return consumer({ root: scoped.root, start: publicCheckpoint(start), end: end ? publicCheckpoint(end) : undefined,
+        revision: end ? end.manifest_sha : live.revision, changes: changedFiles(before.files, after.files), read });
+    });
   }
 
   locate(db, scoped, id) {
