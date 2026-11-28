@@ -186,6 +186,10 @@
 .workbench-shell .window-controls button:hover { color: var(--wb-text); background: var(--wb-hover); }
 .workbench-shell .window-controls .close-button:hover { color: var(--wb-accent-ink); background: var(--wb-fail); }
 
+/* Legacy secondary labels inside the workbench read from the palette instead of a fixed cool grey. */
+.workbench-shell :is(.model-chip small, .nav-item em, .empty-state > p, .run-meta-row > span, .token-hero-ring small,
+  .model-summary-pill > span, .composer .cwd-mini) { color: var(--wb-meta); }
+
 /* Layers: popovers, dialogs and their backdrops share one elevation and motion language. */
 .workbench-shell .wb-modal {
   box-shadow: var(--wb-shadow-modal);
@@ -201,6 +205,113 @@
   to { opacity: 1; transform: none; }
 }
 @keyframes wb-fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/*
+ * Settings drawer inside the workbench: the same warm layers, one accent and readable
+ * secondary text, instead of the legacy cool-grey surface it uses on other themes.
+ */
+.workbench-shell .settings-layer { background: var(--wb-overlay); backdrop-filter: none; animation: wb-fade-in var(--wb-duration) var(--wb-ease); }
+.workbench-shell .settings-panel {
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border-left: 1px solid var(--wb-strong-border);
+  box-shadow: var(--wb-shadow-modal);
+  animation: wb-drawer-in var(--wb-duration) var(--wb-ease);
+}
+.workbench-shell .settings-panel:focus { outline: none; }
+.workbench-shell .settings-panel > header { background: var(--wb-panel); border-bottom-color: var(--wb-border); }
+.workbench-shell .settings-panel > header span,
+.workbench-shell .section-kicker { color: var(--wb-meta); font-family: var(--wb-font-ui); }
+.workbench-shell .settings-panel h2,
+.workbench-shell .settings-section h3 { color: var(--wb-text); font-family: var(--wb-font-ui); }
+.workbench-shell .settings-nav { background: var(--wb-canvas); border-right-color: var(--wb-border); }
+.workbench-shell .settings-nav button { color: var(--wb-meta); }
+.workbench-shell .settings-nav button:hover { color: var(--wb-text); background: var(--wb-hover); }
+.workbench-shell .settings-nav button.active { color: var(--wb-text); background: var(--wb-raised); box-shadow: inset 2px 0 var(--wb-accent); }
+.workbench-shell .settings-section > p,
+.workbench-shell :is(.workspace-card, .setting-row, .auth-status-card) span,
+.workbench-shell :is(.custom-form-grid label > span, .auth-options span, .plugin-source) { color: var(--wb-meta); }
+.workbench-shell :is(.setting-card, .setting-row, .auth-status-card, .truth-note, .plugin-list, .theme-gallery-card, .profile-setting-card) {
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+}
+.workbench-shell :is(.theme-gallery-card, .profile-setting-card).active { background: var(--wb-hover); border-color: var(--wb-accent); box-shadow: inset 0 0 0 1px var(--wb-accent); }
+.workbench-shell .theme-gallery-card { color: var(--wb-meta); }
+.workbench-shell .theme-gallery-card.active,
+.workbench-shell .theme-card-copy strong { color: var(--wb-text); }
+.workbench-shell .theme-card-copy small { color: var(--wb-meta); font-size: 9px; }
+.workbench-shell .workspace-card strong,
+.workbench-shell .plugin-list strong { color: var(--wb-text); }
+.workbench-shell .plugin-list > button { color: var(--wb-text); border-color: var(--wb-border); }
+.workbench-shell .plugin-list > button:hover { background: var(--wb-hover); }
+.workbench-shell .setting-card-icon { color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); border-color: color-mix(in srgb, var(--wb-accent) 26%, transparent); }
+.workbench-shell :is(.workspace-card, .setting-row) > button {
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-strong-border);
+}
+.workbench-shell :is(.workspace-card, .setting-row) > button:hover { background: var(--wb-hover); }
+.workbench-shell .settings-section :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea) {
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border);
+}
+.workbench-shell .mode-comparison-table { color: var(--wb-text); background: var(--wb-raised); border-color: var(--wb-border); }
+.workbench-shell .mode-comparison-table :is(th, td) { border-color: var(--wb-border); }
+.workbench-shell .settings-panel :is(small, .field-label, .empty-setting, .custom-api-key-state, .guide-subheading) { color: var(--wb-meta); }
+.workbench-shell .settings-panel .field-label { font-family: var(--wb-font-ui); letter-spacing: .04em; }
+.workbench-shell .settings-panel :is(.empty-setting, .custom-api-card, .custom-api-manager) { background: var(--wb-raised); border-color: var(--wb-border); }
+.workbench-shell .settings-panel :is(.custom-api-card, .provider-grid > button, .auth-status-card) strong { color: var(--wb-text); }
+.workbench-shell .settings-panel .segmented-control { background: var(--wb-canvas); border: 1px solid var(--wb-border); }
+.workbench-shell .settings-panel .segmented-control button { color: var(--wb-meta); background: transparent; }
+.workbench-shell .settings-panel .segmented-control button:hover { color: var(--wb-text); }
+.workbench-shell .settings-panel .segmented-control button.active { color: var(--wb-text); background: var(--wb-raised); box-shadow: inset 0 0 0 1px var(--wb-strong-border); }
+.workbench-shell .settings-panel .provider-grid > button { color: var(--wb-text); background: var(--wb-raised); border: 1px solid var(--wb-border); }
+.workbench-shell .settings-panel .provider-grid > button:hover { background: var(--wb-hover); }
+.workbench-shell .settings-panel .provider-grid > button.active { background: var(--wb-hover); border-color: var(--wb-accent); }
+.workbench-shell .settings-panel .provider-mark { color: var(--wb-text); background: var(--wb-panel); border-color: var(--wb-border); }
+.workbench-shell .settings-panel .provider-ready { color: var(--wb-good); }
+.workbench-shell .settings-panel :is(.primary-button, .apply-model-button) {
+  color: var(--wb-accent-ink);
+  background: var(--wb-accent);
+  border: 1px solid var(--wb-accent);
+  box-shadow: none;
+}
+.workbench-shell .settings-panel :is(.primary-button, .apply-model-button):hover:not(:disabled) { filter: brightness(1.06); }
+.workbench-shell .settings-panel :is(.primary-button, .apply-model-button):disabled { color: var(--wb-meta); background: var(--wb-hover); border-color: var(--wb-border); }
+.workbench-shell .settings-panel .outline-button { color: var(--wb-text); background: var(--wb-panel); border: 1px solid var(--wb-strong-border); }
+.workbench-shell .settings-panel .outline-button:hover:not(:disabled) { background: var(--wb-hover); }
+.workbench-shell .settings-panel .outline-button.danger,
+.workbench-shell .settings-panel .danger { color: var(--wb-fail); }
+.workbench-shell .settings-panel :is(.custom-api-presets button, .custom-api-actions button) { color: var(--wb-text); background: var(--wb-panel); border-color: var(--wb-strong-border); }
+.workbench-shell .settings-panel .custom-api-icon { color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); }
+.workbench-shell .settings-panel .profile-setting-card em { color: var(--wb-meta); border-color: var(--wb-border); }
+.workbench-shell .settings-panel .profile-setting-card > svg { color: var(--wb-accent); }
+.workbench-shell .settings-panel .truth-note :is(span, p) { color: var(--wb-meta); }
+.workbench-shell .settings-panel :is(.mode-comparison-table, .mode-guide-list) { background: var(--wb-raised); border: 1px solid var(--wb-border); }
+.workbench-shell .settings-panel :is(.mode-comparison-head, .mode-guide-details[open] summary, .mode-fact-grid > div, .mode-switch-advice) { background: var(--wb-panel); }
+.workbench-shell .settings-panel :is(.mode-comparison-head, .mode-comparison-row, .mode-guide-details) { border-color: var(--wb-border); }
+.workbench-shell .settings-panel .mode-guide-details summary:hover { background: var(--wb-hover); }
+.workbench-shell .settings-panel :is(.mode-comparison-head, .mode-comparison-row, .mode-guide-index, .mode-guide-title small, .mode-guide-details summary > p,
+  .mode-guide-details summary > svg, .mode-fact-grid span, .mode-guide-columns ul, .mode-switch-advice span) { color: var(--wb-meta); }
+.workbench-shell .settings-panel :is(.mode-comparison-row strong, .mode-comparison-row > span:nth-child(2), .mode-comparison-row > span:nth-child(3), .mode-guide-title strong, .mode-fact-grid strong,
+  .mode-guide-columns h5) { color: var(--wb-text); }
+@keyframes wb-drawer-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+
+/* Command center groups and key hint. */
+.workbench-shell .wb-command-group + .wb-command-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--wb-border); }
+.workbench-shell .wb-command-heading { padding: 5px 9px 3px; color: var(--wb-meta); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.workbench-shell .wb-command-hint { margin: 0; padding: 6px 12px 8px; color: var(--wb-meta); border-top: 1px solid var(--wb-border); font-size: 11px; }
+.workbench-shell .wb-command-option kbd {
+  padding: 1px 6px;
+  color: var(--wb-meta);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font: 11px var(--wb-font-mono);
+  white-space: nowrap;
+}
 
 /* Approval layer: a warm, clearly bounded request docked above the composer. */
 .workbench-shell .wb-approval-dock {
@@ -274,6 +385,8 @@
 .workbench-shell .wb-tool-evidence > button { justify-self: start; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
+  .workbench-shell .settings-layer,
+  .workbench-shell .settings-panel,
   .workbench-shell .wb-modal[open],
   .workbench-shell .wb-modal::backdrop,
   .workbench-shell .wb-approval-dock { animation: none; }

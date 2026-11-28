@@ -1,0 +1,301 @@
+"use strict";
+
+// Visual-system desktop verification (V01-V05, V07, V16).
+//
+// Boots the production main process with an isolated profile, a temporary Pi
+// agent directory, a temporary Git project and a seeded Pi JSONL session. The
+// window is an offscreen GPU-composited BrowserWindow so every painted frame can
+// be inspected. No inference command ever reaches Pi; a loopback canary counts
+// provider requests (expected 0).
+//
+//   node_modules/electron/dist/electron.exe tests/workbench-visual-electron.cjs --require-RTX5080 [--locale=zh]
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { app } = require("electron");
+const { launchVisualWorkbench, until, delay } = require("./fixtures/visual-workbench.cjs");
+const { contrastAudit, tokenAudit, chromaAudit, typographyAudit, syntaxAudit } = require("./fixtures/visual-audit.cjs");
+
+const requireRtx = process.argv.includes("--require-RTX5080");
+// BEICHEN_VISUAL_FOCUS=settings,approval narrows a local investigation run; the full run is the evidence.
+const focus = (process.env.BEICHEN_VISUAL_FOCUS || "").split(",").filter(Boolean);
+const run = (name) => !focus.length || focus.includes(name);
+const locale = process.argv.find((arg) => arg.startsWith("--locale="))?.slice(9) === "zh" ? "zh" : "en";
+const harness = launchVisualWorkbench({ prefix: "beichen-visual-qa-", envName: "BEICHEN_VISUAL_QA_ROOT", locale, git: true });
+const { report } = harness;
+report.locale = locale;
+report.screens = {};
+report.contrast = {};
+report.chroma = {};
+report.tokens = {};
+report.syntax = {};
+let failed = null;
+app.on("will-quit", () => { if (failed) app.exit(1); });
+
+const L = locale === "zh"
+  ? { mission: "任务指挥舱", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝" }
+  : { mission: "Mission Control", code: "Code", changes: "Changes", files: "Files", sideChat: "Side Chat", settings: "Settings", deny: "Deny" };
+
+function rgbOf(value) {
+  const match = /rgba?\(([^)]+)\)/.exec(value || "");
+  if (!match) return null;
+  const [r, g, b, a = 1] = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+  return { r, g, b, a };
+}
+const luminance = ({ r, g, b }) => [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; })
+  .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+const contrast = (one, two) => { const [h, l] = [luminance(one), luminance(two)].sort((a, b) => b - a); return (h + 0.05) / (l + 0.05); };
+function hsl({ r, g, b }) {
+  const [R, G, B] = [r, g, b].map((v) => v / 255);
+  const max = Math.max(R, G, B), min = Math.min(R, G, B), light = (max + min) / 2, delta = max - min;
+  let hue = 0;
+  if (delta) hue = max === R ? 60 * (((G - B) / delta) % 6) : max === G ? 60 * ((B - R) / delta + 2) : 60 * ((R - G) / delta + 4);
+  return { hue: Math.round((hue + 360) % 360), saturation: delta ? Number((delta / (1 - Math.abs(2 * light - 1))).toFixed(3)) : 0,
+    light: Number(light.toFixed(3)), chroma: Number(delta.toFixed(3)) };
+}
+const hueGap = (one, two) => Math.min(Math.abs(one - two), 360 - Math.abs(one - two));
+
+void (async () => {
+  const s = await harness.boot();
+  const { js, page, shot, web } = s;
+  if (requireRtx) {
+    assert.match(s.gpu.renderer, /NVIDIA GeForce RTX 5080/i);
+    assert.match(s.gpu.compositing, /^enabled/);
+  }
+  await until(() => js("Boolean(document.querySelector('.message-content table') && document.querySelector('.wb-tool-group'))"), Boolean,
+    "seeded Markdown and tool turn rendered");
+
+  const tone = () => js("document.querySelector('.app-shell')?.dataset.workbenchTone");
+  const setTone = async (target) => {
+    if (await tone() !== target) {
+      await js("document.querySelector('.theme-toggle').click()");
+      await until(tone, (value) => value === target, "theme " + target);
+    }
+    await s.settle();
+  };
+  const clickText = (selector, pattern) => js(`(() => {
+    const re = new RegExp(${JSON.stringify(pattern)});
+    const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.getClientRects().length && re.test(item.textContent.trim()));
+    if (!node) return false;
+    node.click();
+    return true;
+  })()`);
+  const keyCombo = (keyCode, modifiers = []) => s.key(keyCode, modifiers);
+  const typeText = async (text) => { for (const character of text) { web.sendInputEvent({ type: "char", keyCode: character }); } await s.settle(); };
+  const view = async (pattern) => { assert(await clickText(".wb-view-switch button", pattern), "view " + pattern); await s.settle(); };
+  const inspectorTab = async (pattern) => {
+    await until(() => clickText(".wb-inspector-tabs button, .wb-inspector-tabs [role=tab]", pattern), Boolean, "inspector tab " + pattern);
+    await s.settle();
+  };
+  const capture = async (toneName, name, { contrastScope = ".app-shell", chroma = false } = {}) => {
+    const file = await shot(toneName + "-" + name);
+    report.screens[toneName + "-" + name] = path.basename(file);
+    const audit = await page(contrastAudit, contrastScope);
+    report.contrast[toneName + "-" + name] = { measured: audit.measured, minimum: audit.minimum, bodyRuns: audit.bodyRuns,
+      bodyMinimum: audit.bodyMinimum, failures: audit.failures.slice(0, 12), skippedImaged: audit.skippedImaged };
+    if (chroma) report.chroma[toneName + "-" + name] = await page(chromaAudit, ".app-shell");
+    return audit;
+  };
+
+  for (const toneName of ["charcoal", "parchment"]) {
+    await setTone(toneName);
+    await view(L.code);
+
+    // V16 tokens: warm-grey layers, one accent, custom scrollbars, no white body behind the shell.
+    const tokens = await page(tokenAudit);
+    report.tokens[toneName] = tokens;
+    const layers = ["canvas", "panel", "raised", "hover"].map((name) => ({ name, rgb: rgbOf(tokens.tokens[name]) }));
+    for (const layer of layers) {
+      assert(layer.rgb.r >= layer.rgb.b, `${toneName} ${layer.name} is a warm grey`);
+      assert(hsl(layer.rgb).chroma <= 0.1, `${toneName} ${layer.name} chroma ${hsl(layer.rgb).chroma}`);
+    }
+    const accent = hsl(rgbOf(tokens.tokens.accent));
+    report.tokens[toneName].accentHsl = accent;
+    assert(accent.saturation <= 0.6 && accent.hue >= 5 && accent.hue <= 30, `${toneName} low-saturation clay accent ${JSON.stringify(accent)}`);
+    assert.match(tokens.scrollbarColor, /rgb/, "custom scrollbar colours");
+    assert.notEqual(tokens.bodyBackground, "rgba(0, 0, 0, 0)", "body paints the palette behind the shell");
+
+    // Workbench, with the 30 Read / 10 Grep / test / edit turn collapsed into one line (V07).
+    if (run("workbench")) {
+    const summary = await js(`(() => {
+      const group = document.querySelector('.wb-tool-group');
+      const summary = group?.querySelector(':scope > summary');
+      return { open: group?.open, label: summary?.getAttribute('aria-label') || '', text: summary?.textContent || '',
+        counts: [...group.querySelectorAll('.wb-tool-counts > span')].map((node) => node.textContent.trim()) };
+    })()`);
+    report.toolSummary = summary;
+    assert.equal(summary.open, false, "tool turn starts collapsed into one line");
+    const audit = await capture(toneName, "workbench", { chroma: true });
+    assert.deepEqual(audit.failures, [], toneName + " workbench contrast");
+    assert(audit.bodyMinimum >= 4.5, toneName + " body text " + audit.bodyMinimum);
+
+    await js("document.querySelector('.wb-tool-group > summary').click()");
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 42, "42 tool steps listed");
+    await js("document.querySelector('.wb-tool-step > summary').click()");
+    const evidence = await until(() => js(`(() => {
+      const step = document.querySelector('.wb-tool-step[open]');
+      return step ? { input: step.querySelector('.wb-tool-input')?.textContent || '', output: step.querySelector('.wb-tool-evidence pre:not(.wb-tool-input)')?.textContent || step.querySelector('.wb-tool-evidence')?.textContent || '' } : null;
+    })()`), (value) => value?.input.includes("src/module-00.ts"), "first Read expands to its original arguments");
+    report.toolEvidence = { input: evidence.input.slice(0, 120), output: evidence.output.slice(0, 120) };
+    assert.match(evidence.output, /module 0/, "first Read expands to its original output");
+    const tools = await capture(toneName, "tools");
+    assert.deepEqual(tools.failures, [], toneName + " expanded tools contrast");
+    await js("document.querySelector('.wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
+
+    // Diff syntax (V05).
+    await inspectorTab(L.changes);
+    await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\\.ts"), Boolean, "changed file listed by Git");
+    await until(() => js("document.querySelectorAll('.wb-diff-scroll .wb-syn-keyword').length"), (count) => count > 0, "syntax-highlighted Git diff rows");
+    report.syntax[toneName + "-diff"] = await page(syntaxAudit, ".wb-diff-scroll");
+    await capture(toneName, "changes");
+
+    // Editor selection (V05).
+    await inspectorTab(L.files);
+    // The file list remembers its folder, so the second palette may already be inside src/.
+    await until(async () => await clickText(".wb-review-files button", "^sum\\.ts$") || (await clickText(".wb-review-files button", "^src$") && false),
+      Boolean, "sum.ts entry");
+    const selection = await until(() => js(`(() => {
+      const editor = document.querySelector('textarea.wb-file-editor');
+      if (!editor || !editor.value.includes('export function sum')) return null;
+      editor.focus();
+      editor.setSelectionRange(0, 40);
+      const chosen = getComputedStyle(editor, '::selection');
+      return { color: chosen.color, background: chosen.backgroundColor, text: getComputedStyle(editor).color,
+        caret: getComputedStyle(editor).caretColor, font: getComputedStyle(editor).fontFamily };
+    })()`), Boolean, "editor opened src/sum.ts");
+    const selectionBackground = rgbOf(selection.background);
+    const editorBase = rgbOf(await js("getComputedStyle(document.querySelector('textarea.wb-file-editor')).backgroundColor"));
+    const flattened = selectionBackground.a < 1 ? { r: selectionBackground.r * selectionBackground.a + editorBase.r * (1 - selectionBackground.a),
+      g: selectionBackground.g * selectionBackground.a + editorBase.g * (1 - selectionBackground.a),
+      b: selectionBackground.b * selectionBackground.a + editorBase.b * (1 - selectionBackground.a) } : selectionBackground;
+    const selectionText = selection.color && rgbOf(selection.color)?.a ? rgbOf(selection.color) : rgbOf(selection.text);
+    report.syntax[toneName + "-editor-selection"] = { ...selection, ratio: Number(contrast(selectionText, flattened).toFixed(2)) };
+    assert(report.syntax[toneName + "-editor-selection"].ratio >= 4.5, toneName + " editor selection contrast");
+    await capture(toneName, "editor");
+
+    // Markdown fence syntax inside the transcript (V05).
+    await js("document.querySelector('.message-content pre')?.scrollIntoView({ block: 'center' })");
+    await until(() => js("document.querySelectorAll('.message-content pre .wb-syn-keyword').length"), (count) => count > 0, "highlighted Markdown fence");
+    report.syntax[toneName + "-markdown"] = await page(syntaxAudit, ".message-content pre");
+    for (const [scope, kinds] of [["diff", report.syntax[toneName + "-diff"]], ["markdown", report.syntax[toneName + "-markdown"]]]) {
+      for (const [kind, entry] of Object.entries(kinds)) assert(entry.minimum >= 4.5, `${toneName} ${scope} ${kind} ${entry.minimum}`);
+    }
+
+    }
+
+    // Mission Control.
+    if (run("mission")) {
+    await view(L.mission);
+    await until(() => js("Boolean(document.querySelector('.wb-mission-shell'))"), Boolean, "Mission Control");
+    await delay(250);
+    const mission = await capture(toneName, "mission", { chroma: true });
+    assert.deepEqual(mission.failures, [], toneName + " Mission Control contrast");
+    await view(L.code);
+
+    }
+
+    // Side chat (opened through the command center, as a user would).
+    if (run("side")) {
+    keyCombo("K", ["control"]);
+    await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
+    const commandCenter = await capture(toneName, "command-center");
+    assert.deepEqual(commandCenter.failures, [], toneName + " command center contrast");
+    report.tokens[toneName].backdrop = await js("getComputedStyle(document.querySelector('dialog[open].wb-command-center'), '::backdrop').backgroundColor");
+    assert(await clickText(".wb-command-option", "/btw"), "side chat command");
+    await until(() => js("Boolean(document.querySelector('.wb-sidechat'))"), Boolean, "side chat pane");
+    await delay(300);
+    const side = await capture(toneName, "side-chat");
+    assert.deepEqual(side.failures, [], toneName + " side chat contrast");
+
+    // Approval layer docked above the composer.
+    s.emit({ type: "extension_ui_request", id: "visual-approval-" + toneName, method: "confirm", title: locale === "zh" ? "允许运行 PowerShell 命令？" : "Allow PowerShell command?",
+      message: "npm test -- --runInBand\nWorking directory: project" });
+    await until(() => js("Boolean(document.querySelector('.wb-approval-dock'))"), Boolean, "approval dock");
+    await delay(250);
+    const dock = await js(`(() => {
+      const node = document.querySelector('.wb-approval-dock');
+      const style = getComputedStyle(node);
+      const allow = [...node.querySelectorAll('button')].pop();
+      return { edge: style.borderInlineStartColor, edgeWidth: style.borderInlineStartWidth, shadow: style.boxShadow, background: style.backgroundColor,
+        animation: style.animationName, radius: style.borderTopLeftRadius, allow: getComputedStyle(allow).backgroundColor };
+    })()`);
+    report.tokens[toneName].approval = dock;
+    assert.equal(dock.edge, tokens.tokens.wait, "approval edge uses the waiting status colour");
+    assert.equal(dock.allow, tokens.tokens.accent, "the approve action uses the single accent");
+    assert.notEqual(dock.shadow, "none");
+    const approval = await capture(toneName, "approval");
+    assert.deepEqual(approval.failures, [], toneName + " approval contrast");
+    assert(await clickText(".wb-approval-dock button", "^" + L.deny + "$"), "deny the fixture approval");
+    await until(() => js("!document.querySelector('.wb-approval-dock')"), Boolean, "approval answered");
+
+    }
+
+    // Settings drawer.
+    if (run("settings")) {
+    keyCombo("K", ["control"]);
+    await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center for settings");
+    assert(await clickText(".wb-command-option", "^" + L.settings + "$"), "settings command");
+    await until(() => js("document.activeElement?.closest('.settings-panel') !== null && Boolean(document.querySelector('.settings-panel[role=dialog]'))"), Boolean, "settings dialog took focus");
+    await delay(250);
+    const tabs = await js("[...document.querySelectorAll('.settings-nav button')].map((node) => node.textContent.trim())");
+    report.settingsTabs = tabs;
+    for (let index = 0; index < tabs.length; index++) {
+      await js(`document.querySelectorAll('.settings-nav button')[${index}].click()`);
+      await delay(180);
+      const settings = await capture(toneName, "settings-" + index);
+      assert.deepEqual(settings.failures, [], `${toneName} settings tab ${tabs[index]} contrast`);
+    }
+    keyCombo("Escape");
+    await until(() => js("!document.querySelector('.settings-panel')"), Boolean, "Escape closes settings");
+    await s.settle();
+    }
+  }
+
+  if (focus.length) { report.passed = true; report.focus = focus; return; }
+  // V04 typography from computed styles.
+  await setTone("charcoal");
+  const typography = await page(typographyAudit);
+  report.typography = typography;
+  for (const sample of typography.ui.filter(Boolean)) assert.match(sample.family, /^Inter, "Segoe UI Variable Text"/, "UI stack " + sample.selector);
+  for (const sample of typography.code.filter(Boolean)) assert.match(sample.family, /^"JetBrains Mono", "Cascadia Code"/, "code stack " + sample.selector);
+  const numerals = typography.numerals.filter(Boolean);
+  assert(numerals.length >= 4, "numeric samples found");
+  for (const sample of numerals) assert.match(sample.numeric, /tabular-nums/, "tabular numerals " + sample.selector);
+
+  // V16 chroma census: every chromatic colour on chrome is the accent family or a status colour.
+  const families = (toneName) => {
+    const t = report.tokens[toneName].tokens;
+    return Object.fromEntries(["accent", "good", "wait", "fail", "info", "link"].map((name) => [name, hsl(rgbOf(t[name])).hue]));
+  };
+  report.chromaSummary = {};
+  for (const [screen, colours] of Object.entries(report.chroma)) {
+    const toneName = screen.split("-")[0];
+    const family = families(toneName);
+    const summary = {};
+    const strays = [];
+    for (const colour of colours) {
+      const [r, g, b] = colour.rgb.split(",").map(Number);
+      const { hue } = hsl({ r, g, b });
+      const nearest = Object.entries(family).sort((one, two) => hueGap(hue, one[1]) - hueGap(hue, two[1]))[0];
+      if (hueGap(hue, nearest[1]) > 16) strays.push({ ...colour, hue });
+      else summary[nearest[0]] = (summary[nearest[0]] || 0) + colour.count;
+    }
+    report.chromaSummary[screen] = { families: summary, strays };
+    assert.deepEqual(strays, [], screen + " has no stray accent hues");
+  }
+
+  report.passed = true;
+})().catch((error) => {
+  failed = error;
+  report.passed = false;
+  report.error = String(error?.stack || error);
+  console.error(error);
+}).finally(() => harness.finish(() => {
+  report.providerRequestsExpected = 0;
+  if (report.providerRequests || report.forbiddenNativeWrites.length) {
+    failed = failed || new Error("provider or inference requests were made");
+    report.passed = false;
+  }
+  console.log(JSON.stringify({ passed: report.passed, root: report.root, error: report.error?.split("\n")[0] }));
+}));
