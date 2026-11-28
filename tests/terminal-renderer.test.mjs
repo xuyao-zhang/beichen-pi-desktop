@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activeTerminal, terminalInput, terminalScopeMatches, terminalSize } from "../src/terminalTypes.ts";
+import { terminalKeyRoute } from "../src/terminalKeys.ts";
 
 test("Windows terminal events retain exact session and case-normalized checkout ownership", () => {
   const event = { sessionId: "session-one", sessionCwd: "C:\\Projects\\Example\\Folder" };
@@ -23,4 +24,22 @@ test("the pane clamps native char dimensions and distinguishes saved from live t
   assert.deepEqual(terminalSize(300, 140), { columns: 240, rows: 120 });
   for (const state of ["starting", "running", "closing"]) assert.equal(activeTerminal({ state }), true);
   for (const state of ["closed", "interrupted", "failed"]) assert.equal(activeTerminal({ state }), false);
+});
+
+test("workbench chords and F6 leave the terminal while shell keys and clipboard chords stay inside", () => {
+  const press = (key, modifiers = {}, type = "keydown") => terminalKeyRoute({ type, key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...modifiers });
+  for (const key of ["M", "m", "T", "L"]) {
+    assert.equal(press(key, { ctrlKey: true, shiftKey: true }), "window", "Ctrl+Shift+" + key);
+    assert.equal(press(key, { metaKey: true, shiftKey: true }), "window", "Cmd+Shift+" + key);
+    assert.equal(press(key, { ctrlKey: true, shiftKey: true, altKey: true }), "shell", "Ctrl+Alt+Shift+" + key + " stays with the shell");
+  }
+  assert.equal(press("F6"), "window", "F6 cycles panes instead of trapping focus");
+  assert.equal(press("F6", { shiftKey: true }), "window");
+  assert.equal(press("F6", { ctrlKey: true }), "shell");
+  assert.equal(press("C", { ctrlKey: true, shiftKey: true }), "clipboard");
+  assert.equal(press("v", { ctrlKey: true, shiftKey: true }), "clipboard");
+  assert.equal(press("c", { ctrlKey: true }), "shell", "Ctrl+C interrupts the shell");
+  assert.equal(press("m", { ctrlKey: true }), "shell", "Ctrl+M without Shift is Enter for the shell");
+  assert.equal(press("M", { ctrlKey: true, shiftKey: true }, "keyup"), "shell", "only keydown is routed");
+  assert.equal(press("a"), "shell");
 });

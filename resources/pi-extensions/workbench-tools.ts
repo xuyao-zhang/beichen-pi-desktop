@@ -195,8 +195,10 @@ export default function workbenchTools(pi: ExtensionAPI) {
   }
 
   function warnCheckpoint(ctx: ExtensionContext, error: unknown) {
+    // Checkpoint errors read "中文 · English"; each half of the notice gets the reason in its own language.
     const reason = (error instanceof Error ? error.message : String(error)).slice(0, 240);
-    ctx.ui.notify(`未能保存文件检查点，此次修改无法从检查点撤销：${reason} · Could not save a file checkpoint, so this change cannot be undone from checkpoints: ${reason}`, "warning");
+    const [zh, en = zh] = reason.split(" · ");
+    ctx.ui.notify(`未能保存文件检查点，此次修改无法从检查点撤销：${zh} · Could not save a file checkpoint, so this change cannot be undone from checkpoints: ${en}`, "warning");
   }
 
   pi.on("session_start", async (_event, ctx) => {

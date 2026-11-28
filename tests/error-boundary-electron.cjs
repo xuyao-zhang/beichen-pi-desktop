@@ -57,10 +57,10 @@ async function run() {
     }
     const root = createRoot(document.querySelector("#root"));
     window.fixtureRender = (tone, locale) => {
-      document.body.className = "app-shell workbench-shell"; document.body.dataset.workbenchTone = tone;
+      document.body.className = "app-shell workbench-shell"; document.body.dataset.workbenchTone = tone; document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
       root.render(<main style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, padding: 12, minHeight: "100vh", background: "var(--wb-canvas)" }}>
         <div><Outside /></div>
-        <div>{["Files", "Changes"].map((name) => <WorkbenchErrorBoundary key={name} locale={locale} label={name}><Panel name={name} /></WorkbenchErrorBoundary>)}</div>
+        <div>{["Files", "Changes"].map((name) => <WorkbenchErrorBoundary key={name} scope={"inspector:" + name} variant="pane"><Panel name={name} /></WorkbenchErrorBoundary>)}</div>
       </main>);
     };
     window.fixtureRender("charcoal", "en");`);
@@ -88,22 +88,23 @@ async function run() {
 
     // Only the failing panel is replaced; the others keep working and keep their state.
     const fallback = await until(() => text(".wb-error-boundary"), "fallback");
-    assert.match(fallback, /“Files” stopped working and was closed\./);
+    assert.match(fallback, /This panel stopped working/);
+    assert.match(fallback, /Other panels and the conversation keep working\./);
     assert.equal(await evaluate("document.querySelector('.wb-error-boundary').getAttribute('role')"), "alert");
-    assert.equal(await evaluate("document.querySelector('.wb-error-boundary').dataset.boundary"), "Files");
+    assert.equal(await evaluate("document.querySelector('.wb-error-boundary').dataset.errorScope"), "inspector:Files");
     assert.equal(await click(".fixture-outside", "composer 0"), true);
     assert.equal(await click(".fixture-panel button", "Changes clicks 0"), true);
     await until(async () => (await text(".fixture-outside")) === "composer 1" && (await text("[data-panel=Changes] button")) === "Changes clicks 1", "siblings work");
-    // Details stay collapsed until asked for, and keyboard users reach the retry button.
-    assert.equal(await evaluate("document.querySelector('.wb-error-boundary details').open"), false);
+    // The error message is shown without conversation text, and keyboard users reach the retry button.
+    assert.match(fallback, /Cannot read properties of undefined \(reading 'rows'\)/);
     assert.equal(await evaluate("document.querySelector('.wb-error-boundary button').tabIndex"), 0);
     await capture("panel-failed-charcoal-en.png");
 
     // Retry while the failure persists shows the fallback again; once fixed it remounts cleanly.
-    assert.equal(await click(".wb-error-boundary button", "Reload this area"), true);
+    assert.equal(await click(".wb-error-boundary button", "Reload panel"), true);
     await until(() => text(".wb-error-boundary"), "fallback after a failed retry");
     await evaluate("window.bomb = false; true");
-    assert.equal(await click(".wb-error-boundary button", "Reload this area"), true);
+    assert.equal(await click(".wb-error-boundary button", "Reload panel"), true);
     await until(async () => (await text("[data-panel=Files] button")) === "Files clicks 0", "panel remounted");
     assert.equal(await evaluate("document.querySelectorAll('.wb-error-boundary').length"), 0);
     assert.equal(await text(".fixture-outside"), "composer 1", "state outside the panel survived");
@@ -112,10 +113,10 @@ async function run() {
     // The next render of the same panel fails again and is contained again.
     await evaluate("window.bomb = true; window.fixtureRender('parchment', 'zh'); true");
     const zh = await until(() => text(".wb-error-boundary"), "Chinese fallback");
-    assert.match(zh, /“Files”出错了，已停止显示。/);
-    assert.match(zh, /重新加载此区域/);
+    assert.match(zh, /此面板已停止工作/);
+    assert.match(zh, /重新加载面板/);
     await capture("panel-failed-parchment-zh.png");
-    assert.ok(report.errors.some((line) => line.includes("[beichen] Files failed")), "the failure is reported to the console");
+    assert.ok(report.errors.some((line) => line.includes("[beichen] inspector:Files failed to render")), "the failure is reported to the console");
     report.ok = true;
   } finally {
     window.destroy();

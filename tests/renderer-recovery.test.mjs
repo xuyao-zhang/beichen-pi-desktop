@@ -95,3 +95,22 @@ test("repeated crashes stop automatic reloads and hand the decision to the user"
   time.advance(1000);
   assert.equal(contents.reloads, 4);
 });
+
+test("choosing Reload after a crash loop starts a fresh count, so the next crash reloads on its own", () => {
+  const { win, contents } = fakeWindow();
+  const time = clockAndTimers();
+  const gaveUp = [];
+  const watch = watchRenderer(win, { ...time, maxCrashes: 3, windowMs: 120_000, onGiveUp: (details) => gaveUp.push(details) });
+  for (let index = 0; index < 4; index++) {
+    contents.emit("render-process-gone", {}, { reason: "crashed" });
+    time.advance(1000);
+  }
+  assert.equal(gaveUp.length, 1);
+  assert.equal(contents.reloads, 3);
+  watch.reset();
+  assert.equal(watch.crashes, 0);
+  contents.emit("render-process-gone", {}, { reason: "crashed" });
+  time.advance(1000);
+  assert.equal(contents.reloads, 4, "the first crash after Reload reloads without asking");
+  assert.equal(gaveUp.length, 1);
+});

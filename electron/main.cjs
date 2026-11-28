@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -23,6 +23,8 @@ const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
+const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
+const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
@@ -518,7 +520,27 @@ function sessionRoots() {
   return [base, ...configured, ...missionRoots];
 }
 
+// --- session notifications: OS notifications for finished, waiting and failed runs in background windows ---
+const sessionNotifier = createSessionNotifier({
+  prefs: () => readJson(appSettingsPath(), {}).notifications,
+  ownerWindow: (sessionId) => workbenchRuntime?.ownerFor({ id: sessionId })?.window,
+  locale: async (win) => win && !win.isDestroyed()
+    ? (String(await win.webContents.executeJavaScript("document.documentElement.lang")).startsWith("zh") ? "zh" : "en") : "zh",
+});
+let notifyTimer;
+function scheduleSessionNotifications() {
+  if (notifyTimer || appShutdownStarted) return;
+  notifyTimer = setTimeout(() => {
+    notifyTimer = undefined;
+    try { if (workbenchRuntime) sessionNotifier.observe(workbenchRuntime.listTasks()); } catch { /* Notifications never affect a run. */ }
+  }, 60);
+}
+registerNotificationIpc(ipcMain, { read: () => readJson(appSettingsPath(), {}).notifications,
+  write: (notifications) => writeAppSettings((current) => ({ ...current, notifications })) });
+// --- end session notifications ---
+
 function invalidateWorkbenchTasks() {
+  scheduleSessionNotifications();
   indexSessionMetadata = undefined;
   for (const record of windows.values()) {
     if (record.window && !record.window.isDestroyed()) record.window.webContents.send("workbench:tasks", null);
@@ -701,6 +723,7 @@ function getWorkbench() {
       },
       onSessionChanged(record, previous) {
         projectEnvironment.onSessionChanging(record);
+        record.thinkingPreference = undefined;
         cancelBackendOperator(record, "scope-changed");
         gitPublishHost.leaveScope({ sessionId: previous?.id });
         revokeAssistScope(record);
@@ -1351,6 +1374,8 @@ function createWindow(overrides = {}) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Packaged builds ship without DevTools; development keeps them.
+      devTools: !app.isPackaged,
     },
   });
 
@@ -1391,7 +1416,11 @@ function createWindow(overrides = {}) {
         detail: zh ? "会话仍在后台运行。可以重新加载窗口，或关闭它。" : "The session is still running. Reload the window or close it." })
         .then(({ response }) => {
           if (win.isDestroyed()) return;
-          if (response === 0) win.webContents.reload();
+          if (response === 0) {
+            // Choosing Reload starts a fresh crash count, so the next crash reloads on its own again.
+            record.rendererWatch?.reset();
+            win.webContents.reload();
+          }
           else win.close();
         }, () => undefined);
     },
@@ -2329,36 +2358,45 @@ function persistRuntimeSelection(record) {
   }));
 }
 
+// Session controls (S05): model and reasoning level change only between turns.
+// The level chosen in this window survives a model switch and is clamped by Pi.
+function assertRuntimeSelectionIdle(record, backend) {
+  if (record.closed || record.window?.isDestroyed?.()) throw new Error("窗口已关闭");
+  const life = workbenchRuntime?.life(record);
+  if (record.backend !== backend || record.backendRestartPromise || life?.transition || life?.stop || life?.submitting ||
+    isActiveTask(life?.run?.task.state)) throw new Error("请在当前回合结束后再切换模型或思考强度");
+}
+
 async function setRuntimeModel(record, provider, modelId) {
   if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) {
     throw new Error("模型参数无效");
   }
-  if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
-  await backend.command({ type: "set_model", provider, modelId });
-  const [state, available] = await Promise.all([
-    backend.command({ type: "get_state" }),
-    backend.command({ type: "get_available_thinking_levels" }),
-  ]);
+  const assertIdle = () => assertRuntimeSelectionIdle(record, backend);
+  assertIdle();
+  if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
+  const { state, levels } = await selectModelKeepingThinking(backend, { provider, modelId, assertIdle,
+    preferred: record.thinkingPreference ?? record.config.thinkingLevel });
+  assertIdle();
   record.config.provider = state?.model?.provider || provider;
   record.config.modelId = state?.model?.id || modelId;
   record.config.thinkingLevel = state?.thinkingLevel || "off";
   persistRuntimeSelection(record);
-  return { model: state?.model || null, thinkingLevel: record.config.thinkingLevel, levels: available?.levels || ["off"] };
+  return { model: state?.model || null, thinkingLevel: record.config.thinkingLevel, levels };
 }
 
 async function setRuntimeThinking(record, level) {
   if (typeof level !== "string" || !level) throw new Error("思考强度无效");
-  if (record.config.thinkingLevel !== level) closeSideChatForRecord(record);
   const backend = ensureBackend(record);
-  await backend.command({ type: "set_thinking_level", level });
-  const [state, available] = await Promise.all([
-    backend.command({ type: "get_state" }),
-    backend.command({ type: "get_available_thinking_levels" }),
-  ]);
+  const assertIdle = () => assertRuntimeSelectionIdle(record, backend);
+  assertIdle();
+  if (record.config.thinkingLevel !== level) closeSideChatForRecord(record);
+  const { state, levels } = await selectThinkingLevel(backend, level, { assertIdle });
+  assertIdle();
+  record.thinkingPreference = level;
   record.config.thinkingLevel = state?.thinkingLevel || "off";
   persistRuntimeSelection(record);
-  return { level: record.config.thinkingLevel, levels: available?.levels || ["off"] };
+  return { level: record.config.thinkingLevel, levels };
 }
 
 async function restartWindowsForRegistryChange(targetRecord, patchForRecord) {
@@ -3579,6 +3617,8 @@ const projectEnvironment = installProjectEnvironmentDesktop({
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  // Without an application menu a packaged build has no default reload or DevTools accelerators.
+  if (app.isPackaged) Menu.setApplicationMenu(null);
   let forkArgs;
   try {
     forkArgs = parseForkArgs(process.argv);

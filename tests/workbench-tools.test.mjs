@@ -105,6 +105,22 @@ test("Pi registers the actual patch tool and its handler binds only the runtime 
   assert.equal(beforePatch.fileCount, 1);
   const blocked = await session.extensionRunner.emitToolCall({ type: "tool_call", toolName: "write", toolCallId: "outside-fixture", input: { path: path.join(f.root, "outside.txt"), content: "outside" } });
   assert.equal(blocked.block, true);
+  assert.match(blocked.reason, /文件修改的目标路径无效.*The edit target is not a valid workspace path/);
+  const patchedOutside = await session.extensionRunner.emitToolCall({ type: "tool_call", toolName: "apply_patch", toolCallId: "outside-patch",
+    input: { patch: document("*** Add File: ../outside.txt", "+no") } });
+  assert.equal(patchedOutside.block, true, "a patch that leaves the workspace is still refused");
+  // A path the checkpoint store does not protect (dist/) gets no restore point, but the edit is not blocked.
+  const notices = [];
+  const ui = session.extensionRunner.getUIContext();
+  session.extensionRunner.setUIContext({ ...ui, notify: (message, level) => notices.push([message, level]) }, "rpc");
+  const unprotected = await session.extensionRunner.emitToolCall({ type: "tool_call", toolName: "write", toolCallId: "dist-fixture",
+    input: { path: path.join(f.cwd, "dist", "bundle.js"), content: "built" } });
+  session.extensionRunner.setUIContext(ui, "rpc");
+  assert.equal(unprotected, undefined, "a missing restore point never blocks the write");
+  assert.equal((await checkpoints.list(scope))[0].id, beforePatch.id, "no checkpoint was recorded for the unprotected path");
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0][1], "warning");
+  assert.equal(notices[0][0], "未能保存文件检查点，此次修改无法从检查点撤销：此路径不在文件检查点范围内 · Could not save a file checkpoint, so this change cannot be undone from checkpoints: This path is outside what checkpoints cover");
 
   const applied = await tool.execute("apply-approved-fixture", { patch });
   assert.deepEqual(applied.details.changes, [{ action: "update", path: "old.txt" }, { action: "add", path: "nested/new.txt" }]);

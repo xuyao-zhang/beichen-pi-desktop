@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  clampMenuPosition, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft,
+  clampMenuPosition, describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft,
   nextMenuIndex, parseCompactCommand, queuedCount, sessionLineage, steeringQueueFromEvent, transcriptRowForEntry,
 } from "../src/sessionControlsState.ts";
 import { sessionControlsCopy } from "../src/sessionControlsCopy.ts";
 import { matchWorkbenchSessionNodes } from "../src/workbenchState.ts";
 import { createConversationRows } from "../src/transcript/conversationRows.ts";
+import { buildConversationEntries } from "../src/reasoningView.ts";
 
 test("session lineage walks listed parents from the current session and survives cycles", () => {
   const sessions = [
@@ -110,4 +111,48 @@ test("every session control string exists in Chinese and English", () => {
       assert.match(zh[key], /[㐀-鿿]/, key + " has Chinese copy");
     }
   }
+});
+
+test("run-control failures become bilingual copy without the IPC wrapper", () => {
+  const ipc = (message) => new Error("Error invoking remote method 'workbench:prompt': Error: " + message);
+  assert.equal(describeRunError(ipc("消息发送已取消"), "en"), sessionControlsCopy("en").sendCancelled);
+  assert.equal(describeRunError(ipc("正在停止当前运行"), "zh"), sessionControlsCopy("zh").stopInProgress);
+  assert.equal(describeRunError(ipc("会话正在切换，请稍后"), "en"), sessionControlsCopy("en").sessionSwitching);
+  assert.equal(describeRunError(ipc("请在当前回合结束后再切换模型或思考强度"), "en"), sessionControlsCopy("en").selectionBusy);
+  assert.equal(describeRunError(new Error("Nothing to compact (session too small)"), "zh"), sessionControlsCopy("zh").compactNothing);
+  assert.equal(describeRunError("Already compacted", "en"), sessionControlsCopy("en").compactAlready);
+  assert.equal(describeRunError(new Error("Compaction cancelled"), "en"), sessionControlsCopy("en").compactCancelled);
+  assert.equal(describeRunError(ipc("disk is full"), "en"), "disk is full", "unknown messages keep their text");
+  assert.equal(describeRunError(undefined, "en"), "The action failed.");
+  assert.equal(describeRunError({}, "zh"), "操作失败");
+});
+
+test("compaction summaries render as transcript rows only where branch summaries do", () => {
+  const messages = [
+    { role: "compactionSummary", summary: "## Goal\nkeep the notes", tokensBefore: 21_000, timestamp: 1 },
+    { role: "user", content: [{ type: "text", text: "next" }], timestamp: 2 },
+    { role: "compactionSummary", summary: "   ", timestamp: 3 },
+  ];
+  assert.deepEqual(buildConversationEntries(messages, false).map((entry) => entry.message.role), ["user"]);
+  const entries = buildConversationEntries(messages, false, false, true);
+  assert.deepEqual(entries.map((entry) => entry.message.role), ["compactionSummary", "user"], "blank summaries stay hidden");
+  const { rows } = createConversationRows(entries);
+  assert.equal(rows[0].estimatedHeight, 60);
+});
+
+test("local slash commands that cannot run keep the draft instead of reaching the model", async () => {
+  const { blockedLocalCommand } = await import("../src/localCommandGuard.ts");
+  const all = { attachments: false, sideChat: true, rewind: true, fork: true };
+  assert.equal(blockedLocalCommand("/btw what is running?", all), undefined, "a runnable command passes through");
+  assert.equal(blockedLocalCommand("explain /btw in prose", all), undefined, "only a leading command counts");
+  assert.equal(blockedLocalCommand("/btwx", all), undefined);
+  assert.deepEqual(blockedLocalCommand("/btw private question", { ...all, attachments: true }), { command: "btw", reason: "attachments" });
+  assert.deepEqual(blockedLocalCommand("/BTW private", { ...all, sideChat: false }), { command: "btw", reason: "unavailable" });
+  assert.deepEqual(blockedLocalCommand("  /rewind ", { ...all, rewind: false }), { command: "rewind", reason: "unavailable" });
+  assert.equal(blockedLocalCommand("/rewind now", { ...all, rewind: false }), undefined, "/rewind takes no argument");
+  assert.deepEqual(blockedLocalCommand("/fork", { ...all, fork: false, attachments: true }), { command: "fork", reason: "unavailable" });
+  assert.deepEqual(blockedLocalCommand("/branch try-redis", { ...all, attachments: true }), { command: "branch", reason: "attachments" });
+  const en = sessionControlsCopy("en");
+  assert.match(en.commandUnavailable("btw"), /^\/btw is not available here, so nothing was sent/);
+  assert.match(sessionControlsCopy("zh").commandAttachments("fork"), /运行 \/fork 前请先移除附件/);
 });

@@ -1,0 +1,39 @@
+/* App-wide accessibility rules that every theme shares. */
+
+/* The toast live region takes no layout space; the toast inside stays fixed in its corner. */
+.toast-region {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 400;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+
+/* Reduced motion: no animated movement anywhere, state changes stay instant. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Windows high contrast: system colors for surfaces, borders and focus. */
+@media (forced-colors: active) {
+  .modal-card,
+  .toast,
+  .wb-dock-menu,
+  .wb-slash-menu,
+  .wb-attention { border: 1px solid CanvasText; }
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }
+  .send-button,
+  .primary-button { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
+}
+
+/* A dialog card receives focus only as a landing point; its controls show the focus ring. */
+.modal-card[tabindex="-1"]:focus { outline: none; }

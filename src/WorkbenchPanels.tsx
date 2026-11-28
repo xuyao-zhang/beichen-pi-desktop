@@ -1,7 +1,6 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { Activity, ArrowDownRight, PanelLeft, PanelRight, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
-import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 import { DockSurface, type DockPaneDefinition } from "./workbench-dock/DockSurface";
 import { dockText } from "./workbench-dock/dockCopy";
 import type { InspectorDockControls } from "./workbench-dock/useInspectorDock";
@@ -82,9 +81,6 @@ export function WorkbenchInspector({
     ...review.map((entry) => ({ id: entry.tab, title: entry.label, className: "wb-pane-scroll wb-review-surface",
       content: entry.panel, offered: entry.offered, minWidth: entry.minWidth ?? 236 })),
   ];
-  // A failing inspector panel is contained to its own pane.
-  const guarded = panes.map((pane) => ({ ...pane,
-    content: <WorkbenchErrorBoundary locale={locale} label={pane.title}>{pane.content}</WorkbenchErrorBoundary> }));
   const corner = <div className="wb-pane-controls">
     <button type="button" className="wb-icon-button" draggable aria-label={side === "end" ? text.dockLeft : text.dockRight}
       title={side === "end" ? text.dockLeft : text.dockRight} onClick={onDock}
@@ -98,7 +94,7 @@ export function WorkbenchInspector({
   </div>;
   return (
     <aside id="wb-inspector" className="wb-inspector wb-pane" data-workbench-pane="inspector" aria-label={text.inspector} hidden={!visible}>
-      <DockSurface layout={dock.layout} panes={guarded} text={dockText(locale)} maximized={dock.maximized}
+      <DockSurface layout={dock.layout} panes={panes} text={dockText(locale)} maximized={dock.maximized}
         label={text.inspector} railClassName="wb-inspector-tabs" cornerControls={corner}
         onActivate={(pane) => onTab(pane as InspectorTab)} onLayout={dock.onLayout}
         onClose={(pane, snapshot) => dock.onClose(pane as InspectorTab, snapshot)}

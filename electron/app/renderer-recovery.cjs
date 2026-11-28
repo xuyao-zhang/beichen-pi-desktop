@@ -19,7 +19,7 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
   const { reloadDelayMs, hangMs, maxCrashes, windowMs } = { ...DEFAULTS, ...options };
   const contents = win?.webContents;
   // Window doubles without events have nothing to watch.
-  if (typeof contents?.on !== "function" || typeof win.on !== "function") return { crashes: 0, dispose() {} };
+  if (typeof contents?.on !== "function" || typeof win.on !== "function") return { crashes: 0, reset() {}, dispose() {} };
   let crashes = [];
   let hang;
   let pendingReload;
@@ -73,6 +73,8 @@ function watchRenderer(win, { onGone, onRecovered, onGiveUp, clock = Date.now, s
   win.on("responsive", onResponsive);
   return {
     get crashes() { return crashes.length; },
+    /** Forgets earlier crashes, for when the user chose to reload after a crash loop. */
+    reset() { crashes = []; },
     dispose() {
       cancel(hang);
       cancel(pendingReload);

@@ -1,5 +1,6 @@
 import type { AgentMessage, Locale, WorkbenchSession, WorkbenchSessionTree } from "./types.ts";
 import type { SteeringQueue } from "./sessionControlsTypes.ts";
+import { sessionControlsCopy } from "./sessionControlsCopy.ts";
 
 const MAX_QUEUED = 32;
 const MAX_QUEUED_TEXT = 4_000;
@@ -115,4 +116,23 @@ export function clampMenuPosition(x: number, y: number, width: number, height: n
     left: Math.max(margin, Math.min(x, viewportWidth - width - margin)),
     top: Math.max(margin, Math.min(y, viewportHeight - height - margin)),
   };
+}
+
+const IPC_PREFIX = /^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/;
+
+/**
+ * Turns run-control failures from the main process into bilingual copy. Unknown
+ * messages keep their text without Electron's IPC wrapper.
+ */
+export function describeRunError(error: unknown, locale: Locale) {
+  const text = sessionControlsCopy(locale);
+  const raw = (error instanceof Error ? error.message : typeof error === "string" ? error : "").replace(IPC_PREFIX, "").trim();
+  if (raw.includes("消息发送已取消")) return text.sendCancelled;
+  if (raw.includes("正在停止当前运行")) return text.stopInProgress;
+  if (raw.includes("会话正在切换")) return text.sessionSwitching;
+  if (raw.includes("请在当前回合结束后再切换模型或思考强度")) return text.selectionBusy;
+  if (/^Nothing to compact/i.test(raw)) return text.compactNothing;
+  if (/^Already compacted/i.test(raw)) return text.compactAlready;
+  if (/^Compaction cancelled/i.test(raw)) return text.compactCancelled;
+  return raw || (locale === "zh" ? "操作失败" : "The action failed.");
 }

@@ -10,6 +10,7 @@ import { WorkbenchEnvironmentPanel } from "./WorkbenchEnvironmentPanel";
 import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
 import { WorkbenchProjectTrust } from "./WorkbenchProjectTrust";
 import { friendlyIssue, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel, type ProjectEnvironmentText } from "./projectEnvironmentCopy";
+import { shellReasonText } from "./shellReasons";
 import "./workbenchRunContext.css";
 
 type Scoped<T> = { scope: string; value: T };
@@ -38,7 +39,8 @@ function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContex
     <div key={label}><dt>{label}</dt><dd data-tone={tone}>{value}</dd></div>;
   return <dl className="wb-project-env-facts">
     {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? " · AppContainer + Job Object" : ""}
-      {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, text.unverified).message}</span>}</>, env.verified ? "good" : "wait")}
+      {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, "").message
+        || shellReasonText(env.reason, locale) || text.unverified}</span>}</>, env.verified ? "good" : "wait")}
     {fact(text.worktree, context.worktree ? <><code>{context.worktree.branch}</code>
       <small className="wb-path" title={context.worktree.root}>{shortPath(context.worktree.root)}</small></> : text.noWorktree)}
     {fact(text.permission, permissionModeLabel(locale, context.permission.mode))}

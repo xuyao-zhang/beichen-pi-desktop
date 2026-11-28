@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   memo,
   useMemo,
@@ -117,11 +118,21 @@ import { rewindText } from "./rewindCopy";
 import { reviewText } from "./reviewCopy";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
+import { useSessionAttention } from "./useSessionAttention";
+import { useDraftRecovery } from "./draftRecovery";
+import { ModalCard } from "./WorkbenchModal";
+import { blockedLocalCommand } from "./localCommandGuard";
+import { adjacentTurn, turnKey } from "./turnNavigation";
+import { WorkbenchNotificationSettings } from "./WorkbenchNotificationSettings";
+import { WorkbenchAttention } from "./WorkbenchAttention";
+import { attentionCopy } from "./sessionAttentionCopy";
+import type { AttentionItem } from "./sessionAttention";
 // Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
 import { WorkbenchMessageMenu, messageMenuRequest, type MessageMenuRequest } from "./WorkbenchMessageMenu";
 import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
+import { WorkbenchCompactionMarker } from "./WorkbenchCompactionMarker";
 import { sessionControlsCopy } from "./sessionControlsCopy";
-import { EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
+import { describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
   queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
 import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./sessionControlsTypes";
 import { useInspectorDock } from "./workbench-dock/useInspectorDock";
@@ -376,6 +387,7 @@ const UI = {
     confirm: "确认",
     continue: "继续",
     pluginRequest: "插件请求",
+    inputPlaceholder: "请输入",
     silentWorking: "正在静默执行",
     style: "主题",
     language: "语言",
@@ -567,6 +579,7 @@ const UI = {
     confirm: "Confirm",
     continue: "Continue",
     pluginRequest: "Plugin request",
+    inputPlaceholder: "Type here",
     silentWorking: "Working silently",
     style: "Theme",
     language: "Language",
@@ -1691,10 +1704,7 @@ function AuthPromptModal({
 
   if (prompt.type === "select") {
     return (
-      <div className="modal-backdrop">
-        <div className="modal-card auth-modal">
-          <div className="modal-icon"><Sparkles size={20} /></div>
-          <h3>{prompt.message}</h3>
+      <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}>
           <div className="auth-options">
             {prompt.options?.map((option) => (
               <button key={option.id} onClick={() => onSubmit(option.id)}>
@@ -1706,27 +1716,22 @@ function AuthPromptModal({
           <div className="modal-actions">
             <button type="button" onClick={onCancel}>{t("cancel")}</button>
           </div>
-        </div>
-      </div>
+      </ModalCard>
     );
   }
 
   return (
-    <div className="modal-backdrop">
-      <form
-        className="modal-card auth-modal"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit(value);
-        }}
-      >
-        <div className="modal-icon"><Sparkles size={20} /></div>
-        <h3>{prompt.message}</h3>
+    <ModalCard className="auth-modal" icon={<Sparkles size={20} />} title={prompt.message} onEscape={onCancel}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(value);
+      }}>
         <input
           autoFocus
           type={prompt.type === "secret" ? "password" : "text"}
           value={value}
-          placeholder={prompt.placeholder || "请输入"}
+          placeholder={prompt.placeholder || t("inputPlaceholder")}
+          aria-label={prompt.message}
           onChange={(event) => setValue(event.target.value)}
         />
         <div className="modal-actions">
@@ -1736,8 +1741,7 @@ function AuthPromptModal({
             <ArrowUp size={15} />
           </button>
         </div>
-      </form>
-    </div>
+    </ModalCard>
   );
 }
 
@@ -1764,12 +1768,11 @@ function ExtensionModal({
       setResponding(false);
     }
   };
+  const messageId = useId();
   return (
-    <div className="modal-backdrop">
-      <div className="modal-card extension-modal">
-        <div className="modal-icon"><Puzzle size={20} /></div>
-        <h3>{dialog.title || t("pluginRequest")}</h3>
-        {dialog.message ? <p>{dialog.message}</p> : null}
+    <ModalCard className="extension-modal" icon={<Puzzle size={20} />} title={dialog.title || t("pluginRequest")}
+      describedBy={dialog.message ? messageId : undefined} onEscape={responding ? undefined : () => void respond({ cancelled: true })}>
+        {dialog.message ? <p id={messageId}>{dialog.message}</p> : null}
         {dialog.method === "select" ? (
           <div className="auth-options">
             {dialog.options?.map((option) => (
@@ -1781,6 +1784,7 @@ function ExtensionModal({
             autoFocus
             disabled={responding}
             value={value}
+            aria-label={dialog.title || t("pluginRequest")}
             placeholder={dialog.placeholder}
             onChange={(event) => setValue(event.target.value)}
           />
@@ -1795,19 +1799,17 @@ function ExtensionModal({
             {t("confirm")}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalCard>
   );
 }
 
 function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAccept: () => void }) {
   const zh = locale === "zh";
+  const bodyId = useId();
   return (
-    <div className="modal-backdrop security-notice-backdrop">
-      <div className="modal-card security-notice-modal">
-        <div className="modal-icon"><EyeOff size={20} /></div>
-        <h3>{zh ? "使用前请确认安全边界" : "Understand the security boundary"}</h3>
-        <p>{zh
+    <ModalCard className="security-notice-modal" backdropClassName="security-notice-backdrop" icon={<EyeOff size={20} />}
+      title={zh ? "使用前请确认安全边界" : "Understand the security boundary"} describedBy={bodyId}>
+        <p id={bodyId}>{zh
           ? "北辰 Pi 的 Agent 模式不是安全沙箱。确认后，它可以在你选择的工作目录中读取和修改文件、执行 PowerShell，并加载 Pi 技能与扩展。"
           : "Beichen Pi Agent mode is not a security sandbox. It can read and modify files, execute PowerShell, and load Pi skills and extensions in the workspace you select."}</p>
         <ul>
@@ -1820,8 +1822,7 @@ function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAccept: (
           <button type="button" onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
           <button className="primary-button" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
         </div>
-      </div>
-    </div>
+    </ModalCard>
   );
 }
 
@@ -2191,6 +2192,7 @@ function SettingsPanel(props: SettingsPanelProps) {
                   <div><strong>{props.t("uiEngine")}</strong><span>Electron + Pi RPC · Local</span></div>
                   <span className="status-pill ready"><Check size={13} />{props.t("connected")}</span>
                 </div>
+                <WorkbenchNotificationSettings locale={props.locale} />
               </div>
             ) : null}
 
@@ -2440,7 +2442,7 @@ export default function App() {
   const openedStartupReview = useRef(false);
   const [workbenchArchived, setWorkbenchArchived] = useState(false);
   const [workbenchSessionEditor, setWorkbenchSessionEditor] = useState<WorkbenchSession | null>(null);
-  const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean } | null>(null);
+  const [workbenchFork, setWorkbenchFork] = useState<{ entryId: string; clearInput: boolean | string } | null>(null);
   const [managedDialogOpen, setManagedDialogOpen] = useState(false);
   const [rewinding, setRewinding] = useState(false);
   const [permissions, setPermissions] = useState<{ scope: string; status: WorkbenchPermissionStatus } | null>(null);
@@ -2475,6 +2477,7 @@ export default function App() {
   const [steeringQueue, setSteeringQueue] = useState<SteeringQueue>(EMPTY_STEERING_QUEUE);
   const [messageMenu, setMessageMenu] = useState<MessageMenuRequest | null>(null);
   const [historyJump, setHistoryJump] = useState<{ sessionId: string; entryId: string } | null>(null);
+  const [historyHighlight, setHistoryHighlight] = useState<string | null>(null);
   const [compactionEstimate, setCompactionEstimate] = useState<number | null>(null);
   const [switching, setSwitching] = useState(false);
   const [routeRestoring, setRouteRestoring] = useState(false);
@@ -2484,6 +2487,8 @@ export default function App() {
   const setInput = useCallback((next: string | ((input: string) => string)) => {
     setComposerDraft((current) => reconcileReferences(current, typeof next === "function" ? next(current.text) : next, indexScopeRef.current));
   }, []);
+  // Unsent composer text survives a renderer reload or crash in this window (P0 crash recovery).
+  useDraftRecovery(input, setInput, Boolean(config && bootstrap));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting", message: "正在启动" });
@@ -2664,6 +2669,7 @@ export default function App() {
     replaceQuoteDraft(quotes.length ? { ...draft, quotes } : undefined);
     composerRef.current?.focus();
   }, [replaceQuoteDraft]);
+  const composerComposingRef = useRef(false);
   const composerSuggestion = useComposerSuggestion({
     suggestion: composerAssistView?.suggestion, scopeKey: indexScope, draft: input,
     blocked: switching || isStreaming || isCompacting || routeRestoring || rewinding || stopping || Boolean(extensionDialog),
@@ -2707,8 +2713,16 @@ export default function App() {
   const automationVisible = Boolean(automationApi && workbenchView === "automation");
   const workflowVisible = Boolean(workflowApi && workbenchView === "workflow");
   const secondaryViewVisible = missionVisible || automationVisible || workflowVisible;
-  const taskData = useWorkbenchTasks(missionVisible);
-  const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, workbenchRevision);
+  // Tasks feed Mission Control and the sidebar's per-session status, so they load whenever the workbench shows.
+  const taskData = useWorkbenchTasks(workbench);
+  // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
+  const sessionAttention = useSessionAttention({ tasks: taskData.tasks, loaded: taskData.loaded, currentSessionId: sessionStats?.sessionId });
+  const attentionText = attentionCopy(locale);
+  // ---- end session attention ----
+  // A session started in any window joins every sidebar as soon as its first task is listed.
+  const taskSessions = useMemo(() => [...new Set(taskData.tasks.flatMap((task) => task.sessionId ? [task.sessionId] : []))].sort().join(","),
+    [taskData.tasks]);
+  const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, `${workbenchRevision}:${taskSessions}`);
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
 
@@ -3201,10 +3215,17 @@ export default function App() {
   const forkFromNode = useCallback(async (entryId: string, useWorktree = false, snapshot?: SnapshotSelection) => {
     const fork = window.beichen.forkWorkbenchSession;
     if (!fork || switching || isStreaming || isCompacting || routeRestoring) return false;
-    if (!workbenchTree || workbenchTree.sessionId !== sessionStats?.sessionId || !workbenchTree.nodes.some((node) => node.id === entryId)) return false;
+    // The cached tree can trail a turn that just settled; confirm against Pi's current nodes.
+    const listed = (tree: WorkbenchSessionTree | null): tree is WorkbenchSessionTree =>
+      Boolean(tree && tree.sessionId === sessionStats?.sessionId && tree.nodes.some((node) => node.id === entryId));
+    const tree = listed(workbenchTree) ? workbenchTree : await readWorkbenchTree();
+    if (!listed(tree)) {
+      setToast(wb.noForkPoint);
+      return false;
+    }
     setSwitching(true);
     try {
-      const result = await fork({ entryId, sessionId: workbenchTree.sessionId, ...(useWorktree ? { useWorktree } : {}),
+      const result = await fork({ entryId, sessionId: tree.sessionId, ...(useWorktree ? { useWorktree } : {}),
         ...(snapshot ? { snapshot } : {}) });
       if (result.cancelled) return false;
       if (result.session?.cwd && configRef.current) {
@@ -3224,16 +3245,25 @@ export default function App() {
     } finally {
       setSwitching(false);
     }
-  }, [isCompacting, isStreaming, loadEngineState, routeRestoring, sessionStats?.sessionId, switching, workbenchTree]);
+  }, [isCompacting, isStreaming, loadEngineState, readWorkbenchTree, routeRestoring, sessionStats?.sessionId, switching, wb.noForkPoint, workbenchTree]);
 
-  const requestWorkbenchFork = useCallback(async (entryId: string, clearInput = false) => {
+  // A string clears the composer only while it still holds that command text.
+  const clearForkCommand = useCallback((command: boolean | string) => {
+    if (command) setInput((current) => typeof command === "string" && current.trim() !== command ? current : "");
+  }, [setInput]);
+  const requestWorkbenchFork = useCallback(async (entryId: string, clearInput: boolean | string = false) => {
     const capabilities = await window.beichen.getWorkbenchCapabilities?.().catch(() => null);
     if (capabilities?.worktreeFork) {
       setWorkbenchFork({ entryId, clearInput });
-    } else if (await forkFromNode(entryId) && clearInput) {
-      setInput("");
+      return;
     }
-  }, [forkFromNode]);
+    // A typed /fork or /branch leaves the composer at once, so a second Enter
+    // cannot fork twice; the command returns to the composer if the fork fails.
+    if (typeof clearInput === "string") clearForkCommand(clearInput);
+    const forked = await forkFromNode(entryId);
+    if (forked && clearInput === true) clearForkCommand(true);
+    if (!forked && typeof clearInput === "string") setInput((current) => current || clearInput);
+  }, [clearForkCommand, forkFromNode, setInput]);
 
   const stopRun = useCallback(async () => {
     if (stopping) return;
@@ -3248,11 +3278,11 @@ export default function App() {
       const drafts = [...queue.steering, ...queue.followUp];
       if (drafts.length) setInput((current) => [...drafts, current].filter(Boolean).join("\n\n"));
     } catch (error) {
-      setToast(error instanceof Error ? error.message : String(error));
+      setToast(describeRunError(error, locale));
     } finally {
       setStopping(false);
     }
-  }, [command, stopping]);
+  }, [command, locale, stopping]);
 
   const changeContextSettings = (patch: Partial<Pick<WindowConfig, "contextPolicy" | "contextTargetTokens">>) => {
     if (switching || isStreaming || isCompacting || routeRestoring) return;
@@ -3322,6 +3352,13 @@ export default function App() {
       }
       return;
     }
+    // A local command that cannot run keeps the draft instead of reaching the model as a prompt.
+    const blockedCommand = blockedLocalCommand(message, { attachments: attachments.length > 0, sideChat: Boolean(sideChatApi),
+      rewind: rewindAvailable, fork: codeSurface && Boolean(window.beichen.forkWorkbenchSession) });
+    if (blockedCommand) {
+      setToast(blockedCommand.reason === "attachments" ? controls.commandAttachments(blockedCommand.command) : controls.commandUnavailable(blockedCommand.command));
+      return;
+    }
     const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;
     if (sideQuestion) {
       setInput("");
@@ -3347,12 +3384,20 @@ export default function App() {
     const forkCommand = codeSurface && window.beichen.forkWorkbenchSession && !attachments.length
       ? /^\/(?:fork|branch)(?:\s+([a-z0-9-]+))?$/i.exec(message) : null;
     if (forkCommand) {
-      const entryId = forkCommand[1] ?? workbenchTree?.leafId;
-      if (!entryId || !workbenchTree?.nodes.some((node) => node.id === entryId)) {
+      // The fork point is read from Pi when the command runs; the cached tree can
+      // trail a turn that just settled. A bare /fork waits for the run to finish.
+      if (!forkCommand[1] && (isStreaming || isCompacting)) {
+        setToast(controls.forkBusy);
+        return;
+      }
+      const tree = await readWorkbenchTree();
+      const entryId = forkCommand[1] ?? tree?.leafId;
+      if (!tree || tree.sessionId !== sessionStats?.sessionId || !entryId || !tree.nodes.some((node) => node.id === entryId)) {
         setToast(wb.noForkPoint);
         return;
       }
-      await requestWorkbenchFork(entryId, true);
+      setWorkbenchTree(tree);
+      await requestWorkbenchFork(entryId, message);
       return;
     }
     if (shouldRestoreFullRouteBeforePrompt({
@@ -3433,7 +3478,7 @@ export default function App() {
       const quoteFailure = outgoingQuotes.length ? transcriptQuoteError(locale, error) : undefined;
       setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) :
         projectExcerpts.length ? friendlyIssue(locale, error, locale === "zh" ? "引用片段未能发送。" : "The reference excerpts could not be sent.").message :
-          error instanceof Error ? error.message : "消息发送失败"));
+          describeRunError(error, locale)));
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
         if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length && !projectExcerpts.length) || indexScopeRef.current === indexScope) {
@@ -3446,10 +3491,13 @@ export default function App() {
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (composerSuggestion.onKeyDown(event)) return;
+    // Between compositionstart and compositionend no composer control acts, even when the IME's own
+    // confirming Enter is reported without isComposing.
+    if (composerComposingRef.current) return;
+    if (composerGhost && composerSuggestion.onKeyDown(event)) return;
     if (workspaceIndex && mentions.keyDown(event)) return;
     if (slash.keyDown(event)) return;
     if (shouldSubmitComposer({
@@ -3671,7 +3719,7 @@ export default function App() {
       await loadEngineState();
       return true;
     } catch (error) {
-      setToast(friendlyModelError(error instanceof Error ? error.message : error, locale));
+      setToast(friendlyModelError(describeRunError(error, locale), locale));
       return false;
     } finally {
       setSwitching(false);
@@ -3691,7 +3739,7 @@ export default function App() {
         setConfig(merged);
       }
     } catch (error) {
-      setToast(friendlyModelError(error instanceof Error ? error.message : error, locale));
+      setToast(friendlyModelError(describeRunError(error, locale), locale));
     } finally {
       setSwitching(false);
     }
@@ -3822,7 +3870,7 @@ export default function App() {
     return rows;
   }, [detachedToolActivity, silentRunning]);
   const silentWorking = t("silentWorking");
-  const renderTranscriptRow = useCallback(({ value }: TranscriptRow<ConversationRow>) => {
+  const renderTranscriptRow = useCallback(({ id: rowId, value }: TranscriptRow<ConversationRow>) => {
     if (value.kind === "tool-activity") {
       return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /> : null;
     }
@@ -3834,10 +3882,14 @@ export default function App() {
     if (message.role === "branchSummary" && typeof message.summary === "string") {
       return <BranchSummary label={rewind.summaryLabel} summary={message.summary} />;
     }
+    if (message.role === "compactionSummary" && typeof message.summary === "string") {
+      return <WorkbenchCompactionMarker summary={message.summary} tokensBefore={message.tokensBefore} locale={locale} />;
+    }
     const savedId = live ? undefined : messageNodes.get(message);
     const id = canShowFork ? savedId : undefined;
     const runs = workbenchTools?.groups.get(message);
     return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`} data-entry-id={savedId}
+      data-history-target={rowId === historyHighlight ? "true" : undefined}
       onContextMenu={(event) => {
         const menuText = textFromContent(message.content);
         const menuEntry = canForkMessage ? savedId : undefined;
@@ -3853,7 +3905,7 @@ export default function App() {
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
-  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
+  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
@@ -3869,7 +3921,7 @@ export default function App() {
     (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
     (tab === "rules" && !workbenchRules) || (tab === "ecosystem" && !ecosystemApi) ||
     (tab === "skills" && !skillLibraryApi) ||
-    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi));
+    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi) || (tab === "project" && !runContextApi));
   const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "overview";
   // ---- Inspector dock (W11–W13): arrangement, per-pane visibility and pane maximize ----
   const selectInspectorTabRef = useRef<(tab: InspectorTab) => void>(() => undefined);
@@ -3941,6 +3993,17 @@ export default function App() {
     setConfig(current.config);
     setView("code");
     await loadEngineState();
+  };
+  const jumpToAttention = (item: AttentionItem | undefined = sessionAttention.next()) => {
+    if (!item) {
+      setToast(attentionText.none);
+      return;
+    }
+    void openMissionTask(item.sessionId).catch((error: unknown) => setToast(describeRunError(error, locale)));
+  };
+  const markAllSessionsRead = () => {
+    sessionAttention.markAllRead();
+    setToast(attentionText.allRead);
   };
   const openInspectorTab = (tab: InspectorTab) => {
     setView("code");
@@ -4074,13 +4137,13 @@ export default function App() {
       return;
     }
     jumpToTurn(rowId);
-    const mark = window.setTimeout(() => {
-      const slot = document.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowId)}"]`);
-      slot?.setAttribute("data-history-target", "true");
-      window.setTimeout(() => slot?.removeAttribute("data-history-target"), 1_600);
-    }, 80);
-    return () => window.clearTimeout(mark);
+    setHistoryHighlight(rowId);
   }, [controls, conversationRows, historyJump, jumpToTurn, messageNodes, treeInView]);
+  useEffect(() => {
+    if (!historyHighlight) return;
+    const timer = window.setTimeout(() => setHistoryHighlight(null), 2_400);
+    return () => window.clearTimeout(timer);
+  }, [historyHighlight]);
   const openCommandCenter = () => {
     setCommandQuery("");
     setCommandCenterOpen(true);
@@ -4101,7 +4164,7 @@ export default function App() {
       setToast(before && after ? controls.compactDone(before, after) : controls.compactDoneUnknown);
       return true;
     } catch (error) {
-      setToast(error instanceof Error ? error.message : String(error));
+      setToast(describeRunError(error, locale));
       return false;
     }
   };
@@ -4149,6 +4212,10 @@ export default function App() {
       id: "fork", label: wb.fork, detail: sessionTitle, action: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); },
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
+    ...(sessionAttention.items.length ? [
+      { id: "attention-next", label: attentionText.next, shortcut: `${primaryKey} Alt A`, action: () => jumpToAttention() },
+      { id: "attention-read", label: attentionText.markAll, shortcut: "Shift Esc", action: markAllSessionsRead },
+    ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
     { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
     { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
@@ -4188,6 +4255,8 @@ export default function App() {
   ];
   const slash = useWorkbenchSlashMenu({ draft: input, commands: slashCommands, textareaRef: composerRef, setDraft: setInput,
     disabled: !slashCodeSurface || !securityNoticeAccepted });
+  // The ghost suggestion and the slash or @ menus never show together.
+  const composerGhost = slash.open || (workspaceIndex && mentions.open) ? undefined : composerSuggestion.visible;
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       workbenchFork || document.querySelector("dialog[open]"));
@@ -4230,9 +4299,35 @@ export default function App() {
     } else if (primary && event.shiftKey && !event.altKey && key === "l" && missionAvailable) {
       event.preventDefault();
       setView(missionVisible ? "code" : "mission");
+    } else if (primary && event.altKey && !event.shiftKey && event.code === "KeyA" && !event.getModifierState("AltGraph")) {
+      event.preventDefault();
+      jumpToAttention();
+    } else if (key === "escape" && event.shiftKey && !primary && !event.altKey) {
+      event.preventDefault();
+      markAllSessionsRead();
+    } else if (key === "escape" && !primary && !event.altKey && !event.shiftKey && isStreaming && !stopping &&
+      (document.activeElement === composerRef.current || document.activeElement === document.body)) {
+      // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
+      event.preventDefault();
+      void stopRun();
     } else if (key === "escape" && maxPane) {
       event.preventDefault();
       setMaxPane(null);
+    } else if (turnKey({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey,
+      altGraph: event.getModifierState("AltGraph") }, document.activeElement) && conversationVisible && workbenchTurns.length) {
+      // "[" and "]" move between user turns while reading the transcript (W07).
+      const direction = event.key === "[" ? "previous" : "next";
+      const rowIndex = new Map(conversationRows.rows.map((row, index) => [row.id, index]));
+      const turnRows = workbenchTurns.map((turn) => rowIndex.get(turn.id)).filter((index): index is number => index !== undefined);
+      // The reference is the focused transcript row, else the end when following new output, else the top visible row.
+      const focusedRow = document.activeElement?.closest<HTMLElement>("[data-transcript-row]")?.dataset.transcriptRow;
+      const position = transcriptViewport.current?.capture();
+      const anchor = focusedRow && rowIndex.has(focusedRow) ? { index: rowIndex.get(focusedRow) as number, offset: 0 }
+        : position?.following ? { index: conversationRows.rows.length, offset: 0 } : position?.anchor;
+      const target = adjacentTurn(turnRows, anchor, direction);
+      if (target === undefined) return;
+      event.preventDefault();
+      jumpToTurn(conversationRows.rows[target].id);
     } else if (key === "f6" && !primary && !event.altKey) {
       const panes = [...document.querySelectorAll<HTMLElement>("[data-workbench-pane]")]
         .filter((pane) => !pane.hidden && pane.getClientRects().length)
@@ -4392,7 +4487,7 @@ export default function App() {
     }] : []),
     ...(runContextApi ? [{
       tab: "project" as const, label: projectEnvLabel,
-      panel: inspectorVisible && inspectorTab === "project" ? <Suspense fallback={null}>
+      panel: inspectorShows("project") ? <Suspense fallback={null}>
         <DeferredProjectEnvironment runContext={runContextApi} projectSet={window.beichen.projectSet} environments={window.beichen.environments}
           outsideApprovals={outsideApprovalApi} context={runContext.context} failure={runContext.failure} locale={locale}
           scopeKey={indexScope} revision={projectEnvRevision} onRefresh={runContext.refresh} onAttach={projectRefs.attach} />
@@ -4488,6 +4583,9 @@ export default function App() {
             revision={workbenchRevision}
             onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
             onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
+            statusFor={sessionAttention.statusFor}
+            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={`${primaryKey} Alt A`}
+              markShortcut="Shift Esc" onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
@@ -4652,7 +4750,7 @@ export default function App() {
                 </div>
             ) : null;
             // r2-safety: a transcript rendering failure is contained; the composer and the Agent keep working.
-            if (workbench) return <WorkbenchErrorBoundary locale={locale} resetKey={transcriptScope}><Suspense fallback={<div className="transcript" aria-busy="true" />}>
+            if (workbench) return <WorkbenchErrorBoundary scope="transcript" variant="pane" resetKeys={[transcriptScope]}><Suspense fallback={<div className="transcript" aria-busy="true" />}>
               <DeferredTranscript key={transcriptScope} rows={conversationRows.rows} live={liveRow} trailing={trailingRows}
                 renderRow={renderTranscriptRow} className="transcript" contentClassName="transcript-inner" empty={welcome}
                 label={locale === "zh" ? "会话记录" : "Transcript"} apiRef={transcriptViewport}
@@ -4724,22 +4822,22 @@ export default function App() {
                 onChange={(event) => workspaceIndex ? mentions.input(event.currentTarget) : setInput(event.currentTarget.value)}
                 onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
                 onFocus={(event) => { slash.focus(); if (workspaceIndex) mentions.focus(event.currentTarget); }}
-                onBlur={() => { slash.blur(); if (workspaceIndex) mentions.blur(); }}
-                onCompositionStart={() => { slash.compositionStart(); composerSuggestion.onCompositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
-                onCompositionEnd={(event) => { slash.compositionEnd(); composerSuggestion.onCompositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
+                onBlur={() => { composerComposingRef.current = false; slash.blur(); if (workspaceIndex) mentions.blur(); }}
+                onCompositionStart={() => { composerComposingRef.current = true; slash.compositionStart(); composerSuggestion.onCompositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
+                onCompositionEnd={(event) => { composerComposingRef.current = false; slash.compositionEnd(); composerSuggestion.onCompositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={composerSuggestion.visible ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
+                placeholder={composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
                   : workbench && isStreaming ? controls.steerPlaceholder
                   : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
               <WorkbenchSlashMenu controller={slash} locale={locale} />
-              <WorkbenchComposerSuggestion value={composerSuggestion.visible} locale={locale} anchor={composerRef} />
+              <WorkbenchComposerSuggestion value={composerGhost} locale={locale} anchor={composerRef} />
               {workspaceIndex ? <>
                 <WorkbenchMentions controller={mentions} locale={locale} />
                 <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
@@ -4797,7 +4895,8 @@ export default function App() {
                         <CornerDownLeft size={17} />
                       </button>
                     ) : null}
-                    <button className="send-button stop" aria-label={t("stop")} title={t("stop")} disabled={stopping} onClick={() => void stopRun()}>
+                    <button className="send-button stop" aria-label={t("stop")} title={`${t("stop")} (Esc)`} aria-keyshortcuts="Escape"
+                      disabled={stopping} onClick={() => void stopRun()}>
                       <CircleStop size={19} />
                     </button>
                   </div>
@@ -4876,7 +4975,7 @@ export default function App() {
         <WorkbenchForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}
           close={() => setWorkbenchFork(null)} fork={async (useWorktree, snapshot) => {
           const success = await forkFromNode(workbenchFork.entryId, useWorktree, snapshot);
-          if (success && workbenchFork.clearInput) setInput("");
+          if (success) clearForkCommand(workbenchFork.clearInput);
           return success;
         }} />
       ) : null}
@@ -4958,7 +5057,10 @@ export default function App() {
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
-      {toast ? <div className="toast"><Sparkles size={15} />{toast}</div> : null}
+      {/* A polite live region: screen readers hear each toast without losing their place. */}
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {toast ? <div className="toast"><Sparkles size={15} aria-hidden="true" />{toast}</div> : null}
+      </div>
     </div>
   );
 }

@@ -44,7 +44,8 @@ export function reasoningDispositionForMessage(
 
 export function buildConversationEntries(messages: AgentMessage[], silent: boolean, activeRun = false, includeBranchSummaries = false): ConversationEntry[] {
   const conversation = messages.filter((message) => message.role === "user" || message.role === "assistant" ||
-    (includeBranchSummaries && message.role === "branchSummary" && typeof message.summary === "string" && message.summary.trim()));
+    (includeBranchSummaries && (message.role === "branchSummary" || message.role === "compactionSummary") &&
+      typeof message.summary === "string" && message.summary.trim()));
   const latestUserIndex = activeRun
     ? conversation.reduce((last, message, index) => message.role === "user" ? index : last, -1)
     : conversation.length;

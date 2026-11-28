@@ -17,6 +17,8 @@ export interface DockText {
   minimized: string;
   empty: string;
   unavailable: string;
+  /** Shown in a pane whose panel code is still loading. */
+  loading: string;
   dragHint: string;
   moved: (title: string) => string;
   dropTab: (title: string) => string;
@@ -46,6 +48,7 @@ const copy: Record<DockLocale, DockText> = {
     minimized: "Minimized panels",
     empty: "All panels are closed. Reopen one from the tray, the command center, or Ctrl+Shift+T.",
     unavailable: "This panel is not available in the current session.",
+    loading: "Loading panel…",
     dragHint: "Drag to move. Alt+Shift+Arrow moves the tab, Delete closes it.",
     moved: (title) => `${title} moved`,
     dropTab: (title) => `Add ${title} to this group`,
@@ -68,6 +71,7 @@ const copy: Record<DockLocale, DockText> = {
     minimized: "已最小化的面板",
     empty: "所有面板均已关闭。可从托盘、命令中心或按 Ctrl+Shift+T 重新打开。",
     unavailable: "当前会话无法使用此面板。",
+    loading: "正在加载面板…",
     dragHint: "拖动可移动。Alt+Shift+方向键移动标签页，Delete 关闭。",
     moved: (title) => `已移动${title}`,
     dropTab: (title) => `将${title}并入此组`,

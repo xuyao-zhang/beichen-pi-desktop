@@ -47,7 +47,7 @@ function vendorStateDirectory(root) {
 
 function checkpointPath(input) {
   const relative = relativePath(input);
-  if (excluded(relative)) throw new Error("此路径不在文件检查点范围内");
+  if (excluded(relative)) throw new Error("此路径不在文件检查点范围内 · This path is outside what checkpoints cover");
   return relative;
 }
 
@@ -85,8 +85,8 @@ async function gitPaths(root) {
     return stdout.split("\0").filter(Boolean);
   } catch (error) {
     if (error.code === "ENOENT" || /not a git repository/i.test(error.stderr ?? "")) return undefined;
-    if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("项目文件清单超过检查点容量");
-    throw new Error("Git 无法枚举检查点文件", { cause: error });
+    if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("项目文件清单超过检查点容量 · The project file list is larger than checkpoints allow");
+    throw new Error("Git 无法枚举检查点文件 · Git could not list the files to checkpoint", { cause: error });
   }
 }
 
@@ -97,12 +97,12 @@ async function diskPaths(root, maxFiles) {
   while (pending.length) {
     const directory = pending.pop();
     for (const entry of await fs.readdir(path.join(root, directory), { withFileTypes: true })) {
-      if (++scanned > maxFiles * 8) throw new Error("项目目录清单超过检查点容量");
+      if (++scanned > maxFiles * 8) throw new Error("项目目录清单超过检查点容量 · The project folder list is larger than checkpoints allow");
       if (excluded(entry.name)) continue;
       const relative = directory ? `${directory}/${entry.name}` : entry.name;
       if (entry.isDirectory()) pending.push(relative);
       else if (entry.isFile()) files.push(relative);
-      if (files.length > maxFiles) throw new Error("项目文件数量超过检查点容量");
+      if (files.length > maxFiles) throw new Error("项目文件数量超过检查点容量 · The project has more files than checkpoints allow");
     }
   }
   return files;
@@ -128,10 +128,10 @@ async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepB
     if (excluded(file)) continue;
     const relative = checkpointPath(file);
     const key = pathKey(relative);
-    if (paths.has(key) && paths.get(key) !== relative) throw new Error(`检查点遇到文件路径别名：${relative}`);
+    if (paths.has(key) && paths.get(key) !== relative) throw new Error(`检查点遇到文件路径别名：${relative} · Two paths name the same file: ${relative}`);
     paths.set(key, relative);
   }
-  if (paths.size > limits.maxFiles) throw new Error("项目文件数量超过检查点容量");
+  if (paths.size > limits.maxFiles) throw new Error("项目文件数量超过检查点容量 · The project has more files than checkpoints allow");
 
   const known = new Map(reuse.map((file) => [pathKey(file.path), file]));
   const data = new Map();
@@ -141,17 +141,17 @@ async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepB
     const relative = paths.get(key);
     const location = await inspectFile(root, relative, strict.has(key));
     if (!location?.info) continue;
-    if (location.info.size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative}`);
+    if (location.info.size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
     const handle = await fs.open(location.absolute, constants.O_RDONLY | NOFOLLOW);
     try {
       const initial = await handle.stat({ bigint: true });
       if (!initial.isFile() || Number(initial.dev) !== location.info.dev || Number(initial.ino) !== location.info.ino) {
-        throw new Error(`收集检查点期间文件被替换：${relative}`);
+        throw new Error(`收集检查点期间文件被替换：${relative} · A file was replaced while the checkpoint was taken: ${relative}`);
       }
       const size = Number(initial.size);
       bytes += size;
-      if (size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative}`);
-      if (bytes > limits.maxWorkspaceBytes) throw new Error("项目文件总大小超过检查点容量");
+      if (size > limits.maxFileBytes) throw new Error(`文件超过检查点容量：${relative} · The file is larger than checkpoints allow: ${relative}`);
+      if (bytes > limits.maxWorkspaceBytes) throw new Error("项目文件总大小超过检查点容量 · The project is larger than checkpoints allow");
       const stamp = fingerprint(initial);
       const previous = known.get(key);
       let sha;
@@ -160,7 +160,7 @@ async function scanWorkspace(root, { limits, strictPaths = [], reuse = [], keepB
       } else {
         const content = await handle.readFile();
         if (content.length !== size || fingerprint(await handle.stat({ bigint: true })) !== stamp) {
-          throw new Error(`收集检查点期间文件已变更：${relative}`);
+          throw new Error(`收集检查点期间文件已变更：${relative} · A file changed while the checkpoint was taken: ${relative}`);
         }
         sha = digest(content);
         if (keepBytes === true || (keepBytes === "small" && size <= LINE_STATS_BYTES)) data.set(sha, content);
@@ -243,7 +243,7 @@ class WorkspaceCheckpoints {
   async scope(cwd, sessionId) {
     if (typeof sessionId !== "string" || !APP_ID.test(sessionId)) throw new Error("检查点会话 ID 无效");
     const root = await realDirectory(cwd);
-    if (excluded(root) || vendorStateDirectory(root)) throw new Error("当前目录不在文件检查点范围内");
+    if (excluded(root) || vendorStateDirectory(root)) throw new Error("当前目录不在文件检查点范围内 · This folder is outside what checkpoints cover");
     const configuredState = await projectedStorage(this.stateDir);
     if (pathKey(root) === pathKey(configuredState) || isInside(root, configuredState)) throw new Error("检查点状态必须位于项目目录之外");
     await fs.mkdir(configuredState, { recursive: true, mode: 0o700 });

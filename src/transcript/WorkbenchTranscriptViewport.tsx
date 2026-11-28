@@ -5,6 +5,7 @@ import {
 import { TranscriptLayout, type TranscriptAnchor, type TranscriptRowSize } from "./transcriptLayout";
 import { TranscriptDisclosureRow, type TranscriptDisclosures } from "./TranscriptDisclosure";
 import "./workbenchTranscript.css";
+import { WorkbenchErrorBoundary } from "../WorkbenchErrorBoundary";
 
 export { useTranscriptDisclosure } from "./TranscriptDisclosure";
 
@@ -56,7 +57,9 @@ function MeasuredTranscriptRow<T>({ row, index, count, disclosures, bind, render
   const bindElement = useCallback((node: HTMLDivElement | null) => bind(row.id, node), [bind, row.id]);
   return <div className="wb-transcript-slot" ref={bindElement} data-transcript-row={row.id}
     role="listitem" aria-posinset={index + 1} aria-setsize={count} tabIndex={-1}>
-    <TranscriptDisclosureRow.Provider value={context}>{renderRow(row)}</TranscriptDisclosureRow.Provider>
+    <TranscriptDisclosureRow.Provider value={context}>
+      <WorkbenchErrorBoundary scope="transcript-row" variant="row" resetKeys={[row.value]}>{renderRow(row)}</WorkbenchErrorBoundary>
+    </TranscriptDisclosureRow.Provider>
   </div>;
 }
 
