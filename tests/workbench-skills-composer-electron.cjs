@@ -122,6 +122,7 @@ const REPLY_ONE = "Here is the **verified fixture answer** for the workspace.\n\
 const NEXT_ONE = "Check the CLI flags next";
 const REPLY_TWO = "The quoted lines describe the verified answer.";
 const NEXT_TWO = "Run the tests again";
+const NEXT_THREE = "Open the changelog";
 const server = http.createServer((request, response) => {
   const parts = [];
   request.on("data", (part) => parts.push(part));
@@ -153,6 +154,7 @@ const server = http.createServer((request, response) => {
     const suffix = (next) => tag ? "\n\n<<beichen-next-prompt:" + tag + ">> " + JSON.stringify(next) : "";
     if (lastUser.startsWith("Explain the fixture output")) record.finishedAt = await stream(response, REPLY_ONE + suffix(NEXT_ONE), { pieces: 18, pause: 22 });
     else if (lastUser.startsWith("Summarize the quoted lines")) record.finishedAt = await stream(response, REPLY_TWO + suffix(NEXT_TWO), { pieces: 6, pause: 10 });
+    else if (lastUser.startsWith("Offer one more step")) record.finishedAt = await stream(response, "One more fixture step." + suffix(NEXT_THREE));
     else record.finishedAt = await stream(response, "Plain fixture reply." + suffix("Unexpected suggestion"));
   })().catch((error) => { report.fixtureError = String(error?.stack ?? error); response.destroy(); }));
 });
@@ -452,6 +454,46 @@ async function composerSource(ui) {
   await clear();
   await until(ghost, (value) => value === NEXT_ONE, "empty draft restores the suggestion");
 
+  // The slash menu and the ghost never show together, and each key goes to whichever is open.
+  const slashMenu = () => js("Boolean(document.querySelector('.wb-slash-menu'))");
+  const activeOption = () => js("document.querySelector('.composer textarea').getAttribute('aria-activedescendant')");
+  await focus();
+  window.webContents.insertText("/");
+  await until(async () => [await slashMenu(), await ghost()], ([menu, shown]) => menu && shown === null, "the slash menu replaces the ghost");
+  const firstOption = await activeOption();
+  key("Down");
+  await until(activeOption, (value) => Boolean(value) && value !== firstOption, "ArrowDown moves the slash selection");
+  key("Right");
+  key("Up");
+  await until(activeOption, (value) => value === firstOption, "ArrowUp moves back");
+  assert.equal(await draft(), "/", "arrow keys never adopt the hidden suggestion");
+  key("Escape");
+  await until(slashMenu, (value) => value === false, "Escape closes the slash menu");
+  assert.equal(await draft(), "/", "Escape keeps the typed slash");
+  assert.equal(await ghost(), null, "the ghost stays hidden while the draft has text");
+  key("Tab");
+  await delay(80);
+  assert.equal(await draft(), "/", "Tab with a closed menu and a draft adopts nothing");
+  // With nothing to complete, Tab keeps its normal job of moving focus out of the composer.
+  assert.equal(await js("document.activeElement === document.querySelector('.composer textarea')"), false, "Tab moves focus on");
+  await focus();
+  await js("(() => { const field = document.querySelector('.composer textarea'); field.setSelectionRange(1, 1); })()");
+  key("Backspace");
+  await until(async () => [await draft(), await ghost(), await slashMenu()], ([text, shown, menu]) => text === "" && shown === NEXT_ONE && !menu,
+    "deleting the slash restores the ghost");
+  // A slash query composed through an IME keeps both controls inert until the composition ends.
+  await js("document.querySelector('.composer textarea').dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))");
+  window.webContents.insertText("/");
+  await until(async () => [await slashMenu(), await ghost()], ([menu, shown]) => !menu && shown === null, "IME composition shows neither control");
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Return" });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Return" });
+  await js("document.querySelector('.composer textarea').dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}))");
+  await until(slashMenu, Boolean, "the slash menu opens once the composition ends");
+  assert.equal(await draft(), "/", "Enter during composition neither ran a command nor sent");
+  await clear();
+  await until(ghost, (value) => value === NEXT_ONE, "the ghost returns after the slash draft is cleared");
+  report.composerMenus = { exclusive: true, arrowsInMenu: true, escapeClosesMenu: true, tabInertWithDraft: true, imeInert: true };
+
   // Quote part of the saved reply; the selection hides the ghost until it is attached.
   const entries = (await js("window.beichen.command({type:'get_entries'})"));
   const replyEntry = entries.entries.findLast((entry) => entry.type === "message" && entry.message.role === "assistant");
@@ -510,6 +552,25 @@ async function composerSource(ui) {
   key("Tab");
   await until(draft, (value) => value === NEXT_TWO, "Tab adopts the second suggestion");
   await clear();
+
+  // Escape dismisses a ghost for good, sends nothing and does not count toward the double-Escape rewind.
+  await send("Offer one more step");
+  await until(ghost, (value) => value === NEXT_THREE, "third verified suggestion", 30_000);
+  await settle();
+  const beforeDismiss = fixture.main.length;
+  const rewindShown = () => js("Boolean([...document.querySelectorAll('.wb-rewind')].some((node) => node.getClientRects().length))");
+  const rewindBefore = await rewindShown();
+  await focus();
+  key("Escape");
+  await until(ghost, (value) => value === null, "Escape dismisses the suggestion");
+  key("Escape");
+  await delay(250);
+  assert.equal(await rewindShown(), rewindBefore, "the dismissing Escape is not a rewind tap");
+  assert.equal(await draft(), "");
+  assert.equal(await ghost(), null, "a dismissed suggestion stays dismissed");
+  assert.equal(fixture.main.length, beforeDismiss, "dismissing never sends");
+  report.composerMenus.escapeDismissesGhost = true;
+  report.composerMenus.rewindVisibleBefore = rewindBefore;
 
   // The saved native reply keeps its original bytes, including the suffix.
   const sessionFile = (await state()).sessionFile;

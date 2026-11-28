@@ -26,6 +26,9 @@ export function useWorkbenchSlashMenu(options: SlashMenuOptions) {
   const [composing, setComposing] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [cursor, setCursor] = useState<{ query: string; index: number } | null>(null);
+  // Escape dismisses the menu for the exact draft only: editing the draft (for example
+  // deleting the "/" and typing it again) makes the menu available again.
+  if (dismissed !== null && dismissed !== options.draft) setDismissed(null);
   const query = slashQuery(options.draft);
   const sections = useMemo(() => query === null ? [] : slashSections(options.commands, query), [options.commands, query]);
   const choices = useMemo(() => flattenSlashSections(sections), [sections]);

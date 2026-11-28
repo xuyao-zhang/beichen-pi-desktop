@@ -40,7 +40,8 @@ export function useComposerSuggestion({ suggestion, scopeKey, draft, blocked, on
   const [selecting, setSelecting] = useState(false);
   const [ime, setIme] = useState(false);
   const composing = useRef(false);
-  const [adopted, setAdopted] = useState<{ scope: string; id: string }>();
+  // A suggestion leaves the composer once it is adopted or dismissed with Escape.
+  const [settled, setSettled] = useState<{ scope: string; id: string }>();
   useEffect(() => {
     const update = () => setSelecting(selectedDocumentText());
     update();
@@ -52,19 +53,20 @@ export function useComposerSuggestion({ suggestion, scopeKey, draft, blocked, on
     setIme(false);
   }, [scopeKey]);
   const visible = suggestion && !draft && !blocked && !ime && !selecting &&
-    (adopted?.scope !== scopeKey || adopted.id !== suggestion.id) ? suggestion : undefined;
+    (settled?.scope !== scopeKey || settled.id !== suggestion.id) ? suggestion : undefined;
   return {
     visible,
     onCompositionStart() { composing.current = true; setIme(true); },
     onCompositionEnd() { composing.current = false; setIme(false); },
     onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-      if (!visible || !["Tab", "ArrowRight"].includes(event.key) || event.defaultPrevented || event.shiftKey || event.ctrlKey ||
-          event.altKey || event.metaKey || event.repeat || event.nativeEvent.isComposing || composing.current ||
+      if (!visible || !["Tab", "ArrowRight", "Escape"].includes(event.key) || event.defaultPrevented || event.shiftKey || event.ctrlKey ||
+          event.altKey || event.metaKey || event.repeat || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current ||
           event.currentTarget.value !== "" || event.currentTarget.selectionStart !== event.currentTarget.selectionEnd || selectedDocumentText()) return false;
-      if (onAdopt(visible.text) === false) return false;
+      // Escape only hides the ghost; the press is consumed so it never counts toward the double-Escape rewind.
+      if (event.key !== "Escape" && onAdopt(visible.text) === false) return false;
       event.preventDefault();
       event.stopPropagation();
-      setAdopted({ scope: scopeKey, id: visible.id });
+      setSettled({ scope: scopeKey, id: visible.id });
       return true;
     },
   };
@@ -103,7 +105,7 @@ export function WorkbenchComposerSuggestion({ value, locale, anchor }: {
     return () => observer.disconnect();
   }, [anchor, value]);
   if (!value) return null;
-  const keys = locale === "zh" ? "按 Tab 或右方向键填入输入框" : "Press Tab or Right Arrow to add this to the draft";
+  const keys = locale === "zh" ? "按 Tab 或右方向键填入输入框，按 Esc 忽略" : "Press Tab or Right Arrow to add this to the draft, or Escape to dismiss it";
   return <span ref={ghost} className={`wb-composer-ghost${anchor ? " wb-composer-ghost-anchored" : ""}`} role="status" aria-label={`${value.text}. ${keys}`}>
     <span>{value.text}</span><kbd aria-hidden="true">Tab</kbd>
   </span>;

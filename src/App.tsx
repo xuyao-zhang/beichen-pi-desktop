@@ -2660,6 +2660,7 @@ export default function App() {
     replaceQuoteDraft(quotes.length ? { ...draft, quotes } : undefined);
     composerRef.current?.focus();
   }, [replaceQuoteDraft]);
+  const composerComposingRef = useRef(false);
   const composerSuggestion = useComposerSuggestion({
     suggestion: composerAssistView?.suggestion, scopeKey: indexScope, draft: input,
     blocked: switching || isStreaming || isCompacting || routeRestoring || rewinding || stopping || Boolean(extensionDialog),
@@ -3463,7 +3464,10 @@ export default function App() {
   }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, readWorkbenchTree, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (composerSuggestion.onKeyDown(event)) return;
+    // Between compositionstart and compositionend no composer control acts, even when the IME's own
+    // confirming Enter is reported without isComposing.
+    if (composerComposingRef.current) return;
+    if (composerGhost && composerSuggestion.onKeyDown(event)) return;
     if (workspaceIndex && mentions.keyDown(event)) return;
     if (slash.keyDown(event)) return;
     if (shouldSubmitComposer({
@@ -4199,6 +4203,8 @@ export default function App() {
   ];
   const slash = useWorkbenchSlashMenu({ draft: input, commands: slashCommands, textareaRef: composerRef, setDraft: setInput,
     disabled: !slashCodeSurface || !securityNoticeAccepted });
+  // The ghost suggestion and the slash or @ menus never show together.
+  const composerGhost = slash.open || (workspaceIndex && mentions.open) ? undefined : composerSuggestion.visible;
   workbenchKeyHandler.current = (event) => {
     const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       workbenchFork || document.querySelector("dialog[open]"));
@@ -4734,22 +4740,22 @@ export default function App() {
                 onChange={(event) => workspaceIndex ? mentions.input(event.currentTarget) : setInput(event.currentTarget.value)}
                 onSelect={workspaceIndex ? (event) => mentions.select(event.currentTarget) : undefined}
                 onFocus={(event) => { slash.focus(); if (workspaceIndex) mentions.focus(event.currentTarget); }}
-                onBlur={() => { slash.blur(); if (workspaceIndex) mentions.blur(); }}
-                onCompositionStart={() => { slash.compositionStart(); composerSuggestion.onCompositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
-                onCompositionEnd={(event) => { slash.compositionEnd(); composerSuggestion.onCompositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
+                onBlur={() => { composerComposingRef.current = false; slash.blur(); if (workspaceIndex) mentions.blur(); }}
+                onCompositionStart={() => { composerComposingRef.current = true; slash.compositionStart(); composerSuggestion.onCompositionStart(); if (workspaceIndex) mentions.compositionStart(); }}
+                onCompositionEnd={(event) => { composerComposingRef.current = false; slash.compositionEnd(); composerSuggestion.onCompositionEnd(); if (workspaceIndex) mentions.compositionEnd(event.currentTarget); }}
                 onKeyDown={onComposerKeyDown}
                 onPaste={(event) => {
                   if (!workbench) return;
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={composerSuggestion.visible ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
+                placeholder={composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
                   : workbench && isStreaming ? controls.steerPlaceholder
                   : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
                 rows={1}
               />
               <WorkbenchSlashMenu controller={slash} locale={locale} />
-              <WorkbenchComposerSuggestion value={composerSuggestion.visible} locale={locale} anchor={composerRef} />
+              <WorkbenchComposerSuggestion value={composerGhost} locale={locale} anchor={composerRef} />
               {workspaceIndex ? <>
                 <WorkbenchMentions controller={mentions} locale={locale} />
                 <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
