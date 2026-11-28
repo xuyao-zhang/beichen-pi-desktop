@@ -413,6 +413,25 @@ test("replacing a non-UTF-8 file or writing U+FFFD asks in every mode but Bypass
   assert.equal(await fs.readFile(f.file("legacy.ini"), "utf8"), "[en]\r\n");
 });
 
+test("a checkpoint that cannot be saved warns visibly but never blocks the edit", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\n" } });
+  // A file over the 32 MiB checkpoint limit makes every capture in this folder fail.
+  await fs.writeFile(f.file("oversized.bin"), Buffer.alloc(33 * 1024 * 1024, 1));
+  const client = await f.start("auto");
+  await client.tool("edit", { path: "src/a.ts", edits: [{ oldText: "1", newText: "2" }] });
+  await client.tool("write", { path: "src/b.ts", content: "export const b = 1;\n" });
+  await client.tool("apply_patch", { patch: document("*** Add File: src/c.ts", "+export const c = 1;") });
+  await client.tool("multi_edit", { files: [{ path: "src/b.ts", edits: [{ oldText: "1", newText: "3" }] }] });
+  assert.deepEqual(await Promise.all(["src/a.ts", "src/b.ts", "src/c.ts"].map((name) => fs.readFile(f.file(name), "utf8"))),
+    ["export const a = 2;\n", "export const b = 3;\n", "export const c = 1;\n"]);
+  await client.waitFor(() => client.ui.filter(({ method, notifyType }) => method === "notify" && notifyType === "warning").length >= 4,
+    "checkpoint warnings");
+  const warning = client.ui.find(({ method }) => method === "notify").message;
+  assert.match(warning, /未能保存文件检查点[\s\S]*Could not save a file checkpoint/);
+});
+
 test("E09 Accept Edits applies ordinary edits at once while commands and sensitive files still ask", {
   skip: !windowsOnly, timeout: 60_000,
 }, async (t) => {

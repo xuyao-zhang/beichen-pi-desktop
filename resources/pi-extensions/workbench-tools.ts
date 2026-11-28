@@ -160,7 +160,8 @@ export default function workbenchTools(pi: ExtensionAPI) {
         }
         const result = await applyMultiEdit({ cwd: ctx.cwd, stateDir, input, signal, withNativeLease: native?.withWorkspaceWriteLease,
           async beforeCommit({ paths }) {
-            await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${MULTI_EDIT_TOOL} ${paths[0]}`, paths });
+            await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${MULTI_EDIT_TOOL} ${paths[0]}`, paths })
+              .catch((error) => warnCheckpoint(ctx, error));
           },
         });
         const text = result.changes.length
@@ -169,6 +170,11 @@ export default function workbenchTools(pi: ExtensionAPI) {
         return { content: [{ type: "text", text }], details: result };
       },
     });
+  }
+
+  function warnCheckpoint(ctx: ExtensionContext, error: unknown) {
+    const reason = (error instanceof Error ? error.message : String(error)).slice(0, 240);
+    ctx.ui.notify(`未能保存文件检查点，此次修改无法从检查点撤销：${reason} · Could not save a file checkpoint, so this change cannot be undone from checkpoints: ${reason}`, "warning");
   }
 
   pi.on("session_start", async (_event, ctx) => {
@@ -211,7 +217,8 @@ export default function workbenchTools(pi: ExtensionAPI) {
       }
       await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${event.toolName} ${paths[0] ?? ""}`, paths });
     } catch (error) {
-      return { block: true, reason: `文件修改需要可恢复的检查点：${error instanceof Error ? error.message : String(error)}` };
+      // A checkpoint is a convenience for undo, never a gate: the edit proceeds and the user is told it has no restore point.
+      warnCheckpoint(ctx, error);
     }
   });
 }

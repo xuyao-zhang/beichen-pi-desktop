@@ -126,3 +126,46 @@ test("tracked Git, ignored tool paths, excluded trees and scoped storage limits 
   assert.equal((await f.storage.list(f.scope)).length, 2);
   assert.equal(await fs.readFile(f.file(".codex/session.jsonl"), "utf8"), "excluded history bytes");
 });
+
+test("retention keeps each session's newest checkpoints and keeps the store under its byte budget", async (t) => {
+  const f = await fixture(t, { maxCheckpointsPerSession: 5, maxStoreBytes: 64 * 1024 });
+  const ids = [];
+  for (let index = 0; index < 8; index++) {
+    await fs.writeFile(f.file("notes.txt"), `revision ${index}\n`);
+    ids.push((await f.storage.capture({ ...f.scope, reason: "prompt", label: `Turn ${index}` })).id);
+  }
+  assert.deepEqual((await f.storage.list(f.scope)).map(({ id }) => id), ids.slice(-5).reverse());
+  const db = () => new DatabaseSync(path.join(f.stateDir, "file-checkpoints.sqlite"));
+  let handle = db();
+  try {
+    // Bytes only the dropped checkpoints referenced are gone.
+    assert.equal(handle.prepare("SELECT count(*) AS count FROM checkpoint_blobs").get().count, 5);
+    assert.equal(handle.prepare("SELECT count(*) AS count FROM checkpoint_manifests").get().count, 5);
+  } finally { handle.close(); }
+  // The oldest kept checkpoint still restores exactly.
+  const oldest = ids.at(-5);
+  const preview = await f.storage.preview({ ...f.scope, id: oldest });
+  await f.storage.restore({ ...f.scope, id: oldest, revision: preview.revision });
+  assert.equal(await fs.readFile(f.file("notes.txt"), "utf8"), "revision 3\n");
+
+  // Over the byte budget the oldest checkpoints of any session go first, never the one being saved.
+  const other = { ...f.scope, sessionId: "other-session" };
+  await fs.writeFile(f.file("large.bin"), Buffer.alloc(40 * 1024, 7));
+  const kept = await f.storage.capture({ ...other, reason: "prompt", label: "large" });
+  await fs.writeFile(f.file("large.bin"), Buffer.alloc(40 * 1024, 9));
+  const newest = await f.storage.capture({ ...f.scope, reason: "prompt", label: "after large" });
+  handle = db();
+  try {
+    const bytes = handle.prepare(`SELECT (SELECT COALESCE(SUM(length(data)), 0) FROM checkpoint_blobs)
+      + (SELECT COALESCE(SUM(length(CAST(entries AS BLOB))), 0) FROM checkpoint_manifests) AS bytes`).get().bytes;
+    assert.ok(bytes <= 64 * 1024, `store bytes ${bytes}`);
+  } finally { handle.close(); }
+  assert.equal((await f.storage.list(f.scope))[0].id, newest.id);
+  assert.deepEqual((await f.storage.list(other)).map(({ id }) => id), [], "the older checkpoint of another session was dropped");
+  assert.ok(kept.id);
+  // A single checkpoint larger than the whole budget is refused, and nothing else is lost for it.
+  const before = (await f.storage.list(f.scope)).map(({ id }) => id);
+  await fs.writeFile(f.file("huge.bin"), Buffer.alloc(80 * 1024, 3));
+  await assert.rejects(f.storage.capture({ ...f.scope, reason: "prompt" }), /checkpoint store is full/);
+  assert.deepEqual((await f.storage.list(f.scope)).map(({ id }) => id), before);
+});
