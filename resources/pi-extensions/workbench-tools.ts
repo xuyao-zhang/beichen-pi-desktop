@@ -41,6 +41,10 @@ function snapshotPath(cwd: string, value: unknown) {
   return path.relative(cwd, path.resolve(cwd, expanded));
 }
 
+function outsideWorkspace(relative: string) {
+  return path.isAbsolute(relative) || relative === ".." || relative.startsWith("../") || relative.startsWith("..\\");
+}
+
 function userText(content: unknown) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.find((block) => block?.type === "text" && typeof block.text === "string")?.text ?? "";
@@ -183,8 +187,8 @@ export default function workbenchTools(pi: ExtensionAPI) {
 
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.mode !== "rpc" || !["write", "edit", TOOL_NAME].includes(event.toolName)) return;
+    let paths: string[];
     try {
-      let paths: string[];
       const args = event.input as Record<string, unknown>;
       if (event.toolName === TOOL_NAME) {
         if (typeof args.patch !== "string" || Buffer.byteLength(args.patch, "utf8") > MAX_PATCH_BYTES) throw new Error("补丁文本无效");
@@ -192,9 +196,18 @@ export default function workbenchTools(pi: ExtensionAPI) {
       } else {
         paths = [snapshotPath(ctx.cwd, args.path ?? args.file_path)];
       }
+      // These tools only ever write inside the workspace.
+      if (paths.some(outsideWorkspace)) throw new Error("目标路径不在工作区内");
+    } catch (error) {
+      return { block: true, reason: `文件修改目标无效：${error instanceof Error ? error.message : String(error)}` };
+    }
+    try {
       await checkpoints.capture({ ...checkpointSource(ctx), reason: "tool", label: `${event.toolName} ${paths[0] ?? ""}`, paths });
     } catch (error) {
-      return { block: true, reason: `文件修改需要可恢复的检查点：${error instanceof Error ? error.message : String(error)}` };
+      // A missing restore point never blocks the edit (an oversized file, a very large project, a full checkpoint
+      // store or an unprotected folder such as dist/); the user learns that Rewind cannot undo this change.
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`此修改没有代码还原点，回退无法撤销它（${reason}）。 · This change has no code restore point, so Rewind cannot undo it.`, "warning");
     }
   });
 }
