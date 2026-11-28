@@ -56,6 +56,7 @@ declare global {
       listSessions(): Promise<SessionInfo[]>;
       switchSession(sessionPath: string): Promise<{ cancelled?: boolean }>;
       listWorkbenchSessions?(options?: { query?: string; includeArchived?: boolean }): Promise<WorkbenchSession[]>;
+      searchWorkbenchHistory?(options: import("./sessionControlsTypes").HistorySearchOptions): Promise<import("./sessionControlsTypes").HistorySearchResult>;
       getWorkbenchSessionNodes?(): Promise<WorkbenchSessionTree>;
       switchWorkbenchSession?(id: string): Promise<{ cancelled: boolean; cwd?: string; sessionId?: string }>;
       forkWorkbenchSession?(input: { entryId: string; sessionId?: string; useWorktree?: boolean; snapshot?: SnapshotSelection }): Promise<{ cancelled: boolean; session?: WorkbenchSession }>;

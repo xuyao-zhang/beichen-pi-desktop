@@ -362,4 +362,4 @@ function sessionNodes(state, timeline) {
   return { sessionId: state.sessionId, leafId, nodes: entries.map((entry) => summarizeNode(entry, activePath)) };
 }
 
-module.exports = { SessionCatalog, sessionNodes, validSessionId, safeAbsolutePath };
+module.exports = { SessionCatalog, sessionNodes, validSessionId, safeAbsolutePath, readRecords, textParts };
