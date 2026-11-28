@@ -348,3 +348,16 @@
 
 /* Why a queued task has not started yet. */
 .wb-mission-wait { color: var(--wb-wait); font-size: 11px; }
+
+/* r3-missions: a running worker's live output tail and the owner's message box. */
+.wb-mission-live { margin-top: 4px; font-size: 12px; }
+.wb-mission-live summary { display: flex; gap: 6px; align-items: center; color: var(--wb-text); cursor: pointer; }
+.wb-mission-live summary code { color: var(--wb-meta); font: 11px var(--wb-mono); }
+.wb-mission-live-tail { max-height: 180px; margin: 4px 0; padding: 6px 8px; overflow: auto; border: 1px solid var(--wb-border); border-radius: 4px;
+  background: var(--wb-canvas); color: var(--wb-text); font: 11px/1.5 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-mission-live-message { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wb-mission-live-message label { color: var(--wb-meta); }
+.wb-mission-live-message input { flex: 1 1 160px; min-width: 0; padding: 4px 6px; color: var(--wb-text); background: var(--wb-raised);
+  border: 1px solid var(--wb-border); border-radius: 4px; font: inherit; }
+.wb-mission-live-message button { display: inline-flex; gap: 4px; align-items: center; }
+.wb-mission-live-note { margin: 4px 0 0; color: var(--wb-meta); }

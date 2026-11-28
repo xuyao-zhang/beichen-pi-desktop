@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("beichen", {
   cancelWorkbenchMissionTask: (id) => ipcRenderer.invoke("workbench:mission-cancel-task", id),
   listWorkbenchMissionApprovals: (id) => ipcRenderer.invoke("workbench:mission-approvals", id),
   replyWorkbenchMissionApproval: (input) => ipcRenderer.invoke("workbench:mission-approval-reply", input),
+  readWorkbenchMissionOutput: (taskId) => ipcRenderer.invoke("workbench:mission-live-output", taskId), // r3-missions
+  messageWorkbenchMissionWorker: (input) => ipcRenderer.invoke("workbench:mission-message", input), // r3-missions
   missionControl: {
     inbox: () => ipcRenderer.invoke("workbench:mission-inbox"),
     events: (input) => ipcRenderer.invoke("workbench:mission-events", input),

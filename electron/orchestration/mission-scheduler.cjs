@@ -400,6 +400,13 @@ class MissionScheduler {
   // Answers belong to the dispatcher that holds the live worker channel.
   connected(taskId) { return typeof this.active.get(taskId)?.handle?.reply === "function"; }
 
+  // r3-missions: the live output tail and owner messages of a connected, running worker.
+  liveWorker(taskId) {
+    identifier(taskId, "task ID");
+    const handle = this.active.get(taskId)?.handle;
+    return typeof handle?.tail === "function" ? handle : undefined;
+  }
+
   async replyApproval(taskId, requestId, value) {
     identifier(taskId, "task ID");
     identifier(requestId, "approval ID");

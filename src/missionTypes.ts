@@ -21,6 +21,18 @@ export interface MissionTaskDraft {
   commandAllowlist?: string[];
 }
 
+/** r3-missions: a running worker's bounded live output tail. */
+export interface MissionLiveOutput {
+  taskId: string;
+  state: string;
+  text: string;
+  activeTool?: string;
+  /** Owner messages sent but not yet in the worker's conversation. */
+  pending: number;
+  running: boolean;
+  updatedAt: number;
+}
+
 export interface MissionWorkerTask {
   id: string;
   missionId: string;

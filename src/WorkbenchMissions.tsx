@@ -8,6 +8,7 @@ import {
 } from "./missionState";
 import { MissionArtifactsDialog, MissionRunLog, MissionTelemetry, useMissionClock } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
+import { MissionLiveOutput } from "./MissionLiveOutput";
 import type { MissionModel, MissionRole, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { Locale, ModelInfo } from "./types";
 
@@ -263,6 +264,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
                       <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMissionTask?.(observed.id))}>{text.stopTask}</button>
                     ) : null}
                   </div> : null}
+                  {observed?.state === "running" ? <MissionLiveOutput taskId={observed.id} title={row.title} locale={locale} /> : null}
                   {observed ? <MissionTaskResultView result={observed.result} state={observed.state} locale={locale} /> : null}
                 </li>
               );

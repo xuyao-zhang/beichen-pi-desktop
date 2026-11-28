@@ -405,6 +405,23 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       await scopedPlan(record, task.missionId);
       return scheduler.replyApproval(task.id, input.requestId, input);
     },
+    // r3-missions: a running worker's live output tail, and a message to it.
+    async liveOutput(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      const worker = scheduler.liveWorker(task.id);
+      return worker ? { taskId: task.id, state: task.state, ...worker.tail() } : { taskId: task.id, state: task.state, text: "", running: false, pending: 0, updatedAt: 0 };
+    },
+    async messageWorker(record, input) {
+      const task = scheduler.list().find((item) => item.id === id(input?.taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      await scopedPlan(record, task.missionId);
+      if (task.state !== "running") throw new Error("The Mission worker is not running");
+      const worker = scheduler.liveWorker(task.id);
+      if (!worker) throw new Error("The Mission worker is not connected to this app instance");
+      return worker.message(input.text);
+    },
     async inbox(record) {
       const cwd = await authorizedCwd(record);
       const plans = new Map(scheduler.store.plans().filter((plan) => pathsEqual(plan.cwd, cwd)).map((plan) => [plan.id, plan]));
@@ -507,6 +524,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     "workbench:mission-approval-reply": "reply", "workbench:mission-inbox": "inbox", "workbench:mission-events": "events",
     "workbench:mission-scheduler": "schedulerSettings", "workbench:mission-scheduler-configure": "configureScheduler",
     "workbench:mission-task-artifacts": "taskArtifacts", "workbench:mission-task-artifact": "taskArtifact",
+    "workbench:mission-live-output": "liveOutput", "workbench:mission-message": "messageWorker",
   };
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
