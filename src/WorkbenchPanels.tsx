@@ -106,5 +106,3 @@ export function WorkbenchInspector({
   );
 }
 
-// Mission Control lives with the rest of the orchestration surface.
-export { MissionControl } from "./MissionControl";

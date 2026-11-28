@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, Folder, GitFork, LocateFixed, MoreHorizontal, Pin, Plus, Search } from "lucide-react";
 import { WorkbenchDialog, PaneWindowControls } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import { arrangeWorkbenchSessions } from "./workbenchState";
 import { sessionLineage } from "./sessionControlsState";
 import { sessionControlsCopy } from "./sessionControlsCopy";
-import { WorkbenchHistoryHits } from "./WorkbenchHistoryHits";
+// Transcript search results load with the first query (entry bundle budget).
+const WorkbenchHistoryHits = lazy(() => import("./WorkbenchHistoryHits").then((module) => ({ default: module.WorkbenchHistoryHits })));
 import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTypes";
 import { workspaceLabel } from "./uiUtils";
 import { SessionStatusGlyph } from "./WorkbenchAttention";
@@ -97,8 +98,10 @@ export function WorkbenchNavigation({
       ) : null}
       {attention}
       <div className="wb-pane-scroll wb-session-list" ref={list}>
-        {onOpenHit && query.trim() ? <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
-          busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} /> : null}
+        {onOpenHit && query.trim() ? <Suspense fallback={<p className="wb-empty" role="status">{sessionControlsCopy(locale).historySearching}</p>}>
+          <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
+            busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} />
+        </Suspense> : null}
         {ordered.map(({ session, depth }) => {
           const current = session.id === sessionId;
           const onBranch = lineage.has(session.id);

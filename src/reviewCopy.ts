@@ -1,8 +1,9 @@
 import type { Locale } from "./types";
+import { REVIEW_LABELS } from "./reviewLabels.ts";
 
 const reviewCopy = {
   en: {
-    files: "Files", changes: "Changes", save: "Save", reload: "Reload from disk", refresh: "Refresh",
+    files: REVIEW_LABELS.en.files, changes: REVIEW_LABELS.en.changes, save: "Save", reload: "Reload from disk", refresh: "Refresh",
     cancel: "Cancel", parent: "Parent folder", noFiles: "This folder is empty.", noChanges: "No Git changes.",
     noRepository: "This workspace isn’t in a Git repository.", openFile: "Select a file to edit.",
     saved: "Saved", unsaved: "Unsaved changes", readOnly: "Read only", editor: "Workspace text editor",
@@ -49,7 +50,7 @@ const reviewCopy = {
     branchUnavailable: "Branch changes are unavailable: {reason}", actionRename: "Renamed",
   },
   zh: {
-    files: "文件", changes: "改动", save: "保存", reload: "从磁盘重新读取", refresh: "刷新",
+    files: REVIEW_LABELS.zh.files, changes: REVIEW_LABELS.zh.changes, save: "保存", reload: "从磁盘重新读取", refresh: "刷新",
     cancel: "取消", parent: "上级目录", noFiles: "此目录为空。", noChanges: "没有 Git 改动。",
     noRepository: "当前工作区不在 Git 仓库中。", openFile: "选择要编辑的文件。",
     saved: "已保存", unsaved: "未保存", readOnly: "只读", editor: "工作区文本编辑器",
