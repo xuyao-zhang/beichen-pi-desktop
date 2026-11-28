@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld("beichen", {
   listSessions: () => ipcRenderer.invoke("sessions:list"),
   switchSession: (sessionPath) => ipcRenderer.invoke("sessions:switch", sessionPath),
   listWorkbenchSessions: (options) => ipcRenderer.invoke("workbench:sessions", options),
+  searchWorkbenchHistory: (options) => ipcRenderer.invoke("workbench:search-history", options),
   getWorkbenchSessionNodes: () => ipcRenderer.invoke("workbench:session-nodes"),
   switchWorkbenchSession: (id) => ipcRenderer.invoke("workbench:switch-session", id),
   forkWorkbenchSession: (input) => ipcRenderer.invoke("workbench:fork-session", input),

@@ -22,6 +22,7 @@ const { isPathInside, pathsEqual } = require("./runtime-utils.cjs");
 const { isSameDocumentNavigation, safeExternalUrl } = require("./security.cjs");
 const { WorkbenchRuntime } = require("./workbench/runtime.cjs");
 const { SessionCatalog } = require("./workbench/sessions.cjs");
+const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
@@ -2511,6 +2512,11 @@ ipcMain.handle("sessions:switch", (event, sessionPath) => getWorkbench().switchP
 ipcMain.handle("workbench:sessions", (event, options) => {
   recordForEvent(event);
   return getWorkbench().catalog.list(options);
+});
+// Session history search (S16): read-only body search over the catalog's native Pi files.
+ipcMain.handle("workbench:search-history", (event, options) => {
+  recordForEvent(event);
+  return searchSessionHistory(getWorkbench().catalog, options);
 });
 ipcMain.handle("workbench:session-nodes", (event) => getWorkbench().nodes(recordForEvent(event)));
 ipcMain.handle("workbench:switch-session", (event, id) => getWorkbench().switchSession(recordForEvent(event), id));

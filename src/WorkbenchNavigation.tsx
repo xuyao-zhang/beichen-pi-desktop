@@ -1,8 +1,12 @@
-import { useState } from "react";
-import { Archive, Folder, GitFork, MoreHorizontal, Pin, Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Archive, Folder, GitFork, LocateFixed, MoreHorizontal, Pin, Plus, Search } from "lucide-react";
 import { WorkbenchDialog, PaneWindowControls } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import { arrangeWorkbenchSessions } from "./workbenchState";
+import { sessionLineage } from "./sessionControlsState";
+import { sessionControlsCopy } from "./sessionControlsCopy";
+import { WorkbenchHistoryHits } from "./WorkbenchHistoryHits";
+import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTypes";
 import { workspaceLabel } from "./uiUtils";
 import type { Locale, WorkbenchSession, WorkbenchSessionColor, WorkbenchSessionPatch } from "./types";
 
@@ -10,7 +14,7 @@ const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slat
 
 export function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy, maximized,
-  onQuery, onArchive, onNew, onNewManaged, onWorkspace, onOpen, onOptions, onMaximize,
+  onQuery, onArchive, onNew, onNewManaged, onWorkspace, onOpen, onOptions, onMaximize, revision = 0, onOpenHit, onRestoreHit,
 }: {
   text: WorkbenchText;
   locale: Locale;
@@ -33,8 +37,30 @@ export function WorkbenchNavigation({
   onOpen: (session: WorkbenchSession) => void;
   onOptions?: (session: WorkbenchSession) => void;
   onMaximize: () => void;
+  revision?: number;
+  onOpenHit?: (session: HistorySearchSession, hit: HistorySearchHit) => void;
+  onRestoreHit?: (session: HistorySearchSession) => void;
 }) {
   const ordered = arrangeWorkbenchSessions(sessions);
+  const controls = sessionControlsCopy(locale);
+  const lineage = sessionLineage(sessions, sessionId);
+  const titles = new Map(sessions.map((session) => [session.id, session.title]));
+  const list = useRef<HTMLDivElement>(null);
+  const located = useRef<string | undefined>(undefined);
+  const currentListed = Boolean(sessionId && ordered.some(({ session }) => session.id === sessionId));
+  const locate = (focus: boolean) => {
+    const row = list.current?.querySelector<HTMLElement>(".wb-session-row.current");
+    if (!row) return false;
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focus) row.querySelector<HTMLButtonElement>(".wb-session-open")?.focus({ preventScroll: true });
+    return true;
+  };
+  // After a restart or a session switch the selected session is brought into
+  // view once, without stealing focus from the composer.
+  useEffect(() => {
+    if (!visible || !currentListed || located.current === sessionId) return;
+    if (locate(false)) located.current = sessionId;
+  }, [currentListed, sessionId, visible]);
   const dateFormatter = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" });
   return (
     <aside id="wb-navigation" className="wb-navigation wb-pane" data-workbench-pane="navigation" aria-label={text.navigation} hidden={!visible}>
@@ -54,22 +80,31 @@ export function WorkbenchNavigation({
         <Search size={14} />
         <input type="search" aria-label={text.search} placeholder={text.search} value={query}
           onChange={(event) => onQuery(event.currentTarget.value)} />
+        {currentListed ? <button type="button" className="wb-session-locate" aria-label={controls.locateCurrent}
+          title={controls.locateCurrent} onClick={() => locate(true)}><LocateFixed size={14} aria-hidden="true" /></button> : null}
       </div>
       {canArchive ? (
         <button className="wb-archive-toggle" type="button" aria-pressed={archived} onClick={onArchive}>
           <Archive size={14} />{archived ? text.allSessions : text.archivedSessions}
         </button>
       ) : null}
-      <div className="wb-pane-scroll wb-session-list">
+      <div className="wb-pane-scroll wb-session-list" ref={list}>
+        {onOpenHit && query.trim() ? <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
+          busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} /> : null}
         {ordered.map(({ session, depth }) => {
           const current = session.id === sessionId;
+          const onBranch = lineage.has(session.id);
+          const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
           return (
-            <div className={`wb-session-row ${current ? "current" : ""}`}
-              key={session.id} style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}>
+            <div className={`wb-session-row ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
+              key={session.id} style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}
+              data-session-id={session.id} data-session-depth={depth}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
                 {session.parentSessionId ? <GitFork className="wb-session-fork" size={13} aria-hidden="true" /> : <i aria-hidden="true" />}
                 <span>{session.title}</span>
+                {parentTitle ? <small className="wb-visually-hidden">{controls.forkOf(parentTitle)}</small> : null}
+                {onBranch && !current ? <small className="wb-visually-hidden">{controls.currentBranch}</small> : null}
                 {session.pinned ? <Pin size={12} aria-label={text.pin} /> : null}
                 {Number.isFinite(session.updatedAt) ? <time dateTime={new Date(session.updatedAt).toISOString()}>{dateFormatter.format(session.updatedAt)}</time> : null}
               </button>
