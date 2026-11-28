@@ -103,6 +103,10 @@
 /* Geometry never depends on the palette: legacy theme rules give the composer different padding. */
 .workbench-shell .wb-conversation .composer { padding: 7px 8px 8px; }
 
+/* Neither palette uses the legacy themes' frosted glass: a backdrop blur over the titlebar, toolbar
+   and composer costs a GPU render pass on every repaint and stalled the first frame after a switch. */
+.workbench-shell :is(.titlebar, .workspace-toolbar, .composer, .composer-zone) { backdrop-filter: none; }
+
 /* Selection, caret and scrollbars follow the palette. */
 .workbench-shell ::selection { color: inherit; background: var(--wb-selection); }
 .workbench-shell :is(textarea, input) { caret-color: var(--wb-accent); }
