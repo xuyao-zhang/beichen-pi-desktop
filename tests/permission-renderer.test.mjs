@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PERMISSION_MODES, parseApprovalRequest, permissionCopy } from "../src/permissionCopy.ts";
+
+test("every permission mode has a label and a plain-language hint in both languages", () => {
+  for (const locale of ["en", "zh"]) {
+    const text = permissionCopy[locale];
+    for (const mode of PERMISSION_MODES) {
+      assert.ok(text[mode]?.trim(), `${locale} ${mode} label`);
+      assert.ok(text.modeHint[mode]?.trim(), `${locale} ${mode} hint`);
+    }
+    for (const key of ["approve", "deny", "retry", "sensitive", "shortcut", "planNotice", "approvePlan", "approveStepwise"]) {
+      assert.ok(text[key]?.trim(), `${locale} ${key}`);
+    }
+  }
+  assert.deepEqual(Object.keys(permissionCopy.en.tools).sort(), Object.keys(permissionCopy.zh.tools).sort());
+  assert.deepEqual(Object.keys(permissionCopy.en.reasons).sort(), Object.keys(permissionCopy.zh.reasons).sort());
+  for (const value of [...Object.values(permissionCopy.zh.modeHint), permissionCopy.zh.planNotice]) assert.match(value, /[一-鿿]/);
+  assert.match(permissionCopy.en.modeHint.bypass, /sandbox still blocks writes outside the Worktree/);
+});
+
+test("the approval card reads the permission extension layout and keeps unknown requests verbatim", () => {
+  const message = ["允许这一次操作？", "", ".env, src/a.ts", "", "敏感文件 · Sensitive: .env (secrets)", "敏感文件 · Sensitive: .github/workflows/ci.yml (automation)"].join("\n");
+  assert.deepEqual(parseApprovalRequest("工作台权限 · apply_patch", message, "en"), {
+    tool: "apply_patch", label: "Apply patch", summary: ".env, src/a.ts",
+    sensitive: [{ path: ".env", reason: "secrets", label: "Secrets or credentials" }, { path: ".github/workflows/ci.yml", reason: "automation", label: "CI automation" }],
+  });
+  const shell = parseApprovalRequest("工作台权限 · PowerShell", "允许这一次操作？\r\n\r\nGet-ChildItem\r\nRemove-Item old.txt", "zh");
+  assert.equal(shell.label, "运行 PowerShell");
+  assert.equal(shell.summary, "Get-ChildItem\nRemove-Item old.txt");
+  assert.deepEqual(shell.sensitive, []);
+  const other = parseApprovalRequest("Extension question", "Proceed with the import?", "en");
+  assert.deepEqual(other, { tool: "", label: "Extension question", summary: "Proceed with the import?", sensitive: [] });
+  assert.equal(parseApprovalRequest(undefined, undefined, "zh").label, "等待审批");
+  assert.equal(parseApprovalRequest("工作台权限 · custom_tool", "允许这一次操作？\n\nx", "en").label, "custom_tool");
+});

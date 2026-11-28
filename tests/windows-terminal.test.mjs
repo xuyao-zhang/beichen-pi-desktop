@@ -289,3 +289,56 @@ test("abrupt terminal owner exit kills the real Windows job and reopens interrup
   assert.equal(capability.available, true, capability.reason);
   assert.deepEqual(await fs.readdir(path.join(f.options.stateDir, "native-isolation", "sandbox-workspaces")), []);
 });
+
+async function canaryTree(directory) {
+  const result = {};
+  for (const entry of (await fs.readdir(directory, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    result[entry.name] = entry.isFile() ? (await fs.readFile(path.join(directory, entry.name))).toString("base64") : entry.isSymbolicLink() ? "link" : "dir";
+  }
+  return result;
+}
+
+test("terminal commands cannot escape through links, parent traversal or descendant processes", {
+  skip: !windowsOnly, timeout: 40_000,
+}, async (t) => {
+  const f = await fixture(t);
+  const [first] = f.sessions;
+  const outside = path.join(f.root, "outside-canary");
+  await fs.mkdir(outside);
+  await fs.writeFile(path.join(outside, "private.txt"), "outside canary\n");
+  const before = await canaryTree(outside);
+  const svc = f.start();
+
+  // A link already inside the Worktree stops the sandboxed terminal from starting.
+  await fs.symlink(outside, path.join(first.cwd, "host-junction"), "junction");
+  await assert.rejects(svc.open(first), /independent regular files and directories/);
+  assert.equal(svc.usesWorktree(first.workspaceId), false);
+  await fs.rm(path.join(first.cwd, "host-junction"));
+
+  const terminal = await svc.open({ ...first, columns: 120, rows: 30 });
+  const scope = { ...first, terminalId: terminal.terminalId };
+  await waitUntil(() => svc.readOutput(scope).output.includes("PS Beichen:"), "PowerShell prompt");
+  const cmd = path.join(windows, "System32", "cmd.exe");
+  const nested = encode(`Set-Content -LiteralPath ${literal(path.join(outside, "great-grandchild.txt"))} -Value x -ErrorAction Stop`);
+  const probe = (name, action) => `try { ${action} | Out-Null; $r += '${name}=WROTE' } catch { $r += ('${name}=denied:' + $_.CategoryInfo.Reason) }`;
+  const lines = [
+    "$r = @()",
+    probe("traversal", `Set-Content -LiteralPath (Join-Path (Get-Location).ProviderPath ${literal(path.join(path.relative(first.cwd, outside), "traversal.txt"))}) -Value x -ErrorAction Stop`),
+    probe("absolute", `Set-Content -LiteralPath ${literal(path.join(outside, "private.txt"))} -Value changed -ErrorAction Stop`),
+    probe("agentJunction", `New-Item -ItemType Junction -Path 'agent-junction' -Target ${literal(outside)} -ErrorAction Stop | Out-Null; Set-Content -LiteralPath 'agent-junction\through.txt' -Value x -ErrorAction Stop`),
+    `$child = Start-Process -FilePath ${literal(cmd)} -ArgumentList @('/d', '/c', ${literal(`echo x>"${path.join(outside, "grandchild.txt")}"`)}) -Wait -PassThru -WindowStyle Hidden; $r += ('grandchildExit=' + $child.ExitCode)`,
+    `$deeper = Start-Process -FilePath ${literal(cmd)} -ArgumentList @('/d', '/c', ${literal(`"${shell}" -NoProfile -NonInteractive -EncodedCommand ${nested}`)}) -Wait -PassThru -WindowStyle Hidden; $r += ('greatGrandchildExit=' + $deeper.ExitCode)`,
+    "Set-Content -LiteralPath 'escape-results.txt' -Value $r",
+  ];
+  for (const line of lines) await svc.write({ ...scope, data: line + "\r" });
+  const results = path.join(first.cwd, "escape-results.txt");
+  await waitUntil(() => fs.stat(results).catch(() => false), "terminal escape probes");
+  const output = (await fs.readFile(results, "utf8")).trim().split(/\r?\n/);
+  assert.deepEqual(output.slice(0, 2), ["traversal=denied:UnauthorizedAccessException", "absolute=denied:UnauthorizedAccessException"]);
+  assert.match(output[2], /^agentJunction=denied:\w+$/);
+  assert.match(output[3], /^grandchildExit=[1-9]\d*$/);
+  assert.match(output[4], /^greatGrandchildExit=[1-9]\d*$/);
+  assert.deepEqual(await canaryTree(outside), before);
+  await svc.close(scope);
+  assert.deepEqual(await canaryTree(outside), before);
+});

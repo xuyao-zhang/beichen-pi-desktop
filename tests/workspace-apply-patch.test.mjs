@@ -42,12 +42,24 @@ test("the Codex patch grammar applies add, anchored update, move, and delete to 
     "*** Delete File: remove.txt",
   ).replaceAll("\n", "\r\n");
 
-  assert.deepEqual(await p.apply(patch), { changes: [
+  const result = await p.apply(patch);
+  assert.deepEqual(result.changes, [
     { action: "add", path: "new folder/notes.txt" },
     { action: "update", path: "changes.txt" },
     { action: "move", from: "binary.dat", path: "new folder/moved.dat" },
     { action: "delete", path: "remove.txt" },
-  ] });
+  ]);
+  assert.deepEqual(result.files, [
+    { action: "add", path: "new folder/notes.txt", additions: 2, deletions: 0 },
+    { action: "update", path: "changes.txt", additions: 1, deletions: 1 },
+    { action: "move", from: "binary.dat", path: "new folder/moved.dat", additions: 0, deletions: 0 },
+    { action: "delete", path: "remove.txt", additions: 0, deletions: 1 },
+  ]);
+  assert.ok(result.diff.includes([
+    "diff --git a/changes.txt b/changes.txt", "--- a/changes.txt", "+++ b/changes.txt", "@@ -1,4 +1,4 @@",
+    " ﻿heading\r", " keep", "-old\r", "+new\r", " end 🧭", "\\ No newline at end of file", "",
+  ].join("\n")), result.diff);
+  assert.ok(result.diff.includes("similarity index 100%\nrename from binary.dat\nrename to new folder/moved.dat\n"), result.diff);
   assert.deepEqual(await p.read("changes.txt"), Buffer.from("\ufeffheading\r\nkeep\nnew\r\nend 🧭", "utf8"));
   assert.equal(String(await p.read("new folder/notes.txt")), "hello\n\n");
   assert.deepEqual(await p.read("new folder/moved.dat"), Buffer.from([0, 1, 2, 255, 0]));

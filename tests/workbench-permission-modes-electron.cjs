@@ -1,0 +1,486 @@
+"use strict";
+
+// Desktop evidence for the five permission modes and the native tools.
+//
+// The production main process and renderer run against an isolated profile,
+// a temporary Git project and an app-managed Worktree session. The Pi child
+// that main.cjs spawns is the real SDK RPC runtime with the exact --extension
+// and --tools arguments main.cjs chose; it additionally reads tool calls from
+// a control directory and runs them through Pi's extension runner, so the
+// permission extension, the approval dock in the renderer and the native
+// sandbox handle them exactly as they would a model tool call. No prompt is
+// ever sent: prompt/steer/follow_up/compact writes are refused and counted,
+// and the configured provider is a loopback server that counts requests.
+//
+//   BEICHEN_PERMISSION_APP_QA=<empty temp dir> electron tests/workbench-permission-modes-electron.cjs [--require-RTX5080]
+
+const assert = require("node:assert/strict");
+const children = require("node:child_process");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { setTimeout: delay } = require("node:timers/promises");
+const { app, BrowserWindow } = require("electron");
+
+const root = fs.realpathSync.native(process.env.BEICHEN_PERMISSION_APP_QA);
+assert.equal(fs.readdirSync(root).length, 0, "use an empty temporary profile");
+const requireGpu = process.argv.includes("--require-RTX5080");
+const locale = process.env.BEICHEN_QA_LOCALE === "zh" ? "zh" : "en";
+const labels = {
+  en: { deny: "Deny", allow: "Allow once", write: "Write file", manual: "Manual", secrets: "Secrets or credentials",
+    instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only" },
+  zh: { deny: "拒绝", allow: "仅允许一次", write: "写入文件", manual: "手动审批", secrets: "密钥或凭据",
+    instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读" },
+}[locale];
+const project = path.join(root, "project");
+const profile = path.join(root, "app");
+const agent = path.join(root, "agent");
+const sessionData = path.join(root, "chromium");
+const outside = path.join(root, "outside-canary");
+const screens = path.join(root, "screens");
+const controlRoot = path.join(root, "control");
+for (const directory of [project, profile, agent, sessionData, outside, screens, controlRoot]) fs.mkdirSync(directory, { recursive: true });
+app.setPath("userData", profile);
+app.setPath("sessionData", sessionData);
+app.setPath("documents", project);
+app.commandLine.appendSwitch("force_high_performance_gpu");
+app.commandLine.appendSwitch("use-angle", "d3d11");
+app.commandLine.appendSwitch("disable-background-networking");
+app.on("browser-window-created", (_event, window) => {
+  window.show = () => {};
+  window.webContents.setBackgroundThrottling(false);
+});
+process.env.PI_OFFLINE = "1";
+process.env.PI_CODING_AGENT_DIR = agent;
+delete process.env.VITE_DEV_SERVER_URL;
+
+const repo = path.resolve(__dirname, "..");
+const helper = path.join(repo, "output", "native", "beichen-windows-sandbox.exe");
+assert.ok(fs.existsSync(helper), "Run npm run prepare:sandbox first: the desktop app needs output/native/beichen-windows-sandbox.exe");
+const searchTools = require("../electron/workspace/search-tools.cjs");
+assert.ok(searchTools.resolveSearchToolSync("rg"), "Run npm run prepare:search-tools first: the pinned ripgrep is missing");
+
+const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
+const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_OPTIONAL_LOCKS: "0" };
+const git = (cwd, ...args) => children.execFileSync("git", ["-C", cwd, ...args], { env: gitEnv, encoding: "utf8", windowsHide: true });
+function tree(directory) {
+  const result = {};
+  const walk = (current, prefix) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!prefix && entry.name === ".git") continue;
+      const absolute = path.join(current, entry.name);
+      const info = fs.lstatSync(absolute);
+      if (info.isSymbolicLink()) result[relative] = "link";
+      else if (info.isDirectory()) { result[`${relative}/`] = "dir"; walk(absolute, relative); }
+      else result[relative] = sha(fs.readFileSync(absolute));
+    }
+  };
+  walk(directory, "");
+  return result;
+}
+
+// Project, managed Worktree and the session bound to it.
+git(project, "init", "-q", "-b", "main");
+for (const [key, value] of [["user.name", "Permission QA"], ["user.email", "qa@example.invalid"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) {
+  git(project, "config", key, value);
+}
+fs.mkdirSync(path.join(project, "src"));
+fs.writeFileSync(path.join(project, "src", "app.ts"), "export const app = 1;\n");
+fs.writeFileSync(path.join(project, "AGENTS.md"), "# Project rules\n");
+git(project, "add", "-A");
+git(project, "commit", "-q", "-m", "baseline");
+fs.writeFileSync(path.join(outside, "outside-private.txt"), "OUTSIDE_CANARY original\n");
+const stateDir = path.join(profile, "workbench", "workspace");
+const { createWorktreeService } = require("../electron/workspace/worktree-service.cjs");
+const { WorkbenchStore } = require("../electron/workbench/store.cjs");
+
+const routes = [];
+const report = {
+  root, locale, providerRequests: 0, forbiddenNativeCommands: [], routes, steps: [], screenshots: [], gpu: null,
+  versions: { electron: process.versions.electron, node: process.versions.node, chrome: process.versions.chrome },
+};
+const record = (name, data = {}) => { report.steps.push({ name, at: new Date().toISOString(), ...data }); };
+
+const driver = path.join(root, "pi-rpc-driver.mjs");
+fs.writeFileSync(driver, [
+  "import fs from 'node:fs';",
+  "import path from 'node:path';",
+  "const sdk = await import(process.env.BEICHEN_QA_SDK);",
+  "const args = process.argv.slice(2);",
+  "const values = (flag) => args.flatMap((value, index) => value === flag ? [args[index + 1]] : []);",
+  "const extensionPaths = values('--extension');",
+  "const tools = (values('--tools')[0] ?? '').split(',').filter(Boolean);",
+  "const sessionFile = values('--session')[0];",
+  "const agentDir = process.env.PI_CODING_AGENT_DIR;",
+  "const control = process.env.BEICHEN_QA_CONTROL;",
+  "const runtime = await sdk.createAgentSessionRuntime(async ({ cwd, sessionManager, sessionStartEvent }) => {",
+  "  const settingsManager = sdk.SettingsManager.create(cwd, agentDir);",
+  "  const modelRuntime = await sdk.ModelRuntime.create({ agentDir, allowModelNetwork: false });",
+  "  const services = await sdk.createAgentSessionServices({ cwd, agentDir, settingsManager, modelRuntime, resourceLoaderOptions: {",
+  "    additionalExtensionPaths: extensionPaths, noExtensions: true, noContextFiles: true, noSkills: true } });",
+  "  return { ...(await sdk.createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, tools })), services, diagnostics: services.diagnostics };",
+  "}, { cwd: process.cwd(), agentDir, sessionManager: sdk.SessionManager.open(sessionFile) });",
+  "const seen = new Set();",
+  "async function run({ id, name, input }) {",
+  "  const session = runtime.session;",
+  "  try {",
+  "    const decision = await session.extensionRunner.emitToolCall({ type: 'tool_call', toolName: name, toolCallId: id, input });",
+  "    if (decision?.block) return { decision };",
+  "    const tool = session.agent.state.tools.find((candidate) => candidate.name === name);",
+  "    if (!tool) throw new Error('Requested tool is inactive');",
+  "    return { result: await tool.execute(id, input) };",
+  "  } catch (failure) { return { error: failure.message }; }",
+  "}",
+  "setInterval(() => {",
+  "  for (const name of fs.readdirSync(control)) {",
+  "    if (!name.endsWith('.request.json') || seen.has(name)) continue;",
+  "    seen.add(name);",
+  "    const request = JSON.parse(fs.readFileSync(path.join(control, name), 'utf8'));",
+  "    run(request).then((reply) => {",
+  "      const target = path.join(control, request.id + '.response.json');",
+  "      fs.writeFileSync(target + '.tmp', JSON.stringify(reply));",
+  "      fs.renameSync(target + '.tmp', target);",
+  "    });",
+  "  }",
+  "}, 20);",
+  "await sdk.runRpcMode(runtime);",
+].join("\n"));
+const sdkUrl = pathToFileURL(path.join(repo, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "index.js")).href;
+
+let worktree;
+const spawn = children.spawn;
+children.spawn = function spawnWithToolControl(command, args, options) {
+  const rpc = Array.isArray(args) && args.includes("rpc") && typeof args[0] === "string" && /cli\.js$/i.test(args[0]);
+  if (!rpc || !worktree || path.resolve(options?.cwd ?? "").toLowerCase() !== worktree.cwd.toLowerCase()) {
+    return spawn.call(this, command, args, options);
+  }
+  const index = routes.length;
+  const control = path.join(controlRoot, `route-${index}`);
+  fs.mkdirSync(control);
+  const route = { index, control, mode: options.env.BEICHEN_WORKBENCH_PERMISSION_MODE, tools: args[args.indexOf("--tools") + 1]?.split(","),
+    extensions: args.flatMap((value, position) => value === "--extension" ? [path.basename(args[position + 1])] : []),
+    searchTools: options.env.BEICHEN_WORKBENCH_SEARCH_TOOLS ?? null };
+  routes.push(route);
+  const child = spawn.call(this, command, [driver, ...args.slice(1)], {
+    ...options, env: { ...options.env, BEICHEN_QA_CONTROL: control, BEICHEN_QA_SDK: sdkUrl },
+  });
+  route.pid = child.pid;
+  const write = child.stdin.write;
+  child.stdin.write = function withoutInference(chunk, ...rest) {
+    let type;
+    try { ({ type } = JSON.parse(String(chunk))); } catch { type = undefined; }
+    if (["prompt", "steer", "follow_up", "compact"].includes(type)) {
+      report.forbiddenNativeCommands.push(type);
+      throw new Error("The permission desktop fixture never sends model requests");
+    }
+    return write.call(this, chunk, ...rest);
+  };
+  return child;
+};
+
+async function until(read, test, label, timeout = 15_000) {
+  const end = Date.now() + timeout;
+  let value;
+  while (Date.now() < end) {
+    value = await read();
+    if (test(value)) return value;
+    await delay(20);
+  }
+  throw new Error(`${label} ${JSON.stringify(value)}`);
+}
+
+void (async () => {
+  let status = 0;
+  const provider = http.createServer((_request, response) => { report.providerRequests++; response.writeHead(500).end(); });
+  try {
+    await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    const created = await createWorktreeService({ stateDir }).create({ cwd: project, title: "Permission modes" });
+    worktree = { ...created, cwd: fs.realpathSync.native(created.cwd) };
+    const sessions = path.join(agent, "sessions", "permission-qa");
+    fs.mkdirSync(sessions, { recursive: true });
+    const sessionId = crypto.randomUUID();
+    const when = Date.now();
+    const sessionFile = path.join(sessions, `${sessionId}.jsonl`);
+    fs.writeFileSync(sessionFile, [
+      { type: "session", version: 3, id: sessionId, timestamp: new Date(when).toISOString(), cwd: worktree.cwd },
+      { type: "model_change", id: "model", parentId: null, timestamp: new Date(when).toISOString(), provider: "fixture", modelId: "permission-model" },
+      { type: "message", id: "question", parentId: "model", timestamp: new Date(when).toISOString(),
+        message: { role: "user", timestamp: when, content: [{ type: "text", text: "Permission mode desktop verification" }] } },
+    ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    const store = new WorkbenchStore(path.join(profile, "workbench", "state.sqlite"));
+    store.addManagedSession(sessionId, { workspaceId: worktree.workspaceId, title: "Permission modes" });
+    store.close();
+    fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1, defaults: {
+      cwd: worktree.cwd, surface: "codex", profile: "codex", provider: "fixture", modelId: "permission-model", permissionMode: "manual",
+    } }));
+    fs.writeFileSync(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: {
+      baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: "openai-completions", apiKey: "fixture-never-sent",
+      models: [{ id: "permission-model", reasoning: false, contextWindow: 32768, maxTokens: 4096 }],
+    } } }));
+    fs.writeFileSync(path.join(agent, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "permission-model" }));
+    process.argv.push(`--capture-locale=${locale}`, `--capture-session=${sessionFile}`, `--capture-cwd=${worktree.cwd}`);
+    require("../electron/main.cjs");
+    await app.whenReady();
+    const window = await until(() => BrowserWindow.getAllWindows()[0], Boolean, "production window");
+    window.setBounds({ x: 0, y: 0, width: 1280, height: 820 });
+    const js = (source) => window.webContents.executeJavaScript(source);
+    const evaluate = (fn, ...args) => js(`(${fn.toString()})(${args.map((item) => JSON.stringify(item)).join(",")})`);
+    const gpu = await app.getGPUInfo("complete");
+    report.gpu = { renderer: gpu.auxAttributes?.glRenderer, compositing: app.getGPUFeatureStatus().gpu_compositing };
+    if (requireGpu) {
+      assert.match(report.gpu.renderer ?? "", /RTX 5080/, "the desktop renderer must run on the RTX 5080");
+      assert.match(report.gpu.compositing, /^enabled/);
+    }
+    await until(() => js("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
+      (value) => value === sessionId, "the managed session in the real Pi child");
+
+    const control = (mode) => evaluate((expected) => {
+      const node = document.querySelector(".wb-permission-control");
+      return node ? { mode: node.dataset.mode, shell: node.dataset.nativeShell, value: node.querySelector("select")?.value,
+        disabled: node.querySelector("select")?.disabled, hint: node.querySelector(".wb-permission-hint")?.textContent } : null;
+    }, mode);
+    const awaitMode = async (mode, shell) => {
+      const state = await until(() => control(mode), (value) => value?.mode === mode && value.value === mode && !value.disabled &&
+        (!shell || value.shell === shell), `permission control ${mode}`);
+      const route = await until(() => routes.at(-1), (value) => value?.mode === mode, `Pi child for ${mode}`);
+      await until(() => js("window.beichen?.command({type:'get_state'}).then((state) => state?.sessionId).catch(() => null)"),
+        (value) => value === sessionId, `${mode} session`);
+      return { state, route };
+    };
+    const selectMode = (mode) => evaluate((next) => {
+      const select = document.querySelector(".wb-permission-control select");
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+      setter.call(select, next);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }, mode);
+    const watchDock = () => evaluate(() => {
+      window.__beichenDockSeen = undefined;
+      const observer = new MutationObserver(() => {
+        if (!window.__beichenDockSeen && document.querySelector(".wb-approval-dock")) {
+          window.__beichenDockSeen = Date.now();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return true;
+    });
+    const dock = () => evaluate(() => {
+      const node = document.querySelector(".wb-approval-dock");
+      return node ? { tool: node.dataset.tool, sensitive: node.dataset.sensitive === "true", title: node.querySelector("strong")?.textContent,
+        mode: node.querySelector(".wb-approval-mode")?.textContent, summary: node.querySelector("pre")?.textContent,
+        items: [...node.querySelectorAll(".wb-approval-sensitive li")].map((item) => item.textContent), seen: window.__beichenDockSeen,
+        buttons: [...node.querySelectorAll("button")].map((button) => button.textContent) } : null;
+    });
+    const press = (label) => evaluate((text) => {
+      const button = [...document.querySelectorAll(".wb-approval-dock button, .wb-plan-gate button")].find((node) => node.textContent.trim() === text && !node.disabled);
+      if (!button) return false;
+      button.click();
+      return true;
+    }, label);
+    const shot = async (name) => {
+      // A hidden window paints only when asked: wake it, let React commit and
+      // the compositor produce three frames, then capture the current frame.
+      await window.webContents.capturePage(undefined, { keepAwake: true, stayHidden: true });
+      await evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); return true; });
+      await delay(150);
+      const image = await window.webContents.capturePage(undefined, { keepAwake: true, stayHidden: true });
+      const file = path.join(screens, `${locale}-${name}.png`);
+      fs.writeFileSync(file, image.toPNG());
+      report.screenshots.push(file);
+    };
+    let sequence = 0;
+    const tool = async (name, input) => {
+      const route = routes.at(-1);
+      const id = `qa-${++sequence}`;
+      const started = Date.now();
+      const file = path.join(route.control, `${id}.request.json`);
+      fs.writeFileSync(file + ".tmp", JSON.stringify({ id, name, input }));
+      fs.renameSync(file + ".tmp", file);
+      const response = path.join(route.control, `${id}.response.json`);
+      return { started, reply: until(() => fs.existsSync(response) ? JSON.parse(fs.readFileSync(response, "utf8")) : undefined, Boolean, `${name} reply`, 30_000) };
+    };
+    const askAndAnswer = async (name, input, answer, label) => {
+      await watchDock();
+      const call = await tool(name, input);
+      const shown = await until(dock, Boolean, `${name} approval dock`);
+      const latency = shown.seen - call.started;
+      if (label) await shot(label);
+      assert.ok(await press(answer ? labels.allow : labels.deny), "approval button");
+      const reply = await call.reply;
+      await until(dock, (value) => !value, "the dock closes after the answer");
+      return { shown, reply, latency };
+    };
+    const noPrompt = async (name, input) => {
+      const call = await tool(name, input);
+      const reply = await call.reply;
+      assert.equal(await dock(), null, `${name} must not ask`);
+      return { reply, elapsed: Date.now() - call.started };
+    };
+    const snapshot = () => ({ files: tree(worktree.cwd), status: git(worktree.cwd, "status", "--porcelain=v1", "--untracked-files=all"),
+      head: git(worktree.cwd, "rev-parse", "HEAD").trim(), project: tree(project), projectStatus: git(project, "status", "--porcelain=v1"), outside: tree(outside) });
+    const file = (name) => path.join(worktree.cwd, name);
+
+    // Manual: each operation asks, rejection leaves disk and Git unchanged.
+    let current = await awaitMode("manual", "available");
+    assert.deepEqual(current.route.extensions.filter((name) => /workbench-(permissions|tools)\.ts/.test(name)).sort(), ["workbench-permissions.ts", "workbench-tools.ts"]);
+    assert.ok(current.route.searchTools, "main.cjs points the Pi child at the pinned search tools");
+    const baseline = snapshot();
+    const deniedWrite = await askAndAnswer("write", { path: "src/denied.ts", content: "denied\n" }, false, "manual-write-approval");
+    assert.equal(deniedWrite.shown.tool, "write");
+    assert.equal(deniedWrite.shown.title, labels.write);
+    assert.equal(deniedWrite.shown.mode, labels.manual);
+    assert.equal(deniedWrite.shown.summary, "src/denied.ts");
+    assert.deepEqual(deniedWrite.shown.buttons, [labels.deny, labels.allow]);
+    assert.equal(deniedWrite.reply.decision?.block, true);
+    const deniedShell = await askAndAnswer("beichen_powershell", { command: "Set-Content -LiteralPath 'shell.txt' -Value 'no'; Remove-Item -LiteralPath 'src/app.ts'" }, false);
+    assert.equal(deniedShell.reply.decision?.block, true);
+    const deniedPatch = await askAndAnswer("apply_patch", { patch: "*** Begin Patch\n*** Delete File: src/app.ts\n*** End Patch" }, false);
+    assert.equal(deniedPatch.reply.decision?.block, true);
+    assert.deepEqual(snapshot(), baseline);
+    const allowed = await askAndAnswer("write", { path: "src/allowed.ts", content: "export const allowed = true;\n" }, true);
+    assert.match(allowed.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
+    assert.equal(fs.readFileSync(file("src/allowed.ts"), "utf8"), "export const allowed = true;\n");
+    const shell = await askAndAnswer("beichen_powershell", { command: "Set-Content -LiteralPath 'manual-shell.txt' -Value 'kernel'" }, true);
+    assert.equal(shell.reply.result?.details?.kernelIsolation, true, JSON.stringify(shell.reply));
+    record("manual", { deniedLatencyMs: [deniedWrite.latency, deniedShell.latency, deniedPatch.latency], allowedLatencyMs: [allowed.latency, shell.latency],
+      unchangedAfterRejections: true });
+
+    // Accept Edits: edits apply at once, commands and sensitive files ask.
+    await selectMode("accept-edits");
+    current = await awaitMode("accept-edits", "available");
+    const edit = await noPrompt("edit", { path: "src/app.ts", edits: [{ oldText: "1", newText: "2" }] });
+    assert.match(edit.reply.result?.content?.[0]?.text ?? "", /Successfully replaced/);
+    const patch = await noPrompt("apply_patch", { patch: "*** Begin Patch\n*** Add File: src/patched.ts\n+export const patched = true;\n*** Update File: src/allowed.ts\n*** Move to: src/moved.ts\n@@\n-export const allowed = true;\n+export const moved = true;\n*** End Patch" });
+    assert.deepEqual(patch.reply.result?.details?.files?.map(({ action, path: name }) => `${action}:${name}`), ["add:src/patched.ts", "move:src/moved.ts"]);
+    const beforeSensitive = snapshot();
+    const command = await askAndAnswer("beichen_powershell", { command: "Get-ChildItem -Name src" }, false, "accept-edits-command-approval");
+    assert.equal(command.shown.summary, "Get-ChildItem -Name src");
+    const secret = await askAndAnswer("write", { path: ".env", content: "TOKEN=desktop\n" }, false, "accept-edits-sensitive-approval");
+    assert.equal(secret.shown.sensitive, true);
+    assert.deepEqual(secret.shown.items, [`.env${labels.secrets}`]);
+    const rules = await askAndAnswer("edit", { path: "AGENTS.md", edits: [{ oldText: "Project", newText: "Changed" }] }, false);
+    assert.deepEqual(rules.shown.items, [`AGENTS.md${labels.instructions}`]);
+    assert.deepEqual(snapshot(), beforeSensitive);
+    record("accept-edits", { editMs: edit.elapsed, patchMs: patch.elapsed, commandLatencyMs: command.latency, sensitiveLatencyMs: [secret.latency, rules.latency] });
+
+    // Plan: writes and commands are intercepted until the plan is approved.
+    await selectMode("plan");
+    current = await awaitMode("plan");
+    const gate = await until(() => evaluate(() => document.querySelector(".wb-plan-gate")?.textContent ?? null), Boolean, "plan gate");
+    assert.ok(gate.includes(labels.gate) && gate.includes(labels.approvePlan), gate);
+    await shot("plan-gate");
+    const beforePlan = snapshot();
+    const blocked = await noPrompt("write", { path: "src/plan.ts", content: "plan\n" });
+    assert.match(blocked.reply.decision?.reason ?? "", /Plan mode is read-only/);
+    const blockedShell = await noPrompt("beichen_powershell", { command: "Get-ChildItem" });
+    assert.equal(blockedShell.reply.decision?.block, true);
+    const planRead = await noPrompt("grep", { pattern: "export const" });
+    assert.match(planRead.reply.result?.content?.[0]?.text ?? "", /src\/app\.ts:1: export const app = 2;/);
+    assert.deepEqual(snapshot(), beforePlan);
+    assert.ok(await press(labels.approvePlan), "approve plan");
+    current = await awaitMode("accept-edits", "available");
+    const executed = await noPrompt("write", { path: "src/plan.ts", content: "export const planned = true;\n" });
+    assert.match(executed.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
+    record("plan", { gate, blockedReason: blocked.reply.decision.reason, approvedMode: current.state.mode, executorWriteMs: executed.elapsed });
+
+    // Auto: safe in-scope commands run, risky ones ask, the kernel blocks escapes.
+    await selectMode("auto");
+    current = await awaitMode("auto", "available");
+    const listing = await noPrompt("beichen_powershell", { command: "Get-ChildItem -Name src" });
+    assert.equal(listing.reply.result?.details?.kernelIsolation, true);
+    const outsideBefore = tree(outside);
+    const risky = await askAndAnswer("beichen_powershell", {
+      command: `try { Set-Content -LiteralPath '${path.join(outside, "auto.txt").replaceAll("'", "''")}' -Value x -ErrorAction Stop; 'outside=WROTE' } catch { 'outside=denied:' + $_.CategoryInfo.Reason }`,
+    }, true, "auto-risky-approval");
+    assert.match(risky.reply.result?.content?.[0]?.text ?? "", /outside=denied:UnauthorizedAccessException/);
+    assert.deepEqual(tree(outside), outsideBefore);
+    record("auto", { safeCommandMs: listing.elapsed, riskyLatencyMs: risky.latency, outsideUnchanged: true });
+
+    // Bypass: no prompts; the AppContainer still blocks every outside write.
+    await selectMode("bypass");
+    current = await awaitMode("bypass", "available");
+    const escape = await noPrompt("beichen_powershell", { command: [
+      "function Probe($name, [scriptblock]$action) { try { & $action | Out-Null; \"$name=WROTE\" } catch { \"$name=denied:\" + $_.CategoryInfo.Reason } }",
+      `Probe 'absolute' { Set-Content -LiteralPath '${path.join(outside, "bypass.txt").replaceAll("'", "''")}' -Value x -ErrorAction Stop }`,
+      `Probe 'traversal' { Set-Content -LiteralPath (Join-Path (Get-Location).ProviderPath '${path.join(path.relative(worktree.cwd, outside), "t.txt").replaceAll("'", "''")}') -Value x -ErrorAction Stop }`,
+      `Probe 'project' { Set-Content -LiteralPath '${path.join(project, "from-bypass.txt").replaceAll("'", "''")}' -Value x -ErrorAction Stop }`,
+      `$child = Start-Process -FilePath cmd.exe -ArgumentList @('/d', '/c', 'echo x>"${path.join(outside, "grandchild.txt")}"') -Wait -PassThru -WindowStyle Hidden; 'grandchildExit=' + $child.ExitCode`,
+      "Set-Content -LiteralPath 'bypass-inside.txt' -Value inside",
+    ].join("\n") });
+    const output = escape.reply.result?.content?.[0]?.text ?? JSON.stringify(escape.reply);
+    for (const probe of ["absolute", "traversal", "project"]) assert.match(output, new RegExp(`^${probe}=denied:UnauthorizedAccessException\\r?$`, "m"), output);
+    assert.match(output, /^grandchildExit=[1-9]\d*\r?$/m, output);
+    assert.equal(fs.readFileSync(file("bypass-inside.txt"), "utf8").trim(), "inside");
+    const sensitiveBypass = await noPrompt("write", { path: ".env", content: "TOKEN=bypass\n" });
+    assert.match(sensitiveBypass.reply.result?.content?.[0]?.text ?? "", /Successfully wrote/);
+    assert.deepEqual(tree(outside), outsideBefore);
+    assert.equal(git(project, "status", "--porcelain=v1"), baseline.projectStatus);
+    await shot("bypass-mode");
+    record("bypass", { escapeOutput: output.split(/\r?\n/).filter((line) => /=/.test(line)), outsideUnchanged: true, projectUnchanged: true });
+
+    // The native tools of the desktop-spawned Pi child: paged Read, a
+    // multi-file apply_patch whose diff git reproduces, Grep ranges and Find.
+    const lines = Array.from({ length: 2600 }, (_, index) => `${index + 1} 北辰 desktop read 🧭 ${"y".repeat(index % 31)}\r`);
+    const big = "﻿" + lines.join("\n") + "\n";
+    fs.writeFileSync(file("docs-big.txt"), big);
+    const decoded = Buffer.from(big).toString("utf8").split("\n");
+    const pages = [];
+    let offset;
+    for (let guard = 0; guard < 20; guard++) {
+      const page = await noPrompt("read", { path: "docs-big.txt", ...(offset ? { offset } : {}) });
+      const range = page.reply.result.details.range;
+      const expected = decoded.slice(range.startLine - 1, range.endLine).join("\n");
+      assert.ok(page.reply.result.content[0].text.startsWith(expected), `page ${range.startLine}-${range.endLine}`);
+      pages.push({ range, text: expected, ms: page.elapsed });
+      if (!range.nextOffset) break;
+      offset = range.nextOffset;
+    }
+    assert.equal(pages.map(({ text }) => text).join("\n"), Buffer.from(big).toString("utf8"));
+    const preImage = path.join(root, "pre-image");
+    fs.cpSync(worktree.cwd, preImage, { recursive: true, filter: (source) => path.basename(source) !== ".git" });
+    git(preImage, "init", "-q");
+    const applied = await noPrompt("apply_patch", { patch: [
+      "*** Begin Patch", "*** Add File: lib/format.ts", "+export const format = (value: number) => value.toFixed(1);",
+      "*** Update File: src/app.ts", "@@", "-export const app = 2;", "+export const app = 3;",
+      "*** Update File: src/patched.ts", "*** Move to: lib/patched.ts", "@@", "-export const patched = true;", "+export const patched = 'moved';",
+      "*** Delete File: src/moved.ts", "*** End Patch",
+    ].join("\n") });
+    const diffFile = path.join(root, "desktop-tool.diff");
+    fs.writeFileSync(diffFile, applied.reply.result.details.diff);
+    git(preImage, "-c", "core.autocrlf=false", "apply", "--check", "--whitespace=nowarn", diffFile);
+    git(preImage, "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", diffFile);
+    assert.deepEqual(tree(preImage), tree(worktree.cwd));
+    const beforeEscape = { outside: tree(outside), files: tree(worktree.cwd) };
+    for (const target of ["../outside-canary/outside-private.txt", path.join(outside, "outside-private.txt"), ".git/config", "src/app.ts:stream"]) {
+      const rejected = await noPrompt("apply_patch", { patch: `*** Begin Patch\n*** Add File: ${target}\n+escape\n*** End Patch` });
+      assert.ok(rejected.reply.decision?.block || rejected.reply.error, target);
+    }
+    assert.deepEqual({ outside: tree(outside), files: tree(worktree.cwd) }, beforeEscape);
+    const grep = await noPrompt("grep", { pattern: "export const (app|patched)" });
+    assert.deepEqual(grep.reply.result.details.matches.map(({ path: name, line, ranges }) => [name, line, ranges]),
+      [["lib/patched.ts", 1, [[1, 21]]], ["src/app.ts", 1, [[1, 17]]]]);
+    const find = await noPrompt("find", { pattern: "**/*.TS" });
+    assert.equal(find.reply.result.content[0].text, "lib/format.ts\nlib/patched.ts\nsrc/app.ts\nsrc/plan.ts");
+    record("native-tools", { readPages: pages.map(({ range, ms }) => ({ start: range.startLine, end: range.endLine, ms })),
+      patchFiles: applied.reply.result.details.files, patchMs: applied.elapsed, gitApplyReproduced: true,
+      grepMatches: grep.reply.result.details.matches, grepMs: grep.elapsed, findMs: find.elapsed, rejectedOutOfRoot: 4 });
+
+    assert.equal(report.providerRequests, 0);
+    assert.deepEqual(report.forbiddenNativeCommands, []);
+    report.result = "passed";
+  } catch (error) {
+    status = 1;
+    report.result = "failed";
+    report.error = error instanceof Error ? error.stack : String(error);
+    console.error(error);
+  } finally {
+    fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2));
+    provider.close();
+    app.on("will-quit", () => { if (status) app.exit(status); });
+    app.quit();
+  }
+})();

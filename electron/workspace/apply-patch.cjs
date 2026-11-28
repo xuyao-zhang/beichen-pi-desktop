@@ -7,6 +7,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
 const { applyHunks, parsePatch } = require("./patch-format.cjs");
+const { unifiedDiff } = require("./unified-diff.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
 
 const EMPTY = Buffer.alloc(0);
@@ -446,11 +447,43 @@ async function withWorkspaceImageLease({ cwd, stateDir }, operation) {
   });
 }
 
+// The net change of each touched file, in the order the patch first touches it,
+// rendered as a git-compatible diff of the committed transaction.
+function planDiff(plan) {
+  const byPath = new Map(plan.files.map((file) => [pathKey(file.relative), file]));
+  const done = new Set();
+  const entries = [];
+  const net = (file) => {
+    const key = pathKey(file.relative);
+    if (done.has(key)) return;
+    done.add(key);
+    entries.push({ action: file.before ? (file.after ? "update" : "delete") : "add", path: file.relative,
+      before: file.before?.data, after: file.after?.data });
+  };
+  for (const change of plan.changes) {
+    const target = byPath.get(pathKey(change.path));
+    const source = change.action === "move" ? byPath.get(pathKey(change.from)) : undefined;
+    if (source && target && source.before && !source.after && !target.before && target.after &&
+      !done.has(pathKey(source.relative)) && !done.has(pathKey(target.relative))) {
+      done.add(pathKey(source.relative));
+      done.add(pathKey(target.relative));
+      entries.push({ action: "move", from: source.relative, path: target.relative, before: source.before.data, after: target.after.data });
+      continue;
+    }
+    if (source) net(source);
+    if (target) net(target);
+  }
+  for (const file of plan.files) net(file);
+  return unifiedDiff(entries);
+}
+
 async function applyPatch({ cwd, patch, stateDir }) {
   const operations = parsePatch(patch);
   return withWorkspaceLock(cwd, stateDir, async (root, state) => {
     await recover(root, state);
-    return executePlan(root, state, await prevalidate(root, operations));
+    const plan = await prevalidate(root, operations);
+    const result = await executePlan(root, state, plan);
+    return { ...result, ...planDiff(plan) };
   });
 }
 
