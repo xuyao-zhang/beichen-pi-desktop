@@ -48,4 +48,46 @@ function decodeConsoleText(buffer, { codePage = oemCodePage(), truncated = false
   return buffer.toString("utf8");
 }
 
-module.exports = { decodeConsoleText, oemCodePage };
+// Windows PowerShell writes its error, warning and verbose streams to a
+// redirected stderr as CLIXML ("#< CLIXML" followed by <Objs> documents).
+// This turns them back into the text a console would show. Anything outside
+// those documents (a native program's own stderr) is kept as it is. Progress
+// records are dropped. `hidden` lines (the host's script prefix, which
+// PowerShell repeats as the "command" of a top-level error) are removed and
+// "At line:N" positions are shifted by `lineOffset` so they count from the
+// first line of the agent's own command.
+const XML_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+
+function unescapeCliXml(value) {
+  return value
+    .replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, hex, decimal, name) =>
+      hex ? String.fromCodePoint(parseInt(hex, 16)) : decimal ? String.fromCodePoint(Number(decimal)) : XML_ENTITIES[name.toLowerCase()])
+    .replace(/_x([0-9a-f]{4})_/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+function decodePowerShellStreams(text, { lineOffset = 0, hidden = [] } = {}) {
+  if (typeof text !== "string" || !text.includes("#< CLIXML")) return text;
+  let output = "";
+  let cursor = 0;
+  const documents = /<Objs\b[^>]*>([\s\S]*?)<\/Objs>/g;
+  for (let match; (match = documents.exec(text));) {
+    output += text.slice(cursor, match.index).replace(/#< CLIXML\r?\n?/g, "");
+    cursor = match.index + match[0].length;
+    for (const part of match[1].matchAll(/<S S="(?:Error|Warning|Verbose|Debug|Information)">([\s\S]*?)<\/S>/g)) {
+      output += unescapeCliXml(part[1]);
+    }
+  }
+  output += text.slice(cursor).replace(/#< CLIXML\r?\n?/g, "");
+  for (const line of hidden) {
+    if (!line) continue;
+    // "<script> : message" names the whole script; keep only the agent's part.
+    output = output.split(`\r\n${line} : `).join(" : ").split(`\n${line} : `).join(" : ");
+    output = output.split(line + "\r\n").join("").split(line + "\n").join("");
+  }
+  if (lineOffset > 0) {
+    output = output.replace(/\bAt line:(\d+) char:/g, (whole, line) => Number(line) > lineOffset ? `At line:${Number(line) - lineOffset} char:` : whole);
+  }
+  return output;
+}
+
+module.exports = { decodeConsoleText, decodePowerShellStreams, oemCodePage };

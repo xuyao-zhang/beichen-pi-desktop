@@ -468,6 +468,38 @@ test("isolated PowerShell returns Chinese text intact and its own exit code", {
   assert.match(text(thrown), /出错了/);
 });
 
+test("native programs run from the isolated PowerShell return their stdout, stderr and exit codes", {
+  skip: !windowsOnly, timeout: 60_000,
+}, async (t) => {
+  const f = await nativeToolsFixture(t, { files: { "notes.md": "native\n" } });
+  const client = await f.start("bypass");
+  // A failing native program as the last statement: its own code, not PowerShell's 0/1.
+  const failing = await client.tool(POWERSHELL_TOOL, { command: "cmd.exe /d /c \"echo to-stdout & echo to-stderr 1>&2 & exit 7\"" });
+  assert.equal(failing.result.details.exitCode, 7, text(failing));
+  assert.match(text(failing), /退出码 7[\s\S]*to-stdout[\s\S]*to-stderr/);
+  // A later statement that succeeds decides the result, as in a shell script.
+  const later = await client.tool(POWERSHELL_TOOL, { command: "cmd.exe /d /c exit 7; Write-Output \"after $LASTEXITCODE\"" });
+  assert.equal(later.result.details.exitCode, 0, text(later));
+  assert.match(text(later), /after 7/);
+  // Output captured from a native program into the pipeline, and a native program reading the worktree.
+  const captured = await client.tool(POWERSHELL_TOOL, { command: "$lines = cmd.exe /d /c type notes.md; \"captured=$lines\"; findstr.exe /n native notes.md" });
+  assert.equal(captured.result.details.exitCode, 0, text(captured));
+  assert.match(text(captured), /captured=native[\s\S]*1:native/);
+  const missing = await client.tool(POWERSHELL_TOOL, { command: "findstr.exe /c:absent notes.md" });
+  assert.equal(missing.result.details.exitCode, 1, text(missing));
+  // A native program inherits the same kernel boundary: it cannot write outside the Worktree.
+  const outsideBefore = await tree(f.outside);
+  const escape = await client.tool(POWERSHELL_TOOL, { command: `cmd.exe /d /c "echo x>${path.join(f.outside, "native-escape.txt")}"` });
+  assert.notEqual(escape.result.details.exitCode, 0, text(escape));
+  assert.match(text(escape), /Access is denied|拒绝访问/);
+  assert.deepEqual(await tree(f.outside), outsideBefore);
+  // PowerShell's own errors read as console text that points at the agent's line, not as CLIXML.
+  const cmdlet = await client.tool(POWERSHELL_TOOL, { command: "Write-Output first\nGet-Item -LiteralPath missing.txt" });
+  assert.equal(cmdlet.result.details.exitCode, 1);
+  assert.match(text(cmdlet), /first[\s\S]*Cannot find path .*missing\.txt.*\r?\nAt line:2 char:1/);
+  assert.doesNotMatch(text(cmdlet), /CLIXML|_x000D_|ErrorActionPreference|LASTEXITCODE -is/);
+});
+
 test("a checkpoint that cannot be saved warns visibly but never blocks the edit", {
   skip: !windowsOnly, timeout: 60_000,
 }, async (t) => {

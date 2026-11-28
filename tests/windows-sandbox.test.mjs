@@ -136,6 +136,37 @@ test("Windows kernel allows owned filesystem writes, denies outside canaries and
   assert.deepEqual((await fs.readdir(path.dirname(workspace.cwd))).sort(), ["temporary", "workspace"]);
 });
 
+test("native programs started by the sandboxed PowerShell run, write both streams and set $LASTEXITCODE", {
+  skip: !isWindows, timeout: 30_000,
+}, async (t) => {
+  const { runner } = await host(t);
+  const workspace = await runner.createWorkspace();
+  await fs.writeFile(path.join(workspace.cwd, "input.txt"), "alpha\r\nbeta\r\n");
+  // Windows PowerShell 5.1 silently skips native programs when PATHEXT is missing from the environment block.
+  const script = [
+    "$ProgressPreference='SilentlyContinue'",
+    "New-PSDrive -Name Box -PSProvider FileSystem -Root ([Environment]::CurrentDirectory) | Out-Null; Set-Location Box:",
+    "Write-Output ('pathext=' + $env:PATHEXT)",
+    "& cmd.exe /d /c 'echo native-out & echo native-err 1>&2 & exit 7'",
+    "Write-Output ('code=' + $LASTEXITCODE)",
+    "$found = & findstr.exe /n beta input.txt",
+    "Write-Output ('found=' + $found + ' code=' + $LASTEXITCODE)",
+    "& cmd.exe /d /c 'echo made> native-made.txt'",
+    "exit $LASTEXITCODE",
+  ].join("\n");
+  const result = await runner.run({ workspaceId: workspace.workspaceId, executable: powershell, args: powershellArgs(script) }).result;
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.match(result.stdout, /^pathext=\.COM;\.EXE;\.BAT;\.CMD/m);
+  assert.match(result.stdout, /^native-out\s*$/m);
+  assert.match(result.stdout, /^code=7\r?$/m);
+  assert.match(result.stdout, /^found=2:beta code=0\r?$/m);
+  assert.match(result.stderr, /native-err/);
+  assert.equal((await fs.readFile(path.join(workspace.cwd, "native-made.txt"), "utf8")).trim(), "made");
+  const direct = await runner.run({ workspaceId: workspace.workspaceId, executable: powershell,
+    args: powershellArgs([script.split("\n")[1], "& cmd.exe /d /c 'exit 9'; exit $LASTEXITCODE"].join("\n")) }).result;
+  assert.equal(direct.exitCode, 9);
+});
+
 test("cancel terminates a real Internet-capable Windows AppContainer descendant and scrubs the cleanup receipt", {
   skip: !isWindows, timeout: 30_000,
 }, async (t) => {

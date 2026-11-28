@@ -209,6 +209,9 @@ internal static class Program
             {"BEICHEN_SANDBOX_WORKSPACE", workspace},
             {"ComSpec", Path.Combine(system, "cmd.exe")},
             {"LOCALAPPDATA", temporary},
+            // Windows PowerShell 5.1 silently skips every native program (no
+            // output, $LASTEXITCODE unset) when PATHEXT is missing.
+            {"PATHEXT", ".COM;.EXE;.BAT;.CMD"},
             {"Path", system + ";" + windows},
             {"SystemDrive", Path.GetPathRoot(windows).TrimEnd('\\')},
             {"SystemRoot", windows},
