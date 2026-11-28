@@ -24,7 +24,7 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [x] **S12 · Claude · I** CLI `--fork-session` 创建可在桌面重新打开的分叉会话。隔离 Electron 由 `--fork-session` 和 `--fork-entry` 启动，原生 Pi 加载新的会话 ID，目录、父会话和选中节点经目录索引回读。
 - [x] **S13 · Claude · I** 分叉保留节点前的文本、可见推理、工具参数与状态，修改分叉后父会话仍逐字节一致。真实 Pi 会话在工具批次内部和已保存消息处分叉并回读，Windows 独立桌面验证校对了分叉原文、思考签名、父会话 SHA-256 和重启后的父子关系。 [测试](tests/workbench-runtime.test.mjs)。
 - [ ] **S14 · Claude · I/U** 会话树显示父子层级与当前分支，重启后仍可定位。
-- [ ] **S15 · Claude · I/U** 会话重命名、颜色标签和置顶可实际保存，并反映在树上。
+- [x] **S15 · Claude · I/U** 会话重命名、颜色标签和置顶可实际保存，并反映在树上。隔离 Electron 在 `2a4b174` 的 RTX 5080 ANGLE/D3D11 下对真实 Pi 分叉会话完成重命名、olive 颜色和置顶，分叉图标的计算颜色与标签色一致（rgb(167, 179, 140)）且区别于置顶图标。重启后从会话目录回读相同标题、颜色、置顶及父会话，父子 JSONL 的 SHA-256 不变，模型请求为零。证据为本机 TEMP 中的 `beichen-session-label-qa-claude-nMplin/report.json` 与 `report-reopen.json`。 [桌面测试](tests/workbench-session-label-electron.cjs)。
 - [ ] **S16 · Claude · I/U** 全文检索能命中历史正文并跳转到消息，归档项保留可恢复内容。
 - [ ] **S17 · Claude · I** 用户提交一轮后，第一步运行前形成可重新打开的持久化文件检查点。
 - [ ] **S18 · Claude · I** 每次受控写入前捕获增量快照，跨重启至少仍可读回 100 个检查点。
@@ -61,9 +61,9 @@ Claude 对标会话与编码交互。Antigravity 对标任务编排、产物与�
 - [ ] **G01 · Codex · I/U** 为任务创建命名 Git 分支和独立 Worktree，两份任务可并发修改同一文件而互不覆盖。
 - [x] **G02 · Claude/Codex · I/U** 分叉时可勾选创建 Worktree，当前代码快照与会话父节点正确关联。隔离桌面从指定原生 Pi 节点分叉，按实际 Git 索引捕获暂存内容、工作目录字节及所选未跟踪文件，源索引 SHA-256 不变。 [工作树测试](tests/workspace-worktrees.test.mjs)。
 - [x] **G03 · Codex · I/U** 一键本地检出预览目标任务代码，在结束预览时恢复原分支和原未提交改动。隔离桌面检出任务提交，恢复原分支、HEAD、索引 SHA-256 及本地改动字节。预览期间的新增内容写入独立恢复工作树。 [工作树测试](tests/workspace-worktrees.test.mjs)。
-- [ ] **G04 · Codex · I/U** 工作树存在冲突时提供可执行的解决流程，冲突解决结果可从真实 Git 索引和提交核对。
+- [x] **G04 · Codex · I/U** 工作树存在冲突时提供可执行的解决流程，冲突解决结果可从真实 Git 索引和提交核对。隔离 Electron 在 `2a4b174` 的 RTX 5080 ANGLE/D3D11 下对任务工作树执行 Rebase 合并，`shared.txt` 进入三方冲突阶段，Git 索引有 3 个未合并条目。通过界面写入并标记解决后，未合并条目清空，暂存内容为选定的解决文本，原有用户数据字节保持一致，模型与渲染进程外部请求均为零。证据为本机 TEMP 中的 `beichen-g04-g06-electron-voijkW/report.json`。 [桌面测试](tests/worktree-integration-electron.cjs)。
 - [x] **G05 · Codex · I/U** Squash 合并产生包含任务完整变更的单个目标提交。桌面创建实际审阅记录并打开其隔离目录，确认应用后通过 Git 核对目标仅新增一个提交，结果提交 ID 与审阅记录一致。 [工作树测试](tests/workspace-worktrees.test.mjs)。
-- [ ] **G06 · Codex · I/U** Rebase 合并在正确基线上重放任务提交，原始变更和验证结果可核对。
+- [x] **G06 · Codex · I/U** Rebase 合并在正确基线上重放任务提交，原始变更和验证结果可核对。同一桌面用例中，两个任务提交按原顺序重放到较新的目标提交之上（`目标..结果` 恰为 2 个提交，主题一致），目标独有文件和后续修改保留。确认应用后项目 `main` 指向结果提交、`HEAD~2` 为目标提交，任务工作树仍保留原始提交和基线。证据为本机 TEMP 中的 `beichen-g04-g06-electron-voijkW/report.json`。 [桌面测试](tests/worktree-integration-electron.cjs)。
 - [x] **G07 · Codex · I** 归档未提交工作树时保留可恢复修改的 stash 或快照，恢复后内容哈希一致。实际 Windows 打包界面选择未跟踪文件、保存并确认恢复，核验新 Worktree 的暂存版本、未暂存字节和所选文件一致，原 Git 工作区及源 Pi 会话文件保留。 [归档回归](tests/worktree-archive-gc.test.mjs)、[归档入口](electron/workbench/worktree-archive-ipc.cjs)。
 - [x] **G08 · Codex · I/H** 已合并任务关闭后，受管 Worktree 与临时目录被回收，未合并任务和外部目录得到保护。打包界面关闭会话后，真实 ConPTY 继续持有已合并工作树，退出后目录和原生临时文件回收，已合并提交和会话恢复快照保留。回归覆盖未合并、目录替换及后台租约不可读取的拒绝路径。 [归档和回收](tests/worktree-archive-gc.test.mjs)、[原生终端](tests/windows-terminal.test.mjs)。
 - [ ] **G09 · Codex · I/U** 文件与整体 +X/-Y 徽章跟随实时仓库变化，与 Git 统计一致。
