@@ -78,7 +78,7 @@ export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts
       setNotice("");
       if (mode === "planner") {
         if (!planner || !executor || !title.trim() || !goal.trim() || !capabilities.plannerArtifacts) { setNotice(copy.formInvalid); return; }
-        await save({ kind: "planner", input: { title, goal, models: { planner, executor, reviewer } } });
+        await save({ kind: "planner", input: { title, goal, models: { planner, executor, ...(reviewer ? { reviewer } : {}) } } });
       } else if (mode === "plan") {
         const artifact = planArtifacts.find((item) => item.id === selected);
         if (!artifact || !executor) { setNotice(copy.formInvalid); return; }

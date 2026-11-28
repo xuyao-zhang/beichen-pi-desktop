@@ -419,6 +419,7 @@ async function mainPhase() {
   assert(afterHunk.includes("export const appended2 = 2;"));
   assert.equal(git("rev-parse", ":src/calc.ts").trim(), indexBlob);
   await wait(() => js("document.querySelector('.wb-diff-notice')?.textContent.startsWith('Discarded')"), "discard notice");
+  await wait(() => js("document.activeElement?.classList.contains('wb-diff-scroll')"), "keyboard focus returns to the Diff after discard");
   report.g12 = { hunk: { header: firstHunk.header, hunksBefore: beforeDiscard.hunks.length, hunksAfter: beforeDiscard.hunks.length - 1,
     indexBlobUnchanged: true, revertedLine3: afterHunk[2], keptLine15: afterHunk[14], keptLine32: afterHunk[31] } };
 

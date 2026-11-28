@@ -1,0 +1,353 @@
+"use strict";
+
+// Windows desktop acceptance for Workflows: /plan blueprint -> review ->
+// execution, a verification failure that returns to its own stage with the
+// evidence kept, dependency blocking and resume, and a GUARDRAILS.md pause
+// with reasoning escalation. Real Electron, real Pi workers in real Git
+// worktrees, and a counted loopback scripted provider.
+
+const assert = require("node:assert/strict");
+const children = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
+const { setTimeout: delay } = require("node:timers/promises");
+const { app, BrowserWindow } = require("electron");
+const { startScriptedProvider } = require("./fixtures/scripted-provider.cjs");
+
+const root = fs.realpathSync.native(process.env.BEICHEN_WORKFLOWS_QA);
+assert.match(path.basename(root), /^beichen-workflows-qa-/);
+assert.equal(fs.readdirSync(root).length, 0, "Use an empty QA root");
+const profile = path.join(root, "app");
+const project = path.join(root, "project");
+const agent = path.join(root, "agent");
+const report = { startedAt: new Date().toISOString(), screenshots: [] };
+
+const git = (cwd, ...args) => children.execFileSync("git", ["-C", cwd, ...args], { windowsHide: true, encoding: "utf8",
+  env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL" } }).trimEnd();
+
+for (const directory of [profile, project, agent, path.join(root, "chromium"), path.join(root, "home"), path.join(root, "appdata")]) fs.mkdirSync(directory, { recursive: true });
+app.setPath("userData", profile);
+app.setPath("sessionData", path.join(root, "chromium"));
+app.setPath("home", path.join(root, "home"));
+app.setPath("appData", path.join(root, "appdata"));
+app.commandLine.appendSwitch("force_high_performance_gpu");
+app.commandLine.appendSwitch("use-angle", "d3d11");
+app.commandLine.appendSwitch("disable-background-networking");
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.on("browser-window-created", (_event, window) => { window.show = () => {}; window.setBounds({ x: 0, y: 0, width: 1440, height: 920 }); });
+process.env.PI_OFFLINE = "1";
+process.env.PI_CODING_AGENT_DIR = agent;
+delete process.env.PI_CODING_AGENT_SESSION_DIR;
+delete process.env.VITE_DEV_SERVER_URL;
+
+const patch = (body) => "*** Begin Patch\n" + body + "\n*** End Patch";
+const attempts = new Map();
+const attempt = (name, turn) => {
+  if (turn === 0) attempts.set(name, (attempts.get(name) ?? 0) + 1);
+  return attempts.get(name) ?? 1;
+};
+const verification = (passed) => ({ name: "publish_artifact", arguments: { kind: "verification", title: passed ? "Checks passed" : "Checks failed",
+  content: { overview: passed ? "The fixture checks pass after the change." : "The fixture check found a missing test file.",
+    checks: [{ id: "fixture", label: "Fixture checks", state: passed ? "passed" : "failed" }], recordingIds: [] } } });
+const scripts = {
+  "planner-blueprint": ({ turn }) => [
+    { delay: 300, tool: { name: "read", arguments: { path: "AGENTS.md" } } },
+    { delay: 300, tool: { name: "publish_artifact", arguments: { kind: "plan", title: "Fixture blueprint", content: {
+      overview: "Ship the fixture feature in three modules with explicit checks.",
+      sections: [
+        { id: "core", title: "Core module", body: "[[script:wf-core]] Export the feature flag from src/app.ts.", files: [{ path: "src/app.ts" }],
+          verification: ["src/app.ts exports feature"], dependsOn: [] },
+        { id: "tests", title: "Verification tests", body: "[[script:wf-tests]] Add src/app.test.ts and run the checks.", files: [{ path: "src/app.test.ts" }],
+          verification: ["Fixture checks pass", "Core export is covered"], dependsOn: ["core"] },
+        { id: "release", title: "Release notes", body: "[[script:wf-release]] Record the change in CHANGELOG.md.", files: [{ path: "CHANGELOG.md" }],
+          verification: ["CHANGELOG.md mentions the feature"], dependsOn: ["tests"] },
+        { id: "docs", title: "Documentation", body: "[[script:wf-docs]] Describe the feature in docs/notes.md.", files: [{ path: "docs/notes.md" }],
+          verification: ["Notes describe the flag"], dependsOn: [] },
+      ],
+    } } } },
+    { delay: 200, text: "The blueprint is published." },
+  ][Math.min(turn, 2)],
+  "wf-core": ({ turn }) => turn === 0
+    ? { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Update File: src/app.ts\n@@\n export const ready = true;\n+export const feature = true;") } } }
+    : { delay: 200, text: "Core module updated." },
+  "wf-docs": ({ turn }) => turn === 0
+    ? { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: docs/notes.md\n+The feature flag is exported from src/app.ts.") } } }
+    : { delay: 200, text: "Documentation added." },
+  "wf-tests": ({ turn, system }) => {
+    const run = attempt("wf-tests", turn);
+    if (run === 1) {
+      return [{ delay: 400, tool: verification(false) }, { delay: 200, status: 400, error: "Scripted verification failure" }][Math.min(turn, 1)];
+    }
+    return [
+      { delay: 400, tool: { name: "read", arguments: { path: "src/app.ts" } } },
+      { delay: 400, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: src/app.test.ts\n+import { feature } from './app';\n+if (!feature) throw new Error('missing');") } } },
+      { delay: 300, tool: verification(true) },
+      { delay: 200, text: "Checks pass." },
+    ][Math.min(turn, 3)];
+  },
+  "wf-release": ({ turn }) => turn === 0
+    ? { delay: 500, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: CHANGELOG.md\n+- Export the feature flag.") } } }
+    : { delay: 200, text: "Release notes recorded." },
+  "wf-guard": ({ reasoningEffort, turn }) => reasoningEffort === "medium"
+    ? [{ delay: 300, tool: { name: "read", arguments: { path: "README.md" } } }, { delay: 200, text: "Passed at medium reasoning." }][Math.min(turn, 1)]
+    : { delay: 300, status: 400, error: "Scripted failure below medium reasoning" },
+};
+
+function seedProject() {
+  git(root, "init", "-b", "main", project);
+  git(project, "config", "core.autocrlf", "false");
+  fs.mkdirSync(path.join(project, "src"));
+  fs.mkdirSync(path.join(project, "docs"));
+  fs.writeFileSync(path.join(project, "AGENTS.md"), "# Rules\nKeep each change inside its reviewed files.\n");
+  fs.writeFileSync(path.join(project, "GUARDRAILS.md"), "# Guardrails\n- pause-after: 2\n- escalate-reasoning: yes\n- max-reasoning: medium\n");
+  fs.writeFileSync(path.join(project, "README.md"), "Fixture project\n");
+  fs.writeFileSync(path.join(project, "src", "app.ts"), "export const ready = true;\n");
+  fs.writeFileSync(path.join(project, "docs", ".keep"), "");
+  git(project, "add", "--", ".");
+  git(project, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "fixture");
+  fs.writeFileSync(path.join(profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1,
+    defaults: { cwd: project, surface: "codex", profile: "codex", provider: "fixture", modelId: "planner-model", thinkingLevel: "high", contextPolicy: "off" } }));
+  fs.writeFileSync(path.join(agent, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "planner-model",
+    defaultThinkingLevel: "high", retry: { enabled: false } }));
+  // The loopback fixture is a local endpoint, which gets one slot by default;
+  // the persisted Mission Control limits give the parallel stage two.
+  fs.mkdirSync(path.join(profile, "workbench"), { recursive: true });
+  fs.writeFileSync(path.join(profile, "workbench", "mission-scheduler.json"), JSON.stringify({ concurrency: 3, localModelConcurrency: 3 }));
+}
+
+async function until(read, accepts, label, timeout = 40_000) {
+  const deadline = Date.now() + timeout;
+  let value;
+  while (Date.now() < deadline) {
+    value = await read();
+    if (accepts(value)) return value;
+    await delay(50);
+  }
+  throw new Error("Timed out: " + label + " " + JSON.stringify(value)?.slice(0, 2500));
+}
+
+let provider;
+void (async () => {
+  seedProject();
+  provider = await startScriptedProvider({ scripts });
+  const models = ["planner-model", "executor-model"].map((id) => ({ id, name: id, reasoning: true, input: ["text"], contextWindow: 32768, maxTokens: 4096,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }));
+  fs.writeFileSync(path.join(agent, "models.json"), JSON.stringify({ providers: { fixture: { baseUrl: provider.url, api: "openai-completions",
+    apiKey: "loopback-fixture", models } } }));
+  process.argv.push("--capture-locale=en");
+  require("../electron/main.cjs");
+  await app.whenReady();
+  const window = await until(() => BrowserWindow.getAllWindows()[0], Boolean, "window");
+  const js = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = (fn, ...args) => js("(" + fn.toString() + ")(" + args.map((value) => JSON.stringify(value)).join(",") + ")");
+  const click = (selector, label, timeout) => until(() => evaluate((query, text) => {
+    const element = [...document.querySelectorAll(query)].find((item) => !item.disabled && (text === null || item.textContent.trim() === text));
+    element?.click();
+    return Boolean(element);
+  }, selector, label ?? null), Boolean, "click " + selector + " " + label, timeout);
+  const setValue = (selector, value) => until(() => evaluate((query, text) => {
+    const element = document.querySelector(query);
+    if (!element || element.disabled) return false;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, text);
+    element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    return element.value === text;
+  }, selector, value), Boolean, "set " + selector);
+  const capture = async (name) => {
+    await evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); });
+    await window.webContents.capturePage();
+    await delay(120);
+    fs.writeFileSync(path.join(root, name), (await window.webContents.capturePage()).toPNG());
+    report.screenshots.push(path.join(root, name));
+  };
+  const workflows = () => js("window.beichen.workflows.list()");
+  const details = (id) => js(`window.beichen.workflows.details({ id: ${JSON.stringify(id)} })`);
+  const status = () => js("document.querySelector('.wb-workflow-body .wb-workflow-header .wb-workflow-status')?.dataset.state");
+  const slash = async (text) => {
+    await click(".wb-view-switch button", "Code");
+    await until(() => js("!document.querySelector('main.wb-conversation')?.hidden"), Boolean, "Code view");
+    await setValue("main.wb-conversation textarea", text);
+    await click("main.wb-conversation button.send-button", null);
+    await until(() => js("Boolean(document.querySelector('.wb-workflow-dialog form'))"), Boolean, "workflow dialog for " + text);
+  };
+  const selectWorkflow = (title) => click(".wb-workflow-nav button", null).then(() => evaluate((name) =>
+    [...document.querySelectorAll(".wb-workflow-nav button")].find((button) => button.querySelector("strong")?.textContent === name)?.click(), title));
+
+  await until(() => js("typeof window.beichen?.workflows?.list === 'function' && Boolean(document.querySelector('.wb-view-switch'))"), Boolean, "preload");
+  const gpu = await app.getGPUInfo("complete");
+  report.gpu = gpu.auxAttributes.glRenderer;
+  report.gpuCompositing = app.getGPUFeatureStatus().gpu_compositing;
+  if (process.argv.includes("--require-RTX5080")) assert.match(report.gpu, /NVIDIA GeForce RTX 5080/);
+  const mainSession = (await js("window.beichen.command({type:'get_state'})")).sessionId;
+
+  // O10: /plan opens the Planner form; the read-only Planner publishes a blueprint.
+  await slash("/plan [[script:planner-blueprint]] Ship the fixture feature with tests and notes.");
+  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.value"), (value) => value === "planner", "planner mode");
+  const row = (index) => `.wb-workflow-dialog form > div.wb-workflow-form-row:nth-of-type(${index})`;
+  await setValue(row(1) + " label:nth-of-type(2) input", "Blueprint flow");
+  await setValue(row(3) + " label:nth-of-type(1) select", JSON.stringify(["fixture", "executor-model"]));
+  await setValue(row(3) + " label:nth-of-type(2) select", "low");
+  await capture("workflow-plan-form.png");
+  await click(".wb-workflow-dialog button[type=submit]", "Save draft");
+  const planner = await until(workflows, (list) => list.some((item) => item.title === "Blueprint flow"), "planner draft").then((list) => list.find((item) => item.title === "Blueprint flow"));
+  assert.deepEqual(planner.origin.models.planner, { provider: "fixture", modelId: "planner-model", thinkingLevel: "high" });
+  assert.deepEqual(planner.origin.models.executor, { provider: "fixture", modelId: "executor-model", thinkingLevel: "low" });
+  assert.equal(planner.guardrails.source, "GUARDRAILS.md");
+  await click(".wb-workflow-body button", "Review and approve");
+  await click(".wb-workflow-dialog button", "Approve this revision");
+  await until(status, (value) => value === "approved", "planner approved");
+  await click(".wb-workflow-body button", "Start");
+  await until(status, (value) => value === "succeeded", "planner succeeded", 60_000);
+  const plannerDetails = await details(planner.id);
+  const plannerTask = plannerDetails.mission.tasks[0].task;
+  const plannerRequests = provider.requests.filter((request) => request.script === "planner-blueprint");
+  report.planner = { state: plannerDetails.workflow.state, run: plannerTask.run, requests: plannerRequests.length,
+    offeredWriteTool: plannerRequests.some((request) => request.tools.includes("apply_patch")),
+    models: [...new Set(plannerRequests.map((request) => request.model))], reasoning: [...new Set(plannerRequests.map((request) => request.reasoningEffort))] };
+  assert.equal(report.planner.offeredWriteTool, false);
+  assert.deepEqual(report.planner.models, ["planner-model"]);
+  assert.deepEqual(report.planner.reasoning, ["high"]);
+
+  // Adopt the blueprint and review its modules, impact and checks.
+  await click(".wb-workflow-body button", "Use Planner artifact");
+  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Fixture blueprint/.test(text ?? ""), "blueprint option");
+  await click(".wb-workflow-dialog button[type=submit]", "Use Planner artifact");
+  const blueprint = await until(workflows, (list) => list.some((item) => item.origin.kind === "plan"), "adopted draft").then((list) => list.find((item) => item.origin.kind === "plan"));
+  report.blueprint = { id: blueprint.id, steps: blueprint.tasks.map(({ key, role, fileScope, verification, dependsOn, workspaceKey, model }) =>
+    ({ key, role, fileScope, verification, dependsOn, workspaceKey, model: model.modelId + "/" + model.thinkingLevel })) };
+  assert.deepEqual(blueprint.tasks.map(({ key }) => key), ["core", "tests", "release", "docs"]);
+  assert.deepEqual(blueprint.tasks[1].verification, ["Fixture checks pass", "Core export is covered"]);
+  assert.equal(blueprint.origin.planner.id, planner.id);
+  await until(status, (value) => value === "draft", "blueprint selected");
+  await click(".wb-workflow-body button", "Review and approve");
+  await evaluate(() => document.querySelectorAll(".wb-workflow-dialog details").forEach((item) => { item.open = true; }));
+  const reviewText = await until(() => js("document.querySelector('.wb-workflow-dialog')?.innerText"), (text) => /Modules · 4/.test(text ?? "") && /Verification/.test(text), "blueprint review");
+  report.blueprint.reviewShowsImpactAndChecks = /Impact/.test(reviewText) && /Core export is covered/.test(reviewText);
+  assert.equal(report.blueprint.reviewShowsImpactAndChecks, true);
+  await capture("workflow-blueprint-review.png");
+  await click(".wb-workflow-dialog button", "Approve this revision");
+  await until(status, (value) => value === "approved", "blueprint approved");
+
+  // O03/O08: core and docs run in parallel checkouts; tests fail; release is blocked.
+  const started = Date.now();
+  await click(".wb-workflow-body button", "Start");
+  await until(status, (value) => value === "failed", "first attempt fails at the verification stage", 90_000);
+  let current = await details(blueprint.id);
+  const firstStates = Object.fromEntries(current.mission.tasks.map(({ key, task }) => [key, task.state]));
+  report.firstAttempt = { states: firstStates, failures: current.failures.map(({ taskKey, evidence }) => ({ taskKey, ...evidence })),
+    checkouts: Object.fromEntries(current.mission.tasks.map(({ key, task }) => [key, task.resource.worktreeId])) };
+  assert.deepEqual(firstStates, { core: "completed", tests: "failed", release: "blocked", docs: "completed" });
+  assert.notEqual(report.firstAttempt.checkouts.core, report.firstAttempt.checkouts.docs);
+  assert.equal(report.firstAttempt.checkouts.core, report.firstAttempt.checkouts.tests);
+  const coreRun = current.mission.tasks.find(({ key }) => key === "core").task;
+  const docsRun = current.mission.tasks.find(({ key }) => key === "docs").task;
+  report.firstAttempt.parallel = coreRun.startedAt < docsRun.finishedAt && docsRun.startedAt < coreRun.finishedAt;
+  assert.equal(report.firstAttempt.parallel, true);
+  await capture("workflow-verification-failed.png");
+  // Keep the failing evidence: link the verification artifact the tests step published.
+  await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
+    ?.querySelector("button")?.click());
+  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Checks failed/.test(text ?? ""), "failed evidence");
+  await click(".wb-workflow-dialog button[type=submit]", "Link verification");
+  await until(() => details(blueprint.id), (value) => value.verification.length === 1, "failed evidence linked");
+
+  // Resume reruns only the unfinished stages on the same checkout.
+  await click(".wb-workflow-body button", "Resume remaining tasks");
+  await until(status, (value) => value === "succeeded", "resumed workflow succeeds", 90_000);
+  current = await details(blueprint.id);
+  const resumed = current.attempts.at(-1);
+  report.resume = { attempts: current.attempts.map(({ number, state, carriedSteps }) => ({ number, state, carriedSteps })),
+    steps: current.mission.tasks.map(({ key, task }) => ({ key, state: task.state, worktree: task.resource.worktreeId })), totalMs: Date.now() - started };
+  assert.deepEqual(resumed.carriedSteps, ["core", "docs"]);
+  assert.deepEqual(current.mission.tasks.map(({ key }) => key), ["tests", "release"]);
+  const testsRun = current.mission.tasks.find(({ key }) => key === "tests").task;
+  assert.equal(testsRun.resource.worktreeId, report.firstAttempt.checkouts.tests);
+  report.resume.dataFlow = { coreChangeVisibleToTests: fs.readFileSync(path.join(testsRun.cwd, "src", "app.ts"), "utf8").includes("export const feature = true;"),
+    testFile: fs.existsSync(path.join(testsRun.cwd, "src", "app.test.ts")), changelog: fs.existsSync(path.join(testsRun.cwd, "CHANGELOG.md")),
+    docsIsolated: fs.existsSync(path.join(docsRun.cwd, "docs", "notes.md")) && !fs.existsSync(path.join(testsRun.cwd, "docs", "notes.md")),
+    mainUntouched: git(project, "status", "--porcelain") === "" };
+  assert(Object.values(report.resume.dataFlow).every(Boolean), JSON.stringify(report.resume.dataFlow));
+  await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
+    ?.querySelector("button")?.click());
+  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Checks passed/.test(text ?? ""), "passing evidence");
+  await click(".wb-workflow-dialog button[type=submit]", "Link verification");
+  current = await until(() => details(blueprint.id), (value) => value.verification.length === 2, "both evidence records kept");
+  report.resume.evidence = current.verification.map(({ attemptId, summary }) => ({ attemptId, ...summary }));
+  report.resume.failuresKept = current.failures.map(({ taskKey, evidence }) => ({ taskKey, reason: evidence.reason }));
+  assert.deepEqual(report.resume.evidence.map(({ passed, failed }) => [passed, failed]), [[0, 1], [1, 0]]);
+  await capture("workflow-resumed.png");
+
+  // O09: GUARDRAILS.md pauses the second matching failure; escalation raises reasoning and the retry passes.
+  await slash("/run-workflow [[script:wf-guard]] Check the README under the guardrail policy.");
+  await setValue(".wb-workflow-dialog form > div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(2) input", "Guarded check");
+  const step = ".wb-workflow-dialog fieldset";
+  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(1) input", "guard");
+  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(2) input", "Guarded README check");
+  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(3) select", "reviewer");
+  await setValue(step + " div.wb-workflow-form-row:nth-of-type(3) label:nth-of-type(1) select", JSON.stringify(["fixture", "executor-model"]));
+  await setValue(step + " div.wb-workflow-form-row:nth-of-type(3) label:nth-of-type(2) select", "low");
+  await click(".wb-workflow-dialog button[type=submit]", "Save draft");
+  const guarded = await until(workflows, (list) => list.some((item) => item.title === "Guarded check"), "guarded draft").then((list) => list.find((item) => item.title === "Guarded check"));
+  assert.equal(guarded.guardrails.pauseAfter, 2);
+  await click(".wb-workflow-body button", "Review and approve");
+  await click(".wb-workflow-dialog button", "Approve this revision");
+  await until(status, (value) => value === "approved", "guarded approved");
+  await click(".wb-workflow-body button", "Start");
+  await until(status, (value) => value === "failed", "guarded first failure", 60_000);
+  await click(".wb-workflow-body button", "Retry in new checkouts");
+  await until(status, (value) => value === "paused_for_decision", "guardrail pause", 60_000);
+  const pausedText = await until(() => js("document.querySelector('.wb-workflow-guardrail')?.innerText"), (text) => /low → medium/.test(text ?? ""), "policy and escalation shown");
+  report.guardrail = { pausedText };
+  await capture("workflow-guardrail-paused.png");
+  await click(".wb-workflow-guardrail button", "Raise reasoning");
+  await until(() => js("document.querySelector('.wb-workflow-panel [role=status]')?.textContent"), (text) => /Reasoning raised/.test(text ?? ""), "escalated notice");
+  current = await details(guarded.id);
+  report.guardrail.afterEscalation = { state: current.workflow.state, thinking: current.workflow.tasks[0].model.thinkingLevel,
+    decision: current.events.at(-1).detail };
+  assert.equal(current.workflow.tasks[0].model.thinkingLevel, "medium");
+  await click(".wb-workflow-body button", "Retry in new checkouts");
+  await until(status, (value) => value === "succeeded", "escalated retry succeeds", 60_000);
+  const guardRequests = provider.requests.filter((request) => request.script === "wf-guard");
+  report.guardrail.requests = guardRequests.map(({ reasoningEffort, turn, step }) => ({ reasoningEffort, turn, step }));
+  assert.deepEqual([...new Set(guardRequests.filter(({ turn }) => turn === 0).map(({ reasoningEffort }) => reasoningEffort))], ["low", "medium"]);
+  current = await details(guarded.id);
+  report.guardrail.attempts = current.attempts.map(({ number, state }) => ({ number, state }));
+  report.guardrail.events = current.events.map(({ kind }) => kind);
+
+  // The Mission inbox routes a pending review to the Workflow panel.
+  const review = await js(`window.beichen.workflows.create({ source: "authored", title: "Inbox review", models: {}, tasks: [{ key: "look", title: "Look",
+    role: "reviewer", text: "Inspect README.md", model: { provider: "fixture", modelId: "executor-model", thinkingLevel: "low" } }] })`);
+  await click(".wb-view-switch button", "Mission Control");
+  await until(() => js("document.querySelector('.wb-mission-inbox li[data-kind=review]')?.innerText"), (text) => /Inbox review/.test(text ?? ""), "review in inbox");
+  await capture("workflow-inbox-route.png");
+  await evaluate(() => document.querySelector(".wb-mission-inbox li[data-kind=review] button")?.click());
+  await until(() => js("document.querySelector('.wb-workflow-body h3')?.textContent"), (text) => text === "Inbox review", "inbox opened the workflow");
+  report.inboxRoute = { workflow: review.id, opened: true };
+
+  const state = await js("window.beichen.command({type:'get_state'})");
+  report.mainSessionKept = state.sessionId === mainSession;
+  report.loopbackRequests = provider.requests.length;
+  report.mainSessionRequests = provider.requests.filter((request) => !request.role).length;
+  report.rejectedRequests = provider.rejected.length;
+  report.realProviderRequests = 0;
+  assert.equal(report.mainSessionRequests, 0);
+  assert.equal(report.rejectedRequests, 0);
+  const db = new DatabaseSync(path.join(profile, "workbench", "workflows.sqlite"), { readOnly: true });
+  try { report.workflowRows = db.prepare("SELECT json_extract(definition, '$.title') AS title, state, revision FROM workflow_intents ORDER BY created_at").all(); }
+  finally { db.close(); }
+  report.ok = true;
+})().catch((error) => {
+  report.error = error.stack;
+  report.ok = false;
+}).finally(async () => {
+  report.finishedAt = new Date().toISOString();
+  report.requestLog = provider?.requests.map(({ at, model, reasoningEffort, role, script, turn, step, aborted }) => ({ at, model, reasoningEffort, role, script, turn, step, aborted }));
+  fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  await provider?.close();
+  app.quit();
+});
+
+// Electron ignores process.exitCode; app.exit after the app's own quit
+// handlers have run is what reaches the calling shell.
+app.once("quit", () => app.exit(report.ok ? 0 : 1));

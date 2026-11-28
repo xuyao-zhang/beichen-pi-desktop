@@ -43,6 +43,8 @@ function selectedModels(input) {
   const result = {};
   for (const key of Object.keys(input)) {
     if (!ROLES.has(key)) throw issue("model_configuration_invalid");
+    // An optional role the owner left unset arrives as an undefined property.
+    if (input[key] === undefined) continue;
     result[key] = configuredSelection(input[key]);
   }
   return result;

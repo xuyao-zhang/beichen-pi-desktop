@@ -455,6 +455,6 @@ void (async () => {
   app.quit();
 });
 
-let status = 0;
-app.on("will-quit", () => { status = report.ok ? 0 : 1; });
-app.on("quit", () => { process.exitCode = status; });
+// Electron ignores process.exitCode; app.exit after the app's own quit
+// handlers have run is what reaches the calling shell.
+app.once("quit", () => app.exit(report.ok ? 0 : 1));

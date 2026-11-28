@@ -108,6 +108,9 @@ void (async () => {
   })`);
   assert.deepEqual(report.patch, { path: file, nativeLineCount: 10_000, gitHunks: 1, truncated: false });
   assert(report.open.logical === 10_001 && report.open.mounted < 60);
+  // Syntax colors are on during the measurement: only mounted rows are tokenized.
+  report.syntax = await js("({ language: document.querySelector('.wb-diff-scroll').dataset.language, mountedTokens: document.querySelectorAll('.wb-diff-scroll [class^=wb-tok-]').length })");
+  assert(report.syntax.language === 'js' && report.syntax.mountedTokens > 0);
 
   report.scrolling = [];
   for (const [mode, hz] of [["Unified", 60], ["Split", 120]]) {
@@ -155,8 +158,12 @@ void (async () => {
     await delay(38);
     const gpuFrames = textures.slice(firstTexture);
     const sample = await js("cancelAnimationFrame(window.sampleDiff.cancel); window.sampleDiff");
+    // Which box actually scrolls, so a layout regression is visible in the report.
+    const layout = await js(`(() => { const port = document.querySelector(".wb-diff-scroll"); const panel = port.closest(".wb-review-panel");
+      return { portClient: port.clientHeight, portScroll: port.scrollHeight, panelClient: panel.clientHeight, panelScroll: panel.scrollHeight,
+        panelTop: panel.scrollTop, documentTop: document.scrollingElement.scrollTop, focused: document.activeElement?.className ?? "" }; })()`);
     report.scrolling.push({ mode, input: mode === "Unified" ? "native-wheel" : "native-keyboard", configuredOffscreenHz: hz, logicalRows: position.logical,
-      scrollTop: sample.top, leadingMountedRow: sample.lowestRow, peakMounted: sample.peakMounted,
+      scrollTop: sample.top, leadingMountedRow: sample.lowestRow, peakMounted: sample.peakMounted, layout,
       changedWindows: sample.updates, rendererVisibility: sample.visible,
       rendererIntervals: timeline(sample.frames), compositorTextureIntervals: timeline(gpuFrames) });
     assert(sample.top > 3_000 && sample.updates > 10 && sample.lowestRow > 100 && sample.peakMounted < 60 && gpuFrames.length > 20);

@@ -265,6 +265,12 @@ test("slash intents and unauthorized senders never launch a plan", async (t) => 
 
 test("an explicitly started read-only Planner binds published Plan and verification evidence to its native task", { timeout: 25_000 }, async (t) => {
   const f = await fixture(t);
+  // The Reviewer model is optional: an unset role arrives as an undefined property over IPC.
+  const optional = await f.service.createPlanner(f.record, { title: "Planner without reviewer", goal: "Plan without a reviewer.",
+    models: { planner: selected.planner, executor: selected.executor, reviewer: undefined } });
+  assert.deepEqual(Object.keys(optional.origin.models).sort(), ["executor", "planner"]);
+  await assert.rejects(f.service.createPlanner(f.record, { title: "Bad reviewer", goal: "Plan.",
+    models: { planner: selected.planner, executor: selected.executor, reviewer: { provider: "x" } } }), /workflow_model_configuration_invalid/);
   const planner = await f.service.createPlanner(f.record, { title: "Planner flow", goal: "Inspect and plan the requested project changes.", models: selected });
   assert.equal(planner.tasks.length, 1);
   assert.equal(planner.tasks[0].role, "planner");

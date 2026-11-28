@@ -279,6 +279,7 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
   live.current = { root, selected, staged, ignoreWhitespace, diffKey, revision: diff?.revision, json: snapshot?.root === root ? snapshot.json : undefined,
     notesJson: notes?.root === root ? notes.json : undefined, active, pending, busy };
   const polling = useRef(false);
+  const panel = useRef<HTMLElement>(null);
 
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
   const fail = useCallback((reason: unknown) => setError(reviewFailure(text, reason)), [text]);
@@ -441,6 +442,8 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
     if (live.current.root === scope) {
       setLoaded({ key: diffKey, data });
       setNotice(text.discarded);
+      // The confirmation button is gone; keep keyboard focus in the Diff.
+      requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>(".wb-diff-scroll")?.focus({ preventScroll: true }));
     }
     onChanged();
   });
@@ -504,7 +507,7 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
   const canDiscard = Boolean(diff?.canDiscard && !diff.staged && window.beichen.discardWorkbenchChange);
 
   return (
-    <section className="wb-review-panel wb-diff" aria-label={text.changes} aria-busy={pending || Boolean(selected && !diff && !error)}>
+    <section ref={panel} className="wb-review-panel wb-diff" aria-label={text.changes} aria-busy={pending || Boolean(selected && !diff && !error)}>
       <div className="wb-review-toolbar">
         <GitBranch size={14} /><strong title={status?.branch ?? undefined}>{status?.branch || text.changes}</strong>
         {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.totalsLabel, {
@@ -579,7 +582,7 @@ export function WorkbenchDiff({ cwd, active, busy, revision, text, locale = "en"
                 onDiscardHunk={canDiscard && diff.canDiscardHunks ? (hunkId) => setConfirm({ revision: diff.revision, hunkId }) : undefined}
                 onConfirm={discard} onCancelConfirm={() => setConfirm(null)}
                 onComment={window.beichen.saveWorkbenchReviewComment ? (target, lineText) => {
-                  setComment((value) => draft && !draft.stale ? value : "");
+                  // Unsaved text stays with the draft until it is saved, so a closed or moved draft loses nothing.
                   setDraft({ ...target, path: diff.path, staged: diff.staged, revision: diff.revision, lineText });
                 } : undefined}
               />
