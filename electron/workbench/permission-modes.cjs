@@ -130,6 +130,26 @@ function createPermissionModes({ directory, runtime, writeAppSettings, readAppSe
     if (record.planDialogs.ids.size > 8) record.planDialogs.ids.delete(record.planDialogs.ids.values().next().value);
   }
 
+  /**
+   * Denies an open approval card with a note for the model: the note is stored for that card first, then the card
+   * is answered "not approved", so the extension finds the note when the denial reaches it. Refused during Stop.
+   */
+  async function denyWithComment(record, input) {
+    if (!input || typeof input !== "object" || typeof input.id !== "string" || typeof input.comment !== "string") {
+      throw issue("approval_comment_invalid");
+    }
+    const backend = record.backend;
+    const channel = backend?.permissionChannel;
+    const cards = record.approvalCards?.backend === backend ? record.approvalCards.ids : undefined;
+    const approvalId = cards ? [...cards].find(([, dialog]) => dialog === input.id)?.[0] : undefined;
+    if (!channel || !approvalId) throw issue("approval_comment_unknown");
+    if (runtime().life(record).stop) throw issue("approval_comment_stopping");
+    channel.comment(approvalId, input.comment);
+    cards.delete(approvalId);
+    await raw(record, { type: "extension_ui_response", id: input.id, confirmed: false });
+    return true;
+  }
+
   function isPlanDialog(record, id) {
     return record.planDialogs?.backend === record.backend && record.planDialogs.ids.has(id);
   }
@@ -159,7 +179,7 @@ function createPermissionModes({ directory, runtime, writeAppSettings, readAppSe
     return config;
   }
 
-  return Object.freeze({ bindBackend, switchMode, live, trackDialog, isPlanDialog, decide });
+  return Object.freeze({ bindBackend, switchMode, live, trackDialog, isPlanDialog, decide, denyWithComment });
 }
 
 module.exports = { createPermissionModes, parsePlanTitle, PLAN_TITLE, PLAN_DECISIONS };

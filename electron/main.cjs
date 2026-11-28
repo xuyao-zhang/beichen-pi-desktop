@@ -2825,6 +2825,8 @@ ipcMain.handle("workbench:permissions-mode", async (event, mode) => {
 });
 // r3-safety: the person's answer to a beichen_submit_plan card.
 ipcMain.handle("workbench:plan-decision", (event, input) => permissionModes().decide(recordForEvent(event), input));
+// r3-safety: deny an approval card with a note that goes back to the model.
+ipcMain.handle("workbench:approval-deny", (event, input) => permissionModes().denyWithComment(recordForEvent(event), input));
 // r3-safety: the read-only effective policy of the window's current session (mode, protected paths, network, trust, sandbox).
 const effectiveRules = createEffectiveRules({ readAppSettings, workspaceToolsEnabled, powerShellHost: getPowerShellHost,
   sessionIdFor: async (record) => (await getWorkbench().readState(record, ensureBackend(record)))?.sessionId,

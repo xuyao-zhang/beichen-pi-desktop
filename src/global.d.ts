@@ -111,6 +111,7 @@ declare global {
       setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;
       decideWorkbenchPlan?(input: { id: string; decision: "accept-edits" | "manual" | "keep-planning"; feedback?: string }): Promise<WindowConfig>;
       getWorkbenchEffectiveRules?(): Promise<import("./permissionTypes").WorkbenchEffectiveRules>;
+      denyWorkbenchApproval?(input: { id: string; comment: string }): Promise<boolean>;
       createManagedWorkbenchSession?(input?: { title?: string; snapshot?: SnapshotSelection }): Promise<{
         cancelled: boolean; openedInNewWindow?: boolean; session: WorkbenchSession;
       }>;

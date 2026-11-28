@@ -415,3 +415,19 @@
 .wb-plan-card-actions .wb-plan-approve { color: var(--wb-accent-ink); background: var(--wb-accent); border-color: var(--wb-accent); }
 .wb-plan-card-actions .wb-plan-approve:hover:not(:disabled) { color: var(--wb-accent-ink); background: var(--wb-accent); filter: brightness(1.06); }
 .wb-plan-card-actions button:disabled { opacity: 0.6; }
+/* r3-safety: deny an approval with a note for the agent. */
+.wb-approval-note-field { display: grid; flex: 1 0 100%; gap: 3px; margin-top: 6px; color: var(--wb-meta); font-size: 11px; }
+.wb-approval-note-field textarea {
+  min-height: 36px;
+  resize: vertical;
+  padding: 5px 7px;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+}
+.wb-approval-note-field textarea::placeholder { color: var(--wb-meta); opacity: 1; }
+.wb-approval-note-field textarea:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-approval-note-field small { font-size: 10px; }

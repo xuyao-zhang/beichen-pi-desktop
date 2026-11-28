@@ -164,3 +164,39 @@ test("an approval card the extension settled after a mode change is closed for t
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(h.answers.map((answer) => answer.payload), [{ type: "extension_ui_response", id: "dialog-7", cancelled: true }]);
 });
+
+test("a denial note is stored for its card before the card is answered, once, and never during Stop", async (t) => {
+  const h = harness(t, { mode: "manual" });
+  const nonce = "abcdefabcdefabcdefabcdef";
+  const { takeComment } = require("../electron/workbench/permission-mode-channel.cjs");
+  h.modes.trackDialog(h.record, h.backend, { type: "extension_ui_request", id: "dialog-9", method: "confirm", title: "工作台权限 · write",
+    message: `允许这一次操作？\n\nnotes.md\n\n审批 · Approval: ${nonce}` });
+  await assert.rejects(h.modes.denyWithComment(h.record, { id: "dialog-x", comment: "no" }), { code: "approval_comment_unknown" });
+  h.life.stop = Promise.resolve();
+  await assert.rejects(h.modes.denyWithComment(h.record, { id: "dialog-9", comment: "no" }), { code: "approval_comment_stopping" });
+  assert.equal(takeComment(h.channelFile, nonce), undefined);
+  h.life.stop = null;
+  // The note must exist when the extension sees the denial: check it from inside the answer.
+  let atAnswer;
+  const answers = [];
+  h.record.approvalCards.ids.set(nonce, "dialog-9");
+  const raw = async (_record, payload) => { atAnswer = fs.readFileSync(`${h.channelFile}.comment-${nonce}`, "utf8"); answers.push(payload); };
+  // A second instance whose answer checks that the note is already stored.
+  const { createPermissionModes } = require("../electron/workbench/permission-modes.cjs");
+  const inspecting = createPermissionModes({ directory: path.join(h.directory, "modes-2"), runtime: () => ({ life: () => h.life }),
+    readAppSettings: () => ({}), writeAppSettings: () => {}, workspaceToolsEnabled: () => true, raw });
+  const binding = inspecting.bindBackend(h.record, h.backend);
+  inspecting.trackDialog(h.record, h.backend, { type: "extension_ui_request", id: "dialog-9", method: "confirm", title: "工作台权限 · write",
+    message: `允许这一次操作？\n\n审批 · Approval: ${nonce}` });
+  const file = binding.environment.BEICHEN_WORKBENCH_PERMISSION_CHANNEL;
+  h.channelFile = file;
+  assert.equal(await inspecting.denyWithComment(h.record, { id: "dialog-9", comment: `  Edit the test instead.${" x".repeat(1500)}` }), true);
+  assert.ok(atAnswer.startsWith("Edit the test instead."));
+  assert.equal(atAnswer.length, 2000);
+  assert.deepEqual(answers, [{ type: "extension_ui_response", id: "dialog-9", confirmed: false }]);
+  assert.ok(takeComment(file, nonce).startsWith("Edit the test instead."));
+  assert.equal(takeComment(file, nonce), undefined, "a note is read once");
+  await assert.rejects(inspecting.denyWithComment(h.record, { id: "dialog-9", comment: "again" }), { code: "approval_comment_unknown" });
+  binding.close();
+  assert.deepEqual(fs.readdirSync(path.join(h.directory, "modes-2")), []);
+});

@@ -88,6 +88,22 @@ test("a mode change applies to the next tool call of the same Pi process and re-
   assert.equal(refused.decision.reason, permissions.PLAN_BLOCK);
   await assert.rejects(fs.stat(f.file("refused.txt")), { code: "ENOENT" });
 
+  // A denial with a note: the desktop stores the note for this card, then answers it; the model receives the note.
+  channel.write({ mode: "manual" });
+  const noted = await client.tool("write", { path: "noted.txt", content: "noted\n" }, {
+    answer: false,
+    async beforeAnswer(prompt) {
+      const nonce = /审批 · Approval: ([a-f0-9]{24})/.exec(prompt.message)[1];
+      assert.equal(channel.comment(nonce, "  Put it in docs/notes.md instead.  "), true);
+    },
+  });
+  assert.match(noted.decision.reason, /not approved\.[\s\S]*The person declined it and said:\nPut it in docs\/notes\.md instead\./);
+  await assert.rejects(fs.stat(f.file("noted.txt")), { code: "ENOENT" });
+  assert.deepEqual((await fs.readdir(path.dirname(channel.file))).filter((name) => name.includes(".comment-")), [], "the note is read once");
+  // A plain denial carries no note.
+  const plain = await client.tool("write", { path: "plain.txt", content: "plain\n" }, { answer: false });
+  assert.equal(plain.decision.reason, "操作未获得本次授权。 · This operation was not approved.");
+
   // A mode that still asks keeps the card open for the person: Auto still asks for this command.
   channel.write({ mode: "manual" });
   const command = "Set-Content -LiteralPath kept.txt -Value kept";

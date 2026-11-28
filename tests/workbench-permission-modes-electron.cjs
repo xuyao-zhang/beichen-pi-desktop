@@ -40,12 +40,12 @@ const labels = {
     instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only",
     planCard: "Plan ready for review", keepPlanning: "Keep planning", approveEdits: "Approve and accept edits", revision: "Revision",
     acceptEdits: "Accept Edits", rules: "Effective rules", viewRules: "View effective rules", runs: "Runs", asks: "Asks", blocked: "Blocked",
-    defaultBadge: "Default", networkBlocked: "Blocked: commands run without network access." },
+    defaultBadge: "Default", networkBlocked: "Blocked: commands run without network access.", denyNote: "Deny with a note" },
   zh: { deny: "拒绝", allow: "仅允许一次", write: "写入文件", manual: "手动审批", secrets: "密钥或凭据",
     instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读",
     planCard: "计划待审阅", keepPlanning: "继续规划", approveEdits: "批准并接受编辑", revision: "第",
     acceptEdits: "接受编辑", rules: "生效规则", viewRules: "查看生效规则", runs: "直接执行", asks: "询问", blocked: "拦截",
-    defaultBadge: "默认", networkBlocked: "已阻止：命令在无网络的环境中运行。" },
+    defaultBadge: "默认", networkBlocked: "已阻止：命令在无网络的环境中运行。", denyNote: "拒绝并说明" },
 }[locale];
 const project = path.join(root, "project");
 const profile = path.join(root, "app");
@@ -401,7 +401,7 @@ void (async () => {
     // Manual cards show the exact change, not just the path.
     assert.match(deniedWrite.shown.diff ?? "", /\+denied/);
     assert.match(deniedWrite.shown.stat ?? "", /\+1\s+−0/);
-    assert.deepEqual(deniedWrite.shown.buttons, [labels.deny, labels.allow]);
+    assert.deepEqual(deniedWrite.shown.buttons, [labels.denyNote, labels.deny, labels.allow]);
     assert.equal(deniedWrite.reply.decision?.block, true);
     const deniedShell = await askAndAnswer("beichen_powershell", { command: "Set-Content -LiteralPath 'shell.txt' -Value 'no'; Remove-Item -LiteralPath 'src/app.ts'" }, false);
     assert.equal(deniedShell.reply.decision?.block, true);
@@ -430,6 +430,27 @@ void (async () => {
     assert.equal(shell.reply.result?.details?.kernelIsolation, true, JSON.stringify(shell.reply));
     record("manual", { deniedLatencyMs: [deniedWrite.latency, deniedShell.latency, deniedPatch.latency], allowedLatencyMs: [allowed.latency, shell.latency],
       unchangedAfterRejections: true });
+
+    // r3-safety: deny with a note; the model receives the note with the refusal.
+    await watchDock();
+    const notedCall = await tool("write", { path: "src/noted.ts", content: "noted\n" });
+    await until(dock, Boolean, "approval dock for a noted denial");
+    assert.ok(await press(labels.denyNote), "open the note");
+    await until(() => evaluate(() => document.activeElement?.tagName ?? null), (value) => value === "TEXTAREA", "the note takes focus");
+    await evaluate((value) => {
+      const area = document.querySelector(".wb-approval-note-field textarea");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, value);
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }, "Change src/app.ts instead.");
+    await shot("deny-with-note");
+    window.webContents.focus();
+    await key("Return");
+    const notedReply = await notedCall.reply;
+    assert.match(notedReply.decision?.reason ?? JSON.stringify(notedReply), /The person declined it and said:\nChange src\/app\.ts instead\./);
+    await until(dock, (value) => !value, "the noted card closes");
+    assert.equal(fs.existsSync(file("src/noted.ts")), false);
+    record("deny-with-note", { reason: notedReply.decision.reason });
 
     // r3-safety: the picker is a keyboard menu with one consequence line per mode and the folder's default marked.
     const offered = await evaluate(pickerState);

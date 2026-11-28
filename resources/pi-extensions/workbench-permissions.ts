@@ -76,6 +76,7 @@ type ShellHost = {
 
 type ModeChannel = {
   effectiveMode(file: string | undefined, sessionId: string, launchMode: string): { mode: string; seq: number };
+  takeComment(file: string | undefined, approvalId: string): string | undefined;
 };
 type PlanArtifacts = {
   openNativeArtifactStore(databasePath: string, stateDirectory: string): {
@@ -138,7 +139,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   const require = createRequire(import.meta.url);
   const { POWERSHELL_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
     sensitiveEdits, revalidateToolPath, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
-  const { effectiveMode } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
+  const { effectiveMode, takeComment } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
   const text = require("../../electron/workspace/text-tools.cjs") as TextTools;
   const search = require("../../electron/workspace/search-tools.cjs") as SearchTools;
   const { grepWorkspace } = require("../../electron/workspace/workspace-search.cjs") as WorkspaceSearch;
@@ -534,9 +535,9 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       const confirmed = await ctx.ui.confirm(title, message(`${APPROVAL_LINE}${nonce}`), { signal });
       if (settled) {
         ctx.ui.setStatus(APPROVAL_STATUS, `settled ${nonce} ${settled.decision} ${settled.mode}`);
-        return settled;
+        return { ...settled, nonce };
       }
-      return { decision: confirmed ? "allow" as const : "deny" as const, mode: undefined };
+      return { decision: confirmed ? "allow" as const : "deny" as const, mode: undefined, nonce };
     } finally {
       clearInterval(timer);
     }
@@ -592,10 +593,15 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         const answer = ctx.hasUI ? await askOnce(ctx, `工作台权限 · ${event.toolName === POWERSHELL_TOOL ? "PowerShell" : event.toolName}`,
           (approvalLine) => [`允许这一次操作？`, "", summary, ...(notes.length ? ["", ...notes] : []), ...(networkLine.length ? ["", ...networkLine] : []),
             ...(previewNotes.length ? ["", ...previewNotes] : []), "", approvalLine, ...diffBlock].join("\n"), decideFor, seq)
-          : { decision: "deny" as const, mode: undefined };
+          : { decision: "deny" as const, mode: undefined, nonce: "" };
         if (answer.mode !== undefined) {
           if (answer.decision === "deny") return { block: true, reason: answer.mode === "plan" ? PLAN_BLOCK : MODE_BLOCK };
-        } else if (answer.decision !== "allow") return { block: true, reason: "操作未获得本次授权。 · This operation was not approved." };
+        } else if (answer.decision !== "allow") {
+          // A note the person attached to the denial goes back to the model, which continues the turn with it.
+          const note = "nonce" in answer ? takeComment(channelFile, answer.nonce) : undefined;
+          return { block: true, reason: "操作未获得本次授权。 · This operation was not approved." +
+            (note ? `\n\nThe person declined it and said:\n${note}\n\nAdjust your approach to that instead of retrying the same operation.` : "") };
+        }
         if (answer.mode === undefined && preview?.preimages.length) {
           approvedPreimages.set(event.toolCallId, preview.preimages);
           // multi_edit verifies the approved revision itself, atomically with the write.

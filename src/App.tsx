@@ -4799,7 +4799,12 @@ export default function App() {
 
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
-              locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension} /> : null}
+              locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension}
+              onDenyWithNote={window.beichen.denyWorkbenchApproval ? async (note) => {
+                // r3-safety: the note reaches the model with the refusal.
+                await window.beichen.denyWorkbenchApproval!({ id: dockedApproval.id, comment: note });
+                setExtensionDialog((current) => current?.id === dockedApproval.id ? null : current);
+              } : undefined} /> : null}
             {planDialog ? <WorkbenchPlanApproval key={planDialog.id} dialog={planDialog} locale={locale} onDecide={decidePlan} /> : null}
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
