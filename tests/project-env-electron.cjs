@@ -78,8 +78,11 @@ fs.writeFileSync(path.join(references, "guide.md"), "# Reference guide\nThe refe
 fs.writeFileSync(notes, notesBytes);
 fs.writeFileSync(second, "second outside file\n");
 for (const helper of ["beichen-windows-sandbox.exe", "beichen-approved-file.exe"]) {
-  assert.ok(fs.statSync(path.join(repository, "output", "native", helper), { throwIfNoEntry: false })?.isFile(),
-    `build output/native/${helper} first (tools/build-windows-sandbox.ps1, electron/escalations/build-replace-helper.ps1)`);
+  if (fs.statSync(path.join(repository, "output", "native", helper), { throwIfNoEntry: false })?.isFile()) continue;
+  // A load-time throw leaves Electron running with an error dialog, so a missing prerequisite exits non-zero here.
+  process.stderr.write(`build output/native/${helper} first (npm run prepare:sandbox)
+`);
+  process.exit(1);
 }
 
 const natives = [];
