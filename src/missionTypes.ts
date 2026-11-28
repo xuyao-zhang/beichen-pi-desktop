@@ -37,6 +37,7 @@ export interface MissionWorkerTask {
   finishedAt?: number;
   missionTitle?: string;
   run?: MissionRun;
+  result?: MissionTaskResult;
 }
 
 export interface WorkbenchMission {
@@ -64,6 +65,37 @@ export interface MissionApproval {
 export type MissionApprovalReply = { taskId: string; requestId: string; confirmed?: boolean; value?: string; cancelled?: boolean };
 
 /** Telemetry recorded from the worker's own Pi events. */
+/** A worker's finish_task report, validated by the worker and the host. */
+export interface MissionTaskReport {
+  summary: string;
+  changedFiles: { path: string; note?: string }[];
+  checks: { label: string; state: "passed" | "failed" | "skipped"; toolCallId?: string }[];
+  openIssues: string[];
+  handoff?: string;
+}
+
+/** A reported check after the host bound it to its own record of the cited tool call. */
+export interface MissionBoundCheck {
+  label: string;
+  state: "passed" | "failed" | "skipped";
+  toolCallId?: string;
+  evidence: "bound" | "claimed" | "contradicted";
+  tool?: string;
+  exitCode?: number;
+  reason?: string;
+}
+
+/** What the host observed and stored when the task ended. */
+export interface MissionTaskResult {
+  exitCode?: number;
+  report?: MissionTaskReport;
+  reportRejected?: boolean;
+  checks?: MissionBoundCheck[];
+  ledger?: { id: string; name: string; isError: boolean; settled: boolean; exitCode?: number; command?: string; path?: string; durationMs?: number }[];
+  changes?: { path: string; status: "added" | "modified" | "deleted" | "reverted"; sha256: string | null }[];
+  changesTruncated?: boolean;
+}
+
 export interface MissionRun {
   role?: MissionRole;
   model?: MissionModel;

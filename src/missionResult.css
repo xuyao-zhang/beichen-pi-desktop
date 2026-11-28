@@ -1,0 +1,63 @@
+/* Structured task results on Mission Control and Workflow task rows. Colours
+   come from the workbench tokens, so both tones keep their contrast. */
+.wb-task-result {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-canvas);
+  font-size: 12px;
+}
+.wb-task-result h4 {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 2px 0 0;
+  color: var(--wb-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.wb-task-result h4 small, .wb-task-result-missing { color: var(--wb-meta); font-weight: 400; }
+.wb-task-result p { margin: 0; }
+.wb-task-result-summary { color: var(--wb-text); overflow-wrap: anywhere; }
+.wb-task-result ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.wb-task-result-checks li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  align-items: center;
+}
+.wb-task-result-checks li > svg { color: var(--wb-meta); }
+.wb-task-result-checks li[data-state="passed"] > svg { color: var(--wb-good); }
+.wb-task-result-checks li[data-state="failed"] > svg { color: var(--wb-fail); }
+.wb-task-result-state { color: var(--wb-meta); font-style: normal; }
+.wb-task-result-evidence {
+  display: inline-flex;
+  grid-column: 2 / -1;
+  gap: 4px;
+  align-items: center;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-task-result-checks li[data-evidence="bound"] .wb-task-result-evidence { color: var(--wb-good); }
+.wb-task-result-checks li[data-evidence="contradicted"] .wb-task-result-evidence { color: var(--wb-fail); }
+.wb-task-result-checks li[data-evidence="claimed"] .wb-task-result-evidence { color: var(--wb-wait); }
+.wb-task-result-files summary {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--wb-text);
+  cursor: pointer;
+}
+.wb-task-result-files summary:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-task-result-files li { display: flex; min-width: 0; gap: 6px; }
+.wb-task-result-files code { flex: none; min-width: 7ch; color: var(--wb-meta); }
+.wb-task-result-files li[data-status="added"] code { color: var(--wb-good); }
+.wb-task-result-files li[data-status="deleted"] code { color: var(--wb-fail); }
+.wb-task-result-files span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-task-result-issues li::before { content: "· "; color: var(--wb-meta); }
+.wb-task-result-handoff strong { color: var(--wb-text); }

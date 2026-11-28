@@ -285,7 +285,7 @@ class WorkflowStore {
     });
   }
 
-  linkVerification(body, taskId, artifact, now = Date.now()) {
+  linkVerification(body, taskId, artifact, now = Date.now(), checks = undefined) {
     return this.transaction(() => {
       const current = this.row(body.id);
       if (!current || current.attempt_id !== body.activeAttemptId) throw issue("attempt_changed");
@@ -293,12 +293,19 @@ class WorkflowStore {
         .get(body.activeAttemptId, taskId, artifact.id, artifact.revision);
       if (previous) return this.verifications(body.id).find((entry) => entry.id === previous.id);
       const id = crypto.randomUUID();
+      // A check counts as passed only when it is bound to host-recorded
+      // evidence; an unproven pass is kept as a claim, a refuted one as such.
+      const bound = checks ?? artifact.content.checks.map((check) => ({ ...check, evidence: "claimed" }));
       const summary = {
         title: artifact.title,
-        passed: artifact.content.checks.filter(({ state }) => state === "passed").length,
-        failed: artifact.content.checks.filter(({ state }) => state === "failed").length,
-        skipped: artifact.content.checks.filter(({ state }) => state === "skipped").length,
+        passed: bound.filter(({ state, evidence }) => state === "passed" && evidence === "bound").length,
+        failed: bound.filter(({ state }) => state === "failed").length,
+        skipped: bound.filter(({ state }) => state === "skipped").length,
+        claimed: bound.filter(({ state, evidence }) => state === "passed" && evidence === "claimed").length,
+        contradicted: bound.filter(({ evidence }) => evidence === "contradicted").length,
         recordings: artifact.content.recordingIds.length,
+        checks: bound.map(({ id, label, state, evidence, toolCallId, tool, exitCode, taskKey }) => ({ id, label, state, evidence,
+          ...(toolCallId ? { toolCallId } : {}), ...(tool ? { tool } : {}), ...(exitCode !== undefined ? { exitCode } : {}), ...(taskKey ? { taskKey } : {}) })),
       };
       this.db.prepare("INSERT INTO workflow_verification VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id, body.id, body.activeAttemptId, taskId, artifact.id, artifact.revision, artifact.contentHash, JSON.stringify(summary), now);

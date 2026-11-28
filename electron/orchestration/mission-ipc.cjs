@@ -10,6 +10,8 @@ const { createPiTaskAdapter } = require("./pi-adapter.cjs");
 const { createMissionTransportFactory, validSelection } = require("./mission-transport.cjs");
 const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 const { worktreeBasePin } = require("../workspace/worktree-service.cjs");
+const { upstreamBlock } = require("./task-result.cjs");
+const { checkoutState, checkoutDelta } = require("./checkout-delta.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -62,7 +64,9 @@ function taskDraft(task) {
   const dependency = task.dependsOn ?? [];
   if (!Array.isArray(dependency) || dependency.length > 50) throw new Error("Invalid Mission task dependencies");
   if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
+  if (task.resultPolicy !== undefined && task.resultPolicy !== "required" && task.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
   return {
+    ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
     key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
     workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
     ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
@@ -115,7 +119,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     assertWorkflowCheckout(scope);
   }
   // Mission workers answer owner decisions through this dispatcher's inbox.
-  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout, decisions: true });
+  const transportFactory = createMissionTransportFactory({ ...worker, validateCheckout, decisions: true, results: true });
   const pi = createPiTaskAdapter({
     async open(task, { signal }) {
       await verifyWorkflowTask(task, signal);
@@ -123,17 +127,33 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     },
     beforePrompt: workflowAccess && ((task, { signal }) => verifyWorkflowTask(task, signal)),
   });
+  // Structured results: a dependent task starts with its prerequisites'
+  // recorded results, and the host measures the files each task changed.
+  async function prepareWithResults(task, options) {
+    const upstream = upstreamBlock(scheduler.store.upstream(task.id));
+    const handle = await pi.prepare(upstream ? { ...task, payload: { ...task.payload, text: upstream + task.payload.text } } : task, options);
+    return {
+      ...handle,
+      async run(input) {
+        const before = await checkoutState(task.cwd).catch(() => undefined);
+        const result = await handle.run(input);
+        const after = before && await checkoutState(task.cwd).catch(() => undefined);
+        return after ? { ...result, changes: checkoutDelta(before, after) } : result;
+      },
+    };
+  }
   const adapter = {
     validate(input) {
       if (!ROLE.has(input?.role) || !validSelection(input?.selection)) throw new Error("Invalid persisted Mission worker configuration");
       const scope = input.workflowWriteScope;
       const pin = worktreeBasePin(input.workflowCheckoutPin);
       if (scope !== undefined && input.role !== "executor") throw new Error("Only Workflow Executors have a write scope");
+      if (input.resultPolicy !== undefined && input.resultPolicy !== "required" && input.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
       return { ...pi.validate(input), role: input.role, selection: input.selection,
         ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
-        ...(pin ? { workflowCheckoutPin: pin } : {}) };
+        ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}) };
     },
-    prepare: pi.prepare,
+    prepare: prepareWithResults,
   };
   const scheduler = new MissionScheduler({
     ...readLimits(settingsPath), ...schedulerOptions, databasePath, adapters: { pi: adapter }, onChange: notify,
@@ -280,7 +300,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
           return { key: task.key, title: task.title, kind: "pi", cwd: worker.cwd, dependsOn: task.dependsOn,
             resource: { worktreeId: worker.workspaceId, localModel, memoryBytes: localModel ? WORKER_MEMORY.local : WORKER_MEMORY.remote },
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
-              workflowCheckoutPin: task.workflowCheckoutPin } };
+              workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}) } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {

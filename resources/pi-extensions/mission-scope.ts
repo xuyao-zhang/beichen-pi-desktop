@@ -31,6 +31,27 @@ export default function missionScope(pi: ExtensionAPI) {
     allowedNames.add("read_artifact");
     allowedNames.add("publish_artifact");
   }
+  // Structured result: the worker ends by reporting a validated summary,
+  // its changed files, the checks it ran (citing tool call ids) and open issues.
+  const results = process.env.BEICHEN_MISSION_RESULT === "1";
+  if (results) {
+    const contract = require("../../electron/orchestration/task-result.cjs") as {
+      TOOL: string; PARAMETERS: Record<string, unknown>; normalizeReport(input: unknown): Record<string, unknown>;
+    };
+    allowedNames.add(contract.TOOL);
+    pi.registerTool({
+      name: contract.TOOL,
+      label: "Finish task",
+      description: "Report this task's result to the workbench once, as your last action: a short summary, the files you changed, the checks you ran (cite the toolCallId of the tool call that proves each one) and any open issues. The host records the files you actually changed and the tool calls you actually made; unproven checks are shown as claims.",
+      promptSnippet: "Report the task's structured result when the work is done",
+      executionMode: "sequential",
+      parameters: contract.PARAMETERS as never,
+      async execute(_id, input) {
+        const report = contract.normalizeReport(input);
+        return { content: [{ type: "text", text: "Result recorded. Stop now; do not call more tools." }], details: { result: report } };
+      },
+    });
+  }
   const decisions = process.env.BEICHEN_MISSION_DECISIONS === "1";
   if (decisions) {
     allowedNames.add(DECISION_TOOL);
@@ -98,6 +119,7 @@ export default function missionScope(pi: ExtensionAPI) {
     }
     if (artifacts && (event.toolName === "read_artifact" || event.toolName === "publish_artifact")) return;
     if (decisions && event.toolName === DECISION_TOOL) return;
+    if (results && event.toolName === "finish_task") return;
     const requested = args.path ?? args.file_path ?? ".";
     if (typeof requested !== "string" || !requested || requested.includes("\0")) return { block: true, reason: "Use a path inside this managed checkout." };
     const expanded = /^~[/\\]/.test(requested) ? path.join(os.homedir(), requested.slice(2)) : requested;

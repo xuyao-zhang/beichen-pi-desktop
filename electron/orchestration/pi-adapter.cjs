@@ -1,5 +1,7 @@
 "use strict";
 
+const { TOOL: RESULT_TOOL, ledgerEntry, settleEntry } = require("./task-result.cjs");
+
 const UI_REQUESTS = new Set(["confirm", "input", "select", "editor"]);
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 
@@ -64,6 +66,11 @@ function createPiTaskAdapter({ open, beforePrompt }) {
         if (!state.model) return { state: "failed", reason: "model-unavailable" };
         const terminal = Promise.withResolvers();
         const tools = new Map();
+        // Host-observed evidence: every tool call Pi actually executed for this
+        // task, and the structured result its finish_task call returned.
+        const ledger = new Map();
+        let finished;
+        const settle = (outcome) => terminal.resolve({ ...outcome, ledger: [...ledger.values()], ...(finished ? { report: finished } : {}) });
         let lastReason;
         let entered = false;
         const unsubscribe = transport.onEvent((event) => {
@@ -83,12 +90,19 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                   report({ kind: "turn", usage: { input: event.message.usage?.input, output: event.message.usage?.output } });
                 }
                 break;
-              case "tool_execution_start":
+              case "tool_execution_start": {
                 tools.set(event.toolCallId, event.toolName);
+                const entry = ledger.size < 400 && ledgerEntry({ id: event.toolCallId, name: event.toolName, args: event.args, startedAt: Date.now() });
+                if (entry) ledger.set(entry.id, entry);
                 report({ kind: "tool", activeTool: event.toolName, toolStarted: true });
                 break;
+              }
               case "tool_execution_end":
                 tools.delete(event.toolCallId);
+                if (ledger.has(event.toolCallId)) {
+                  ledger.set(event.toolCallId, settleEntry(ledger.get(event.toolCallId), { result: event.result, isError: event.isError, endedAt: Date.now() }));
+                }
+                if (event.toolName === RESULT_TOOL && !event.isError && event.result?.details?.result) finished = event.result.details.result;
                 report({ kind: "tool", activeTool: [...tools.values()].at(-1) });
                 break;
               case "extension_ui_request":
@@ -99,12 +113,12 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                 break;
               case "agent_settled":
                 runActive = false;
-                terminal.resolve(signal.aborted || lastReason === "aborted" ? { state: "cancelled" }
+                settle(signal.aborted || lastReason === "aborted" ? { state: "cancelled" }
                   : entered && lastReason === "stop" ? { state: "completed" } : { state: "failed", reason: "no-final-response" });
                 break;
               case "worker_exit":
                 runActive = false;
-                terminal.resolve({ state: signal.aborted ? "cancelled" : "failed", reason: "pi-exited" });
+                settle({ state: signal.aborted ? "cancelled" : "failed", reason: "pi-exited" });
                 break;
             }
           } catch (error) {

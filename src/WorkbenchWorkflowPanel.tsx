@@ -11,6 +11,7 @@ import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import type { Workflow, WorkflowCapabilities, WorkflowCommand, WorkflowModel } from "../electron/workflows/contracts";
 import type { MissionApproval } from "./missionTypes";
 import { MissionTelemetry, useMissionClock } from "./MissionDeck";
+import { MissionTaskResultView } from "./MissionTaskResult";
 import type { Locale, ModelInfo } from "./types";
 import "./workbenchWorkflow.css";
 
@@ -280,6 +281,7 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
             {step.verification?.length ? <small className="wb-workflow-checks" title={copy.checks}>{copy.checks} · {step.verification.join("; ")}</small> : null}
             {task ? <MissionTelemetry run={task.run} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
               finishedAt={task.finishedAt} now={now} locale={locale} /> : null}
+            {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}
           </div>
           {task ? <span className="wb-workflow-status" data-state={task.state}>{copy[task.state]}</span> : null}
           {canLink ? <button type="button" onClick={() => link(step.key)}>{copy.link}</button> : null}
@@ -288,11 +290,22 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
     </ul>
     {details.verification.length ? <section className="wb-workflow-evidence">
       <h4>{copy.verification}</h4>
-      {details.verification.map(({ id, summary, artifact }) => <p key={id}>
-        <strong>{summary.title}</strong> · {copy.sourceRevision} {artifact.revision} · {copy.passed} {summary.passed} ·
-        {" "}{copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
-        {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}
-      </p>)}
+      {details.verification.map(({ id, summary, artifact }) => <div key={id} className="wb-workflow-evidence-item">
+        <p>
+          <strong>{summary.title}</strong> · {copy.sourceRevision} {artifact.revision} · {copy.passed} {summary.passed} ·
+          {" "}{copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
+          {summary.claimed ? " · " + copy.claimed + " " + summary.claimed : ""}
+          {summary.contradicted ? " · " + copy.contradicted + " " + summary.contradicted : ""}
+          {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}
+        </p>
+        {summary.checks?.length ? <ul className="wb-workflow-evidence-checks" aria-label={copy.evidenceChecks}>
+          {summary.checks.map((check) => <li key={check.id} data-evidence={check.evidence} data-state={check.state}>
+            <span>{check.label}</span>
+            <small>{copy[check.state]} · {check.evidence === "bound" ? copy.verifiedBy.replace("{tool}", check.tool ?? "") + (check.taskKey ? " · " + check.taskKey : "")
+              : check.evidence === "contradicted" ? copy.contradicted : copy.unverified}</small>
+          </li>)}
+        </ul> : null}
+      </div>)}
     </section> : null}
     {details.failures.length ? <details className="wb-workflow-step">
       <summary>{copy.failures} · {details.failures.length}</summary>

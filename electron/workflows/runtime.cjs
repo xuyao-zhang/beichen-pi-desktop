@@ -6,6 +6,7 @@ const { WorkflowStore, workflowRow } = require("./store.cjs");
 const { failureReceipts } = require("./failures.cjs");
 const { resumeLayout } = require("./resume.cjs");
 const { policyOf, nextReasoning } = require("./guardrails.cjs");
+const { bindChecks } = require("../orchestration/task-result.cjs");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 
@@ -157,7 +158,20 @@ class WorkflowService {
     try { artifact = await this.artifacts.read(scope, pointer.id, pointer.revision); }
     catch { throw issue("verification_artifact_unavailable"); }
     if (artifact.kind !== "verification" || artifact.contentHash !== pointer.contentHash) throw issue("verification_artifact_stale");
-    const linked = this.store.linkVerification(body, task.id, artifact);
+    // Evidence-bound: each cited tool call is looked up in the host's own
+    // ledger of this attempt's tasks (the task's own calls first).
+    const plan = await this.missions.find(record, body.activeAttemptId);
+    const owners = [task, ...(plan?.tasks ?? []).map(({ task: item }) => item).filter((item) => item && item.id !== task.id)];
+    const ledger = [];
+    const seen = new Set();
+    for (const owner of owners) for (const entry of owner.result?.ledger ?? []) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      ledger.push({ ...entry, taskKey: owner.key });
+    }
+    const checks = bindChecks(artifact.content.checks.map(({ id, label, state, toolCallId }) => ({ id, label, state, ...(toolCallId ? { toolCallId } : {}) })), ledger)
+      .map((check) => ({ ...check, ...(check.evidence === "bound" ? { taskKey: ledger.find((entry) => entry.id === check.toolCallId)?.taskKey } : {}) }));
+    const linked = this.store.linkVerification(body, task.id, artifact, Date.now(), checks);
     this.changed(root);
     return linked;
   }

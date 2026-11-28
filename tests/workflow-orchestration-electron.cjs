@@ -48,9 +48,13 @@ const attempt = (name, turn) => {
   if (turn === 0) attempts.set(name, (attempts.get(name) ?? 0) + 1);
   return attempts.get(name) ?? 1;
 };
+// The passing report cites the read call that proves it (bound evidence) and
+// adds one uncited pass, which must stay a claim.
 const verification = (passed) => ({ name: "publish_artifact", arguments: { kind: "verification", title: passed ? "Checks passed" : "Checks failed",
   content: { overview: passed ? "The fixture checks pass after the change." : "The fixture check found a missing test file.",
-    checks: [{ id: "fixture", label: "Fixture checks", state: passed ? "passed" : "failed" }], recordingIds: [] } } });
+    checks: passed ? [{ id: "fixture", label: "Fixture checks", state: "passed", toolCallId: "call-tests-read" },
+      { id: "smoke", label: "Manual smoke test", state: "passed" }] : [{ id: "fixture", label: "Fixture checks", state: "failed" }], recordingIds: [] } } });
+const finish = (summary, files, checks = []) => ({ name: "finish_task", arguments: { summary, changedFiles: files.map((file) => ({ path: file })), checks } });
 const scripts = {
   "planner-blueprint": ({ turn }) => [
     { delay: 300, tool: { name: "read", arguments: { path: "AGENTS.md" } } },
@@ -69,9 +73,11 @@ const scripts = {
     } } } },
     { delay: 200, text: "The blueprint is published." },
   ][Math.min(turn, 2)],
-  "wf-core": ({ turn }) => turn === 0
-    ? { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Update File: src/app.ts\n@@\n export const ready = true;\n+export const feature = true;") } } }
-    : { delay: 200, text: "Core module updated." },
+  "wf-core": ({ turn }) => [
+    { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Update File: src/app.ts\n@@\n export const ready = true;\n+export const feature = true;") } } },
+    { delay: 100, tool: finish("Exported the feature flag from src/app.ts.", ["src/app.ts"]) },
+    { delay: 200, text: "Core module updated." },
+  ][Math.min(turn, 2)],
   "wf-docs": ({ turn }) => turn === 0
     ? { delay: 900, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: docs/notes.md\n+The feature flag is exported from src/app.ts.") } } }
     : { delay: 200, text: "Documentation added." },
@@ -81,11 +87,13 @@ const scripts = {
       return [{ delay: 400, tool: verification(false) }, { delay: 200, status: 400, error: "Scripted verification failure" }][Math.min(turn, 1)];
     }
     return [
-      { delay: 400, tool: { name: "read", arguments: { path: "src/app.ts" } } },
+      { delay: 400, tool: { id: "call-tests-read", name: "read", arguments: { path: "src/app.ts" } } },
       { delay: 400, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: src/app.test.ts\n+import { feature } from './app';\n+if (!feature) throw new Error('missing');") } } },
       { delay: 300, tool: verification(true) },
+      { delay: 100, tool: finish("Added src/app.test.ts; the fixture checks pass.", ["src/app.test.ts"],
+        [{ label: "Fixture checks", state: "passed", toolCallId: "call-tests-read" }]) },
       { delay: 200, text: "Checks pass." },
-    ][Math.min(turn, 3)];
+    ][Math.min(turn, 4)];
   },
   "wf-release": ({ turn }) => turn === 0
     ? { delay: 500, tool: { name: "apply_patch", arguments: { patch: patch("*** Add File: CHANGELOG.md\n+- Export the feature flag.") } } }
@@ -244,6 +252,18 @@ void (async () => {
   const docsRun = current.mission.tasks.find(({ key }) => key === "docs").task;
   report.firstAttempt.parallel = coreRun.startedAt < docsRun.finishedAt && docsRun.startedAt < coreRun.finishedAt;
   assert.equal(report.firstAttempt.parallel, true);
+  // Each finished step shows its structured result; host-measured files, not claims.
+  const rowResult = (key) => evaluate((taskKey) => {
+    const row = [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === taskKey);
+    const result = row?.querySelector(".wb-task-result");
+    return result ? { summary: result.querySelector(".wb-task-result-summary")?.textContent ?? null,
+      missing: result.querySelector(".wb-task-result-missing")?.textContent ?? null,
+      files: result.querySelector(".wb-task-result-files summary")?.textContent ?? null } : null;
+  }, key);
+  report.firstAttempt.results = { core: await until(() => rowResult("core"), Boolean, "core result row"), tests: await rowResult("tests") };
+  assert.deepEqual(report.firstAttempt.results.core, { summary: "Exported the feature flag from src/app.ts.", missing: null, files: "1 file changed" });
+  assert.equal(coreRun.result.changes.map(({ path: file, status }) => file + ":" + status).join(), "src/app.ts:modified");
+  assert.equal(report.firstAttempt.results.tests?.missing, "No structured result was reported.");
   await capture("workflow-verification-failed.png");
   // Keep the failing evidence: link the verification artifact the tests step published.
   await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
@@ -275,7 +295,15 @@ void (async () => {
   current = await until(() => details(blueprint.id), (value) => value.verification.length === 2, "both evidence records kept");
   report.resume.evidence = current.verification.map(({ attemptId, summary }) => ({ attemptId, ...summary }));
   report.resume.failuresKept = current.failures.map(({ taskKey, evidence }) => ({ taskKey, reason: evidence.reason }));
-  assert.deepEqual(report.resume.evidence.map(({ passed, failed }) => [passed, failed]), [[0, 1], [1, 0]]);
+  // Evidence-bound: the cited read call verifies one pass; the uncited pass stays a claim.
+  assert.deepEqual(report.resume.evidence.map(({ passed, failed, claimed }) => [passed, failed, claimed]), [[0, 1, 0], [1, 0, 1]]);
+  assert.deepEqual(report.resume.evidence[1].checks.map(({ id, evidence, tool, taskKey }) => [id, evidence, tool ?? null, taskKey ?? null]),
+    [["fixture", "bound", "read", "tests"], ["smoke", "claimed", null, null]]);
+  report.resume.evidenceUi = await until(() => evaluate(() => [...document.querySelectorAll(".wb-workflow-evidence-checks li")]
+    .map((item) => [item.dataset.evidence, item.querySelector("span")?.textContent, item.querySelector("small")?.textContent])),
+  (rows) => rows.length === 3, "evidence rows");
+  assert.deepEqual(report.resume.evidenceUi, [["claimed", "Fixture checks", "Failed · No recorded evidence"],
+    ["bound", "Fixture checks", "Passed · Proven by its read call · tests"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"]]);
   await capture("workflow-resumed.png");
 
   // O09: GUARDRAILS.md pauses the second matching failure; escalation raises reasoning and the retry passes.

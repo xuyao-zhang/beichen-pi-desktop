@@ -371,7 +371,8 @@ class MissionStore {
       this.db.prepare(`UPDATE tasks SET state=?,reason=?,updated_at=?,finished_at=?,result_json=?,active_tool=NULL,
         owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=?`)
         .run(state, reason, now, now, outcome.result ? JSON.stringify(outcome.result) : null, id);
-      this.event(id, now, state, state, outcome.result);
+      // The event carries a compact summary; the full result stays on the task.
+      this.event(id, now, state, state, outcome.event ?? outcome.result);
       this.closeApprovals(id, now, "closed");
       return true;
     });
@@ -400,6 +401,13 @@ class MissionStore {
       dependencyIds.get(row.task_id).push(row.prerequisite_id);
     }
     return rows.map((row) => ({ ...publicTask(row), dependsOn: dependencyIds.get(row.id) ?? [] }));
+  }
+
+  /** The prerequisites of a task with their stored results, in queue order. */
+  upstream(taskId) {
+    return this.db.prepare(`SELECT p.task_key, p.title, p.state, p.result_json FROM dependencies d INNER JOIN tasks p ON p.id = d.prerequisite_id
+      WHERE d.task_id = ? ORDER BY p.seq`).all(taskId).map((row) => ({ key: row.task_key, title: row.title, state: row.state,
+      ...(row.result_json ? { result: JSON.parse(row.result_json) } : {}) }));
   }
 
   events({ taskId, after = 0, limit = 200 } = {}) {
