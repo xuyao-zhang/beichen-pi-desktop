@@ -43,6 +43,7 @@ import {
   MessageSquare,
   Mic,
   Minimize2,
+  Moon,
   Orbit,
   Palette,
   PanelLeft,
@@ -57,6 +58,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Sun,
   SquarePen,
   SquareTerminal,
   Trash2,
@@ -70,6 +72,8 @@ import { applyAssistantStreamEvent } from "./liveMessage";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
 import { PaneWindowControls, useWorkbenchLayout, WorkbenchCommandCenter, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
+import { switchThemeAtomically } from "./themeSwitch";
+import { holdDialogFocus, trapTabKey } from "./dialogFocus";
 import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
 import { MissionControl, WorkbenchInspector } from "./WorkbenchPanels";
 import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
@@ -2025,14 +2029,22 @@ function SettingsPanel(props: SettingsPanelProps) {
   const guideEntries = MODE_GUIDE[props.locale];
 
   return (
-    <div className="settings-layer" onMouseDown={props.onClose}>
-      <section className="settings-panel" onMouseDown={(event) => event.stopPropagation()}>
+    <div className="settings-layer" onMouseDown={props.onClose}
+      onKeyDown={(event) => {
+        if (trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".settings-panel"))) return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }}>
+      <section className="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" tabIndex={-1}
+        ref={holdDialogFocus} onMouseDown={(event) => event.stopPropagation()}>
         <header>
           <div>
             <span>北辰 Pi</span>
-            <h2>{props.t("settings")}</h2>
+            <h2 id="settings-panel-title">{props.t("settings")}</h2>
           </div>
-          <button className="icon-button" onClick={props.onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" aria-label={props.locale === "zh" ? "关闭设置" : "Close settings"} onClick={props.onClose}><X size={18} aria-hidden="true" /></button>
         </header>
         <div className="settings-body">
           <nav className="settings-nav">
@@ -2041,10 +2053,12 @@ function SettingsPanel(props: SettingsPanelProps) {
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   className={props.activeTab === tab.id ? "active" : ""}
+                  aria-current={props.activeTab === tab.id ? "page" : undefined}
                   onClick={() => props.setActiveTab(tab.id)}
                 >
-                  <Icon size={16} />
+                  <Icon size={16} aria-hidden="true" />
                   {tab.label}
                 </button>
               );
@@ -3465,6 +3479,7 @@ export default function App() {
     const order: VisualTheme[] = ["codex", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
     setTheme(order[(order.indexOf(theme) + 1) % order.length]);
   };
+  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => current === "cream" ? "codex" : "cream"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(
@@ -4015,9 +4030,9 @@ export default function App() {
           ) : null}
         </button>
         <div className="window-controls">
-          <button onClick={() => window.beichen.minimize()}><Minimize2 size={14} /></button>
-          <button onClick={() => window.beichen.toggleMaximize()}><Square size={12} /></button>
-          <button className="close-button" onClick={() => window.beichen.close()}><X size={15} /></button>
+          <button type="button" aria-label={locale === "zh" ? "最小化窗口" : "Minimize window"} title={locale === "zh" ? "最小化窗口" : "Minimize window"} onClick={() => window.beichen.minimize()}><Minimize2 size={14} aria-hidden="true" /></button>
+          <button type="button" aria-label={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} title={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} onClick={() => window.beichen.toggleMaximize()}><Square size={12} aria-hidden="true" /></button>
+          <button type="button" className="close-button" aria-label={locale === "zh" ? "关闭窗口" : "Close window"} title={locale === "zh" ? "关闭窗口" : "Close window"} onClick={() => window.beichen.close()}><X size={15} aria-hidden="true" /></button>
         </div>
       </header>
 
@@ -4185,10 +4200,12 @@ export default function App() {
                 <ChevronDown size={13} />
               </button>
               <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
-              <button className="icon-button theme-toggle"
+              {/* Visual system: atomic hot switch between Warm Obsidian and Parchment. */}
+              <button type="button" className="icon-button theme-toggle" data-theme-target={workbench ? (theme === "cream" ? "charcoal" : "parchment") : undefined}
+                aria-label={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
                 title={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
-                onClick={workbench ? () => setTheme((current) => current === "cream" ? "codex" : "cream") : cycleTheme}>
-                <Palette size={16} />
+                onClick={workbench ? toggleWorkbenchTone : cycleTheme}>
+                {workbench ? theme === "cream" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" /> : <Palette size={16} aria-hidden="true" />}
               </button>
               <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
               {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
@@ -4463,7 +4480,7 @@ export default function App() {
         locale={locale}
         theme={theme}
         t={t}
-        onTheme={setTheme}
+        onTheme={(next) => switchThemeAtomically(() => setTheme(next))}
       />
 
       {authPrompt ? (
