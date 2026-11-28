@@ -575,6 +575,8 @@ void (async () => {
     server.close();
     fs.writeFileSync(path.join(root, reopening ? "report-reopen.json" : "report.json"), JSON.stringify(report, null, 2) + "\n");
     console.log(JSON.stringify({ ok: report.ok, phase: report.phase, error: report.error?.split("\n").slice(0, 3).join(" | ") }));
+    // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+    app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
     app.quit();
   }
 })();

@@ -386,5 +386,7 @@ void (async () => {
   console.log(JSON.stringify({ ok: report.ok, phase: report.phase, error: report.error?.split("\n").slice(0, 3).join(" | ") }));
   releaseA();
   await fixture.close();
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });

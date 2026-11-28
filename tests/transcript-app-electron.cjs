@@ -255,12 +255,20 @@ void (async () => {
   await selectSession("Second transcript fixture");
   await until(state, (value) => value?.sessionId === secondId, "second native session selected");
   await until(snapshot, (value) => value?.total === "8", "second transcript replaced actual DOM");
-  const secondBefore = await snapshot();
+  // Wait until the second transcript's own layout is stable, so only the stale callback could move it.
+  const secondBefore = await until(async () => {
+    const first = await snapshot();
+    await settle();
+    const second = await snapshot();
+    return first && second && first.top === second.top && first.limit === second.limit ? second : null;
+  }, Boolean, "second transcript layout settled");
   await js(`document.querySelector(".workspace textarea").focus();
     window.staleTranscriptJump(performance.now()); delete window.staleTranscriptJump;`);
   await settle();
   assert.equal(await js("document.activeElement === document.querySelector('.workspace textarea')"), true);
-  assert.equal((await snapshot()).top, secondBefore.top);
+  const secondAfter = await snapshot();
+  assert.equal(secondAfter.limit - secondAfter.top, secondBefore.limit - secondBefore.top,
+    "a stale jump from the first session leaves the second session's reading position alone");
   report.history.staleOverviewJumpRejected = true;
   await selectSession("First transcript fixture");
   await until(state, (value) => value?.sessionId === firstId, "first native session reopened");
@@ -492,5 +500,7 @@ void (async () => {
 })().catch((error) => { report.ok = false; report.error = error.stack; }).finally(() => {
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
   providerCanary.close();
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });

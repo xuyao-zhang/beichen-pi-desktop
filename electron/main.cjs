@@ -104,7 +104,11 @@ const singleInstance = require("./app/single-instance.cjs");
 const pendingSecondInstances = [];
 let handleSecondInstance = (request) => { if (pendingSecondInstances.length < 8) pendingSecondInstances.push(request); };
 const primaryInstance = singleInstance.acquireSingleInstance(app, { onSecondInstance: (request) => handleSecondInstance(request) });
-if (!primaryInstance) app.exit(0);
+if (!primaryInstance) {
+  // Another Beichen holds this profile and received this launch's request (or the profile folder is unavailable).
+  process.stderr.write("Beichen is already running for this profile; the request was handed to it.\n");
+  app.exit(0);
+}
 
 for (const stream of [process.stdout, process.stderr]) {
   stream?.on?.("error", (error) => {
@@ -1320,13 +1324,27 @@ class PiBackend {
   }
 }
 
+// Documents can be unavailable (a redirected or removed known folder makes getPath throw); the first window
+// must still open, so the home folder and then the temp folder stand in for it.
+function defaultWorkingFolder() {
+  for (const name of ["documents", "home"]) {
+    try {
+      const folder = app.getPath(name);
+      if (folder && fs.statSync(folder).isDirectory()) return folder;
+    } catch {
+      // Try the next location.
+    }
+  }
+  return os.tmpdir();
+}
+
 function createInitialConfig(overrides = {}) {
   const appSettings = readAppSettings();
   const piDefaults = getPiDefaults();
   const stored = appSettings.defaults || {};
   // createInitialConfig is only called from createWindow after app.whenReady(),
   // so Electron's platform-aware Documents path is available here.
-  const documentsCwd = app.getPath("documents");
+  const documentsCwd = defaultWorkingFolder();
   const requestedCwd = overrides.cwd || stored.cwd || documentsCwd;
   let cwd = documentsCwd;
   if (typeof requestedCwd === "string" && requestedCwd.trim()) {

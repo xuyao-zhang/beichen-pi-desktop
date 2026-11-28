@@ -898,5 +898,7 @@ void (async () => {
   fs.writeFileSync(path.join(root, reopening ? "report-reopen.json" : "report.json"), JSON.stringify(report, null, 2) + "\n");
   for (const { release } of gates.values()) release();
   await fixture.close();
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });

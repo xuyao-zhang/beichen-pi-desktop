@@ -53,4 +53,8 @@ void (async () => {
   console.log(JSON.stringify({ ok: true, gpu: gpu.auxAttributes.glRenderer, compositing: app.getGPUFeatureStatus().gpu_compositing,
     highPerformance: app.commandLine.hasSwitch("force-high-performance-gpu"), angle: app.commandLine.getSwitchValue("use-angle"),
     pointerLiveness: true, keyboardResize: true, minimizedAndReopened: true, maximized: true, tempProfile: root }));
-})().catch((error) => { console.error(error.stack); process.exitCode = 1; }).finally(() => app.quit());
+})().catch((error) => { console.error(error.stack); process.exitCode = 1; }).finally(() => {
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (process.exitCode) app.exit(process.exitCode); });
+  app.quit();
+});

@@ -374,5 +374,7 @@ void main().catch((error) => { report.ok = false; report.error = error.stack; })
   await service?.dispose();
   for (const server of servers) { server.closeAllConnections(); server.close(); }
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });

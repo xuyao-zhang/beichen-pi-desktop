@@ -98,15 +98,16 @@ void (async () => {
   report.expansionSample = { before, after };
   assert.equal(await run("toolOpen"), true);
   assert(Math.abs(after.marker - before.marker) <= 1, "expanded tool above the view must keep the reading row stationary");
-  const toolCapsule = await js("document.querySelector('[data-transcript-row=turn-2018] .wb-tool-counts').textContent");
-  assert(toolCapsule.includes("40") && toolCapsule.includes("1"));
+  // 30 reads, 10 searches and 1 command are summarized per kind with exact counts.
+  const toolCounts = await js("Object.fromEntries([...document.querySelectorAll('[data-transcript-row=turn-2018] .wb-tool-counts [data-kind]')].map((node) => [node.dataset.kind, node.querySelector('strong').textContent]))");
+  assert.deepEqual(toolCounts, { read: "30", search: "10", command: "1" });
   const reading = await run("stream", 40, 16, marker);
   assert.equal(reading.position.following, false);
   assert.equal(reading.layoutShift, 0);
   assert(reading.maxAnchorDrift <= 1);
   assert(reading.sourceLength > 2200 && reading.reasoningLength > 1000);
   report.reading = { maximumMountedRows: Math.max(initial.mounted, before.mounted, after.mounted, reading.mounted),
-    totalImmutableRows: count, toolCapsule, toolExpansionAnchorDriftPx: Math.abs(after.marker - before.marker),
+    totalImmutableRows: count, toolCounts, toolExpansionAnchorDriftPx: Math.abs(after.marker - before.marker),
     streamingAnchorDriftPx: reading.maxAnchorDrift, layoutShift: reading.layoutShift,
     textCharacters: reading.sourceLength, reasoningCharacters: reading.reasoningLength };
   await run("reveal", "turn-4285", true);
@@ -169,5 +170,7 @@ void (async () => {
   report.ok = true;
 })().catch((error) => { report.ok = false; report.error = error.stack; }).finally(() => {
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });

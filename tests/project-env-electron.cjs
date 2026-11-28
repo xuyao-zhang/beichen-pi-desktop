@@ -568,5 +568,7 @@ void (async () => {
   console.log(JSON.stringify({ ok: report.ok, error: report.error?.split("\n").slice(0, 3).join(" | "), steps: report.steps.map(({ name }) => name) }));
   providerServer?.close();
   loopback?.close();
+  // Electron ignores process.exitCode; a failed run must still exit non-zero after the normal shutdown.
+  app.once("will-quit", () => { if (report.ok !== true) app.exit(1); });
   app.quit();
 });
