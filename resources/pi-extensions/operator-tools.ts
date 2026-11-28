@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
@@ -45,6 +45,14 @@ const todoParams = {
     } },
   },
 };
+
+// Provider tool-call IDs are not uniform (OpenAI Responses uses "call_x|fc_y", some providers send empty IDs).
+// Keep IDs that already satisfy the host contract and map every other ID to a stable digest so retries stay idempotent.
+const REQUEST_ID = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,159}$/;
+function requestIdFor(toolCallId: string) {
+  return typeof toolCallId === "string" && REQUEST_ID.test(toolCallId) ? toolCallId
+    : `tool-${createHash("sha256").update(String(toolCallId ?? "")).digest("hex").slice(0, 48)}`;
+}
 
 function scope(ctx: ExtensionContext): Scope {
   if (ctx.mode !== "rpc") throw new Error("Operator tools require a bound Workbench RPC session");
@@ -108,7 +116,7 @@ export default function operatorTools(pi: ExtensionAPI) {
     async execute(id, params, signal, _onUpdate, ctx) {
       const input = params as { questions: unknown[]; timeoutSeconds?: number };
       const budget = Number.isSafeInteger(input.timeoutSeconds) ? Math.min(input.timeoutSeconds!, 600) : 120;
-      return result(await client.request("ask", scope(ctx), { ...input, requestId: id }, signal, (budget + 8) * 1_000));
+      return result(await client.request("ask", scope(ctx), { ...input, requestId: requestIdFor(id) }, signal, (budget + 8) * 1_000));
     },
   });
 
@@ -119,7 +127,7 @@ export default function operatorTools(pi: ExtensionAPI) {
     parameters: todoParams,
     async execute(id, params, signal, _onUpdate, ctx) {
       const input = params as { todos: unknown[]; expectedRevision?: number };
-      return result(await client.request("todo", scope(ctx), { items: input.todos, expectedRevision: input.expectedRevision, requestId: id }, signal));
+      return result(await client.request("todo", scope(ctx), { items: input.todos, expectedRevision: input.expectedRevision, requestId: requestIdFor(id) }, signal));
     },
   });
 }

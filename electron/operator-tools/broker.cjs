@@ -2,6 +2,7 @@
 
 const { randomBytes, randomUUID, timingSafeEqual } = require("node:crypto");
 const fs = require("node:fs/promises");
+const { realpathSync } = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
@@ -18,8 +19,16 @@ function packetResult({ id, status, responses, cause }) {
   return { id, status, ...(responses ? { responses } : {}), ...(cause ? { cause } : {}) };
 }
 
+function canonicalCwd(value) {
+  try { return realpathSync.native(value); } catch { return undefined; }
+}
+
+// The host scope uses the canonical checkout root, while Pi reports the directory it was spawned in. A junction,
+// subst drive or mapped path names the same checkout, so compare the claim's canonical path as well.
 function matchClaim(scope, claim) {
-  return sameScope(scope, { ...claim, taskId: scope.taskId });
+  if (sameScope(scope, { ...claim, taskId: scope.taskId })) return true;
+  const canonical = canonicalCwd(claim.cwd);
+  return Boolean(canonical) && sameScope(scope, { ...claim, cwd: canonical, taskId: scope.taskId });
 }
 
 function createOperatorBroker({ stateDir, notify = () => {}, clock = Date.now } = {}) {

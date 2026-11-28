@@ -304,5 +304,7 @@ void (async () => {
   for (const session of sessions) await session.dispose();
   fs.writeFileSync(phaseFile, JSON.stringify(report, null, 2) + "\n");
   provider.close();
+  // The app's own before-quit cleanup runs first; the final quit then reports the verified outcome as the exit code.
+  app.once("quit", () => app.exit(report.ok ? 0 : 1));
   app.quit();
 });

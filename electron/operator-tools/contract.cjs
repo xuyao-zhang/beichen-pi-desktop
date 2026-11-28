@@ -3,8 +3,8 @@
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 
-const REQ_LIMIT = 32 * 1024;
-const RES_LIMIT = 96 * 1024;
+const REQ_LIMIT = 192 * 1024;
+const RES_LIMIT = 256 * 1024;
 const TOKEN = /^[0-9a-f]{64}$/;
 const IDENT = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,159}$/;
 const STATUS = new Set(["pending", "in_progress", "completed"]);

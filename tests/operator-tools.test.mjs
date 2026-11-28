@@ -262,3 +262,68 @@ test("renderer IPC rejects delayed replies after an A to B to A scope or native 
   finishView();
   await assert.rejects(invoke, { code: "operator_scope_unavailable" });
 });
+
+test("provider tool-call IDs outside the host identifier grammar still open, answer and replay idempotently", async (t) => {
+  const f = await fixture(t);
+  const { runner } = await bootOffline(t, f);
+  const ask = runner.getToolDefinition("AskUserQuestion");
+  const todo = runner.getToolDefinition("TodoWrite");
+  const context = runner.createContext();
+  // OpenAI Responses joins call and item IDs with "|"; other providers may send an empty ID.
+  const responsesId = "call_9Xr2kQ|fc_0a1b2c3d4e5f";
+  const asker = ask.execute(responsesId, { questions: questions.slice(0, 1) }, new AbortController().signal, undefined, context);
+  const card = await until(() => f.broker.view(f.scope).pending, "question with a Responses tool-call ID never opened");
+  await f.broker.answer(f.scope, { id: card.id, responses: [{ id: "approach", choices: ["move"] }] });
+  assert.equal((await asker).details.status, "answered");
+  const first = await todo.execute(responsesId, { todos: [{ content: "Keep provider IDs", status: "pending" }], expectedRevision: 0 }, undefined, undefined, context);
+  const replay = await todo.execute(responsesId, { todos: [{ content: "Keep provider IDs", status: "pending" }], expectedRevision: 0 }, undefined, undefined, context);
+  assert.deepEqual(replay.details, first.details);
+  const empty = await todo.execute("", { todos: [{ content: "Empty ID update", status: "completed" }], expectedRevision: 1 }, undefined, undefined, context);
+  assert.equal(empty.details.revision, 2);
+});
+
+test("a Pi child spawned through a junction path is accepted for the canonical checkout and nothing else", { skip: process.platform !== "win32" }, async (t) => {
+  const f = await fixture(t);
+  const alias = path.join(f.root, "checkout-alias");
+  await fs.symlink(f.scope.cwd, alias, "junction");
+  const agentDir = path.join(f.root, "agent");
+  await fs.mkdir(agentDir);
+  for (const [key, value] of Object.entries(f.binding.environment)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const settingsManager = SettingsManager.inMemory();
+  const resources = new DefaultResourceLoader({ cwd: alias, agentDir, settingsManager, noExtensions: true,
+    additionalExtensionPaths: [extensionPath], noSkills: true, noPromptTemplates: true, noContextFiles: true });
+  await resources.reload();
+  const { session } = await createAgentSession({ cwd: alias, agentDir, resourceLoader: resources,
+    sessionManager: f.manager, settingsManager, tools: ["AskUserQuestion", "TodoWrite"] });
+  t.after(() => session.dispose());
+  await session.bindExtensions({ mode: "rpc" });
+  const runner = session.extensionRunner;
+  const context = runner.createContext();
+  assert.equal(context.cwd, alias);
+  const written = await runner.getToolDefinition("TodoWrite").execute("junction-todo", { todos: [{ content: "Canonical scope", status: "in_progress" }] }, undefined, undefined, context);
+  assert.equal(written.details.revision, 1);
+  assert.equal(f.broker.view(f.scope).checklist.revision, 1);
+  const client = newClient(f.binding);
+  await assert.rejects(client.request("todo", { sessionId: f.scope.sessionId, cwd: f.root }, { requestId: "outer", items: [] }), { code: "operator_scope_unavailable" });
+});
+
+test("the largest schema-valid multibyte question and checklist fit the bounded transport", async (t) => {
+  const f = await fixture(t);
+  const { runner } = await bootOffline(t, f);
+  const context = runner.createContext();
+  const wide = (count, seed) => (seed + "检".repeat(count)).slice(0, count);
+  const big = Array.from({ length: 4 }, (_, q) => ({ id: `q${q}`, kind: "multi", header: wide(80, `H${q}`), question: wide(900, `Q${q}`),
+    options: Array.from({ length: 8 }, (_, o) => ({ id: `o${o}`, label: wide(120, `L${o}`), description: wide(320, `D${o}`) })) }));
+  const asker = runner.getToolDefinition("AskUserQuestion").execute("big-question", { questions: big }, new AbortController().signal, undefined, context);
+  const card = await until(() => f.broker.view(f.scope).pending, "large multibyte question never opened");
+  assert.equal(card.questions.length, 4);
+  await f.broker.answer(f.scope, { id: card.id, responses: big.map(({ id }) => ({ id, choices: ["o0", "o7"] })) });
+  assert.equal((await asker).details.status, "answered");
+  const items = Array.from({ length: 48 }, (_, index) => ({ id: `s${index}`, content: wide(240, `C${index}`), status: "pending", activeForm: wide(160, `A${index}`) }));
+  const written = await runner.getToolDefinition("TodoWrite").execute("big-todo", { todos: items }, undefined, undefined, context);
+  assert.equal(written.details.items.length, 48);
+});
