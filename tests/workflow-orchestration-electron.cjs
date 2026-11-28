@@ -239,6 +239,11 @@ void (async () => {
 
   // O03/O08: core and docs run in parallel checkouts; tests fail; release is blocked.
   const started = Date.now();
+  // A queued step says what it waits for while its prerequisite runs.
+  await js(`window.__waits = new Set(); window.__waitTimer = setInterval(() => {
+    const text = [...document.querySelectorAll('.wb-workflow-tasks li[data-task-key=release] .wb-mission-wait')].map((node) => node.textContent).join();
+    if (text) window.__waits.add(text);
+  }, 40); true`);
   await click(".wb-workflow-body button", "Start");
   await until(status, (value) => value === "failed", "first attempt fails at the verification stage", 90_000);
   let current = await details(blueprint.id);
@@ -246,6 +251,8 @@ void (async () => {
   report.firstAttempt = { states: firstStates, failures: current.failures.map(({ taskKey, evidence }) => ({ taskKey, ...evidence })),
     checkouts: Object.fromEntries(current.mission.tasks.map(({ key, task }) => [key, task.resource.worktreeId])) };
   assert.deepEqual(firstStates, { core: "completed", tests: "failed", release: "blocked", docs: "completed" });
+  report.firstAttempt.releaseWaits = await js("clearInterval(window.__waitTimer); [...window.__waits]");
+  assert(report.firstAttempt.releaseWaits.includes("Waiting for Verification tests"), JSON.stringify(report.firstAttempt.releaseWaits));
   assert.notEqual(report.firstAttempt.checkouts.core, report.firstAttempt.checkouts.docs);
   assert.equal(report.firstAttempt.checkouts.core, report.firstAttempt.checkouts.tests);
   const coreRun = current.mission.tasks.find(({ key }) => key === "core").task;

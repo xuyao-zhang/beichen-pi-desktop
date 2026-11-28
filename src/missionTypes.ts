@@ -40,7 +40,15 @@ export interface MissionWorkerTask {
   missionTitle?: string;
   run?: MissionRun;
   result?: MissionTaskResult;
+  /** Why a queued task has not started yet. */
+  wait?: MissionWait;
 }
+
+export type MissionWait =
+  | { kind: "dependency"; tasks: string[] }
+  | { kind: "slots" | "local-slots"; busy: number; limit: number }
+  | { kind: "memory" | "unavailable" | "next" }
+  | { kind: "checkout"; task: string };
 
 export interface WorkbenchMission {
   id: string;

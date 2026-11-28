@@ -280,3 +280,40 @@ test("reopening after a killed scheduler fences abandoned work and runs remainin
   await until(() => isGone(pid), "worker watchdog cleanup after parent death");
   assert.deepEqual(f.errors, []);
 });
+
+test("a queued task says what it waits for, in the order the dispatcher checks it", { timeout: 20_000 }, async (t) => {
+  const f = await fixture(t);
+  let free = 4 * MiB;
+  // Not started: claims are made explicitly below, exactly as the dispatcher would.
+  const service = f.scheduler({ concurrency: 2, localModelConcurrency: 1, memoryBudgetBytes: 4 * MiB, reserveBytes: 0, freeMemory: () => free });
+  const mission = await service.enqueue({ title: "Waits", tasks: [
+    processTask("hold", f.cwd.first),
+    processTask("same", f.cwd["first/nested"]),
+    processTask("after", f.cwd.second, { dependsOn: ["hold"] }),
+    processTask("local-a", f.cwd.third, { resource: { localModel: true } }),
+    processTask("local-b", f.cwd.fourth, { resource: { localModel: true } }),
+  ] });
+  const claim = () => service.store.claim({ owner: service.owner, now: Date.now(), leaseMs: 3_000, concurrency: service.concurrency,
+    localModelConcurrency: service.localModelConcurrency, freeBytes: free, reserveBytes: 0, budgetBytes: 4 * MiB, adapters: service.adapters });
+  const waits = () => {
+    const byId = service.waitReasons(mission.missionId);
+    return Object.fromEntries(service.list(mission.missionId).filter((task) => byId.has(task.id)).map((task) => [task.key, byId.get(task.id)]));
+  };
+  assert.deepEqual(waits(), { hold: { kind: "next" }, same: { kind: "next" }, after: { kind: "dependency", tasks: ["hold"] },
+    "local-a": { kind: "next" }, "local-b": { kind: "next" } });
+  assert.equal(claim().key, "hold");
+  assert.deepEqual(waits(), { same: { kind: "checkout", task: "hold" }, after: { kind: "dependency", tasks: ["hold"] },
+    "local-a": { kind: "next" }, "local-b": { kind: "next" } });
+  // The next claim skips the checkout and the dependency, as reported.
+  assert.equal(claim().key, "local-a");
+  assert.deepEqual(waits()["local-b"], { kind: "slots", busy: 2, limit: 2 });
+  service.configure({ concurrency: 3, localModelConcurrency: 1 });
+  assert.deepEqual(waits()["local-b"], { kind: "local-slots", busy: 1, limit: 1 });
+  service.configure({ concurrency: 3, localModelConcurrency: 2 });
+  assert.deepEqual(waits()["local-b"], { kind: "next" });
+  free = 2.5 * MiB;
+  assert.deepEqual(waits()["local-b"], { kind: "memory" });
+  assert.equal(claim(), undefined, "the dispatcher agrees: nothing fits in memory");
+  // Finished and running tasks carry no wait.
+  assert.equal(waits().hold, undefined);
+});

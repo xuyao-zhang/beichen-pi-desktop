@@ -12,6 +12,8 @@ import type { Workflow, WorkflowCapabilities, WorkflowCommand, WorkflowModel } f
 import type { MissionApproval } from "./missionTypes";
 import { MissionTelemetry, useMissionClock } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
+import { missionText } from "./missionCopy";
+import { missionWaitText } from "./missionState";
 import { WorkflowIntegrationSection } from "./WorkbenchWorkflowIntegration";
 import type { Locale, ModelInfo } from "./types";
 import "./workbenchWorkflow.css";
@@ -290,6 +292,7 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
             {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}
           </div>
           {task ? <span className="wb-workflow-status" data-state={task.state}>{copy[task.state]}</span> : null}
+          {task?.state === "queued" && task.wait ? <small className="wb-mission-wait" data-wait={task.wait.kind}>{missionWaitText(missionText(locale), task.wait)}</small> : null}
           {canLink ? <button type="button" onClick={() => link(step.key)}>{copy.link}</button> : null}
         </li>;
       })}

@@ -6,6 +6,16 @@ const os = require("node:os");
 const path = require("node:path");
 const { MissionStore } = require("./mission-store.cjs");
 const { normalizeReport, normalizeLedger, bindChecks } = require("./task-result.cjs");
+const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
+
+const HOLDING = new Set(["starting", "running", "awaiting_input", "cancelling"]);
+
+// The same checkout and path exclusivity claim() applies, on public tasks.
+function sharesCheckout(left, right) {
+  return Boolean((left.resource.worktreeId && left.resource.worktreeId === right.resource.worktreeId)
+    || (left.resource.affinity && left.resource.affinity === right.resource.affinity)
+    || pathsEqual(left.cwd, right.cwd) || isPathInside(left.cwd, right.cwd) || isPathInside(right.cwd, left.cwd));
+}
 
 const MiB = 1024 * 1024;
 const IDENTIFIER = /^[a-z\d][a-z\d._-]{0,127}$/i;
@@ -334,6 +344,33 @@ class MissionScheduler {
   }
 
   list(missionId) { return this.store.list(missionId); }
+
+  // Why each queued task of a mission is still waiting, from the same
+  // conditions claim() applies in the same order. Read-only.
+  waitReasons(missionId) {
+    const all = this.store.list();
+    const byId = new Map(all.map((task) => [task.id, task]));
+    const holding = all.filter((task) => HOLDING.has(task.state) || (task.state === "interrupted" && task.resourcesHeld));
+    const used = holding.reduce((sum, task) => sum + task.resource.memoryBytes, 0);
+    const models = holding.filter((task) => task.resource.localModel).length;
+    let free = 0;
+    try { free = this.freeMemory(); } catch { free = 0; }
+    const budget = Math.min(this.memoryBudgetBytes, free - this.reserveBytes);
+    const reasons = new Map();
+    for (const task of all) {
+      if (task.missionId !== missionId || task.state !== "queued") continue;
+      const pending = task.dependsOn.map((id) => byId.get(id)).filter((item) => item && item.state !== "completed");
+      const blocker = holding.find((held) => sharesCheckout(task, held));
+      const reason = pending.length ? { kind: "dependency", tasks: pending.map((item) => item.title) }
+        : !this.adapters.has(task.kind) ? { kind: "unavailable" }
+          : holding.length >= this.concurrency ? { kind: "slots", busy: holding.length, limit: this.concurrency }
+            : task.resource.localModel && models >= this.localModelConcurrency ? { kind: "local-slots", busy: models, limit: this.localModelConcurrency }
+              : used + task.resource.memoryBytes > budget ? { kind: "memory" }
+                : blocker ? { kind: "checkout", task: blocker.title } : { kind: "next" };
+      reasons.set(task.id, reason);
+    }
+    return reasons;
+  }
 
   approvals(missionId) { return this.store.approvals(identifier(missionId, "mission ID")); }
 

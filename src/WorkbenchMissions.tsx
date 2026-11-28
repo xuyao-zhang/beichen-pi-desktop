@@ -3,7 +3,7 @@ import { ExternalLink, FileText, GitBranch, Plus, RefreshCw, Trash2 } from "luci
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { missionText, type MissionText } from "./missionCopy";
 import {
-  canCancelMissionTask, canOpenMissionTask, missionDraftIssue, missionPlanProgress, missionThinkingLevels, recallMissionView,
+  canCancelMissionTask, canOpenMissionTask, missionDraftIssue, missionPlanProgress, missionThinkingLevels, missionWaitText, recallMissionView,
   rememberMissionView,
 } from "./missionState";
 import { MissionArtifactsDialog, MissionRunLog, MissionTelemetry, useMissionClock } from "./MissionDeck";
@@ -251,6 +251,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
                     <MissionTelemetry run={observed.run} state={observed.state} activeTool={observed.activeTool} assignment={false}
                       startedAt={observed.startedAt} finishedAt={observed.finishedAt} now={now} locale={locale} />
                     {observed.reason ? <span className="wb-mission-reason">{observed.reason}</span> : null}
+                    {observed.state === "queued" && observed.wait ? <span className="wb-mission-wait" data-wait={observed.wait.kind}>{missionWaitText(text, observed.wait)}</span> : null}
                     {observed.sessionId && window.beichen.missionControl ? (
                       <WorkbenchIconButton label={`${text.openArtifacts} · ${row.title}`}
                         onClick={() => setArtifacts({ taskId: observed.id, title: row.title })}><FileText size={14} /></WorkbenchIconButton>

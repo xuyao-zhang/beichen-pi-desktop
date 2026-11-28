@@ -345,3 +345,6 @@
   .wb-mission-run-log li { grid-template-columns: 64px minmax(0, 1fr); }
   .wb-mission-run-log li small { grid-column: 1 / -1; }
 }
+
+/* Why a queued task has not started yet. */
+.wb-mission-wait { color: var(--wb-wait); font-size: 11px; }

@@ -182,7 +182,10 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   }
 
   function assemble(plan) {
-    const observed = new Map(scheduler.list(plan.id).map((task) => [task.key, task]));
+    const listed = scheduler.list(plan.id);
+    // A queued task says what it waits for (slot, local endpoint, memory, checkout or dependency).
+    const waits = listed.some((task) => task.state === "queued") ? scheduler.waitReasons(plan.id) : new Map();
+    const observed = new Map(listed.map((task) => [task.key, waits.has(task.id) ? { ...task, wait: waits.get(task.id) } : task]));
     return { ...plan, tasks: plan.tasks.map((task) => ({ ...task, task: observed.get(task.key) ?? null })) };
   }
 
