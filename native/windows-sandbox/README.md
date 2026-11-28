@@ -1,6 +1,6 @@
 # Windows command isolation
 
-The helper runs commands in an AppContainer and assigns the suspended process to a Windows Job Object before resume. It verifies the effective AppContainer SID and empty capability list. The job retains descendants and terminates them on cancellation or handle close. The supervisor monitors the owning application's process lifetime.
+The helper runs commands in an AppContainer and assigns the suspended process to a Windows Job Object before resume. It verifies the effective AppContainer SID and the exact capabilities for the selected network policy. The job retains descendants and terminates them on cancellation or handle close. The supervisor monitors the owning application's process lifetime.
 
 The verified host runs Windows x64 build 26200 and Node 24.19.0. Building requires the Microsoft-signed .NET Framework x64 compiler at `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`. The build and disposable tests run as the current Windows user.
 
@@ -15,7 +15,7 @@ The build places `beichen-windows-sandbox.exe` in the ignored `output/native` di
 | --- | --- |
 | `getCapabilities()` | Starts an actual restricted, disposable process once and reports availability. |
 | `createWorkspace()` | Creates a new app-owned work area and returns `{workspaceId, cwd, temporaryDir}`. |
-| `run({workspaceId, executable, args, signal})` | Resolves an existing managed ID and starts one command. Returns `{runId, result, cancel}`. |
+| `run({workspaceId, executable, args, signal, network})` | Resolves an existing managed ID and starts one command. Returns `{runId, result, cancel}`. |
 | `cancel(runId)` | Requests cancellation of the associated running Job Object. |
 
 Only owned regular files and directories pass workspace preflight. Junctions, symbolic links, and multiply linked files are rejected. The command can use a system executable or a program stored in its disposable workspace. The helper provides a fresh environment and exposes the owned paths through `BEICHEN_SANDBOX_WORKSPACE` and `BEICHEN_SANDBOX_TEMP`. Windows can redirect standard AppContainer profile variables to OS-managed locations. The child gets closed stdin and separate stdout and stderr. The result reports exit code, cancellation, restricted-process evidence and output size. Each result stream retains up to 8 MiB and explicitly flags truncation.
@@ -39,3 +39,11 @@ The managed terminal attaches Windows ConPTY to the same verified AppContainer a
 ConPTY requires Windows 10 version 1809 or later. The compiled helper and broker also require the existing Windows x64 sandbox prerequisites. The broker holds one isolation lease per managed Git Worktree while the terminal is active. Terminals in separate managed Worktrees can run concurrently. Worktree ACLs and the AppContainer profile are restored through the existing verified cleanup path.
 
 [Microsoft ConPTY host and process guidance](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+
+## Network policy
+
+The trusted host selects `network: "blocked"` or `network: "internet-client"` for each `run` or `runManaged` request. Omission selects `blocked`. Only a current, explicit app approval should supply `internet-client`. Hook envelopes and interactive terminals require `blocked`.
+
+Blocked runs require zero capability SIDs. An opted-in run requires exactly one enabled SID, `S-1-15-3-1`, the Windows Internet client capability. The verified result returns `network`, `capabilityCount`, and `networkCapabilitySid` for the app execution audit. Both policies use the same verified filesystem and process lifetime. The launcher grants zero private-network or Internet-server capabilities and makes no firewall or loopback exemption changes. [Windows capability SID constants](https://learn.microsoft.com/en-us/windows/win32/secauthz/capability-sid-constants), [Windows AppContainer launch](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer), [Windows token capability attributes](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-token_groups).
+
+`getNetworkCapabilities()` verifies both token shapes using disposable children with no network traffic. Actual Internet reachability also depends on host policy and connectivity. Setting `BEICHEN_QA_NATIVE_PUBLIC_HEAD=1` when running `node --test tests/windows-sandbox.test.mjs` adds a bounded public HTTPS HEAD comparison against `https://example.com/` using the operating system's curl and a disposable managed Worktree.

@@ -5,7 +5,7 @@ import { firstDockGroup, groupForPane, revealDockPane, type DockLayout } from ".
 import { defaultInspectorDock, parseInspectorDock } from "./workbench-dock/inspectorDock.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "skills" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish";
+export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "skills" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish" | "project";
 export type WorkbenchView = "code" | "mission" | "workflow" | "automation";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
@@ -37,7 +37,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
-const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules", "skills", "ecosystem", "web", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish"];
+const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules", "skills", "ecosystem", "web", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish", "project"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];

@@ -1,0 +1,17 @@
+# Project folders
+
+The active Pi session supplies the primary directory and optional managed Worktree. A registered linked Worktree uses its verified original Git repository as the shared project identity. A conventional external Git repository is identified by its physical checkout and local Git directory. An external linked Git pointer is treated as a selected folder unless the trusted Worktree registry establishes that relationship. A folder outside Git is identified by its physical path and directory identity.
+
+Adding a folder through the native picker authorizes references inside the exact chosen directory. The app stores membership and the preferred reference folder in its own SQLite database. Execution uses the current Pi session, directory, Worktree and authorized environment. Path replacements and changed Git metadata require a fresh choice. Removing a reference folder revokes its outstanding references.
+
+An explicit preview reads a bounded UTF-8 excerpt at a relative path. Protected app and vendor subdirectories, symbolic links and hardlinks are excluded. A host receipt binds the exact quote to the current window, native session, lifecycle generation, folder and file revision. Preparing a prompt reloads the current file and validates each receipt before including source data. Each excerpt is bounded to 24 lines and 6 KiB, with up to six references and a 12 KiB combined text limit. Source packets contain relative file paths and chosen folder labels.
+
+## Desktop binding
+
+Construct `createProjectSetService({ stateDir, resolveScope, readWorktree?, readEnvironment?, protectedRoots? })` once with app-owned storage. The trusted host resolves `{ cwd, sessionId, generation, workspaceId? }` from the active native Code session. `readWorktree({ workspaceId })` supplies the existing real Worktree registry’s current status. `readEnvironment(record, { cwd, sessionId, worktreeId })` optionally reports the actual selected runtime as `{ cwd, sessionId, id, kind, label?, verified }`. Pass private app state roots in `protectedRoots`.
+
+Register `registerProjectSetIpc({ ipcMain, recordForEvent, canAccess, getService, chooseFolder })` and use `createProjectFolderPicker(dialog)` for the actual window-owned directory dialog. The dialog binds to the scope that opened it. Its disposer prevents a late dialog response from granting access during shutdown. Bind `project-set:view`, `project-set:add`, `project-set:remove`, `project-set:select` and `project-set:preview` to the functions in `src/projectSetTypes.ts`. Mount `WorkbenchProjectSetPanel({ api, locale, scopeKey, onAttach })` for the directory controls and explicit reference selection.
+
+Before dispatching a prompt with attached references, the trusted host calls `service.preparePrompt(record, message, receipts, { signal })` under the current native run boundary. Make the reference list part of the current composer scope and apply the existing pre-write Stop and generation check. Scope or authorization errors leave the prompt unsent. Clear attached references on a native session change.
+
+`node --test tests/project-set.test.mjs` tests Git and Worktree identity, durable membership, protected paths and exact reference authority. `electron tests/project-set-electron.cjs --require-RTX5080` exercises the bilingual renderer around a disposable native Windows Worktree and AppContainer, with a fixture supplying the picker’s selected path. Provider requests and the normal packaged composer binding require separate acceptance.

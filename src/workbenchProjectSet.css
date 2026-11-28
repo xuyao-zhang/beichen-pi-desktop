@@ -1,0 +1,58 @@
+.wb-project-set {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 8px;
+  overflow: auto;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  font-size: var(--wb-size, 13px);
+  overflow-wrap: anywhere;
+}
+
+.wb-project-set > header, .wb-project-folders li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  align-items: start;
+  justify-content: space-between;
+}
+.wb-project-set :is(p, pre, ul) { margin: 0; }
+.wb-project-set :is(code, pre) { font: 11px var(--wb-mono); }
+.wb-project-set small { font-size: 11px; color: var(--wb-meta); }
+.wb-project-set small svg { vertical-align: middle; margin-inline-end: 3px; }
+.wb-project-set :is(.wb-project-execution, .wb-project-quote, form) {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-canvas);
+}
+.wb-project-folders { display: grid; gap: 4px; padding: 0; list-style: none; }
+.wb-project-set :is(button, input) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  font: inherit;
+}
+.wb-project-set button { display: inline-flex; align-items: center; gap: 5px; justify-self: start; }
+.wb-project-set button:disabled { opacity: .58; }
+.wb-project-set button:not(:disabled):hover, .wb-project-set .wb-project-folder[aria-pressed="true"] { border-color: var(--wb-accent); }
+.wb-project-set :is(button, input):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-project-set .wb-project-folder { display: grid; gap: 3px; flex: 1; text-align: start; }
+.wb-project-set form { grid-template-columns: minmax(0, 1fr) minmax(58px, 23%); }
+.wb-project-set form button { grid-column: 1 / -1; }
+.wb-project-set form label { min-width: 0; }
+.wb-project-set input { display: block; width: 100%; margin-top: 2px; }
+.wb-project-set pre { max-height: 210px; overflow: auto; white-space: pre-wrap; }
+.wb-project-set [role="alert"] { color: var(--wb-fail); }

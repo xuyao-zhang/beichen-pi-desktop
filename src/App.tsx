@@ -102,6 +102,10 @@ import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { SideChatPane } from "./SideChatPane";
 import { sideChatText } from "./sideChatCopy";
 import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+// project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
+import { ProjectReferenceChips, useProjectReferences, useRunContext, WorkbenchRunContextBar } from "./WorkbenchRunContext";
+import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
+import { friendlyIssue, projectEnvironmentText } from "./projectEnvironmentCopy";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
@@ -192,6 +196,8 @@ const DeferredGitPublish = lazy(() => import("./WorkbenchGitPublishInspector").t
   ({ default: WorkbenchGitPublishInspector })));
 const DeferredSkillLibraryPanel = lazy(() => import("./WorkbenchSkillLibraryPanel").then(({ WorkbenchSkillLibraryPanel }) =>
   ({ default: WorkbenchSkillLibraryPanel })));
+const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironment").then(({ WorkbenchProjectEnvironmentPanel }) =>
+  ({ default: WorkbenchProjectEnvironmentPanel })));
 
 function useVisitedInspector(visible: boolean, scope: string) {
   const [visitedScope, setVisitedScope] = useState<string>();
@@ -2603,6 +2609,15 @@ export default function App() {
   const sideChatApi = fullCode ? window.beichen.sideChat : undefined;
   const terminalApi = fullCode ? window.beichen.terminal : undefined;
   const terminalLabel = locale === "zh" ? "终端" : "Terminal";
+  // --- project-env: effective run context, project references and outside-file approvals ---
+  const runContextApi = fullCode && sessionStats?.sessionId ? window.beichen.runContext : undefined;
+  const outsideApprovalApi = fullCode && sessionStats?.sessionId ? window.beichen.outsideApprovals : undefined;
+  const projectEnvRevision = JSON.stringify([config?.permissionMode, config?.provider, config?.modelId, config?.profile, thinkingLevel,
+    workbenchRevision, isStreaming, toolRuns.length, backendStatus.state]);
+  const runContext = useRunContext(runContextApi, indexScope, projectEnvRevision);
+  const projectRefs = useProjectReferences(indexScope);
+  const projectEnvLabel = projectEnvironmentText(locale).panelTitle;
+  // --- end project-env ---
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
   const side = sideChatText(locale);
@@ -3342,12 +3357,14 @@ export default function App() {
     const outgoingQuotes = composerAssistApi && quoteDraftRef.current?.scope === indexScope ? quoteDraftRef.current.quotes : NO_TRANSCRIPT_QUOTES;
     if (outgoingQuotes.length && (!message || indexScopeRef.current !== indexScope)) return;
     const selectedRefs = workspaceIndex ? verifiedReferences(composerDraft, indexScope) : [];
+    // project-env: reference-folder receipts minted for this exact scope.
+    const projectExcerpts = runContextApi && projectRefs.scopeKey === indexScope ? projectRefs.references : [];
     const useLightRoute = shouldUseLightRoute({
       surface: configRef.current?.surface || "codex",
       currentRoute: configRef.current?.routeTier || "full",
       message,
       messageCount: messages.length,
-      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0 || outgoingQuotes.length > 0,
+      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0 || outgoingQuotes.length > 0 || projectExcerpts.length > 0,
       isStreaming,
     });
     let lightRouteActive = false;
@@ -3377,11 +3394,13 @@ export default function App() {
     setInput("");
     replaceAttachments([]);
     if (outgoingQuotes.length) replaceQuoteDraft(undefined);
+    if (projectExcerpts.length) projectRefs.replace(indexScope, []);
 
     try {
       await command({
         type: "prompt",
         message: message || "请查看附件",
+        ...(projectExcerpts.length ? { projectReferences: { sessionId: sessionStats?.sessionId, references: projectExcerpts } } : {}),
         ...(selectedRefs.length ? { workspaceReferences: {
           sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => workspaceReferenceTarget(target)),
         } } : {}),
@@ -3400,19 +3419,22 @@ export default function App() {
       });
     } catch (error) {
       const quoteFailure = outgoingQuotes.length ? transcriptQuoteError(locale, error) : undefined;
-      setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) : error instanceof Error ? error.message : "消息发送失败"));
+      setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) :
+        projectExcerpts.length ? friendlyIssue(locale, error, locale === "zh" ? "引用片段未能发送。" : "The reference excerpts could not be sent.").message :
+          error instanceof Error ? error.message : "消息发送失败"));
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
-        if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length) || indexScopeRef.current === indexScope) {
+        if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length && !projectExcerpts.length) || indexScopeRef.current === indexScope) {
           setComposerDraft((draft) => draft.text ? draft : composerDraft);
           if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
           // Stale receipts are dropped so the user re-selects from the current saved branch.
           if (outgoingQuotes.length && !quoteFailure?.stale && !quoteDraftRef.current) replaceQuoteDraft({ scope: indexScope, quotes: outgoingQuotes });
+          if (projectExcerpts.length && indexScopeRef.current === indexScope) projectRefs.replace(indexScope, projectExcerpts);
         }
       }
       if (lightRouteActive) await restoreRouteRef.current();
     }
-  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
+  }, [attachments, command, composerAssistApi, composerDraft, controls, indexScope, input, isCompacting, isStreaming, locale, messages.length, operatorApi, pendingAttachmentCount, projectRefs.references, projectRefs.replace, projectRefs.scopeKey, replaceAttachments, replaceQuoteDraft, requestWorkbenchFork, restartWith, rewindAvailable, rewinding, routeRestoring, runContextApi, sessionStats?.sessionId, setInput, showRewind, showSideChat, sideChatApi, stopping, switching, wb.noForkPoint, workbenchTree, workflowApi, workspaceIndex]);
 
   const onComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (composerSuggestion.onKeyDown(event)) return;
@@ -4349,6 +4371,14 @@ export default function App() {
       panel: <SideChatPane api={sideChatApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
         scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} />,
     }] : []),
+    ...(runContextApi ? [{
+      tab: "project" as const, label: projectEnvLabel,
+      panel: inspectorVisible && inspectorTab === "project" ? <Suspense fallback={null}>
+        <DeferredProjectEnvironment runContext={runContextApi} projectSet={window.beichen.projectSet} environments={window.beichen.environments}
+          outsideApprovals={outsideApprovalApi} context={runContext.context} failure={runContext.failure} locale={locale}
+          scopeKey={indexScope} revision={projectEnvRevision} onRefresh={runContext.refresh} onAttach={projectRefs.attach} />
+      </Suspense> : null,
+    }] : []),
     ...(terminalApi ? [{
       tab: "terminal" as const, label: terminalLabel,
       panel: terminalFocusRequest || terminalVisible ? <Suspense fallback={null}>
@@ -4625,6 +4655,8 @@ export default function App() {
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
+            {outsideApprovalApi ? <WorkbenchOutsideApprovalDock key={indexScope} api={outsideApprovalApi} locale={locale}
+              scopeKey={indexScope} placement="composer" /> : null}
             <div className={`composer ${isStreaming ? "streaming" : ""} ${workspaceIndex || slashCodeSurface ? "wb-mention-anchor" : ""}`}
               onDragOver={(event) => {
                 if (!workbench || !event.dataTransfer.types.includes("Files")) return;
@@ -4639,6 +4671,9 @@ export default function App() {
             >
               {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
                 onEdit={() => void editQueuedMessages()} /> : null}
+              {runContextApi ? <WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
+                onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /> : null}
+              <ProjectReferenceChips references={projectRefs.references} locale={locale} onRemove={projectRefs.remove} />
               {attachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (

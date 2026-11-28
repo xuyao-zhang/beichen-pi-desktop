@@ -43,6 +43,10 @@ import type { ComposerAssistApi } from "./composerAssistTypes";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import type { WorkspaceDiffPoll, WorkspaceDiffPollInput, WorkspaceDiscardInput, WorkspaceReviewFollowUp } from "./reviewTypes";
 import type { CodeReviewDesktopApi } from "./workbenchCodeReviewTypes";
+import type { ProjectSetApi } from "./projectSetTypes";
+import type { WorkbenchEnvironmentApi } from "./environmentTypes";
+import type { OutsideApprovalApi } from "./outsideApprovalTypes";
+import type { WorkbenchRunContextApi } from "./runContextTypes";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, Cell, EvaluatedArtifact,
 } from "../electron/artifacts/contracts";
@@ -85,6 +89,10 @@ declare global {
       skills?: SkillLibraryApi;
       composerAssist?: ComposerAssistApi;
       worktreeArchives?: WorktreeArchiveApi;
+      projectSet?: ProjectSetApi;
+      environments?: WorkbenchEnvironmentApi;
+      outsideApprovals?: OutsideApprovalApi;
+      runContext?: WorkbenchRunContextApi;
       createWorkbenchMission?(input: { title: string; tasks: MissionTaskDraft[] }): Promise<WorkbenchMission>;
       startWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;
       cancelWorkbenchMission?(missionId: string): Promise<WorkbenchMission>;

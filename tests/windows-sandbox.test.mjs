@@ -119,6 +119,8 @@ test("Windows kernel allows owned filesystem writes, denies outside canaries and
   assert.equal(native.appContainer, true);
   assert.equal(native.jobAssigned, true);
   assert.equal(native.capabilityCount, 0);
+  assert.equal(native.network, "blocked");
+  assert.equal(native.networkCapabilitySid, null);
   assert.equal(native.truncated, false);
   assert.match(native.stdout, /inside read/);
   assert.match(native.stdout, /outside read denied/);
@@ -134,7 +136,7 @@ test("Windows kernel allows owned filesystem writes, denies outside canaries and
   assert.deepEqual((await fs.readdir(path.dirname(workspace.cwd))).sort(), ["temporary", "workspace"]);
 });
 
-test("cancel terminates a real Windows AppContainer descendant and scrubs the cleanup receipt", {
+test("cancel terminates a real Internet-capable Windows AppContainer descendant and scrubs the cleanup receipt", {
   skip: !isWindows, timeout: 30_000,
 }, async (t) => {
   const { runner } = await host(t);
@@ -154,7 +156,8 @@ test("cancel terminates a real Windows AppContainer descendant and scrubs the cl
     "Write-Output ('spawned descendant ' + $process.Id)",
     "$process.WaitForExit()",
   ].join("\n");
-  const operation = runner.run({ workspaceId: workspace.workspaceId, executable: powershell, args: powershellArgs(script) });
+  const operation = runner.run({ workspaceId: workspace.workspaceId, executable: powershell,
+    args: powershellArgs(script), network: "internet-client" });
   t.after(() => {
     operation.cancel();
     return operation.result.catch(() => {});
@@ -176,6 +179,8 @@ test("cancel terminates a real Windows AppContainer descendant and scrubs the cl
   assert.equal(result.cancelled, true);
   assert.equal(result.exitCode, 1223);
   assert.equal(result.jobAssigned, true);
+  assert.equal(result.network, "internet-client");
+  assert.equal(result.networkCapabilitySid, "S-1-15-3-1");
   await waitUntil(() => !pidIsAlive(descendantPid) && !pidIsAlive(result.childPid), "both process exits");
   assert.equal(runner.cancel(operation.runId), false);
   assert.deepEqual((await fs.readdir(path.dirname(workspace.cwd))).sort(), ["temporary", "workspace"]);
@@ -357,6 +362,95 @@ test("managed execution is physically bound to the registered Git Worktree and r
   await assert.rejects(runner.runManaged({
     workspaceId: "11111111-1111-1111-1111-111111111111", executable: powershell,
   }).result, /Managed worktree was not found/);
+});
+
+test("Windows Internet opt-in grants exactly one capability and preserves managed paths and loopback denial", {
+  skip: !isWindows, timeout: 30_000,
+}, async (t) => {
+  const fixture = await managedFixture(t);
+  const { runner, worktree, source, config } = fixture;
+  const labelBefore = await fixture.integrity();
+  const daclBefore = await fixture.dacl();
+  assert.deepEqual(await runner.getNetworkCapabilities(), { blocked: true, internetClient: true, capabilitySid: "S-1-15-3-1" });
+
+  let accepted = 0;
+  const server = net.createServer((socket) => { accepted++; socket.end(); });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const port = server.address().port;
+  await new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1");
+    socket.once("error", reject);
+    socket.once("end", resolve);
+  });
+
+  const outside = path.join(source, "module", "data.txt");
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "[IO.File]::WriteAllText([IO.Path]::Combine([Environment]::CurrentDirectory,'capability.txt'), 'app owned')",
+    "try { [IO.File]::ReadAllText(" + pathLiteral(outside) + ") | Out-Null; exit 19 } catch [UnauthorizedAccessException] { Write-Output 'outside denied' }",
+    "try { [IO.File]::WriteAllText(" + pathLiteral(outside) + ",'changed'); exit 20 } catch [UnauthorizedAccessException] { Write-Output 'outside write denied' }",
+    "$client = New-Object Net.Sockets.TcpClient",
+    "try { $connection = $client.BeginConnect('127.0.0.1'," + port + ",$null,$null); if ($connection.AsyncWaitHandle.WaitOne(1200)) { $client.EndConnect($connection); Write-Output 'loopback reached' } else { Write-Output 'loopback timed out' } } catch { Write-Output 'loopback denied' } finally { $client.Dispose() }",
+    "exit 0",
+  ].join("\n");
+  const request = { workspaceId: worktree.workspaceId, relativeCwd: "module", executable: powershell, args: powershellArgs(script) };
+  assert.throws(() => runner.runManaged({ ...request, network: "private-network" }), /Invalid Windows sandbox network policy/);
+  assert.throws(() => runner.runManaged({ ...request, network: "internet-client", hookEvent: "{}" }), /requires network blocking/);
+  const expected = [["internet-client", 1, "S-1-15-3-1"], ["blocked", 0, null]];
+  for (const [network, count, sid] of expected) {
+    const native = await runner.runManaged(network === "blocked" ? request : { ...request, network }).result;
+    assert.equal(native.exitCode, 0, native.stderr);
+    assert.equal(native.appContainer && native.jobAssigned, true);
+    assert.equal(native.network, network);
+    assert.equal(native.capabilityCount, count);
+    assert.equal(native.networkCapabilitySid, sid);
+    assert.match(native.stdout, /outside denied/);
+    assert.match(native.stdout, /outside write denied/);
+    assert.match(native.stdout, /loopback (denied|timed out)/);
+    assert.equal(accepted, 1);
+    assert.equal(await fixture.integrity(), labelBefore);
+    assert.equal(await fixture.dacl(), daclBefore);
+  }
+  assert.equal(await fs.readFile(outside, "utf8"), "original user's dirty data\n");
+  assert.equal(await fs.readFile(path.join(worktree.cwd, "module", "capability.txt"), "utf8"), "app owned");
+  assert.deepEqual(await fs.readdir(path.join(config.stateDir, "sandbox-workspaces")), []);
+});
+
+test("explicit Windows Internet opt-in can reach the fixed public HTTPS canary when the host can", {
+  skip: !isWindows || process.env.BEICHEN_QA_NATIVE_PUBLIC_HEAD !== "1", timeout: 45_000,
+}, async (t) => {
+  const curl = path.join(windows, "System32", "curl.exe");
+  const args = ["--disable", "--noproxy", "*", "--proto", "=https", "--head", "--silent", "--connect-timeout", "5",
+    "--max-time", "8", "--output", "NUL", "--write-out", "%{http_code}", "https://example.com/"];
+  const parent = await exec(curl, args, { windowsHide: true, timeout: 10_000,
+    env: { SystemRoot: windows, WINDIR: windows, Path: path.join(windows, "System32") } })
+    .then((result) => ({ code: 0, status: Number(result.stdout) }), (error) => ({ code: error.code, status: Number(error.stdout) || 0 }));
+  const { runner, worktree, config } = await managedFixture(t);
+  const request = { workspaceId: worktree.workspaceId, executable: curl, args };
+  const blocked = await runner.runManaged(request).result;
+  const allowed = await runner.runManaged({ ...request, network: "internet-client" }).result;
+  const observed = (result) => ({ status: Number(result.stdout), code: result.exitCode, network: result.network,
+    count: result.capabilityCount, sid: result.networkCapabilitySid });
+  t.diagnostic(JSON.stringify({ parent, blocked: observed(blocked), allowed: observed(allowed) }));
+  assert.equal(blocked.network, "blocked");
+  assert.equal(blocked.capabilityCount, 0);
+  assert.equal(allowed.network, "internet-client");
+  assert.equal(allowed.capabilityCount, 1);
+  assert.equal(allowed.networkCapabilitySid, "S-1-15-3-1");
+  assert.ok(blocked.appContainer && blocked.jobAssigned && allowed.appContainer && allowed.jobAssigned);
+  assert.equal(Number(blocked.stdout), 0);
+  assert.notEqual(blocked.exitCode, 0);
+  assert.deepEqual(await fs.readdir(path.join(config.stateDir, "sandbox-workspaces")), []);
+  if (parent.code !== 0 || parent.status < 100 || parent.status > 599) {
+    t.skip("The Windows host has no direct HTTPS path to the public canary");
+    return;
+  }
+  assert.equal(allowed.exitCode, 0);
+  assert.ok(Number(allowed.stdout) >= 100 && Number(allowed.stdout) <= 599);
 });
 
 test("a crashed managed command leaves a scoped journal that restores the registered root", {

@@ -18,12 +18,17 @@ const HOOK_TEXT_LIMIT = 12 * 1024;
 const HOOK_RESULT_LIMIT = 80 * 1024;
 const HOOK_EVENT_FILE = "hook-event.json";
 const HOOK_RESULT_FILE = "hook-result.json";
+const INTERNET_CLIENT_SID = "S-1-15-3-1";
 const SHARING_RETRY_MS = [10, 25, 50, 100, 200, 400];
 const SHARING_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
 const exec = promisify(execFile);
 
 function newId() {
   return randomBytes(16).toString("hex");
+}
+
+function validateNetworkPolicy(network) {
+  if (network !== "blocked" && network !== "internet-client") throw new Error("Invalid Windows sandbox network policy");
 }
 
 function cancelledResult(runId) {
@@ -166,6 +171,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   const active = new Map();
   const occupied = new Set();
   let capabilities;
+  let networkCapabilities;
 
   async function rootDirectory() {
     if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Native isolation is unavailable on this host");
@@ -319,7 +325,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return true;
   }
 
-  async function launch(workspaceId, executable, args, runId, operation, binding, terminal, hookEvent) {
+  async function launch({ workspaceId, executable, args, runId, operation, binding, terminal, hookEvent, network }) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
     await verifyTree(binding?.root || workspace.cwd);
@@ -340,7 +346,8 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
         return cancelledResult(runId);
       }
     }
-    const mode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
+    const baseMode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
+    const mode = network === "internet-client" ? `${baseMode}-internet-client` : baseMode;
     const command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
     if (binding) command.push(binding.root, binding.cwd);
     if (terminal) command.push(String(terminal.columns), String(terminal.rows));
@@ -393,7 +400,9 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       await fs.unlink(reportPath);
     }
     if (receiptError) throw receiptError;
-    if (exit.code !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.capabilityCount !== 0 ||
+    const internetClient = network === "internet-client";
+    if (exit.code !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.network !== network ||
+      report.capabilityCount !== (internetClient ? 1 : 0) || report.networkCapabilitySid !== (internetClient ? INTERNET_CLIENT_SID : null) ||
       (terminal && report.conpty !== true) ||
       report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
       throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
@@ -401,7 +410,8 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     const hookResult = hookEvent && !report.cancelled ? await readHookResult(workspace.temporaryDir) : undefined;
     return {
       runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
-      appContainer: true, jobAssigned: true, capabilityCount: 0,
+      appContainer: true, jobAssigned: true, network: report.network,
+      capabilityCount: report.capabilityCount, networkCapabilitySid: report.networkCapabilitySid,
       ...(terminal ? { conpty: true } : {}),
       ...(hookResult === undefined ? {} : { hookResult }),
       stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
@@ -433,9 +443,10 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return { runId, result, cancel: abort };
   }
 
-  function run({ workspaceId, executable, args = [], signal } = {}) {
+  function run({ workspaceId, executable, args = [], signal, network = "blocked" } = {}) {
     if (typeof workspaceId !== "string" || !NATIVE_ID.test(workspaceId)) throw new Error("Invalid sandbox workspace ID");
-    return start(workspaceId, executable, args, signal, (runId, operation) => launch(workspaceId, executable, args, runId, operation));
+    validateNetworkPolicy(network);
+    return start(workspaceId, executable, args, signal, (runId, operation) => launch({ workspaceId, executable, args, runId, operation, network }));
   }
 
   async function cleanOwnedWorkspace(workspace) {
@@ -453,10 +464,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
-  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal, hookEvent } = {}, terminal) {
+  function startManaged({ workspaceId, relativeCwd = "", executable, args = [], signal, hookEvent, network = "blocked" } = {}, terminal) {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
     }
+    validateNetworkPolicy(network);
+    if (network !== "blocked" && (terminal || hookEvent !== undefined)) throw new Error("This sandbox operation requires network blocking");
     if (terminal && hookEvent !== undefined) throw new Error("An interactive terminal does not take a sandbox hook event");
     const envelope = hookEvent === undefined ? undefined : parseHookEvent(hookEvent);
     return start(`worktree:${workspaceId}`, executable, args, signal, async (runId, operation) => {
@@ -465,7 +478,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
         await recoverOwnedWorkspaces(workspaceId);
         const capsule = await createWorkspace();
         try {
-          return await launch(capsule.workspaceId, executable, args, runId, operation, binding, terminal, envelope);
+          return await launch({ workspaceId: capsule.workspaceId, executable, args, runId, operation, binding, terminal, hookEvent: envelope, network });
         } finally {
           await cleanOwnedWorkspace(capsule);
         }
@@ -513,15 +526,15 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     };
   }
 
-  async function probe() {
+  async function probe(network = "blocked") {
     let workspace;
     try {
       await recoverOwnedWorkspaces();
       workspace = await createWorkspace();
       const command = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
-      const result = await run({ workspaceId: workspace.workspaceId, executable: command, args: ["/d", "/c", "exit", "0"] }).result;
+      const result = await run({ workspaceId: workspace.workspaceId, executable: command, args: ["/d", "/c", "exit", "0"], network }).result;
       if (result.exitCode !== 0 || !result.appContainer || !result.jobAssigned) throw new Error("Native sandbox probe failed");
-      return { available: true, kind: "windows-appcontainer", jobObjects: true, network: "denied" };
+      return { available: true, kind: "windows-appcontainer", jobObjects: true, network: network === "blocked" ? "denied" : network };
     } catch (error) {
       return { available: false, kind: "windows-appcontainer", reason: error.message };
     } finally {
@@ -543,6 +556,20 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return capabilities;
   }
 
+  function getNetworkCapabilities() {
+    networkCapabilities ||= (async () => {
+      const base = await getCapabilities();
+      if (!base.available) return { blocked: false, internetClient: false, reason: base.reason };
+      const result = await probe("internet-client");
+      return result.available ? { blocked: true, internetClient: true, capabilitySid: INTERNET_CLIENT_SID } :
+        { blocked: true, internetClient: false, reason: result.reason };
+    })().then((result) => {
+      if (!result.internetClient) networkCapabilities = undefined;
+      return result;
+    });
+    return networkCapabilities;
+  }
+
   async function getTerminalCapabilities() {
     const capabilities = await getCapabilities();
     if (!capabilities.available) return capabilities;
@@ -554,7 +581,7 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
   }
 
-  return Object.freeze({ getCapabilities, getTerminalCapabilities, createWorkspace, run, runManaged,
+  return Object.freeze({ getCapabilities, getNetworkCapabilities, getTerminalCapabilities, createWorkspace, run, runManaged,
     withManagedWorktreeLease, openManagedTerminal, cancel });
 }
 

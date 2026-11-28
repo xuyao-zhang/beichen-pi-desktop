@@ -4,12 +4,15 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { createSandboxRunner } = require("../sandbox/windows-sandbox.cjs");
+const { createNetworkPolicyStore } = require("../sandbox/network-policy.cjs");
+const { createExecutionAudit } = require("../sandbox/execution-audit.cjs");
 const { createWorktreeService } = require("../workspace/worktree-service.cjs");
 const { isInside, pathKey, realDirectory, statIfPresent } = require("../workspace/workspace-paths.cjs");
 
 const SESSION_ID = /^[a-z\d](?:[a-z\d._-]{0,126}[a-z\d])?$/i;
 const MAX_SCRIPT_BYTES = 12_000; // The UTF-16 base64 command must fit CreateProcessW.
 const WORKTREE_REQUIRED = "当前会话尚未绑定受控 Git 工作树。请创建新的工作树会话或从现有会话创建工作树分叉。";
+const PERMISSION_MODES = new Set(["manual", "accept-edits", "plan", "auto", "bypass"]);
 
 function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
   const registry = createWorktreeService({ stateDir });
@@ -20,6 +23,10 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     helperPath,
     managedWorktrees: { root: managedRoot, status: registry.status },
   });
+  // Both stores live in app-owned workspace state. The desktop host writes the
+  // explicit network grant; this host re-reads it immediately before launch.
+  const networkPolicies = createNetworkPolicyStore(path.join(stateDir, "execution-policy"));
+  const audit = createExecutionAudit(path.join(stateDir, "execution-policy"));
   const executable = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 
   async function sessionWorkspace(sessionId, cwd) {
@@ -38,7 +45,21 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     if (!worktree.exists || !worktree.registered || !worktree.branchMatches) throw new Error("当前会话的工作树登记已失效");
     const [root, directory] = await Promise.all([realDirectory(worktree.cwd), realDirectory(cwd)]);
     if (pathKey(root) !== pathKey(directory) && !isInside(root, directory)) throw new Error("当前会话目录与受控工作树不一致");
-    return { workspaceId, relativeCwd: path.relative(root, directory) };
+    return { workspaceId, root, relativeCwd: path.relative(root, directory) };
+  }
+
+  // The user's explicit grant for this exact session and Worktree, together
+  // with the native token shape this host can actually produce for it.
+  async function networkPolicy({ sessionId, cwd }) {
+    const scope = await sessionWorkspace(sessionId, cwd);
+    const grant = networkPolicies.effective({ sessionId, workspaceId: scope.workspaceId, root: scope.root });
+    if (grant.policy !== "internet-client") return { policy: "blocked", granted: "blocked", workspaceId: scope.workspaceId };
+    const native = await runner.getNetworkCapabilities().catch((error) => ({ internetClient: false, reason: error.message }));
+    return native.internetClient ?
+      { policy: "internet-client", granted: "internet-client", grantId: grant.grantId, workspaceId: scope.workspaceId,
+        capabilitySid: native.capabilitySid } :
+      { policy: "blocked", granted: "internet-client", grantId: grant.grantId, workspaceId: scope.workspaceId,
+        reason: native.reason || "native_internet_client_unavailable" };
   }
 
   async function inspect({ sessionId, cwd }) {
@@ -59,15 +80,24 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     }
   }
 
-  async function run({ sessionId, cwd, command, signal }) {
+  async function run({ sessionId, cwd, command, signal, network = "blocked", permissionMode = "auto" }) {
     if (typeof command !== "string" || !command.trim() || command.includes("\0") ||
       Buffer.byteLength(command, "utf16le") > MAX_SCRIPT_BYTES) throw new Error("PowerShell 命令无效或超过 Windows 启动长度");
+    if (network !== "blocked" && network !== "internet-client") throw new Error("PowerShell 网络策略无效");
     signal?.throwIfAborted();
     const scope = await sessionWorkspace(sessionId, cwd);
     const capabilities = await runner.getCapabilities();
     if (!capabilities.available) {
       throw new Error(`无法启动原生隔离。请重新构建 Windows 隔离组件：${capabilities.reason}`);
     }
+    // Internet client access needs both the approval admitted for this call
+    // and the current grant. Revocation therefore applies to the next launch.
+    const current = network === "internet-client" ? await networkPolicy({ sessionId, cwd }) : { policy: "blocked", granted: "blocked" };
+    const effective = network === "internet-client" && current.policy === "internet-client" ? "internet-client" : "blocked";
+    signal?.throwIfAborted();
+    const auditId = audit.begin({ sessionId, workspaceId: scope.workspaceId, command,
+      permissionMode: PERMISSION_MODES.has(permissionMode) ? permissionMode : "auto",
+      network: { requested: network, granted: current.granted, effective, grantId: current.grantId } });
     const script = [
       "$ErrorActionPreference = 'Stop'",
       "$ProgressPreference = 'SilentlyContinue'",
@@ -76,9 +106,36 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
       command,
     ].join("\n");
     const encoded = Buffer.from(script, "utf16le").toString("base64");
-    return runner.runManaged({
-      ...scope, executable, args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], signal,
-    }).result;
+    let result;
+    try {
+      result = await runner.runManaged({
+        workspaceId: scope.workspaceId, relativeCwd: scope.relativeCwd, executable,
+        args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], signal, network: effective,
+      }).result;
+    } catch (error) {
+      try { audit.finish(auditId, { outcome: signal?.aborted ? "cancelled" : "failed", reason: error?.message }); }
+      catch { /* The launch failure is reported to the caller either way. */ }
+      throw error;
+    }
+    try {
+      audit.finish(auditId, { outcome: result.cancelled ? "cancelled" : "completed", exitCode: result.exitCode,
+        token: { appContainer: result.appContainer, jobAssigned: result.jobAssigned, network: result.network,
+          capabilityCount: result.capabilityCount, networkCapabilitySid: result.networkCapabilitySid },
+        stdoutBytes: result.stdoutBytes, stderrBytes: result.stderrBytes, truncated: result.truncated });
+    } catch { /* The verified native result is authoritative even if its audit completion is delayed. */ }
+    return { ...result, auditId, networkGranted: current.granted };
+  }
+
+  function executionAudit({ sessionId, workspaceId }, limit) {
+    return audit.list({ sessionId, workspaceId }, limit);
+  }
+
+  function setNetworkPolicy(scope, policy) {
+    return networkPolicies.set(scope, policy);
+  }
+
+  function networkEvents(scope, limit) {
+    return networkPolicies.events(scope, limit);
   }
 
   async function withWorkspaceWriteLease(cwd, operation) {
@@ -91,7 +148,8 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath }) {
     return ids.reduceRight((next, id) => () => runner.withManagedWorktreeLease(id, next), operation)();
   }
 
-  return { inspect, run, withWorkspaceWriteLease, withManagedWorktreeLease: runner.withManagedWorktreeLease };
+  return { inspect, run, networkPolicy, setNetworkPolicy, networkEvents, executionAudit, sessionWorkspace,
+    getNetworkCapabilities: runner.getNetworkCapabilities, withWorkspaceWriteLease, withManagedWorktreeLease: runner.withManagedWorktreeLease };
 }
 
 module.exports = { createPowerShellHost };

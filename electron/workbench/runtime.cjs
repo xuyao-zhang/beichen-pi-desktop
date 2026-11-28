@@ -41,7 +41,7 @@ class WorkbenchRuntime {
   constructor({ store, catalog, ensureBackend, getWindows, invalidateTasks, openForkWindow, workspace, checkpoints, runBranchSummary,
     rawShellBlocked = false, isShuttingDown = () => false, onSessionChanging = () => {}, onSessionChanged = () => {},
     withNativeMutation = (_record, operation) => operation(), beforeMutatingRun = () => {}, prepareWorkspaceReferences,
-    onStopRequested = () => {}, onStopAborted = () => {}, preparePdfEvidence, prepareTranscriptQuotes }) {
+    onStopRequested = () => {}, onStopAborted = () => {}, preparePdfEvidence, prepareTranscriptQuotes, prepareProjectReferences }) {
     this.store = store;
     this.catalog = catalog;
     this.ensureBackend = ensureBackend;
@@ -62,6 +62,7 @@ class WorkbenchRuntime {
     this.onStopAborted = onStopAborted;
     this.preparePdfEvidence = preparePdfEvidence;
     this.prepareTranscriptQuotes = prepareTranscriptQuotes;
+    this.prepareProjectReferences = prepareProjectReferences;
     this.lifecycle = new WeakMap();
     this.claims = new Map();
     this.closingOwners = new Set();
@@ -629,7 +630,7 @@ class WorkbenchRuntime {
     let seeded;
     let written;
     try {
-      const { workspaceReferences, pdfEvidence, transcriptQuotes, ...prompt } = payload;
+      const { workspaceReferences, pdfEvidence, transcriptQuotes, projectReferences, ...prompt } = payload;
       let state;
       if (!life.run) {
         if (workspaceToolsEnabled(record.config) && record.config.permissionMode !== "plan") await this.beforeMutatingRun(record);
@@ -674,6 +675,24 @@ class WorkbenchRuntime {
         assertQuoteScope();
         prompt.message = await this.prepareTranscriptQuotes(record, prompt.message, transcriptQuotes.quotes, assertQuoteScope);
         assertQuoteScope();
+      }
+      if (projectReferences !== undefined) {
+        // Reference-folder excerpts are re-read and verified against their
+        // host receipts under the current native session before the write.
+        const cwd = record.config.cwd;
+        const scopeGeneration = life.scopeGeneration;
+        state = await this.readState(record, backend);
+        const sessionId = state?.sessionId;
+        const assertProjectScope = () => {
+          this.assertOpen(record);
+          if (!this.prepareProjectReferences || !workspaceToolsEnabled(record.config) || !validSessionId(sessionId) ||
+            projectReferences?.sessionId !== sessionId || life.session?.id !== sessionId || record.backend !== backend ||
+            !pathsEqual(cwd, record.config.cwd) || life.scopeGeneration !== scopeGeneration || !Array.isArray(projectReferences.references) ||
+            generation !== life.generation || life.stop) throw new Error("project_set_scope_unavailable");
+        };
+        assertProjectScope();
+        prompt.message = await this.prepareProjectReferences(record, prompt.message, projectReferences.references);
+        assertProjectScope();
       }
       this.assertOpen(record);
       if (generation !== life.generation || life.stop) throw new Error("消息发送已取消");
