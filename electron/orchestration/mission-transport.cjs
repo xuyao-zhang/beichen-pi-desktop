@@ -210,6 +210,11 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const directory = sessionDirectory?.(task);
     if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
     if (directory) args.push("--session-dir", directory);
+    // A revision continues the task's own saved Pi session (same session ID, same history).
+    if (task.payload.sessionId !== undefined) {
+      if (!directory || typeof task.payload.sessionId !== "string" || !TOKEN.test(task.payload.sessionId)) throw new Error("Invalid Mission session to continue");
+      args.push("--session", task.payload.sessionId);
+    }
     const env = {
       ...base, ...review?.environment, BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
       BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,

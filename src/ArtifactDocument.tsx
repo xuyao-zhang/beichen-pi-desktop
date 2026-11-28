@@ -128,13 +128,13 @@ function EvaluationView({ view, text, locale }: { view: EvaluatedArtifact["views
   );
 }
 
-function InteractiveDocument({ artifact, text, locale, onAnchor, current }: DocumentActions & {
-  artifact: Extract<ArtifactRecord, { kind: "interactive" }>; locale: Locale; current: boolean;
+function InteractiveDocument({ artifact, text, locale, onAnchor, current, evaluates }: DocumentActions & {
+  artifact: Extract<ArtifactRecord, { kind: "interactive" }>; locale: Locale; current: boolean; evaluates: boolean;
 }) {
   const [values, setValues] = useState<Record<string, Cell>>({});
   const [evaluated, setEvaluated] = useState<EvaluatedArtifact | null>(null);
   const [error, setError] = useState("");
-  const evaluate = window.beichen.evaluateWorkbenchArtifact;
+  const evaluate = evaluates ? window.beichen.evaluateWorkbenchArtifact : undefined;
   useEffect(() => {
     if (!current || !evaluate) return;
     let active = true;
@@ -167,8 +167,9 @@ function InteractiveDocument({ artifact, text, locale, onAnchor, current }: Docu
   );
 }
 
-export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, onRecording, current }: DocumentActions & {
+export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, onRecording, current, evaluates = true }: DocumentActions & {
   artifact: ArtifactRecord; locale: Locale; onRecording?: (id: string) => void; current: boolean;
+  /** Interactive views evaluate only for artifacts of the window's own session. */ evaluates?: boolean;
 }) {
   const actions = { text, onAnchor, onSource };
   const [selectedNode, setSelectedNode] = useState("");
@@ -210,7 +211,7 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
         </section> : null}
       </> : null}
       {artifact.kind === "interactive" ? <InteractiveDocument key={artifact.revision} artifact={artifact} {...actions}
-        current={current} locale={locale} /> : null}
+        current={current} locale={locale} evaluates={evaluates} /> : null}
       {artifact.kind === "verification" ? <>
         {artifact.content.checks.map((check) => <section className="wb-artifact-section" key={check.id}>
           <SectionTitle id={check.id} label={check.label} {...actions} />

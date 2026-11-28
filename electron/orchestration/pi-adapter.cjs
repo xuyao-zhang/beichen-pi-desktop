@@ -84,6 +84,11 @@ function createPiTaskAdapter({ open, beforePrompt }) {
                 report({ kind: "started", sessionId: state.sessionId, workerPid: transport.pid, role: task.payload?.role,
                   model: { provider: state.model.provider, modelId: state.model.id, thinkingLevel: state.thinkingLevel } });
                 break;
+              case "message_start":
+                // The receipt that Pi accepted this exact prompt text (artifact revisions).
+                if (event.message?.role === "user") report({ kind: "prompted", sessionId: state.sessionId,
+                  event: { type: "message_start", message: { role: "user", content: event.message.content } } });
+                break;
               case "message_end":
                 if (event.message?.role === "assistant") {
                   lastReason = event.message.stopReason;

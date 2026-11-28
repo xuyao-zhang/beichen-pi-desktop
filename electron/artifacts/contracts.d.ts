@@ -23,7 +23,8 @@ export type ArtifactRecord = { [K in ArtifactKind]: ArtifactMetadata<K> & { cont
 export type ArtifactAnchor = { kind: "section"; sectionId: string }
   | { kind: "lines"; sectionId?: string; startLine: number; endLine: number; quote: string };
 export type ArtifactComment = { id: string; artifactId: string; revision: number; contentHash: string; anchor: ArtifactAnchor;
-  body: string; version: number; state: "open" | "resolved"; createdAt: number; resolution?: { text: string; revision: number; at: number } };
+  body: string; version: number; state: "open" | "resolved"; createdAt: number; resolution?: { text: string; revision: number; at: number };
+  /** The revision published in answer to the delivered feedback that carried this comment. */ addressedRevision?: number };
 export type ArtifactFeedback = { id: string; artifactId: string; revision: number; contentHash: string; commentIds: string[];
   state: "queued" | "dispatching" | "delivered" | "unconfirmed"; createdAt: number; updatedAt: number; receivedAt?: number;
   /** Queued while the owning session is busy; sent as a prompt when its run settles. */ waiting?: boolean };

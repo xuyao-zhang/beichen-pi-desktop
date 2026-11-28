@@ -3379,6 +3379,8 @@ function lazyArtifactReader() {
   let store;
   const open = () => store ??= openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
   return { list: (scope) => open().list(scope), read: (scope, id, revision) => open().read(scope, id, revision),
+    // r3-missions: Pi's message_start for a Planner revision prompt confirms its feedback delivery.
+    confirm: (scope, input) => open().confirmDelivery(scope, input),
     close: () => { store?.close(); store = undefined; } };
 }
 

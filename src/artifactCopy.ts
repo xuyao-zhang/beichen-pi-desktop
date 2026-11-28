@@ -18,6 +18,10 @@ const strings = {
     reset: "Reset controls", emptyData: "No rows match the controls.",
     previousRevision: "Previous revision", nextRevision: "Next revision", currentRevision: "Current revision", zoom: "Diagram zoom",
     revisionChanged: "Open the current revision to add feedback.",
+    addressed: "Addressed in revision {n}", requestRevision: "Request revision", revising: "The Planner is revising this plan from your comments…",
+    compare: "Compare with revision {n}", compareTitle: "Revision {from} → {to}", compareSame: "The two revisions have the same content.",
+    compareName: "Title", compareContent: "Content", compareAdded: "Added line", compareRemoved: "Removed line",
+    compareUnchanged: "Unchanged", compareNew: "New section", compareDeleted: "Removed section", compareChanged: "Changed",
   },
   zh: {
     title: "交付物", empty: "此会话没有已保存的交付物。", refresh: "刷新",
@@ -36,6 +40,10 @@ const strings = {
     reset: "重置控件", emptyData: "没有符合当前条件的数据。",
     previousRevision: "上一版本", nextRevision: "下一版本", currentRevision: "当前版本", zoom: "图表缩放",
     revisionChanged: "请打开当前版本以添加反馈。",
+    addressed: "已在版本 {n} 中处理", requestRevision: "请求修订", revising: "架构师正在根据你的批注修订此计划…",
+    compare: "与版本 {n} 对比", compareTitle: "版本 {from} → {to}", compareSame: "两个版本的内容相同。",
+    compareName: "标题", compareContent: "内容", compareAdded: "新增行", compareRemoved: "删除行",
+    compareUnchanged: "未改动", compareNew: "新增章节", compareDeleted: "已删除章节", compareChanged: "已修改",
   },
 } satisfies Record<Locale, Record<string, string>>;
 

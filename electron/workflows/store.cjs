@@ -255,6 +255,27 @@ class WorkflowStore {
     });
   }
 
+  // r3-missions: a succeeded Planner resumes its own session for one revision
+  // of its plan; the attempt is active again until that run settles.
+  beginRevision(id, cwd, detail, now = Date.now()) {
+    return this.transaction(() => {
+      const row = this.scoped(id, cwd);
+      const body = workflowRow(row);
+      if (body.origin?.kind !== "planner" || row.state !== "succeeded" || !row.attempt_id) throw issue("revision_unavailable");
+      this.db.prepare("UPDATE workflow_attempts SET state='active',issue=NULL,updated_at=? WHERE id=?").run(now, row.attempt_id);
+      this.db.prepare("UPDATE workflow_intents SET state='active',issue=NULL,revision=revision+1,updated_at=? WHERE id=?").run(now, id);
+      this.event(id, row.attempt_id, "revision_requested", now, detail);
+      return workflowRow(this.row(id));
+    });
+  }
+
+  /** True while the latest Planner revision request has not settled. */
+  revising(id) {
+    const last = this.db.prepare("SELECT kind FROM workflow_events WHERE workflow_id=? AND kind IN" +
+      " ('revision_requested','succeeded','failed','cancelled','paused_for_decision') ORDER BY seq DESC LIMIT 1").get(id);
+    return last?.kind === "revision_requested";
+  }
+
   failures(id) {
     return this.db.prepare("SELECT f.* FROM workflow_failures f JOIN workflow_attempts a ON a.id=f.attempt_id WHERE a.workflow_id=? ORDER BY a.ordinal,f.task_key")
       .all(id).map((row) => ({ attemptId: row.attempt_id, taskKey: row.task_key, taskId: row.task_id,

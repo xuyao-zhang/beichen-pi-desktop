@@ -49,6 +49,9 @@ function createWorkflowMissionAdapter({ databasePath, missions, plannerArtifacts
       return missions.cancel(record, id);
     },
     approvals(record, id) { return missions.approvals(record, id); },
+    // r3-missions: Planner revisions continue the Planner's own task and session.
+    reviseTask(record, taskId, input) { return missions.reviseTask(record, taskId, input); },
+    cancelTask(record, taskId) { return missions.cancelTask(record, taskId); },
     reply(record, input) { return missions.reply(record, input); },
     async close() {
       try { if (ownsMissions) await missions.close(); }

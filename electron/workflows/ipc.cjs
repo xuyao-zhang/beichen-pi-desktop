@@ -19,6 +19,11 @@ function registerWorkflowIpc({ ipcMain, recordForEvent, createService }) {
     "workflow:planner-create": (record, data) => runtime().createPlanner(record, data),
     "workflow:planner-artifacts": (record, data) => runtime().plannerArtifacts(record, data?.id),
     "workflow:planner-adopt": (record, data) => runtime().adoptPlan(record, data?.id, data),
+    // r3-missions: Planner review (comments) and Request revision.
+    "workflow:planner-review": (record, data) => runtime().plannerReview(record, data?.id, data),
+    "workflow:planner-comment": (record, data) => runtime().plannerComment(record, data?.id, data?.comment),
+    "workflow:planner-resolve": (record, data) => runtime().plannerResolveComment(record, data?.id, data?.resolution),
+    "workflow:planner-revise": (record, data) => runtime().requestRevision(record, data?.id, data),
     "workflow:verification-artifacts": (record, data) => runtime().verificationArtifacts(record, data?.id, data?.taskKey),
     "workflow:link-verification": (record, data) => runtime().linkVerification(record, data?.id, data),
     "workflow:approve": (record, data) => runtime().approve(record, data?.id, data),

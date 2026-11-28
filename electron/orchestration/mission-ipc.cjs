@@ -142,11 +142,21 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
   async function prepareWithResults(task, options) {
     const upstream = upstreamBlock(scheduler.store.upstream(task.id));
     const handle = await pi.prepare(upstream ? { ...task, payload: { ...task.payload, text: upstream + task.payload.text } } : task, options);
+    // r3-missions: a revision prompt carries an artifact feedback attempt; Pi's
+    // message_start for exactly that text is the delivery receipt.
+    const revision = task.payload.revision;
+    const report = (input) => (update) => {
+      if (update?.kind !== "prompted") return input.report(update);
+      if (!revision || !artifacts?.confirm || update.sessionId !== task.payload.sessionId) return;
+      void fs.realpath(task.cwd).then((root) => artifacts.confirm({ root, sessionId: update.sessionId, taskId: task.id },
+        { requestId: revision.requestId, attempt: revision.attempt, receipt: { sessionId: update.sessionId, taskId: task.id, event: update.event } }))
+        .then(() => notify(), () => undefined);
+    };
     return {
       ...handle,
       async run(input) {
         const before = await checkoutState(task.cwd).catch(() => undefined);
-        const result = await handle.run(input);
+        const result = await handle.run({ ...input, report: report(input) });
         const after = before && await checkoutState(task.cwd).catch(() => undefined);
         return after ? { ...result, changes: checkoutDelta(before, after) } : result;
       },
@@ -405,6 +415,30 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (!task) throw new Error("Mission task not found");
       await scopedPlan(record, task.missionId);
       return task.missionId;
+    },
+    // r3-missions: resume a completed read-only task (a Planner) in its own
+    // saved session with one prompt (artifact feedback), under the same task ID.
+    async reviseTask(record, taskId, input) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      const plan = await scopedPlan(record, task.missionId);
+      text(input?.text, 128 * 1024, "revision prompt");
+      // The exact text: its hash is the delivery receipt.
+      const message = input.text;
+      if (message.trimStart().startsWith("/") || !input?.revision || typeof input.revision.requestId !== "string" || typeof input.revision.attempt !== "string") {
+        throw new Error("Invalid Mission revision");
+      }
+      if (task.state !== "completed" || task.resourcesHeld || !task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task cannot be revised now");
+      await validateCheckout(task.resource.worktreeId, task.cwd);
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      const revision = { requestId: id(input.revision.requestId, "feedback request"), attempt: id(input.revision.attempt, "feedback attempt"),
+        ...(input.revision.artifactId ? { artifactId: id(input.revision.artifactId, "artifact ID") } : {}),
+        ...(Number.isSafeInteger(input.revision.baseRevision) ? { baseRevision: input.revision.baseRevision } : {}) };
+      const revised = scheduler.store.revise(task.id, { text: message, revision }, { requestId: revision.requestId,
+        ...(revision.artifactId ? { artifactId: revision.artifactId, baseRevision: revision.baseRevision } : {}) }, Date.now());
+      scheduler.tick();
+      notify();
+      return revised;
     },
     async taskSession(record, taskId) {
       const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));

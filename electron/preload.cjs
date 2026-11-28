@@ -67,6 +67,11 @@ contextBridge.exposeInMainWorld("beichen", {
     createPlanner: (input) => ipcRenderer.invoke("workflow:planner-create", input),
     plannerArtifacts: (input) => ipcRenderer.invoke("workflow:planner-artifacts", input),
     adoptPlan: (input) => ipcRenderer.invoke("workflow:planner-adopt", input),
+    // r3-missions: Planner review and Request revision.
+    plannerReview: (input) => ipcRenderer.invoke("workflow:planner-review", input),
+    plannerComment: (input) => ipcRenderer.invoke("workflow:planner-comment", input),
+    plannerResolve: (input) => ipcRenderer.invoke("workflow:planner-resolve", input),
+    requestPlannerRevision: (input) => ipcRenderer.invoke("workflow:planner-revise", input),
     approve: (input) => ipcRenderer.invoke("workflow:approve", input),
     start: (input) => ipcRenderer.invoke("workflow:start", input),
     resume: (input) => ipcRenderer.invoke("workflow:resume", input),

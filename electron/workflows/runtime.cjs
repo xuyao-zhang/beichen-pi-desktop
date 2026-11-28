@@ -146,6 +146,84 @@ class WorkflowService {
     return draft;
   }
 
+  // ---- r3-missions: Planner review — comments on the Planner's plan and Request revision ----
+  // Authority: the window's project, the Workflow's active attempt and the
+  // Planner task's own session, task ID and checkout (the artifacts' scope).
+  async plannerScope(record, id) {
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    if (body.origin.kind !== "planner") throw issue("not_a_planner");
+    if (!body.activeAttemptId) throw issue("native_attempt_unavailable");
+    const plan = await this.missions.find(record, body.activeAttemptId);
+    const task = plan?.tasks.find((item) => item.key === "plan")?.task;
+    if (!task?.sessionId || !task.resource?.worktreeId || task.resourcesHeld) throw issue("task_artifacts_unavailable");
+    return { root, body, task, scope: { root: await realDirectory(task.cwd), sessionId: task.sessionId, taskId: task.id } };
+  }
+
+  async plannerReview(record, id, input) {
+    const { scope, body, task } = await this.plannerScope(record, id);
+    const revising = this.store.revising(body.id) && IN_PROGRESS.has(task.state);
+    if (input?.artifactId === undefined) {
+      return { artifacts: (await this.artifacts.list(scope)).filter((artifact) => artifact.kind === "plan"), revising };
+    }
+    const artifactId = identifier(input?.artifactId, "artifact_invalid");
+    let artifact;
+    let latest;
+    try {
+      latest = await this.artifacts.read(scope, artifactId);
+      artifact = input?.revision === undefined || input.revision === latest.revision ? latest : await this.artifacts.read(scope, artifactId, input.revision);
+    } catch { throw issue("plan_artifact_unavailable"); }
+    if (artifact.kind !== "plan") throw issue("artifact_kind_invalid");
+    const [comments, feedback] = await Promise.all([this.artifacts.comments(scope, artifactId), this.artifacts.feedback(scope, artifactId)]);
+    return { artifact, latestRevision: latest.revision, comments, feedback, revising };
+  }
+
+  async plannerComment(record, id, input) {
+    const { scope, root } = await this.plannerScope(record, id);
+    let comment;
+    try { comment = await this.artifacts.addComment(scope, input); }
+    catch { throw issue("artifact_comment_rejected"); }
+    this.changed(root);
+    return comment;
+  }
+
+  async plannerResolveComment(record, id, input) {
+    const { scope, root } = await this.plannerScope(record, id);
+    let comment;
+    try { comment = await this.artifacts.resolveComment(scope, input); }
+    catch { throw issue("artifact_comment_rejected"); }
+    this.changed(root);
+    return comment;
+  }
+
+  // Resumes the read-only Planner in its saved session with the selected
+  // comments as one prompt; its revision of the same plan cites the request.
+  async requestRevision(record, id, input) {
+    const { root, body, task, scope } = await this.plannerScope(record, id);
+    if (body.state !== "succeeded" || task.state !== "completed" || this.store.revising(body.id)) throw issue("revision_unavailable");
+    if (!this.missions.reviseTask) throw issue("revision_unavailable");
+    const pointer = artifactPointer(input?.artifact);
+    let queued;
+    let envelope;
+    try {
+      queued = await this.artifacts.queueFeedback(scope, { artifactId: pointer.id, revision: pointer.revision, contentHash: pointer.contentHash,
+        commentIds: input?.commentIds });
+      envelope = await this.artifacts.prepareDelivery(scope, queued.id);
+    } catch { throw issue("revision_comments_invalid"); }
+    try {
+      if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
+      await this.missions.reviseTask(record, task.id, { text: envelope.message,
+        revision: { requestId: envelope.requestId, attempt: envelope.attempt, artifactId: pointer.id, baseRevision: pointer.revision } });
+    } catch (error) {
+      await this.artifacts.markUnconfirmed(scope, envelope).catch(() => undefined);
+      throw /^workflow_[a-z_]+$/.test(error?.message ?? "") ? error : issue("revision_unavailable");
+    }
+    const revised = this.store.beginRevision(id, root, { requestId: envelope.requestId, artifactId: pointer.id,
+      baseRevision: pointer.revision, comments: queued.commentIds.length });
+    this.changed(root);
+    return revised;
+  }
+
   async verificationArtifacts(record, id, taskKey) {
     const root = await authorizedRoot(record);
     const body = workflowRow(this.store.scoped(id, root));
@@ -432,6 +510,14 @@ class WorkflowService {
 
   async cancel(record, id) {
     const root = await authorizedRoot(record);
+    // r3-missions: stopping a Planner revision stops only that run; the plan stays.
+    if (this.store.revising(id) && this.missions.cancelTask) {
+      const { task } = await this.plannerScope(record, id);
+      const body = this.store.cancel(id, root);
+      this.changed(root);
+      await this.missions.cancelTask(record, task.id);
+      return this.observe(record, body);
+    }
     const body = this.store.cancel(id, root);
     this.changed(root);
     if (body.state !== "cancelling") return body;
