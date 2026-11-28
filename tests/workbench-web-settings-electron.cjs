@@ -325,10 +325,21 @@ void (async () => {
   assert.equal((await settings()).revision, revised.revision);
   report.sameNativeChildRebind = true;
   report.protectedCredential = true;
+  // A mode change keeps the same Pi child; in Plan the host refuses every Web call, and leaving Plan offers Web again.
+  const modeBeforePlan = (await js("window.beichen.bootstrap()")).config.permissionMode;
+  const childrenBeforePlan = natives.length;
+  const webRequestsBeforePlan = report.searchRequests + report.fetchRequests;
   await js("window.beichen.setWorkbenchPermissionMode('plan')");
-  assert(!natives.at(-1).arguments.includes("web_search") && !natives.at(-1).arguments.includes("web_fetch"));
-  assert.deepEqual(natives.at(-1).environment, {});
-  report.planBlockedNativeWeb = true;
+  assert.equal(natives.length, childrenBeforePlan, "Plan is entered without a new Pi child");
+  const planFetch = await liveTools.get("web_fetch").execute("fixture", { url: origin + "/guide/start" });
+  const planSearch = await liveTools.get("web_search").execute("fixture", { query: "plan mode search" });
+  assert.notEqual(planFetch.details.ok, true, "Plan refuses web_fetch");
+  assert.notEqual(planSearch.details.ok, true, "Plan refuses web_search");
+  assert.equal(report.searchRequests + report.fetchRequests, webRequestsBeforePlan, "no Web request leaves the app in Plan");
+  await js(`window.beichen.setWorkbenchPermissionMode(${JSON.stringify(modeBeforePlan)})`);
+  assert.equal(natives.length, childrenBeforePlan, "leaving Plan keeps the same Pi child");
+  assert.equal((await liveTools.get("web_fetch").execute("fixture", { url: origin + "/guide/start" })).details.ok, true, "Web works again after Plan");
+  report.planBlockedNativeWeb = { fetch: planFetch.details.issue ?? null, search: planSearch.details.issue ?? null, restoredMode: modeBeforePlan };
   assert.equal(report.modelRequests, 0);
   assert.deepEqual(report.forbiddenNativeCommands, []);
   report.ok = true;

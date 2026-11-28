@@ -144,6 +144,14 @@ void (async () => {
     })()`);
     const firstTexture = textures.length;
     sender.focus();
+    // An off-screen view routes wheel input by hit-testing its last frame: move the pointer over the Diff and
+    // let two frames land first, or the first wheel burst can reach no scroller at all.
+    if (mode === "Unified") {
+      sender.sendInputEvent({ type: "mouseMove", x: position.x, y: position.y });
+      sender.invalidate();
+      await js("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+      await delay(34);
+    }
     if (mode === "Split") await js("document.querySelector('.wb-diff-scroll').focus({ preventScroll:true })");
     for (let index = 0; index < 75; index++) {
       if (mode === "Unified") {
