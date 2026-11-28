@@ -156,7 +156,7 @@ async function verify() {
   });
   assert.deepEqual(await comments.list(cwd, { path: "scoring.txt", staged: true }), []);
   await click("Add as line comment");
-  await until(() => js("document.querySelector('.wb-code-review-findings small')?.textContent === 'Added to Diff'"), "Durable Diff comment");
+  await until(() => js("document.querySelector('.wb-code-review-findings li small')?.textContent === 'Added to Diff'"), "Durable Diff comment");
   const [comment] = await comments.list(cwd, { path: "scoring.txt", staged: true });
   assert.equal(comment.lineText, "modified threshold");
   assert.equal(comment.hunkId, hunk.id);
