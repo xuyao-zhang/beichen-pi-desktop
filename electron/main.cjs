@@ -92,6 +92,14 @@ app.commandLine.appendSwitch("disable-background-timer-throttling");
 if (process.platform === "win32") app.commandLine.appendSwitch("force_high_performance_gpu");
 app.setAppUserModelId("com.beichen.pi");
 
+// r2-safety: one instance per profile. A second launch hands its arguments to this process and exits;
+// requests that arrive before the first window exists are handled once startup finishes.
+const singleInstance = require("./app/single-instance.cjs");
+const pendingSecondInstances = [];
+let handleSecondInstance = (request) => { if (pendingSecondInstances.length < 8) pendingSecondInstances.push(request); };
+const primaryInstance = singleInstance.acquireSingleInstance(app, { onSecondInstance: (request) => handleSecondInstance(request) });
+if (!primaryInstance) app.exit(0);
+
 for (const stream of [process.stdout, process.stderr]) {
   stream?.on?.("error", (error) => {
     if (error?.code !== "EPIPE") {
@@ -3461,6 +3469,7 @@ const projectEnvironment = installProjectEnvironmentDesktop({
 // --- end project-env ---
 
 app.whenReady().then(async () => {
+  if (!primaryInstance) return;
   let forkArgs;
   try {
     forkArgs = parseForkArgs(process.argv);
@@ -3550,10 +3559,37 @@ app.whenReady().then(async () => {
     createWindow(overrides);
   }
   worktreeArchiveIpc.wake();
+  handleSecondInstance = (request) => { void openSecondInstance(request); };
+  for (const request of pendingSecondInstances.splice(0)) handleSecondInstance(request);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
+
+// r2-safety: a later launch opens its fork or folder here, or brings the most recent window to the front.
+async function openSecondInstance({ argv, cwd }) {
+  if (appShutdownStarted) return;
+  try {
+    let fork;
+    try { fork = parseForkArgs(argv); } catch { fork = undefined; }
+    if (fork) {
+      const branch = await getWorkbench().forkById(fork);
+      singleInstance.focusWindow(createWindow({ surface: "codex", routeTier: "full", cwd: branch.cwd, sessionPath: branch.path, inheritSessionSelection: true }));
+      return;
+    }
+    const folder = singleInstance.folderArgument(argv, cwd, { exclude: [app.getAppPath(), app.getPath("userData")] });
+    const open = [...windows.values()].filter((record) => !record.closed && !record.window.isDestroyed());
+    if (folder) {
+      const existing = open.find((record) => pathsEqual(record.config.cwd, folder));
+      singleInstance.focusWindow(existing ? existing.window : createWindow({ cwd: folder, routeTier: "full", sessionPath: undefined }));
+      return;
+    }
+    if (open.length) singleInstance.focusWindow(open.at(-1).window);
+    else createWindow();
+  } catch (error) {
+    process.stderr.write(`Second launch request failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

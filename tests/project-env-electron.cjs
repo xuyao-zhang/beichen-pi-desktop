@@ -532,6 +532,8 @@ void (async () => {
   const otherCwd = (await js("window.beichen.bootstrap()")).config.cwd;
   assert.equal(path.resolve(otherCwd).toLowerCase(), path.resolve(otherProject).toLowerCase());
   await until(chips, (value) => value.Project?.value === "other project", "header names the other project");
+  // Bypass does not follow the window into a different project: it opens in that folder's remembered mode.
+  await until(chips, (value) => value.Permission?.value === "Auto", "other project in its own mode");
   const otherTool = await nativeSession(otherCwd, otherState.sessionId, shellEnv(), "outside-files.ts", ["beichen_outside_file"]);
   pending = otherTool.call("beichen_outside_file", { action: "read", path: notes });
   await awaitCard("other project asks");
@@ -546,7 +548,7 @@ void (async () => {
   (value) => value["环境"] && value["网络"] && value["角色"] && value["思考"], "Chinese run context");
   assert.equal(zh["网络"], "已阻止");
   assert.equal(zh["角色"], "执行");
-  assert.equal(zh["权限"], "跳过逐项审批");
+  assert.equal(zh["权限"], "自动");
   report.headerZh = zh;
   await capture(".composer", "composer-header-zh.png");
   await click(".locale-toggle", null, "switch back to English");
