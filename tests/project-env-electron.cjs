@@ -102,7 +102,7 @@ children.spawn = function captureNative(command, args, options) {
     try { message = JSON.parse(String(data)); } catch { return write.call(this, data, ...rest); }
     if (message.type === "prompt") {
       // Record the exact prepared prompt and answer it locally: no model request is made.
-      report.prompts.push({ message: message.message, cwd: options.cwd });
+      report.prompts.push({ message: message.message, cwd: options.cwd, pid: child.pid });
       return write.call(this, JSON.stringify({ type: "get_state", id: message.id }) + "\n", ...rest);
     }
     if (["steer", "follow_up", "compact"].includes(message.type)) {
@@ -257,20 +257,20 @@ void (async () => {
   step("thinking-low", { from: header.Thinking.value });
 
   // Permission and role follow the selection into the next native child.
-  const setMode = (mode) => evaluate((value) => {
-    const select = document.querySelector(".wb-permission-control select");
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-    setter.call(select, value);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    return Boolean(select);
-  }, mode);
-  await until(() => setMode("plan"), Boolean, "permission select");
+  // r3-safety: the picker is a menu, and a mode applies to the running Pi child through its mode channel.
+  const { pickMode } = require("./fixtures/permission-picker.cjs");
+  const { readModeChannel } = require("../electron/workbench/permission-mode-channel.cjs");
+  const setMode = (mode) => evaluate(pickMode, mode);
+  const liveMode = () => readModeChannel(natives.at(-1)?.env.BEICHEN_WORKBENCH_PERMISSION_CHANNEL)?.mode;
+  const childrenBeforePlan = natives.length;
+  await until(() => setMode("plan"), Boolean, "permission picker");
   await until(chips, (value) => value.Permission?.value === "Plan" && value.Role?.value === "Planner", "Plan mode and Planner role");
-  await until(() => natives.at(-1)?.env.BEICHEN_WORKBENCH_PERMISSION_MODE, (value) => value === "plan", "Plan child");
+  await until(liveMode, (value) => value === "plan", "Plan in the running child");
   step("plan-mode", { pid: natives.at(-1).pid });
-  await until(() => setMode("bypass"), Boolean, "permission select");
+  await until(() => setMode("bypass"), Boolean, "permission picker");
   await until(chips, (value) => value.Permission?.value === "Bypass Permissions" && value.Role?.value === "Executor", "Bypass again");
-  await until(() => natives.at(-1)?.env.BEICHEN_WORKBENCH_PERMISSION_MODE, (value) => value === "bypass", "Bypass child");
+  await until(liveMode, (value) => value === "bypass", "Bypass in the running child");
+  assert.equal(natives.length, childrenBeforePlan, "mode changes keep the same Pi child");
   await until(state, (value) => value?.sessionId === sessionA && value?.thinkingLevel === "low", "session and thinking kept");
 
   // --- Project inspector: explicit authorization and effective permissions. ---
@@ -334,7 +334,12 @@ void (async () => {
   assert.match(sent.message, /"folder":"reference docs","path":"guide.md","startLine":2/);
   assert.match(sent.message, /read-only context/);
   assert.ok(!sent.message.includes(references), "the absolute reference path is not sent");
-  assert.equal(path.resolve(sent.cwd).toLowerCase(), path.resolve(worktree).toLowerCase(), "the run executes in the Worktree");
+  // r3-safety: the run executes in the Worktree session. Pi switched to that session in place and mode changes no longer
+  // restart it, so its process may have started in the project folder; the session (and every tool's cwd) is the Worktree.
+  assert.equal(sent.pid, natives.at(-1).pid, "the window's running Pi child received the prompt");
+  assert.equal(path.resolve((await js("window.beichen.bootstrap()")).config.cwd).toLowerCase(), path.resolve(worktree).toLowerCase(),
+    "the run executes in the Worktree");
+  assert.equal((await state())?.sessionId, sessionA);
   await until(() => text(".wb-project-ref-chips"), (value) => value === "", "references cleared after send");
   step("reference-sent");
 

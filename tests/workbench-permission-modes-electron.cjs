@@ -38,10 +38,14 @@ const locale = process.env.BEICHEN_QA_LOCALE === "zh" ? "zh" : "en";
 const labels = {
   en: { deny: "Deny", allow: "Allow once", write: "Write file", manual: "Manual", secrets: "Secrets or credentials",
     instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only",
-    planCard: "Plan ready for review", keepPlanning: "Keep planning", approveEdits: "Approve and accept edits", revision: "Revision" },
+    planCard: "Plan ready for review", keepPlanning: "Keep planning", approveEdits: "Approve and accept edits", revision: "Revision",
+    acceptEdits: "Accept Edits", rules: "Effective rules", viewRules: "View effective rules", runs: "Runs", asks: "Asks", blocked: "Blocked",
+    defaultBadge: "Default", networkBlocked: "Blocked: commands run without network access." },
   zh: { deny: "拒绝", allow: "仅允许一次", write: "写入文件", manual: "手动审批", secrets: "密钥或凭据",
     instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读",
-    planCard: "计划待审阅", keepPlanning: "继续规划", approveEdits: "批准并接受编辑", revision: "第" },
+    planCard: "计划待审阅", keepPlanning: "继续规划", approveEdits: "批准并接受编辑", revision: "第",
+    acceptEdits: "接受编辑", rules: "生效规则", viewRules: "查看生效规则", runs: "直接执行", asks: "询问", blocked: "拦截",
+    defaultBadge: "默认", networkBlocked: "已阻止：命令在无网络的环境中运行。" },
 }[locale];
 const project = path.join(root, "project");
 const profile = path.join(root, "app");
@@ -70,6 +74,7 @@ const helper = path.join(repo, "output", "native", "beichen-windows-sandbox.exe"
 prerequisite(fs.existsSync(helper), "Run npm run prepare:sandbox first: the desktop app needs output/native/beichen-windows-sandbox.exe");
 const searchTools = require("../electron/workspace/search-tools.cjs");
 const { readModeChannel } = require("../electron/workbench/permission-mode-channel.cjs");
+const { pickerState, pickMode } = require("./fixtures/permission-picker.cjs");
 prerequisite(searchTools.resolveSearchToolSync("rg"), "Run npm run prepare:search-tools first: the pinned ripgrep is missing");
 
 const sha = (data) => crypto.createHash("sha256").update(data).digest("hex");
@@ -250,8 +255,9 @@ void (async () => {
 
     const control = (mode) => evaluate((expected) => {
       const node = document.querySelector(".wb-permission-control");
-      return node ? { mode: node.dataset.mode, shell: node.dataset.nativeShell, value: node.querySelector("select")?.value,
-        disabled: node.querySelector("select")?.disabled, hint: node.querySelector(".wb-permission-hint")?.textContent } : null;
+      const trigger = node?.querySelector(".wb-permission-trigger");
+      return node ? { mode: node.dataset.mode, shell: node.dataset.nativeShell, value: trigger?.dataset.mode,
+        disabled: trigger?.disabled, hint: node.querySelector(".wb-permission-hint")?.textContent } : null;
     }, mode);
     const awaitMode = async (mode, shell) => {
       const state = await until(() => control(mode), (value) => value?.mode === mode && value.value === mode && !value.disabled &&
@@ -263,13 +269,54 @@ void (async () => {
         (value) => value === sessionId, `${mode} session`);
       return { state, route };
     };
-    const selectMode = (mode) => evaluate((next) => {
-      const select = document.querySelector(".wb-permission-control select");
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-      setter.call(select, next);
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-      return true;
-    }, mode);
+    const selectMode = (mode) => until(() => evaluate(pickMode, mode), Boolean, `pick ${mode}`);
+    // Trusted key presses, as a keyboard user makes them.
+    const key = async (keyCode) => {
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode });
+      // Chromium activates a focused button on the character event of Enter.
+      if (keyCode === "Return") window.webContents.sendInputEvent({ type: "char", keyCode: String.fromCharCode(13) });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode });
+      await delay(60);
+    };
+    const focused = () => evaluate(() => {
+      const node = document.activeElement;
+      return { className: node?.className ?? null, mode: node?.dataset?.mode ?? null, role: node?.getAttribute?.("role") ?? null,
+        menu: Boolean(document.querySelector(".wb-permission-menu")) };
+    });
+    // The lowest text contrast inside `selector`: each element with its own text against its first opaque background.
+    const contrast = (selector) => evaluate((query) => {
+      const canvas = document.createElement("canvas").getContext("2d");
+      const rgba = (value) => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = "#000";
+        canvas.fillStyle = value;
+        canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+        return [r, g, b, a / 255];
+      };
+      const luminance = ([r, g, b]) => [r, g, b].map((channel) => {
+        const value = channel / 255;
+        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+      const background = (element) => {
+        for (let node = element; node; node = node.parentElement) {
+          const color = rgba(getComputedStyle(node).backgroundColor);
+          if (color[3] > 0.95) return color;
+        }
+        return rgba(getComputedStyle(document.body).backgroundColor);
+      };
+      let lowest = { ratio: 99, count: 0 };
+      for (const element of document.querySelectorAll(query + " *")) {
+        const own = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+        const style = getComputedStyle(element);
+        if (!own || style.visibility === "hidden" || style.display === "none" || element.closest("button:disabled")) continue;
+        lowest.count++;
+        const [fg, bg] = [luminance(rgba(style.color)), luminance(background(element))];
+        const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        if (ratio < lowest.ratio) lowest = { ...lowest, ratio: Math.round(ratio * 100) / 100, text: element.textContent.trim().slice(0, 60), color: style.color };
+      }
+      return lowest;
+    }, selector);
     const watchDock = () => evaluate(() => {
       window.__beichenDockSeen = undefined;
       const observer = new MutationObserver(() => {
@@ -384,8 +431,90 @@ void (async () => {
     record("manual", { deniedLatencyMs: [deniedWrite.latency, deniedShell.latency, deniedPatch.latency], allowedLatencyMs: [allowed.latency, shell.latency],
       unchangedAfterRejections: true });
 
+    // r3-safety: the picker is a keyboard menu with one consequence line per mode and the folder's default marked.
+    const offered = await evaluate(pickerState);
+    assert.deepEqual(offered.options, ["manual", "accept-edits", "plan", "auto", "bypass"]);
+    assert.deepEqual(offered.defaults, ["manual"]);
+    await evaluate(() => { document.querySelector(".wb-permission-trigger").focus(); return true; });
+    window.webContents.focus();
+    await key("Down");
+    assert.deepEqual(await until(focused, (value) => value.menu && value.role === "menuitemradio", "menu opened by ArrowDown"),
+      { className: "wb-permission-option", mode: "manual", role: "menuitemradio", menu: true });
+    const hints = await evaluate(() => [...document.querySelectorAll(".wb-permission-option")].map((item) => [item.dataset.mode,
+      item.querySelector(".wb-permission-option-hint")?.textContent, item.getAttribute("aria-checked")]));
+    assert.equal(hints.length, 5);
+    for (const [, hint] of hints) assert.ok(hint && hint.length > 10, JSON.stringify(hints));
+    await shot("permission-picker");
+    const menuContrast = await contrast(".wb-permission-popover");
+    assert.ok(menuContrast.ratio >= 4.5, JSON.stringify(menuContrast));
+    await key("Down");
+    assert.equal((await focused()).mode, "accept-edits");
+    await key("End");
+    assert.equal((await focused()).role, "menuitem", "End reaches View effective rules");
+    await key("Escape");
+    const closed = await until(focused, (value) => !value.menu, "Esc closes the menu");
+    assert.match(closed.className, /wb-permission-trigger/, "focus returns to the picker");
+    assert.equal((await control("manual")).mode, "manual", "Esc changes nothing");
+    // The effective rules of this session, read-only.
+    await key("Down");
+    await until(focused, (value) => value.menu, "menu open again");
+    await key("End");
+    await key("Return");
+    const effective = await until(() => evaluate(() => {
+      const node = document.querySelector(".wb-rules-dialog");
+      if (!node) return { missing: true, focus: document.activeElement?.className, menu: Boolean(document.querySelector(".wb-permission-menu")) };
+      if (node.getAttribute("aria-busy") === "true") return { busy: true };
+      return { title: node.querySelector("h2")?.textContent, modal: node.getAttribute("aria-modal"),
+        mode: node.querySelector("[data-rule=mode]")?.textContent,
+        actions: Object.fromEntries([...node.querySelectorAll("[data-action]")].map((row) => [row.dataset.action, row.querySelector("dd")?.textContent])),
+        network: node.querySelector("[data-rule=network]")?.textContent, sandbox: node.querySelector("[data-rule=sandbox]")?.dataset.available,
+        trust: node.querySelector("[data-rule=trust]")?.dataset.state, protected: [...node.querySelectorAll("[data-reason]")].map((row) => row.dataset.reason),
+        focus: document.activeElement?.className };
+    }), (value) => value && !value.missing && !value.busy, "effective rules dialog");
+    assert.equal(effective.title, labels.rules);
+    assert.equal(effective.modal, "true");
+    assert.equal(effective.mode, labels.manual);
+    assert.equal(effective.actions.edit, labels.asks);
+    assert.equal(effective.network, labels.networkBlocked);
+    assert.equal(effective.sandbox, "true");
+    assert.equal(effective.trust, "none");
+    assert.deepEqual(effective.protected, ["secrets", "instructions", "configuration", "dependencies", "automation"]);
+    assert.match(effective.focus, /wb-rules-close/, "the dialog takes focus");
+    await shot("effective-rules");
+    const rulesContrast = await contrast(".wb-rules-dialog");
+    assert.ok(rulesContrast.ratio >= 4.5, JSON.stringify(rulesContrast));
+    await key("Escape");
+    assert.match((await until(focused, (value) => !value.menu && /wb-permission-trigger/.test(value.className ?? ""), "rules closed")).className,
+      /wb-permission-trigger/);
+    assert.equal(await evaluate(() => Boolean(document.querySelector(".wb-rules-dialog"))), false);
+    // The same surfaces in Parchment.
+    await evaluate(() => { document.querySelector(".theme-toggle")?.click(); return true; });
+    await until(() => evaluate(() => document.querySelector(".theme-toggle")?.dataset.themeTarget), (value) => value === "charcoal", "Parchment active");
+    await evaluate(() => { document.querySelector(".wb-permission-trigger").click(); return true; });
+    await until(() => evaluate(() => Boolean(document.querySelector(".wb-permission-popover"))), Boolean, "menu in Parchment");
+    const menuParchment = await contrast(".wb-permission-popover");
+    assert.ok(menuParchment.ratio >= 4.5, JSON.stringify(menuParchment));
+    await shot("permission-picker-parchment");
+    await evaluate(() => { [...document.querySelectorAll(".wb-permission-rules-link")][0]?.click(); return true; });
+    await until(() => evaluate(() => document.querySelector(".wb-rules-dialog")?.getAttribute("aria-busy") === "false"), Boolean, "rules in Parchment");
+    const rulesParchment = await contrast(".wb-rules-dialog");
+    assert.ok(rulesParchment.ratio >= 4.5, JSON.stringify(rulesParchment));
+    await shot("effective-rules-parchment");
+    await evaluate(() => { document.querySelector(".wb-rules-close").click(); return true; });
+    await evaluate(() => { document.querySelector(".theme-toggle")?.click(); return true; });
+    await until(() => evaluate(() => document.querySelector(".theme-toggle")?.dataset.themeTarget), (value) => value === "parchment", "Warm Obsidian again");
+    // Enter on a focused option picks it; the folder default follows the remembered choice.
+    await evaluate(() => { document.querySelector(".wb-permission-trigger").focus(); return true; });
+    await key("Down");
+    await until(focused, (value) => value.mode === "manual", "menu open on Manual");
+    await key("Down");
+    await key("Return");
+    current = await awaitMode("accept-edits", "available");
+    assert.deepEqual((await until(() => evaluate(pickerState), (value) => value?.defaults?.[0] === "accept-edits", "default badge follows")).defaults,
+      ["accept-edits"]);
+    record("picker", { menuContrast, rulesContrast, menuParchment, rulesParchment, actions: effective.actions });
+
     // Accept Edits: edits apply at once, commands and sensitive files ask.
-    await selectMode("accept-edits");
     current = await awaitMode("accept-edits", "available");
     const edit = await noPrompt("edit", { path: "src/app.ts", edits: [{ oldText: "1", newText: "2" }] });
     assert.match(edit.reply.result?.content?.[0]?.text ?? "", /Successfully replaced/);

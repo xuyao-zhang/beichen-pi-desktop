@@ -92,6 +92,7 @@ const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic 
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
 // r3-safety: live permission modes and the in-session Plan loop, without restarting Pi.
 const { createPermissionModes } = require("./workbench/permission-modes.cjs");
+const { createEffectiveRules } = require("./workbench/effective-rules.cjs");
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
@@ -2815,6 +2816,11 @@ ipcMain.handle("workbench:permissions-mode", async (event, mode) => {
 });
 // r3-safety: the person's answer to a beichen_submit_plan card.
 ipcMain.handle("workbench:plan-decision", (event, input) => permissionModes().decide(recordForEvent(event), input));
+// r3-safety: the read-only effective policy of the window's current session (mode, protected paths, network, trust, sandbox).
+const effectiveRules = createEffectiveRules({ readAppSettings, workspaceToolsEnabled, powerShellHost: getPowerShellHost,
+  sessionIdFor: async (record) => (await getWorkbench().readState(record, ensureBackend(record)))?.sessionId,
+  trustView: (cwd) => projectEnvironment.trust.view(cwd) });
+ipcMain.handle("workbench:effective-rules", (event) => effectiveRules.describe(recordForEvent(event)));
 ipcMain.handle("workbench:capabilities", async (event) => {
   const record = recordForEvent(event);
   const workbench = getWorkbench();

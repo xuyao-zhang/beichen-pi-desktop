@@ -74,6 +74,19 @@ function sensitiveEditReason(value) {
   return undefined;
 }
 
+/** The protected paths behind sensitiveEditReason, by reason, for the effective-rules view. */
+function protectedPathCatalog() {
+  const names = [...SENSITIVE_NAMES];
+  return [
+    { reason: "secrets", names: [".env", ".env.*"], except: [".env.example", ".env.sample", ".env.template"] },
+    { reason: "instructions", names: names.filter((name) => name.endsWith(".md")).sort() },
+    { reason: "configuration", names: names.filter((name) => !name.endsWith(".md")).sort(),
+      directories: [...SENSITIVE_DIRECTORIES].sort().map((name) => `${name}/`) },
+    { reason: "dependencies", names: [...LOCKFILES].sort() },
+    { reason: "automation", names: [...AUTOMATION_NAMES].sort(), directories: [".github/workflows/", ...[...AUTOMATION_DIRECTORIES].sort().map((name) => `${name}/`)] },
+  ];
+}
+
 function editTargets(tool, input) {
   if (!input || typeof input !== "object") return [];
   if (tool === "write" || tool === "edit") return [input.path ?? input.file_path].filter((value) => typeof value === "string");
@@ -292,6 +305,6 @@ async function prepareTool(tool, input, cwd) {
 
 module.exports = {
   normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
-  revalidateToolPath, sensitiveEditReason, sensitiveEdits,
+  revalidateToolPath, sensitiveEditReason, sensitiveEdits, protectedPathCatalog,
   POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK, PLAN_BLOCK, MODE_BLOCK,
 };

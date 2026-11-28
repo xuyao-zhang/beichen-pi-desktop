@@ -1,15 +1,17 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { ClipboardCheck, FileWarning, Shield, ShieldAlert } from "lucide-react";
+import { ClipboardCheck, FileWarning, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
-import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { PERMISSION_MODES, parseApprovalRequest, permissionCopy } from "./permissionCopy";
+import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
+import { parseApprovalRequest, permissionCopy } from "./permissionCopy";
 import { shellReasonText } from "./shellReasons";
+import { WorkbenchPermissionPicker } from "./WorkbenchPermissionPicker";
 
-export function WorkbenchPermissions({ status, locale, busy, onMode }: {
+export function WorkbenchPermissions({ status, locale, busy, onMode, loadRules }: {
   status: WorkbenchPermissionStatus;
   locale: Locale;
   busy: boolean;
   onMode: (mode: WorkbenchPermissionMode) => void;
+  loadRules?: () => Promise<WorkbenchEffectiveRules>;
 }) {
   const text = permissionCopy[locale];
   const hintId = useId();
@@ -19,13 +21,9 @@ export function WorkbenchPermissions({ status, locale, busy, onMode }: {
   const describedBy = [hintId, !enabled ? "wb-shell-restriction" : null].filter(Boolean).join(" ");
   return (
     <div className="wb-permission-control" title={details} data-native-shell={enabled ? "available" : "unavailable"} data-mode={status.mode}>
-      {enabled ? <Shield size={14} aria-hidden="true" /> : <ShieldAlert size={14} aria-hidden="true" />}
-      <select aria-label={text.permissions} aria-describedby={describedBy}
-        value={status.mode} disabled={busy} onChange={(event) => onMode(event.currentTarget.value as WorkbenchPermissionMode)}>
-        {/* Bypass is listed only once unlocked in Settings → Safety; the main process refuses it otherwise. */}
-        {PERMISSION_MODES.filter((mode) => mode !== "bypass" || status.bypassUnlocked || status.mode === "bypass")
-          .map((mode) => <option key={mode} value={mode} title={text.modeHint[mode]}>{text[mode]}</option>)}
-      </select>
+      {enabled ? null : <ShieldAlert size={14} aria-hidden="true" />}
+      {/* Bypass is listed only once unlocked in Settings → Safety; the main process refuses it otherwise. */}
+      <WorkbenchPermissionPicker status={status} locale={locale} busy={busy} describedBy={describedBy} onMode={onMode} loadRules={loadRules} />
       <span id={hintId} className="wb-permission-hint">{text.modeHint[status.mode]}</span>
     </div>
   );

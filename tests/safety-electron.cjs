@@ -124,20 +124,10 @@ void (async () => {
     element?.click();
     return Boolean(element);
   }, selector, text ?? null), Boolean, "click " + label);
-  const picker = (target) => evaluate(target, () => {
-    const control = document.querySelector(".wb-permission-control");
-    const select = control?.querySelector("select");
-    return select ? { mode: control.dataset.mode, value: select.value, disabled: select.disabled,
-      options: [...select.options].map((option) => option.value), banner: document.querySelector(".wb-bypass-banner")?.textContent ?? null } : null;
-  });
-  const setMode = (target, mode) => evaluate(target, (value) => {
-    const select = document.querySelector(".wb-permission-control select");
-    if (!select || select.disabled) return false;
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-    setter.call(select, value);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }, mode);
+  // r3-safety: the permission picker is a menu (tests/fixtures/permission-picker.cjs).
+  const { pickerState, pickMode } = require("./fixtures/permission-picker.cjs");
+  const picker = (target) => evaluate(target, pickerState);
+  const setMode = (target, mode) => evaluate(target, pickMode, mode);
   // Settings open from the command center in the Code workbench.
   const runCommand = async (label) => {
     await click(window, ".wb-command-trigger", null, "command center");

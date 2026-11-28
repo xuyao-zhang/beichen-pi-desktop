@@ -4090,6 +4090,8 @@ export default function App() {
       const next = await change(mode);
       configRef.current = next;
       setConfig(next);
+      // A new config object resets the session view; read the engine state again (the Pi process is the same).
+      await loadEngineState();
     } catch (error) {
       setToast(describePermissionError(error, locale));
     }
@@ -4102,6 +4104,7 @@ export default function App() {
     configRef.current = next;
     setConfig(next);
     setExtensionDialog((current) => current?.id === dialogId ? null : current);
+    await loadEngineState();
   };
   const completeManagedSession = async (result: LifecycleCreateResult) => {
     if ("session" in result && !result.cancelled && !result.openedInNewWindow) {
@@ -4894,7 +4897,7 @@ export default function App() {
                   ) : null}
                   {permissionStatus && window.beichen.setWorkbenchPermissionMode ? (
                     <WorkbenchPermissions status={permissionStatus} locale={locale} busy={switching || Boolean(planDialog)}
-                      onMode={(mode) => void changePermissionMode(mode)} />
+                      onMode={(mode) => void changePermissionMode(mode)} loadRules={window.beichen.getWorkbenchEffectiveRules} />
                   ) : null}
                   <ModelReasoningControl
                     models={engineModels}
@@ -4930,7 +4933,7 @@ export default function App() {
                   <button className="send-button" disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={19} /></button>
                 )}
               </div>
-              {permissionStatus && window.beichen.setWorkbenchPermissionMode ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
+              {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
                 busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} /> : null}
             </div>
             <div className="composer-meta">
