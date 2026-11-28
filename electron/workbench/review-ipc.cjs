@@ -2,7 +2,7 @@
 
 const {
   listWorkspaceFiles, readWorkspaceFile, saveWorkspaceFile, listWorkspaceChanges,
-  readWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
+  readWorkspaceDiff, pollWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
 } = require("../workspace/review-service.cjs");
 
 function inputObject(input) {
@@ -51,6 +51,7 @@ function registerReviewIpc({ ipcMain, recordForEvent, getDatabasePath, withMutat
   register("workbench:review-save-file", saveWorkspaceFile, true, beforeSave);
   register("workbench:review-changes", listWorkspaceChanges);
   register("workbench:review-diff", readWorkspaceDiff);
+  register("workbench:review-diff-poll", pollWorkspaceDiff);
   register("workbench:review-index", updateWorkspaceIndex, true);
   // Discarding rewrites the worktree, so it takes the same run, lease and
   // checkpoint path as an editor save before Git reverses the reviewed range.

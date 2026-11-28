@@ -91,6 +91,18 @@ export interface WorkspaceDiff extends Required<WorkspaceDiffInput> {
   canDiscardHunks?: boolean;
 }
 
+export interface WorkspaceDiffPollInput extends WorkspaceDiffInput {
+  /** The revision already on screen. An unchanged Diff answers with its revision only. */
+  knownRevision?: string;
+}
+
+export interface WorkspaceDiffUnchanged extends Required<WorkspaceDiffInput> {
+  revision: string;
+  unchanged: true;
+}
+
+export type WorkspaceDiffPoll = WorkspaceDiff | WorkspaceDiffUnchanged;
+
 export interface WorkspaceDiscardInput {
   path: string;
   revision: string;

@@ -287,7 +287,7 @@ function diffOptions(input) {
   };
 }
 
-async function readDiff(context, preferences) {
+async function readDiff(context, preferences, knownRevision) {
   if (!context.repository) throw new Error("This workspace is not in a Git repository.");
   const { repository, workspace } = context;
   const options = diffOptions(preferences);
@@ -305,6 +305,13 @@ async function readDiff(context, preferences) {
       : ["diff", ...flags, ...(options.staged ? ["--cached"] : []), "--", ...[entry.repoPath, entry.previousRepoPath].filter(Boolean)];
     result = (await git(repository, args, { accept: untracked ? [1] : [] })).output;
   }
+  const revision = createHash("sha256").update(JSON.stringify([
+    requested, options.staged, options.ignoreWhitespace, entry?.indexStatus, entry?.worktreeStatus,
+  ])).update(result).digest("hex");
+  // A live refresh that already shows this exact revision skips parsing.
+  if (knownRevision !== undefined && knownRevision === revision) {
+    return { path: requested, staged: options.staged, ignoreWhitespace: options.ignoreWhitespace, revision, unchanged: true };
+  }
   const source = decodePatch(result);
   const binary = source === null || /^(?:GIT binary patch|Binary files )/m.test(source);
   const parsed = parsePatch(binary ? "" : source);
@@ -314,9 +321,7 @@ async function readDiff(context, preferences) {
   const canDiscard = canUpdateIndex && !options.staged;
   return {
     path: requested, previousPath: entry?.previousPath, staged: options.staged, ignoreWhitespace: options.ignoreWhitespace,
-    revision: createHash("sha256").update(JSON.stringify([
-      requested, options.staged, options.ignoreWhitespace, entry?.indexStatus, entry?.worktreeStatus,
-    ])).update(result).digest("hex"),
+    revision,
     hunks: parsed.hunks,
     truncated: parsed.truncated,
     binary,
@@ -338,6 +343,15 @@ function publicDiff(diff) {
 
 async function readWorkspaceDiff(cwd, input) {
   return publicDiff(await readDiff(await repositoryFor(cwd), input));
+}
+
+// Live refresh for an open Diff: returns only the revision while it is
+// unchanged, and the full public Diff once Git reports different content.
+async function pollWorkspaceDiff(cwd, input) {
+  const known = input?.knownRevision;
+  if (known !== undefined && (typeof known !== "string" || !/^[a-f0-9]{64}$/.test(known))) throw new Error("Invalid diff revision.");
+  const diff = await readDiff(await repositoryFor(cwd), input, known);
+  return diff.unchanged ? diff : publicDiff(diff);
 }
 
 function serializedRepositoryOperation(repository, run) {
@@ -485,7 +499,9 @@ class WorkspaceReviewComments {
 
   async listAll(cwd) {
     const workspace = pathKey(await realDirectory(cwd));
-    return this.db.prepare(`SELECT ${COMMENT_COLUMNS} FROM review_comments WHERE workspace = ? ORDER BY created_at, id LIMIT 200`)
+    // The newest 200 comments, oldest first, so follow-ups keep their reading order.
+    return this.db.prepare(`SELECT * FROM (SELECT ${COMMENT_COLUMNS} FROM review_comments WHERE workspace = ? ` +
+      "ORDER BY created_at DESC, id DESC LIMIT 200) ORDER BY createdAt, id")
       .all(workspace).map((row) => publicComment(row));
   }
 
@@ -564,5 +580,5 @@ class WorkspaceReviewComments {
 }
 
 module.exports = {
-  ...files, listWorkspaceChanges, readWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
+  ...files, listWorkspaceChanges, readWorkspaceDiff, pollWorkspaceDiff, updateWorkspaceIndex, discardWorkspaceChange, WorkspaceReviewComments,
 };

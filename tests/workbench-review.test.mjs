@@ -315,3 +315,52 @@ test("a follow-up maps each selected comment to one labelled item with its revis
   await assert.rejects(store.followUp(outsider, { ids: [one.id] }), /no longer available/);
   } finally { store.close(); concurrent.close(); }
 });
+
+test("a live Diff refresh answers with the revision alone until Git reports different content", async (t) => {
+  const { cwd, file, original } = await fixture(t);
+  await fs.writeFile(file, original.replace("line 4\n", "first live edit\n"));
+  const first = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+  const same = await review.pollWorkspaceDiff(cwd, { path: "test.txt", knownRevision: first.revision });
+  assert.deepEqual(same, { path: "test.txt", staged: false, ignoreWhitespace: false, revision: first.revision, unchanged: true });
+  // Same line count and numstat, different bytes: the revision still changes.
+  await fs.writeFile(file, original.replace("line 4\n", "other live edit\n"));
+  const next = await review.pollWorkspaceDiff(cwd, { path: "test.txt", knownRevision: first.revision });
+  assert.equal(next.unchanged, undefined);
+  assert.notEqual(next.revision, first.revision);
+  assert.equal(next.hunks[0].lines.find((line) => line.kind === "add").text, "other live edit");
+  assert.equal((await review.listWorkspaceChanges(cwd)).totals.added, 1);
+  await assert.rejects(review.pollWorkspaceDiff(cwd, { path: "test.txt", knownRevision: "not-a-revision" }), /Invalid diff revision/);
+  const ignored = await review.pollWorkspaceDiff(cwd, { path: "test.txt", ignoreWhitespace: true, knownRevision: next.revision });
+  assert.equal(ignored.unchanged, undefined, "an ignore-whitespace Diff is a different revision");
+});
+
+test("the workspace comment list keeps the newest 200 comments in reading order", async (t) => {
+  const { root, cwd, file, original } = await fixture(t);
+  await fs.writeFile(file, original.replace("line 1\n", "commented line\n"));
+  const database = path.join(root, "app", "comments.sqlite");
+  const comments = new review.WorkspaceReviewComments(database);
+  try {
+    const diff = await review.readWorkspaceDiff(cwd, { path: "test.txt" });
+    const [hunk] = diff.hunks;
+    const target = hunk.lines.find((line) => line.kind === "add");
+    const saved = await comments.save(cwd, { path: "test.txt", revision: diff.revision, hunkId: hunk.id, side: "new", line: target.newLine, body: "note 0" });
+    const { DatabaseSync } = await import("node:sqlite");
+    const raw = new DatabaseSync(database);
+    try {
+      const row = raw.prepare("SELECT * FROM review_comments WHERE id = ?").get(saved.id);
+      const insert = raw.prepare("INSERT INTO review_comments (id, workspace, file, staged, revision, hunk_id, side, line, line_text, body, created_at, display_path) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      raw.exec("BEGIN");
+      for (let index = 1; index < 205; index += 1) {
+        insert.run(crypto.randomUUID(), row.workspace, row.file, row.staged, row.revision, row.hunk_id, row.side, row.line, row.line_text,
+          "note " + index, row.created_at + index, row.display_path);
+      }
+      raw.exec("COMMIT");
+    } finally { raw.close(); }
+    const listed = await comments.listAll(cwd);
+    assert.equal(listed.length, 200);
+    assert.equal(listed[0].body, "note 5");
+    assert.equal(listed.at(-1).body, "note 204");
+    assert(listed.every((note, index) => index === 0 || note.createdAt > listed[index - 1].createdAt));
+  } finally { comments.close(); }
+});
