@@ -208,6 +208,16 @@ void (async () => {
     const side = await capture(toneName, "side-chat");
     assert.deepEqual(side.failures, [], toneName + " side chat contrast");
 
+    // Ctrl+/ cheat sheet: rows, key caps, conditions and group headings.
+    keyCombo("/", ["control"]);
+    await until(() => js("Boolean(document.querySelector('dialog[open].wb-shortcut-sheet .wb-shortcut-row'))"), Boolean, "shortcut sheet");
+    await delay(200);
+    const sheet = await capture(toneName, "shortcut-sheet", { contrastScope: "dialog[open].wb-shortcut-sheet" });
+    assert(sheet.measured >= 40, toneName + " shortcut sheet text measured (" + sheet.measured + ")");
+    assert.deepEqual(sheet.failures, [], toneName + " shortcut sheet contrast");
+    keyCombo("Escape");
+    await until(() => js("!document.querySelector('dialog[open].wb-shortcut-sheet')"), Boolean, "shortcut sheet closed");
+
     // Approval layer docked above the composer.
     s.emit({ type: "extension_ui_request", id: "visual-approval-" + toneName, method: "confirm", title: locale === "zh" ? "允许运行 PowerShell 命令？" : "Allow PowerShell command?",
       message: "npm test -- --runInBand\nWorking directory: project" });
