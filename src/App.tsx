@@ -8,6 +8,8 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
@@ -48,7 +50,9 @@ import {
 } from "lucide-react";
 import logoUrl from "../output/北辰标志_极简漩涡聚焦版_v10.png";
 import { shouldUseLightRoute } from "./autoRouter";
-import { applyAssistantStreamEvent } from "./liveMessage";
+// r3-ux streaming render pipeline: deltas reach the live row once per animation frame.
+import { createLiveMessageStore, type LiveMessageShape, type LiveMessageStore } from "./streaming/liveMessageStore";
+import { createToolUpdateBatcher } from "./streaming/toolUpdateBatcher";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
 import { PaneWindowControls, useWorkbenchLayout, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
@@ -969,6 +973,19 @@ const MessageCard = memo(function MessageCard({
   );
 });
 
+const NO_LIVE_SUBSCRIPTION = () => () => undefined;
+const NO_LIVE_SNAPSHOT = () => null;
+/**
+ * A transcript message. While live it re-renders once per published stream frame without re-rendering
+ * the shell; live and final use the same component so the settled Markdown DOM survives the promotion.
+ */
+const TranscriptMessage = memo(function TranscriptMessage({ store, message, live = false, ...props }:
+  ComponentProps<typeof MessageCard> & { store?: LiveMessageStore }) {
+  const streamed = useSyncExternalStore(live && store ? store.subscribe : NO_LIVE_SUBSCRIPTION, live && store ? store.getSnapshot : NO_LIVE_SNAPSHOT);
+  const shown = live && store ? streamed : message;
+  return shown ? <MessageCard {...props} message={shown} live={live} /> : null;
+});
+
 function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
   if (!runs.length) return null;
   return (
@@ -1024,8 +1041,22 @@ export default function App() {
   const [profiles, setProfiles] = useState<PerformanceProfile[]>([]);
   const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
-  const [liveMessage, setLiveMessage] = useState<AgentMessage | null>(null);
   const [toolRuns, setToolRuns] = useState<ToolRun[]>([]);
+  // ---- r3-ux streaming render pipeline (src/streaming) ----
+  // The live message lives in an external store published per animation frame; the shell only sees its
+  // shape (started, has reasoning, ended). Tool partial results are coalesced to one update per 100 ms.
+  const liveStore = useMemo(() => createLiveMessageStore(), []);
+  const [liveShape, setLiveShape] = useState<LiveMessageShape | null>(null);
+  const [liveUsage, setLiveUsage] = useState<MessageUsage | undefined>();
+  useEffect(() => liveStore.onShape(setLiveShape), [liveStore]);
+  const toolUpdates = useMemo(() => createToolUpdateBatcher((updates) => setToolRuns((runs) =>
+    runs.map((run) => updates.has(run.id) ? { ...run, partial: updates.get(run.id) } : run))), []);
+  const resetLiveOutput = useCallback(() => {
+    liveStore.clear();
+    toolUpdates.cancel();
+    setToolRuns([]);
+  }, [liveStore, toolUpdates]);
+  // ---- end streaming render pipeline ----
   const [commands, setCommands] = useState<PiCommandInfo[]>([]);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [engineModels, setEngineModels] = useState<ModelInfo[]>([]);
@@ -1379,7 +1410,7 @@ export default function App() {
 
   const historicalUsage = useMemo(() =>
     [...messages].reverse().find((message) => message.role === "assistant" && message.usage)?.usage, [messages]);
-  const latestUsage = liveMessage?.usage ?? historicalUsage;
+  const latestUsage = (liveShape ? liveUsage : undefined) ?? historicalUsage;
 
   const filteredSessions = useMemo(() => {
     const query = sessionSearch.trim().toLowerCase();
@@ -1462,12 +1493,11 @@ export default function App() {
       setSessions(nextSessions);
       setWorkbenchTree(tree);
       setWorkbenchRevision((value) => value + 1);
-      setLiveMessage(null);
-      setToolRuns([]);
+      resetLiveOutput();
     } catch (error) {
       setToast(error instanceof Error ? error.message : "刷新会话失败");
     }
-  }, [command, readWorkbenchTree]);
+  }, [command, readWorkbenchTree, resetLiveOutput]);
 
   useEffect(() => {
     const offPi = window.beichen.onPiEvent((payload) => {
@@ -1482,12 +1512,11 @@ export default function App() {
           setRateHistory([0]);
           setUsageSource("estimated");
           setIsStreaming(true);
-          setLiveMessage(null);
-          setToolRuns([]);
+          resetLiveOutput();
           break;
         case "message_start":
           if (event.message?.role === "assistant") {
-            setLiveMessage({
+            liveStore.start({
               ...event.message,
               content: Array.isArray(event.message.content)
                 ? event.message.content.map((block: ContentBlock) => ({ ...block }))
@@ -1503,7 +1532,7 @@ export default function App() {
           }
           break;
         case "message_update":
-          setLiveMessage((current) => applyAssistantStreamEvent(current, event.assistantMessageEvent, event.usage));
+          liveStore.push(event.assistantMessageEvent, event.usage);
           if (
             typeof event.assistantMessageEvent?.delta === "string" &&
             (event.assistantMessageEvent.type === "text_delta" || event.assistantMessageEvent.type === "thinking_delta")
@@ -1518,7 +1547,8 @@ export default function App() {
               if (responseId && current.some((message) => message.responseId === responseId)) return current;
               return [...current, event.message];
             });
-            setLiveMessage(null);
+            // Batched with the message append: the live row and the final message swap in one render.
+            liveStore.clear();
           }
           if (typeof event.message?.usage?.output === "number") {
             runMetricsRef.current.actualTokens = accumulateReportedTokens(
@@ -1535,9 +1565,10 @@ export default function App() {
           ]);
           break;
         case "tool_execution_update":
-          setToolRuns((runs) => runs.map((run) => (run.id === event.toolCallId ? { ...run, partial: event.partialResult } : run)));
+          toolUpdates.push(event.toolCallId, event.partialResult);
           break;
         case "tool_execution_end":
+          toolUpdates.drop(event.toolCallId);
           setToolRuns((runs) =>
             runs.map((run) =>
               run.id === event.toolCallId
@@ -1597,7 +1628,8 @@ export default function App() {
       setIsStreaming(false);
       setIsCompacting(false);
       setSteeringQueue(EMPTY_STEERING_QUEUE);
-      setLiveMessage(null);
+      liveStore.clear();
+      toolUpdates.cancel();
       setExtensionDialog(null);
       setToolRuns((runs) => runs.map((run) => run.status === "running"
         ? { ...run, status: "error", result: status.message || "Pi 引擎意外停止" }
@@ -1661,9 +1693,11 @@ export default function App() {
       setRunTokens(count);
       setRunElapsed(elapsed);
       setRateHistory((history) => [...history.slice(-39), rate]);
+      // The token dashboard samples the live usage with the other run metrics, not per delta.
+      setLiveUsage(liveStore.getShape() ? liveStore.getSnapshot()?.usage : undefined);
     }, 400);
     return () => window.clearInterval(timer);
-  }, [isStreaming]);
+  }, [isStreaming, liveStore]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1675,7 +1709,12 @@ export default function App() {
     const transcript = transcriptRef.current;
     if (!transcript || !autoScrollRef.current) return;
     transcript.scrollTo({ top: transcript.scrollHeight, behavior: isStreaming ? "auto" : "smooth" });
-  }, [messages, liveMessage, toolRuns, isStreaming]);
+  }, [messages, liveShape, toolRuns, isStreaming]);
+  // The legacy transcript follows streamed text as each frame is published.
+  useEffect(() => workbench ? undefined : liveStore.subscribe(() => {
+    const transcript = transcriptRef.current;
+    if (transcript && autoScrollRef.current) transcript.scrollTo({ top: transcript.scrollHeight, behavior: "auto" });
+  }), [liveStore, workbench]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -1720,8 +1759,7 @@ export default function App() {
     if (!options.background) setSwitching(true);
     setIsStreaming(false);
     setIsCompacting(false);
-    setLiveMessage(null);
-    setToolRuns([]);
+    resetLiveOutput();
     setExtensionDialog(null);
     try {
       const next = await window.beichen.restartBackend(patch);
@@ -1735,7 +1773,7 @@ export default function App() {
     } finally {
       if (!options.background) setSwitching(false);
     }
-  }, [loadEngineState]);
+  }, [loadEngineState, resetLiveOutput]);
 
   useEffect(() => {
     restoreRouteRef.current = () => {
@@ -2167,7 +2205,7 @@ export default function App() {
       if (!result?.cancelled) {
         autoScrollRef.current = true;
         await loadEngineState();
-        setLiveMessage(null);
+        liveStore.clear();
         setIsStreaming(false);
         setTokenRate(0);
         setRunTokens(0);
@@ -2425,14 +2463,14 @@ export default function App() {
     value.kind === "message" && value.entry.message.role === "user" ?
       [{ id, label: workbenchTurnLabel(value.entry.message, wb.attachmentTurn), timestamp: value.entry.message.timestamp }] : [],
   ), [conversationRows, wb.attachmentTurn]);
-  const liveHasThinking = Boolean(liveMessage && thinkingFromContent(liveMessage.content));
-  const showLive = Boolean(liveMessage && (!silentProfileActive || liveHasThinking));
+  const liveHasThinking = Boolean(liveShape?.hasThinking);
+  const showLive = Boolean(liveShape && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
   const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
   const canForkMessage = Boolean(window.beichen.forkWorkbenchSession);
   const canShowFork = canForkMessage && !busy;
-  const liveRow = showLive && liveMessage ? conversationRows.live({ message: liveMessage,
+  const liveRow = showLive && liveShape ? conversationRows.live({ message: liveShape.message,
     thinkingOnly: silentProfileActive, contextSettled: false }) : undefined;
   const detachedToolActivity = Boolean(workbenchTools?.detached.length);
   const silentRunning = isStreaming && silentProfileActive;
@@ -2464,7 +2502,7 @@ export default function App() {
     return <div className={`wb-message${canForkMessage ? " wb-message-fork-slot" : ""}`} data-entry-id={savedId}
       data-history-target={rowId === historyHighlight ? "true" : undefined}
       onContextMenu={(event) => {
-        const menuText = textFromContent(message.content);
+        const menuText = textFromContent((live ? liveStore.getSnapshot() ?? message : message).content);
         const menuEntry = canForkMessage ? savedId : undefined;
         if ((!menuEntry && !menuText) || window.getSelection()?.toString()) return;
         event.preventDefault();
@@ -2472,13 +2510,13 @@ export default function App() {
       }}>
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
-      <MessageCard message={message} locale={locale} profile={contextProfile} live={live}
+      <TranscriptMessage store={live ? liveStore : undefined} message={message} locale={locale} profile={contextProfile} live={live}
         thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench
         projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
     </div>;
-  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
+  }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, liveStore, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
     ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
@@ -3338,7 +3376,7 @@ export default function App() {
                 {conversationEntries.map(({ message, thinkingOnly, contextSettled }, index) =>
                   <MessageCard key={`${message.timestamp || 0}-${index}-${message.role}`} message={message} locale={locale}
                     thinkingOnly={thinkingOnly} contextSettled={contextSettled} />)}
-                {showLive && liveMessage ? <MessageCard message={liveMessage} locale={locale} live /> : null}
+                {showLive && liveShape ? <TranscriptMessage store={liveStore} message={liveShape.message} locale={locale} live /> : null}
                 {!silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
               </div>
             </div>;

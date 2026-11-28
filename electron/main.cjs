@@ -25,6 +25,7 @@ const { SessionCatalog } = require("./workbench/sessions.cjs");
 const { searchSessionHistory } = require("./workbench/history-search.cjs");
 const { createSessionNotifier, registerNotificationIpc } = require("./session-notifications.cjs");
 const { selectModelKeepingThinking, selectThinkingLevel } = require("./workbench/thinking-selection.cjs");
+const { createRendererEventCoalescer } = require("./workbench/renderer-event-coalescer.cjs");
 const { WorkbenchStore, isActiveTask } = require("./workbench/store.cjs");
 const { createWorkspaceBridge, parseForkArgs, workspaceToolsEnabled } = require("./workbench/workspace-bridge.cjs");
 const { registerReviewIpc } = require("./workbench/review-ipc.cjs");
@@ -889,7 +890,11 @@ class PiBackend {
       this.nativeEvents.emit("pi", { type: "worker_exit" });
     }
     if (!this.ownerWindow.isDestroyed()) {
-      this.ownerWindow.webContents.send(channel, payload);
+      // r3-ux: the renderer gets accumulated tool output at most 10 times a second per tool (observers above see every event).
+      this.rendererEvents ??= createRendererEventCoalescer((name, data) => {
+        if (!this.ownerWindow.isDestroyed()) this.ownerWindow.webContents.send(name, data);
+      });
+      this.rendererEvents.send(channel, payload);
     }
   }
 
