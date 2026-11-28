@@ -639,7 +639,8 @@ void app.whenReady().then(async () => {
     report.heldLaunches = launches.length;
     report.finishedAt = new Date().toISOString();
     fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
-    if (!report.ok) process.exitCode = 1;
+    // Electron ignores process.exitCode; app.exit after quit reaches the shell.
+    app.once("quit", () => app.exit(report.ok ? 0 : 1));
     app.quit();
   }
 });

@@ -174,5 +174,7 @@ void (async () => {
   report.ok = true;
 })().catch((error) => { report.ok = false; report.error = error.stack; }).finally(() => {
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  // Electron ignores process.exitCode; app.exit after quit reaches the shell.
+  app.once("quit", () => app.exit(report.ok ? 0 : 1));
   app.quit();
 });
