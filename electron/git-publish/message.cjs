@@ -78,6 +78,7 @@ class GitMessageService {
     this.store = commit.store;
     this.getModelRuntime = getModelRuntime;
     this.running = new Map();
+    this.owners = new Map();
   }
 
   async capture(scope, selection) {
@@ -116,6 +117,7 @@ class GitMessageService {
     if (!claimed) return publicMessage(entry);
     const cancellation = new AbortController();
     this.running.set(id, cancellation);
+    this.owners.set(id, { cwd: pathKey(scope.cwd), sessionId: scope.sessionId });
     const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(120_000)]);
     let session;
     let directory;
@@ -148,6 +150,7 @@ class GitMessageService {
       signal.removeEventListener("abort", abort);
       try { session?.dispose(); } catch { cleanupFailed = true; }
       this.running.delete(id);
+      this.owners.delete(id);
       if (directory) {
         try {
           const real = await realDirectory(directory);
@@ -175,6 +178,18 @@ class GitMessageService {
   }
 
   stopAll() { for (const request of this.running.values()) request.abort(); }
+
+  // Stop and a Code-session change cancel only the reviewers bound to that exact session and directory.
+  stopScope({ cwd, sessionId }) {
+    const directory = typeof cwd === "string" && cwd ? pathKey(cwd) : undefined;
+    let stopped = 0;
+    for (const [id, owner] of this.owners) {
+      if (owner.sessionId !== sessionId || (directory && owner.cwd !== directory)) continue;
+      this.running.get(id)?.abort();
+      stopped++;
+    }
+    return stopped;
+  }
 }
 
 module.exports = { GitMessageService, openNativeMessageReviewer };

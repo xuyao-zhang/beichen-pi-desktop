@@ -45,6 +45,7 @@ const { createMissionService, registerMissionIpc } = require("./orchestration/mi
 const { WorkflowService } = require("./workflows/runtime.cjs");
 const { registerWorkflowIpc } = require("./workflows/ipc.cjs");
 const { createWorkflowMissionAdapter } = require("./workflows/mission-adapter.cjs");
+const { createGitPublishHost } = require("./git-publish/desktop-host.cjs");
 const { createWorkflowWorkspaceBridge } = require("./workflows/resume.cjs");
 const { hasWorkflowAttempt } = require("./workflows/store.cjs");
 const { commandIntent: workflowCommandIntent } = require("./workflows/compiler.cjs");
@@ -644,6 +645,7 @@ function getWorkbench() {
       invalidateTasks: invalidateWorkbenchTasks,
       onSessionChanging(record) {
         cancelBackendOperator(record, "scope-changed");
+        gitPublishHost.leaveScope({ cwd: record.config.cwd, sessionId: workbenchRuntime?.life(record).session?.id });
         record.backend?.mcpBinding?.invalidateScope();
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
@@ -651,6 +653,7 @@ function getWorkbench() {
       },
       onSessionChanged(record, previous) {
         cancelBackendOperator(record, "scope-changed");
+        gitPublishHost.leaveScope({ sessionId: previous?.id });
         closeSideChatForRecord(record);
         void browserVerificationIpc.revoke(record);
         webSettingsIpc.revoke(record);
@@ -666,6 +669,7 @@ function getWorkbench() {
       },
       onStopAborted(record, session) {
         cancelBackendOperator(record, "stop");
+        gitPublishHost.stopScope({ cwd: record.config.cwd, sessionId: session?.id });
         record.backend?.mcpBinding?.cancelCurrent();
         record.backend?.webBinding?.cancelCurrent();
         if (session?.id && workspaceToolsEnabled(record.config)) rulesIpc.cancelHooks({ sessionId: session.id, cwd: record.config.cwd });
@@ -3040,7 +3044,8 @@ const disposeWorkflows = registerWorkflowIpc({
     try {
       artifacts = openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
       return new WorkflowService({ databasePath: workflowDatabasePath(), missionAdapter: missions, artifactStore: artifacts,
-        ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged });
+        ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
+        verifyCiEvidence: (scope, origin) => gitPublishHost.verifyCiEvidence(scope, origin) });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});
@@ -3048,6 +3053,68 @@ const disposeWorkflows = registerWorkflowIpc({
     }
   },
 });
+
+// ── Git publication: commit, push, GitHub PR/checks and reviewed CI repair (full Code sessions) ──────────
+// Authority is the actual Pi session, its normalized directory, the backend and both lifecycle generations,
+// re-verified synchronously after every await inside the services. Stop advances the run generation.
+async function gitPublishScope(record) {
+  const workbench = getWorkbench();
+  const life = workbench.life(record);
+  const runGeneration = life.generation;
+  if (life.stop) throw new Error("git_publish_stopped");
+  const capture = await captureControlScope(record, desktopEvidenceScope, desktopControlGeneration);
+  const { root, sessionId, taskId } = capture.scope;
+  const assertCurrent = () => {
+    if (appShutdownStarted || life.stop || life.generation !== runGeneration) throw new Error("git_publish_stopped");
+    if (record.closed || record.window.isDestroyed() || !workspaceToolsEnabled(record.config) || record.backend !== capture.backend ||
+      record.backendRestartPromise || life.transition || life.scopeGeneration !== capture.generation ||
+      !pathsEqual(record.config.cwd, capture.cwd) || life.session?.id !== sessionId) throw new Error("git_publish_scope_unavailable");
+  };
+  assertCurrent();
+  return { cwd: root, sessionId, ...(taskId ? { taskId } : {}), assertCurrent };
+}
+
+// The same leases as code saves, patches and rewind: the workbench mutation, then withNativeWorkspaceMutation,
+// which takes the native lease of every active managed Worktree under cwd (held for its whole life by a live
+// ConPTY or sandbox command). Mission and terminal checkouts in this directory also block, before and inside it.
+function withGitPublishMutation(record, operation) {
+  const workbench = getWorkbench();
+  const cwd = record.config.cwd;
+  return workbench.withWorkspaceMutation(record, async () => {
+    const checkouts = await workbench.workspace.list({ cwd }).catch(() => []);
+    const ids = checkouts.filter((item) => overlapsWorkspace(item.cwd, cwd)).map((item) => item.workspaceId);
+    const ensureAvailable = () => {
+      workbench.assertOpen(record);
+      if (!pathsEqual(cwd, record.config.cwd) || ids.some((id) => missionIpc.usesWorktree(id) || terminalIpc.usesWorktree(id) ||
+        workbench.removingWorktrees.has(id))) throw new Error("git_publish_workspace_busy");
+    };
+    ensureAvailable();
+    return withNativeWorkspaceMutation(record, () => { ensureAvailable(); return operation(); });
+  });
+}
+
+function notifyGitPublishChanged(cwd, sessionId) {
+  if (appShutdownStarted || !workbenchRuntime) return;
+  for (const record of windows.values()) {
+    if (record.closed || record.window.isDestroyed() || !workspaceToolsEnabled(record.config)) continue;
+    if (workbenchRuntime.life(record).session?.id === sessionId && pathsEqual(record.config.cwd, cwd)) {
+      record.window.webContents.send("git-publish:changed");
+    }
+  }
+}
+
+const gitPublishHost = createGitPublishHost({
+  ipcMain, safeStorage, getModelRuntime,
+  stateDir: path.join(app.getPath("userData"), "workbench", "git-publish"),
+  workspaceStateDir: workspaceStateDirectory(),
+  protectedRoots: [app.getPath("userData"), PI_AGENT_DIR],
+  getWorkflows: () => disposeWorkflows.service(),
+  recordForEvent: (event) => appShutdownStarted ? undefined : windows.get(event.sender.id),
+  scopeForRecord: gitPublishScope,
+  withMutation: withGitPublishMutation,
+  notify: notifyGitPublishChanged,
+});
+// ── End Git publication ───────────────────────────────────────────────────────────────────────────────
 
 function notifyWorkflowsChanged(cwd) {
   if (appShutdownStarted) return;
@@ -3285,7 +3352,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

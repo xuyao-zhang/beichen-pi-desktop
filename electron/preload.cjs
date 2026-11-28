@@ -8,6 +8,20 @@ function subscribe(channel, callback) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 
+// Git publication (full Code sessions): every write is a preview followed by a separate exact approval.
+function gitPublishBridge() {
+  const call = (action) => (input) => ipcRenderer.invoke("git-publish:" + action, input);
+  const family = (name) => ({ preview: call("preview-" + name), confirm: call("confirm-" + name), details: call(name + "-details") });
+  return {
+    remotes: call("remotes"), history: call("history"),
+    commit: family("commit"), push: family("push"), pullRequest: family("pr"), checks: family("checks"),
+    message: { ...family("message"), cancel: call("cancel-message") },
+    ci: { ...family("ci-repair"), history: call("ci-repair-history"), source: call("ci-source"), draft: call("create-ci-workflow"),
+      workflow: call("ci-workflow"), approve: call("approve-ci-workflow"), start: call("start-ci-workflow"), cancel: call("cancel-ci-workflow") },
+    onChange: (callback) => subscribe("git-publish:changed", () => callback()),
+  };
+}
+
 contextBridge.exposeInMainWorld("beichen", {
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   command: (payload) => ipcRenderer.invoke("pi:command", payload),
@@ -152,6 +166,7 @@ contextBridge.exposeInMainWorld("beichen", {
     screenshot: (id) => ipcRenderer.invoke("browser-verification:screenshot", { id }),
     onChanged: (callback) => subscribe("browser-verification:changed", callback),
   },
+  gitPublish: gitPublishBridge(),
   operator: {
     available: () => ipcRenderer.invoke("operator:available"),
     interview: (command) => ipcRenderer.invoke("operator:interview", command),

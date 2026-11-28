@@ -97,6 +97,15 @@ class GitPublicationStore {
       });
   }
 
+  // Leaving a Code session retires every preview it has not approved yet.
+  expirePreviews({ cwd, sessionId }) {
+    if (typeof sessionId !== "string" || !sessionId) return 0;
+    const now = Date.now();
+    const directory = typeof cwd === "string" && cwd ? [pathKey(cwd)] : [];
+    return Number(this.db.prepare("UPDATE git_publications SET expires_at=? WHERE status='preview' AND session_id=? AND expires_at>=?" +
+      (directory.length ? " AND cwd=?" : "")).run(now - 1, sessionId, now, ...directory).changes);
+  }
+
   claim(scope, id, kind, expectedFingerprint) {
     return this.transaction(() => {
       const previous = this.get(scope, id, kind);
