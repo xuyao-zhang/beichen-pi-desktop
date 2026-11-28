@@ -60,6 +60,7 @@ Stop 的顺序是固定的：`onStopRequested` 立即设栅栏（拒绝新的审
 | `electron/web-tools/` | 网页搜索与读取证据、凭据密封、诊断审批 |
 | `electron/workbench-rules/` | 规则文件与生命周期钩子 |
 | `electron/side-chat/`, `electron/terminal/`, `electron/sandbox/` | 侧聊、ConPTY 终端、Windows 隔离 |
+| `electron/window-recovery.cjs`, `electron/single-instance.cjs`, `electron/session-notifications.cjs` | 界面进程崩溃后重新加载（连续崩溃先询问）、每个配置目录只运行一个实例（再次启动转交给已运行实例）、后台窗口中会话完成/等待/失败的系统通知 |
 | `electron/operator-tools/` | `AskUserQuestion` 结构化提问、`TodoWrite` 任务清单与 `/grill-me` 决策访谈 |
 | `electron/code-review/` | 本地代码评审：捕获差异、评审工作者与 Mission 适配、发现项存储 |
 | `electron/git-publish/` | 提交信息、提交、推送、GitHub 拉取请求与 CI 修复 |
@@ -76,6 +77,7 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 - `src/App.tsx` 是外壳：窗口与会话状态、Pi 事件流、发送路径（斜杠命令、`/btw`、`/rewind`、`/fork`、工作流命令、附件与引用）、快捷键和命令中心。各领域界面在独立组件里：`WorkbenchNavigation`、`WorkbenchPanels`（检视器与 Mission Control）、`WorkbenchControls`（页头、分隔条、对话框、命令中心）、`WorkbenchSlashMenu`、`WorkbenchComposerSuggestion`、`WorkbenchMentions`、`WorkbenchToolActivity`、`WorkbenchDiff`、`WorkbenchFileEditor`、`WorkbenchRewind`、`WorkbenchCompactionMarker`、`SideChatPane` 等。长对话由 `src/transcript/` 的虚拟视窗渲染。
 - 检视器是一个停靠区（`src/workbench-dock/`）：每个检视器面板（文件、变更、终端、浏览器、技能、发布、项目等）都是可以显示、拆分、移动、最大化、最小化、关闭后用 `Ctrl+Shift+T` 恢复的停靠窗格，布局按工作区持久化。
 - 首屏之外的面板按需加载（`React.lazy`）：Markdown 渲染、长对话视窗、终端、自动化、工作流、生态、文档预览、索引、规则、归档、浏览器、浏览器验证、Operator、网页设置、交付物、Mission 计划和语法着色器。入口块的大小以 `npm run build` 的输出为准。
+- 渲染失败被限制在出错的检视器窗格或对话行内（`src/WorkbenchErrorBoundary.tsx`），窗口级兜底按已存主题显示；未发送的输入在界面进程重载后由 `src/draftRecovery.ts` 从窗口的 `sessionStorage` 恢复。侧边栏的会话状态（运行中、等待你、失败、已完成未读）与“需要处理”列表由 `src/useSessionAttention.ts` 根据任务列表计算，已读时间存在 `localStorage` 的 `beichen-session-seen-v1`。
 - 布局状态在 `src/workbenchState.ts`：每个规范化工作区一份（导航与检视器宽度、停靠侧、密度 Comfortable/Compact、关闭的面板），写入 `localStorage` 的 `beichen-workbench-layout-v1:<目录>`；停靠区的窗格排列写入 `beichen-workbench-dock:<作用域>`（`src/workbench-dock/dockPersistence.ts`）。主题和语言分别存在 `beichen-theme-v1.1`、`beichen-locale-v1.1`。
 - 文案都有中英两份：`workbenchCopy.ts`、`reviewCopy.ts`、`missionCopy.ts`、`sideChatCopy.ts`、`sessionControlsCopy.ts`、`slashCommands.ts`、`workbench-dock/dockCopy.ts` 等。主进程的运行控制错误由 `sessionControlsState.ts` 的 `describeRunError` 去掉 IPC 前缀后换成当前语言。主进程返回的中文限制原因由 `src/shellReasons.ts` 在英文界面里换成英文。
 
@@ -94,9 +96,11 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 | `/` | 输入舱斜杠菜单，按会话、协作、规划与编排、工作区、扩展分组；`Enter` 执行，`Tab` 补全，`Esc` 关闭 |
 | `@` | 引用文件、目录、符号、分支和会话 |
 | `Esc Esc`（空输入框） | 打开回退时间轴 |
+| `Esc`（运行中，焦点在输入舱） | 停止当前回合（菜单、建议与对话框先处理 `Esc`） |
+| `Ctrl+Alt+A` · `Shift+Esc` | 打开下一个需要处理的会话 · 全部标为已读 |
 | `Ctrl+N` · ``Ctrl+` `` | 新会话 · 聚焦终端 |
 | `Ctrl+Shift+M` · `Ctrl+Shift+T` · `Ctrl+Shift+L` | 最大化/还原面板 · 恢复最近关闭的面板 · 编码视图与 Mission Control 切换 |
-| `F6` / `Shift+F6` | 在导航、对话和检视器之间移动焦点 |
+| `F6` / `Shift+F6` | 在导航、对话和检视器之间移动焦点（终端内同样有效） |
 
 对话框关闭后焦点和光标回到打开前的位置；输入法组合期间，`Enter` 只用于确认候选词。
 
@@ -104,11 +108,12 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 
 | 位置 / Location | 内容 / Contents |
 | --- | --- |
-| `%APPDATA%\北辰 Pi\beichen-settings.json`（Electron `userData`） | 窗口默认值、档位、模型、安全提示确认 |
+| `%APPDATA%\北辰 Pi\beichen-settings.json`（Electron `userData`） | 窗口默认值、档位、模型、安全提示确认、通知开关 |
 | `userData\workbench\*.sqlite` | 工作台状态、交付物、Mission、工作流、自动化、工作区索引、评审批注等 |
 | `userData\workbench\workspace`, `rules`, `operator`, `web-evidence`, `mission-sessions` | 工作树登记与租约、规则、Operator、网页证据、Mission 会话 |
 | `PI_CODING_AGENT_DIR`（默认 `~/.pi/agent`） | Pi 的 `models.json`、`settings.json`、`auth.json` 与 `sessions/*.jsonl` |
-| 渲染进程 `localStorage` | 每个工作区的布局、停靠排列与密度、主题、语言 |
+| 渲染进程 `localStorage` | 每个工作区的布局、停靠排列与密度、主题、语言、会话已读时间 |
+| 渲染进程 `sessionStorage` | 当前窗口未发送的输入（仅用于界面进程重载后恢复） |
 
 ## 6. 验证分层 / Verification layers
 
