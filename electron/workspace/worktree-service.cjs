@@ -12,6 +12,7 @@ const { snapshotSelection, inspectSnapshot, captureSnapshot, validateSnapshotSou
 const { createLocalPreviewService } = require("./worktree-local-preview.cjs");
 const { createMergeService } = require("./worktree-merge.cjs");
 const { createArchiveGc, initializeArchiveGc } = require("./archive-gc.cjs");
+const { copyWorktreeIncludes, onlyUnchangedIncludes } = require("./worktree-include.cjs");
 
 const run = promisify(execFile);
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -126,6 +127,7 @@ function getRecord(db, workspaceId) {
 }
 
 function deleteRecord(db, workspaceId) {
+  db.prepare("DELETE FROM worktree_includes WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_snapshots WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_identities WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
@@ -296,6 +298,14 @@ async function actualStatus(state, record, db) {
   }
   const { stdout } = await git(record.cwd, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"]);
   const counts = statusCounts(stdout);
+  // Unchanged copies of .worktreeinclude files (for example .env) do not make a Worktree dirty.
+  if (counts.ignored && db) {
+    const includes = new Map(db.prepare("SELECT path, sha256 FROM worktree_includes WHERE workspace_id = ?").all(record.workspace_id)
+      .map((row) => [row.path.toLowerCase(), row.sha256]));
+    for (const entry of stdout.split("\0").filter((item) => item.startsWith("! ")).map((item) => item.slice(2))) {
+      if (await onlyUnchangedIncludes(record.cwd, entry, includes)) counts.ignored--;
+    }
+  }
   return {
     exists, registered: true, branchMatches, locked: registration.locked,
     head: registration.head, ...counts,
@@ -334,6 +344,12 @@ function createWorktreeService({ stateDir } = {}) {
         CREATE TABLE IF NOT EXISTS worktree_identities (
           workspace_id TEXT PRIMARY KEY,
           identity_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS worktree_includes (
+          workspace_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          PRIMARY KEY (workspace_id, path)
         );
         CREATE TABLE IF NOT EXISTS worktree_previews (
           preview_id TEXT PRIMARY KEY,
@@ -428,6 +444,7 @@ function createWorktreeService({ stateDir } = {}) {
         if (plan) db.prepare("INSERT INTO worktree_snapshots (workspace_id) VALUES (?)").run(workspaceId);
       });
       let added = false;
+      let included;
       try {
         await git(repository.root, ["worktree", "add", "--no-track", "-b", branch, "--", targetPath, head]);
         added = true;
@@ -443,7 +460,12 @@ function createWorktreeService({ stateDir } = {}) {
           await verifySource?.();
           await applySnapshot(git, targetPath, storage, plan);
         }
+        // Gitignored files listed in .worktreeinclude, copied (never linked, never overwriting).
+        included = await copyWorktreeIncludes(git, repository.root, targetPath);
         await registryTransaction(db, () => {
+          for (const file of included.copied) {
+            db.prepare("INSERT OR REPLACE INTO worktree_includes VALUES (?, ?, ?)").run(workspaceId, file.path, file.sha256);
+          }
           if (plan) db.prepare("UPDATE worktree_snapshots SET coverage_json = ? WHERE workspace_id = ?")
             .run(JSON.stringify(plan.coverage), workspaceId);
           db.prepare("UPDATE worktrees SET phase = 'active' WHERE workspace_id = ?").run(workspaceId);
@@ -461,7 +483,8 @@ function createWorktreeService({ stateDir } = {}) {
         }
         throw error;
       }
-      return publicRecord(getRecord(db, workspaceId));
+      return { ...publicRecord(getRecord(db, workspaceId)),
+        includes: { copied: included.copied.map((file) => file.path), skipped: included.skipped } };
     });
   }
 
