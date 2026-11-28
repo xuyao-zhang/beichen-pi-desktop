@@ -234,9 +234,10 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
       </div>
       {state?.diagnostics.length ? (
         <details className="wb-preview-diagnostics">
-          <summary>{text.diagnostics} · {state.diagnostics.length}</summary>
+          <summary>{text.diagnostics} · {state.diagnostics.length}
+            {state.diagnostics.some((row) => row.fails) ? <span className="wb-error"> · {state.diagnostics.filter((row) => row.fails).length} {text.pageErrors}</span> : null}</summary>
           <ul>{state.diagnostics.map((row) => (
-            <li key={row.id} data-severity={row.severity}>
+            <li key={row.id} data-severity={row.severity} data-fails={row.fails || undefined}>
               <strong>{text[row.kind]}</strong><span>{row.message}</span>{row.url ? <code>{row.url}</code> : null}
             </li>
           ))}</ul>

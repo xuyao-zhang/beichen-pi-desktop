@@ -1,5 +1,5 @@
 import type { BrowserVerificationModel, BrowserVerificationRoleRequest, BrowserVerificationRoleStatus,
-  VerificationAction, VerificationActionResult, VerificationCapture, VerificationReport } from "../electron/browser-verifier/contracts";
+  VerificationAction, VerificationActionResult, VerificationCapture, VerificationDiagnostics, VerificationReport } from "../electron/browser-verifier/contracts";
 import type { Locale } from "./types";
 
 export interface BrowserVerificationModelChoice extends Pick<BrowserVerificationModel, "provider" | "modelId"> {
@@ -15,7 +15,7 @@ export interface BrowserVerificationDesktopApi {
   cancel(id: string): Promise<BrowserVerificationRoleStatus>;
   list(): Promise<VerificationReport[]>;
   read(id: string): Promise<{ report: VerificationReport; steps: Array<{ type: VerificationAction["type"] }>;
-    results: VerificationActionResult[] }>;
+    results: VerificationActionResult[]; diagnostics?: VerificationDiagnostics }>;
   screenshot(id: string): Promise<{ screenshot: VerificationCapture; origin: string; dataUrl: string }>;
   onChanged(callback: () => void): () => void;
 }

@@ -19,7 +19,9 @@ const WEB_TOOLS = new Set(["web_search", "web_fetch"]);
 const OPERATOR_TOOLS = new Set(["AskUserQuestion", "TodoWrite"]);
 // delegate_task starts a read-only worker in its own checkout; that worker's
 // own commands and decisions go through the Mission inbox.
-const DELEGATION_TOOLS = new Set(["delegate_task"]);
+// r3-missions: browser_check opens only a loopback origin the person approved
+// for this session (the host asks), in an isolated browser; it writes nothing.
+const DELEGATION_TOOLS = new Set(["delegate_task", "browser_check"]);
 const RAW_SHELL_BLOCK = "直接 Pi Shell 在受控模式下不可用。为会话创建 Git 工作树后，可通过 Agent 的受控 PowerShell 工具运行命令。";
 
 // An unknown or missing mode fails closed to Manual: every action asks.

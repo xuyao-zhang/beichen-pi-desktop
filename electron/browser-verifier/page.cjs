@@ -15,10 +15,10 @@ function browserPageOperation(input, privatePattern, maximumControls) {
   const short = (value) => normalized(String(value ?? "").slice(0, 400)).slice(0, 120);
   const sensitiveText = (value) => /(?:\b(?:bearer|basic)\s+[^\s,;]+|\b(?:password|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*[^\s,;]+|\b(?:sk|ghp|xox[baprs])[-_][a-z\d_-]{8,}\b|\beyJ[a-z\d_-]{10,}\.[a-z\d_.-]{10,})/i.test(value);
 
-  const textOf = (element, limit = 240) => {
+  const textOf = (element, limit = 240, nodes = 110) => {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     let value = "";
-    for (let visited = 0; visited < 110 && value.length < limit; visited++) {
+    for (let visited = 0; visited < nodes && value.length < limit; visited++) {
       const node = walker.nextNode();
       if (!node) break;
       const parent = node.parentElement;
@@ -121,6 +121,10 @@ function browserPageOperation(input, privatePattern, maximumControls) {
       ? { ready: true } : { issue: "target_unavailable" };
   }
   if (action === "metrics") return { width: innerWidth, height: innerHeight };
+  if (action === "page-text") {
+    const current = textOf(document.body ?? document.documentElement, 20000, 4000);
+    return { matched: !sensitiveText(current) && current.includes(text) };
+  }
 
   const table = globalThis.beichenVerifierTargets;
   const stored = table?.snapshot === snapshot ? table.targets.get(index) : undefined;

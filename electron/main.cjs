@@ -41,6 +41,7 @@ const { registerDevServerDiscoveryIpc } = require("./browser-discovery/ipc.cjs")
 const { createBrowserVerifier } = require("./browser-verifier/service.cjs");
 const { createBrowserVerificationRole } = require("./browser-verifier/role.cjs");
 const { registerBrowserVerificationRoleIpc, createBrowserVerificationApproval } = require("./browser-verifier/desktop-role-ipc.cjs");
+const { createBrowserCheck } = require("./browser-verifier/check.cjs"); // r3-missions: browser_check for the main Agent
 const { capture: captureControlScope, isCurrent: controlScopeCurrent } = require("./workbench-control-authority.cjs");
 const { createWebToolsConfiguration } = require("./web-tools/desktop-configuration.cjs");
 const { registerWebToolsSettingsIpc, createWebToolsDiagnosticApproval } = require("./web-tools/desktop-settings-ipc.cjs");
@@ -741,6 +742,7 @@ function getWorkbench() {
         devDiscoveryIpc.revoke(record);
         record.backend?.webBinding?.cancelCurrent();
         record.backend?.mcpBinding?.invalidateScope();
+        if (previous?.id) browserCheck.forget(previous.id); // r3-missions: origin approvals end with their session
         if (previous?.id) queueWorktreeSessionClose(previous.id);
       },
       withNativeMutation: withNativeWorkspaceMutation,
@@ -857,9 +859,11 @@ function makeBackend(record, config) {
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
-    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs).
+    // The project-env binding is composed with delegate_task (electron/orchestration/delegation.cjs)
+    // and, r3-missions, browser_check (electron/browser-verifier/check.cjs).
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
-      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend)) : undefined,
+      ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend),
+        browserCheck.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -3375,6 +3379,44 @@ const delegation = createDelegation({
   scopeOf: async (record, backend) => ({ sessionId: (await getWorkbench().readState(record, backend))?.sessionId, cwd: record.config.cwd }),
 });
 
+// ---- r3-missions: browser_check — the main Agent checks an approved local page in the isolated verifier ----
+// Authority: the backend's actual Pi session and normalized folder, no Stop in progress; the person approves
+// each loopback origin once per session; without a URL the project's declared dev server is used.
+const browserCheckDiscovery = createDevServerDiscovery();
+async function browserCheckCurrent(record, backend, scope) {
+  if (appShutdownStarted || record.closed || record.window?.isDestroyed?.() || record.backend !== backend ||
+    !workspaceToolsEnabled(record.config) || record.backendRestartPromise) return false;
+  const life = getWorkbench().life(record);
+  if (life.stop || life.transition || life.session?.id !== scope?.sessionId) return false;
+  const actual = await fs.promises.realpath(record.config.cwd).catch(() => undefined);
+  return Boolean(actual && scope?.root && pathsEqual(actual, scope.root) && record.backend === backend && !getWorkbench().life(record).stop);
+}
+const browserCheck = createBrowserCheck({
+  extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "browser-check.ts")),
+  createVerifier: (binding) => createBrowserVerifier({ ...binding, BaseWindow, WebContentsView, nativeImage, stateDirectory: workspaceStateDirectory() }),
+  async scopeOf(record, backend) {
+    if (record.backend !== backend) throw new Error("browser_check_scope_unavailable");
+    return (await artifactBinding(record)).scope;
+  },
+  isCurrent: browserCheckCurrent,
+  readOnly: (record) => normalizePermissionMode(record.config.permissionMode) === "plan",
+  discover: (record, scope, signal) => browserCheckDiscovery.discover(scope, { signal,
+    scopeCurrent: () => browserCheckCurrent(record, record.backend, scope) }),
+  async approveOrigin(record, { origin, startPath }, signal) {
+    const window = record.window;
+    if (!window || window.isDestroyed()) return false;
+    const zh = String(await window.webContents.executeJavaScript("document.documentElement.lang").catch(() => "zh")).startsWith("zh");
+    const choice = await dialog.showMessageBox(window, {
+      type: "question", title: zh ? "浏览器检查" : "Browser check",
+      message: zh ? "允许 Agent 在隔离浏览器中打开并检查此本机地址？" : "Allow the agent to open and check this local address in an isolated browser?",
+      detail: origin + startPath + "\n" + (zh ? "本次会话内对此地址有效。" : "Applies to this address for this session."),
+      buttons: zh ? ["取消", "允许"] : ["Cancel", "Allow"], defaultId: 0, cancelId: 0, noLink: true, signal,
+    });
+    return choice.response === 1 && !signal.aborted;
+  },
+});
+// ---- end browser_check ----
+
 function lazyArtifactReader() {
   let store;
   const open = () => store ??= openNativeArtifactStore(artifactDatabasePath(), workspaceStateDirectory());
@@ -3801,7 +3843,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
