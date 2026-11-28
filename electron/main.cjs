@@ -2547,7 +2547,7 @@ ipcMain.handle("workbench:permissions", async (event) => {
   ]);
   const native = await getPowerShellHost().inspect({ sessionId: state?.sessionId, cwd: record.config.cwd });
   if (!verified) return { ...native, mode, shell: { available: false, reason: POLICY_REQUIRED } };
-  if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。" } };
+  if (mode === "plan") return { ...native, mode, shell: { available: false, reason: "Plan 模式只允许读取与检索。 · Plan mode allows reading and searching only." } };
   return { ...native, mode };
 });
 ipcMain.handle("workbench:permissions-mode", (event, mode) => {

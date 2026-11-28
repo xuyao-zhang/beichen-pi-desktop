@@ -4242,7 +4242,7 @@ export default function App() {
 
           <div className="composer-zone">
             {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
-              locale={locale} onRespond={respondToExtension} /> : null}
+              locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension} /> : null}
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
             </Suspense> : null}
@@ -4352,7 +4352,8 @@ export default function App() {
                   <button className="send-button" disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={19} /></button>
                 )}
               </div>
-              {permissionStatus && window.beichen.setWorkbenchPermissionMode ? <WorkbenchShellRestriction status={permissionStatus} locale={locale} /> : null}
+              {permissionStatus && window.beichen.setWorkbenchPermissionMode ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
+                busy={busy || Boolean(extensionDialog)} onMode={(mode) => void changePermissionMode(mode)} /> : null}
             </div>
             <div className="composer-meta">
               <span>{config.surface === "codex" ? activeProfile?.label : "CHATGPT"} · {t("thinkingStrength")} {thinkingLevel.toUpperCase()}</span>

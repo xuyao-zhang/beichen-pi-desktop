@@ -250,7 +250,7 @@ async function prepareTool(tool, input, cwd) {
   const requested = input[key] ?? (SCANS.has(tool) ? "." : undefined);
   const target = await guardedPath(root, requested, tool);
   input[key] = target;
-  return path.relative(root, target) || ".";
+  return path.relative(root, target).replaceAll("\\", "/") || ".";
 }
 
 module.exports = {

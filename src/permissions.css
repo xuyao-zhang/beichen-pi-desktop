@@ -69,3 +69,93 @@
   font-size: 11px;
 }
 .wb-new-managed:hover { color: var(--wb-text); background: var(--wb-hover); }
+.wb-visually-hidden,
+.wb-permission-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.wb-approval-body {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.wb-approval-body > pre,
+.wb-approval-body > ul,
+.wb-approval-body > p { flex: 1 0 100%; }
+.wb-approval-mode {
+  color: var(--wb-meta);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+.wb-approval-sensitive {
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+.wb-approval-sensitive li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  color: var(--wb-text);
+}
+.wb-approval-sensitive svg { flex: none; color: var(--wb-wait); }
+.wb-approval-sensitive code {
+  min-width: 0;
+  overflow: hidden;
+  font: 11px/1.4 var(--wb-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-approval-sensitive span { flex: none; color: var(--wb-meta); }
+.wb-approval-error {
+  margin: 4px 0 0;
+  color: var(--wb-fail);
+  font-size: 11px;
+}
+.wb-approval-dock[data-sensitive="true"] { border-inline-start-color: var(--wb-fail); }
+.wb-approval-dock .wb-approval-allow,
+.wb-plan-gate .wb-plan-approve {
+  color: var(--wb-accent-ink);
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+}
+.wb-approval-dock .wb-approval-allow:focus-visible,
+.wb-plan-gate button:focus-visible,
+.wb-approval-dock button:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 1px;
+}
+.wb-plan-gate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin: 6px 4px 0;
+  color: var(--wb-meta);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.wb-plan-gate > svg { flex: none; color: var(--wb-accent); }
+.wb-plan-gate > span { flex: 1 1 220px; min-width: 0; }
+.wb-plan-gate-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.wb-plan-gate button {
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.wb-plan-gate button:disabled { opacity: 0.55; }
