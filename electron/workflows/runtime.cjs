@@ -7,6 +7,7 @@ const { failureReceipts } = require("./failures.cjs");
 const { resumeLayout } = require("./resume.cjs");
 const { policyOf, nextReasoning } = require("./guardrails.cjs");
 const { bindChecks } = require("../orchestration/task-result.cjs");
+const crypto = require("node:crypto");
 
 const IN_PROGRESS = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
 
@@ -39,8 +40,11 @@ async function authorizedRoot(record) {
 }
 
 class WorkflowService {
-  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false, resolveModel }) {
+  constructor({ databasePath, missionAdapter, artifactStore, scopeForRecord, verifyCiEvidence, notify = () => {}, ownsArtifactStore = false, resolveModel,
+    integration }) {
     this.resolveModel = resolveModel;
+    // { service: createWorkflowIntegration(...), status(workspaceId), projectWrite(record, label, operation) }
+    this.integration = integration;
     this.store = new WorkflowStore(databasePath);
     this.missions = missionAdapter;
     this.artifacts = artifactStore;
@@ -231,8 +235,10 @@ class WorkflowService {
       Boolean(await this.resumeFrom(record, observed, mission).catch(() => undefined));
     const events = this.store.events(id);
     const guardrail = observed.state === "paused_for_decision" ? await this.escalation(observed, events) : undefined;
+    const integration = this.integration ? this.store.integration(id) : undefined;
     return { workflow: observed, attempts: this.store.attempts(id), events, verification: this.store.verifications(id),
-      failures: this.store.failures(id), mission, resumeAvailable, ...(guardrail ? { guardrail } : {}) };
+      failures: this.store.failures(id), mission, resumeAvailable, ...(guardrail ? { guardrail } : {}),
+      ...(this.integration ? { integrationAvailable: observed.state === "succeeded", ...(integration ? { integration } : {}) } : {}) };
   }
 
   // The structured decision offered at a Guardrail pause: the reviewed policy,
@@ -316,6 +322,89 @@ class WorkflowService {
       this.changed(body.cwd);
       return failed;
     }
+  }
+
+  // ---- Integrate stage: completed Executor checkouts -> one reviewed change ----
+  async integrationSources(record, workflow) {
+    const completed = new Map();
+    for (const attempt of this.store.attempts(workflow.id)) {
+      const mission = await this.missions.find(record, attempt.id);
+      for (const step of mission?.tasks ?? []) {
+        if (step.role === "executor" && step.task?.state === "completed" && step.task.resource?.worktreeId) completed.set(step.key, step.task);
+      }
+    }
+    const checkouts = new Map();
+    workflow.tasks.forEach((step, index) => {
+      const task = completed.get(step.key);
+      if (!task) return;
+      const entry = checkouts.get(task.resource.worktreeId) ?? { workspaceId: task.resource.worktreeId, index, keys: [] };
+      entry.keys.push(step.key);
+      checkouts.set(entry.workspaceId, entry);
+    });
+    return [...checkouts.values()].sort((left, right) => left.index - right.index);
+  }
+
+  async prepareIntegration(record, id) {
+    if (!this.integration) throw issue("integration_unavailable");
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    if (body.state !== "succeeded") throw issue("integration_unavailable");
+    const existing = this.store.integration(id);
+    if (existing && (existing.state === "ready" || existing.state === "conflicts")) throw issue("integration_pending");
+    if (existing?.state === "applied" && existing.attemptId === body.activeAttemptId) throw issue("integration_applied");
+    const sources = await this.integrationSources(record, body);
+    if (!sources.length) throw issue("integration_nothing");
+    let base;
+    const checkouts = [];
+    for (const source of sources) {
+      const status = await this.integration.status(source.workspaceId);
+      if (!status?.exists || !status.registered || !status.branchMatches || status.locked) throw issue("integration_checkout_unavailable");
+      if (base && status.baseCommit !== base) throw issue("integration_base_mismatch");
+      base = status.baseCommit;
+      checkouts.push({ root: status.cwd, label: source.keys.join(", ") });
+    }
+    if (pathKey(await authorizedRoot(record)) !== pathKey(root)) throw issue("scope_unavailable");
+    const integrationId = crypto.randomUUID();
+    const result = await this.integration.service.prepare({ id: integrationId, project: root, base, checkouts, title: body.title });
+    const { directory, state, ...detail } = result;
+    const saved = this.store.saveIntegration(id, body.activeAttemptId, integrationId, state, { ...detail, sources: checkouts.map(({ label }) => label) });
+    this.changed(root);
+    return saved;
+  }
+
+  async applyIntegration(record, id, input) {
+    if (!this.integration) throw issue("integration_unavailable");
+    const root = await authorizedRoot(record);
+    const body = workflowRow(this.store.scoped(id, root));
+    const current = this.store.integration(id);
+    if (!current || current.id !== input?.integrationId || current.state !== "ready" || current.head !== input?.head) throw issue("integration_changed");
+    const outcome = await this.integration.projectWrite(record, "Workflow integration · " + body.title,
+      () => this.integration.service.apply({ id: current.id, project: root, base: current.base, head: current.head, patchSha256: current.patchSha256 }));
+    const { id: integrationId, workflowId, attemptId, state, createdAt, updatedAt, ...detail } = current;
+    let saved;
+    if (outcome.applied) {
+      saved = this.store.saveIntegration(id, attemptId, integrationId, "applied", { ...detail, blocked: undefined, appliedAt: Date.now() });
+      await this.integration.service.discard({ id: integrationId, project: root }).catch(() => undefined);
+    } else {
+      saved = this.store.saveIntegration(id, attemptId, integrationId, "ready", { ...detail, blocked: outcome.conflicts });
+    }
+    this.changed(root);
+    return saved;
+  }
+
+  async discardIntegration(record, id, input) {
+    if (!this.integration) throw issue("integration_unavailable");
+    const root = await authorizedRoot(record);
+    workflowRow(this.store.scoped(id, root));
+    const current = this.store.integration(id);
+    if (!current || current.id !== input?.integrationId || (current.state !== "ready" && current.state !== "conflicts" && current.state !== "empty")) {
+      throw issue("integration_changed");
+    }
+    await this.integration.service.discard({ id: current.id, project: root });
+    const { id: integrationId, workflowId, attemptId, state, createdAt, updatedAt, ...detail } = current;
+    const saved = this.store.saveIntegration(id, attemptId, integrationId, "discarded", detail);
+    this.changed(root);
+    return saved;
   }
 
   async capabilities(record) {

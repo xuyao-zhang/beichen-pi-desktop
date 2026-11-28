@@ -2710,6 +2710,23 @@ const disposeReview = registerReviewIpc({
   turnReview: { scope: (record) => getWorkbench().turnReviewScope(record), service: lazyTurnReview() },
 });
 
+// ---- Workflow Integrate stage (electron/workflows/integration.cjs) ----
+function workflowIntegration() {
+  return {
+    service: require("./workflows/integration.cjs").createWorkflowIntegration({ stateDirectory: workspaceStateDirectory() }),
+    status: (workspaceId) => getWorkbench().workspace.status({ workspaceId }),
+    // The project changes only between runs, under the workspace mutation
+    // fences, and after a Rewind checkpoint of the project as it was.
+    projectWrite: (record, label, operation) => getWorkbench().replace(record, () => getWorkbench().withWorkspaceMutation(record, () =>
+      withNativeWorkspaceMutation(record, async () => {
+        const state = record.backend ? await record.backend.command({ type: "get_state" }, 15_000) : null;
+        if (state?.isStreaming || state?.isCompacting || state?.pendingMessageCount > 0) throw new Error("workflow_integration_project_busy");
+        if (state?.sessionId) await getWorkbench().checkpointProject(record, state, label);
+        return operation();
+      }))),
+  };
+}
+
 function lazyTurnReview() {
   let review;
   return () => review ??= require("./workspace/turn-review.cjs").createTurnReview({ checkpoints: getWorkbench().checkpoints });
@@ -3207,7 +3224,8 @@ const disposeWorkflows = registerWorkflowIpc({
       return new WorkflowService({ databasePath: workflowDatabasePath(), missionAdapter: missions, artifactStore: artifacts,
         ownsArtifactStore: true, scopeForRecord: async (record) => (await artifactBinding(record)).scope, notify: notifyWorkflowsChanged,
         verifyCiEvidence: (scope, origin) => gitPublishHost.verifyCiEvidence(scope, origin),
-        resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId) });
+        resolveModel: async (selection) => (await getModelRuntime()).getModel(selection.provider, selection.modelId),
+        integration: workflowIntegration() });
     } catch (error) {
       artifacts?.close();
       void missions.close().catch(() => {});

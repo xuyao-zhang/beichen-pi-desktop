@@ -77,6 +77,9 @@ contextBridge.exposeInMainWorld("beichen", {
     reply: (input) => ipcRenderer.invoke("workflow:approval-reply", input),
     verificationArtifacts: (input) => ipcRenderer.invoke("workflow:verification-artifacts", input),
     linkVerification: (input) => ipcRenderer.invoke("workflow:link-verification", input),
+    prepareIntegration: (input) => ipcRenderer.invoke("workflow:integration-prepare", input),
+    applyIntegration: (input) => ipcRenderer.invoke("workflow:integration-apply", input),
+    discardIntegration: (input) => ipcRenderer.invoke("workflow:integration-discard", input),
     onChange: (callback) => subscribe("workflow:changed", callback),
   },
   automations: {

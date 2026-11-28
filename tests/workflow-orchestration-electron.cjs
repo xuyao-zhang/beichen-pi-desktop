@@ -306,6 +306,33 @@ void (async () => {
     ["bound", "Fixture checks", "Passed · Proven by its read call · tests"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"]]);
   await capture("workflow-resumed.png");
 
+  // Integrate: every completed Executor checkout becomes one reviewed change,
+  // and the project changes only when it is applied.
+  assert.equal(git(project, "status", "--porcelain"), "");
+  await click(".wb-workflow-integration button", "Prepare integration");
+  const integration = await until(() => details(blueprint.id), (value) => value.integration?.state === "ready", "integration ready", 60_000)
+    .then((value) => value.integration);
+  assert.deepEqual(integration.files.map(({ path: file }) => file), ["CHANGELOG.md", "docs/notes.md", "src/app.test.ts", "src/app.ts"]);
+  assert.deepEqual(integration.sources, ["core, tests, release", "docs"]);
+  assert.equal(git(project, "status", "--porcelain"), "", "nothing changes in the project before apply");
+  report.integration = { ready: await until(() => js("document.querySelector('.wb-workflow-integration')?.innerText"),
+    (text) => /Ready to apply/.test(text ?? "") && /4 files/.test(text), "integration ready in the panel") };
+  await js("document.querySelector('.wb-workflow-integration')?.scrollIntoView({ block: 'center' })");
+  await capture("workflow-integration-ready.png");
+  await click(".wb-workflow-integration button", "Apply to project");
+  await until(() => details(blueprint.id), (value) => value.integration?.state === "applied", "integration applied", 60_000);
+  for (const [file, source] of [["src/app.ts", testsRun.cwd], ["src/app.test.ts", testsRun.cwd], ["CHANGELOG.md", testsRun.cwd], ["docs/notes.md", docsRun.cwd]]) {
+    assert.equal(fs.readFileSync(path.join(project, file), "utf8"), fs.readFileSync(path.join(source, file), "utf8"), file);
+  }
+  report.integration.projectStatus = git(project, "status", "--porcelain").split("\n").sort();
+  assert.equal(git(project, "diff", "--cached", "--name-only"), "", "the project index is untouched");
+  const checkpoints = await js("window.beichen.listWorkbenchCheckpoints()");
+  assert(checkpoints.some((entry) => entry.label === "Workflow integration · Fixture blueprint"), "a Rewind checkpoint precedes the integration");
+  report.integration.applied = await until(() => js("document.querySelector('.wb-workflow-integration')?.innerText"),
+    (text) => /Applied to the project/.test(text ?? ""), "applied state in the panel");
+  await js("document.querySelector('.wb-workflow-integration')?.scrollIntoView({ block: 'center' })");
+  await capture("workflow-integration-applied.png");
+
   // O09: GUARDRAILS.md pauses the second matching failure; escalation raises reasoning and the retry passes.
   await slash("/run-workflow [[script:wf-guard]] Check the README under the guardrail policy.");
   await setValue(".wb-workflow-dialog form > div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(2) input", "Guarded check");

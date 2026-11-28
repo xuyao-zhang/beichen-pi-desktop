@@ -12,6 +12,7 @@ import type { Workflow, WorkflowCapabilities, WorkflowCommand, WorkflowModel } f
 import type { MissionApproval } from "./missionTypes";
 import { MissionTelemetry, useMissionClock } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
+import { WorkflowIntegrationSection } from "./WorkbenchWorkflowIntegration";
 import type { Locale, ModelInfo } from "./types";
 import "./workbenchWorkflow.css";
 
@@ -216,6 +217,11 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
         </section> : null}
         <WorkflowSteps copy={copy} locale={locale} details={details} link={(taskKey) => run("dialog", () => api.verificationArtifacts({ id: body.id, taskKey }),
           (artifacts) => setDialog({ kind: "verify", id: body.id, taskKey, artifacts }))} />
+        {details.integrationAvailable || details.integration ? <WorkflowIntegrationSection copy={copy} locale={locale} integration={details.integration}
+          available={Boolean(details.integrationAvailable)} busy={busy.includes("integration")}
+          prepare={api.prepareIntegration ? () => void run("integration", () => api.prepareIntegration!({ id: body.id })) : undefined}
+          apply={api.applyIntegration ? (current) => void run("integration", () => api.applyIntegration!({ id: body.id, integrationId: current.id, head: current.head! })) : undefined}
+          discard={api.discardIntegration ? (current) => void run("integration", () => api.discardIntegration!({ id: body.id, integrationId: current.id })) : undefined} /> : null}
         {details.attempts.length ? <details className="wb-workflow-step">
           <summary>{copy.attempt} · {details.attempts.length}</summary>
           {details.attempts.map((attempt) => <p key={attempt.id}>{attempt.number} · {copy[attempt.state]}
