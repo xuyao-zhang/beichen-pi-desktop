@@ -92,7 +92,8 @@ import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWor
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
 import type { IndexHit } from "../electron/indexing/contracts";
-import { WorkbenchDiff } from "./WorkbenchDiff";
+import { codeReviewCopy, codeReviewIssue } from "./workbenchCodeReviewCopy";
+import type { CodeReviewPanelIntent } from "./workbenchCodeReviewTypes";
 import { WorkbenchRewind } from "./WorkbenchRewind";
 import { artifactText } from "./artifactCopy";
 import { surfaceLabels } from "./workbenchSurfaceLabels";
@@ -160,6 +161,8 @@ const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then
   ({ default: WorkbenchWorkflowPanel })));
 const DeferredEcosystemPanel = lazy(() => import("./EcosystemPanel").then(({ EcosystemPanel }) =>
   ({ default: EcosystemPanel })));
+const DeferredReviewWorkspace = lazy(() => import("./WorkbenchReviewWorkspace").then(({ WorkbenchReviewWorkspace }) =>
+  ({ default: WorkbenchReviewWorkspace })));
 const DeferredDocumentPreview = lazy(() => import("./WorkbenchDocumentPreview").then(({ WorkbenchDocumentPreview }) =>
   ({ default: WorkbenchDocumentPreview })));
 const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
@@ -2380,6 +2383,7 @@ export default function App() {
   const [workbenchView, setWorkbenchView] = useState<WorkbenchView>("code");
   const [workflowIntent, setWorkflowIntent] = useState<{ scope: string; request: WorkflowCommand & { requestId: string } }>();
   const [workflowFocus, setWorkflowFocus] = useState<{ scope: string; request: { id: string; requestId: string } }>();
+  const [codeReviewIntent, setCodeReviewIntent] = useState<{ scope: string; request: CodeReviewPanelIntent }>();
   const [workflowPlans, setWorkflowPlans] = useState<{ scope: string; items: ArtifactMetadata<"plan">[] }>();
   const [ecosystemReadyScope, setEcosystemReadyScope] = useState<string>();
   const [documentReadyScope, setDocumentReadyScope] = useState<string>();
@@ -3178,6 +3182,25 @@ export default function App() {
       } catch { setToast(surfaceLabels(locale).workflowFailure); }
       return;
     }
+    if (codeSurface && /^\/code-review(?:\s|$)/i.test(message)) {
+      const reviewApi = window.beichen.codeReview;
+      const reviewReady = configRef.current?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
+      if (!reviewApi || !reviewReady || attachments.length) {
+        setToast(attachments.length ? (locale === "zh" ? "请先从 /code-review 中移除附件。" : "Remove attachments before running /code-review.") :
+          (locale === "zh" ? "请在完整 Code 工作台的 Git 工作区中运行 /code-review。" : "Run /code-review in a full Code workbench Git workspace."));
+        return;
+      }
+      try {
+        const intent = await reviewApi.command(message);
+        if (!intent || indexScopeRef.current !== indexScope) return;
+        setCodeReviewIntent({ scope: indexScope, request: { ...intent, capture: true, requestId: crypto.randomUUID() } });
+        setInput("");
+        openInspectorTab("changes");
+      } catch (error) {
+        if (indexScopeRef.current === indexScope) setToast(codeReviewIssue(codeReviewCopy(locale), error));
+      }
+      return;
+    }
     if (codeSurface && /^\/grill-me(?:\s|$)/i.test(message)) {
       if (!operatorApi || attachments.length || composerDraft.references.length || isStreaming) {
         setToast(locale === "zh" ? "请在空闲的完整工作台会话中运行此命令，并移除附件和引用。" :
@@ -3962,6 +3985,11 @@ export default function App() {
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(documentsApi ? [{ id: "documents", label: documentTitle, action: () => openInspectorTab("documents") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
+    ...(reviewChangesAvailable && window.beichen.codeReview ? [{ id: "code-review", label: codeReviewCopy(locale).title, detail: "/code-review",
+      action: () => {
+        setCodeReviewIntent({ scope: indexScope, request: { mode: "all", instruction: "", requestId: crypto.randomUUID() } });
+        openInspectorTab("changes");
+      } }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), action: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, action: () => openInspectorTab("rules") }] : []),
     ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, action: () => openInspectorTab("ecosystem") }] : []),
@@ -4124,8 +4152,12 @@ export default function App() {
     }] : []),
     ...(reviewChangesAvailable ? [{
       tab: "changes" as const, label: review.changes,
-      panel: <WorkbenchDiff cwd={config.cwd} active={inspectorShows("changes")} busy={busy}
-        revision={workbenchRevision} text={review} onChanged={refreshWorkbenchViews} onReview={insertReviewText} />,
+      panel: <Suspense fallback={null}><DeferredReviewWorkspace cwd={config.cwd} scopeKey={indexScope}
+        active={inspectorShows("changes")} busy={busy}
+        revision={workbenchRevision} text={review} locale={locale} onChanged={refreshWorkbenchViews} onReview={insertReviewText}
+        codeReview={window.beichen.codeReview} models={engineModels} allowedThinkingLevels={thinkingOptions}
+        currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+        intent={codeReviewIntent?.scope === indexScope ? codeReviewIntent.request : undefined} /></Suspense>,
     }] : []),
     ...(workspaceIndex ? [{
       tab: "index" as const, label: workspaceIndexTitle(locale),

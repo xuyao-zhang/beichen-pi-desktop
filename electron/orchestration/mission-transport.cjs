@@ -3,11 +3,14 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { pathsEqual } = require("../runtime-utils.cjs");
 const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const REVIEW_TOOLS = ["read_review_diff", "record_review_finding"];
+const REVIEW_ENV = new Set(["BEICHEN_CODE_REVIEW_DB", "BEICHEN_CODE_REVIEW_ID", "BEICHEN_CODE_REVIEW_TASK_ID", "BEICHEN_CODE_REVIEW_TOKEN"]);
 const ROLE_PROMPTS = {
   planner: "Read this checkout and the project instructions. Produce a practical implementation plan with risks and verification steps. The checkout is read-only for this role.",
   executor: "Work only in the selected managed checkout. Follow the project instructions and apply validated file changes with apply_patch. Report the changes and the checks that were actually possible.",
@@ -20,12 +23,14 @@ function validSelection(value) {
     && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
 }
 
-function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline }) {
+function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview = false }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
-  const tools = ["read", "grep", "find", "ls"];
+  if (codeReview && (role !== "reviewer" || artifactExtension)) throw new Error("Invalid Code Review role or tools");
+  const tools = codeReview ? [...REVIEW_TOOLS] : ["read", "grep", "find", "ls"];
+  const prompt = codeReview ? "Review the approved local Git Diff snapshot. Use its scoped tools to read exact evidence and record grounded findings." : ROLE_PROMPTS[role];
   // Workers never trust project-owned Pi settings, packages or resources (see PiBackend.buildArgs).
   const args = ["--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
-    "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", ROLE_PROMPTS[role],
+    "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", prompt,
     "--extension", scopeExtension];
   if (role === "executor") {
     if (!path.isAbsolute(workspaceExtension || "")) throw new Error("Executor needs the transactional workspace extension");
@@ -40,6 +45,27 @@ function workerParams({ role, selection, scopeExtension, workspaceExtension, art
   args.push("--tools", tools.join(","));
   if (offline) args.push("--offline");
   return args;
+}
+
+async function validatedReviewExtras(task, extras, scopeExtension) {
+  if (extras === undefined) return undefined;
+  const extension = path.join(path.dirname(scopeExtension), "code-review-tools.ts");
+  const supplied = extras?.environment;
+  if (task.payload.role !== "reviewer" || typeof extras !== "object" || !extras ||
+      Object.keys(extras).some((key) => !["extension", "environment", "launch"].includes(key)) ||
+      !pathsEqual(extras.extension, extension) || typeof extras.launch !== "function" ||
+      !supplied || typeof supplied !== "object" || Array.isArray(supplied) || Object.keys(supplied).length !== REVIEW_ENV.size ||
+      Object.keys(supplied).some((key) => !REVIEW_ENV.has(key) || typeof supplied[key] !== "string" || supplied[key].includes("\0")) ||
+      !path.isAbsolute(supplied.BEICHEN_CODE_REVIEW_DB ?? "") || supplied.BEICHEN_CODE_REVIEW_DB.length > 4096 ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(supplied.BEICHEN_CODE_REVIEW_ID ?? "") ||
+      supplied.BEICHEN_CODE_REVIEW_TASK_ID !== task.id || !/^[A-Za-z0-9_-]{43}$/.test(supplied.BEICHEN_CODE_REVIEW_TOKEN ?? "")) {
+    throw new Error("Invalid trusted Code Review extension binding");
+  }
+  const source = await fs.lstat(extension);
+  if (!source.isFile() || source.isSymbolicLink() || !pathsEqual(extension, await fs.realpath(extension))) {
+    throw new Error("Code Review extension does not match its package path");
+  }
+  return { extension, environment: Object.fromEntries([...REVIEW_ENV].map((key) => [key, supplied[key]])), launch: extras.launch };
 }
 
 function piRpcTransport(child) {
@@ -128,19 +154,24 @@ function piRpcTransport(child) {
 
 function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resolveScopeExtension, resolveWorkspaceExtension,
   resolveArtifactExtension, resolveArtifactDatabase, workspaceStateDirectory, sessionDirectory,
-  childEnvironment = () => process.env, validateCheckout, offline = false }) {
+  childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras }) {
   return async (task, { signal }) => {
     const { role, selection, workflowWriteScope } = task.payload;
+    if (!ROLES.has(role) || !validSelection(selection)) throw new Error("Invalid Pi Mission worker settings");
     if (workflowWriteScope !== undefined && role !== "executor") throw new Error("Only Workflow Executors have a write scope");
     const writeScope = workflowWriteScope === undefined ? "" : JSON.stringify(normalizeMissionWriteScope(workflowWriteScope));
-    const scopeExtension = resolveScopeExtension();
+    const normalScope = resolveScopeExtension();
+    if (!path.isAbsolute(normalScope || "")) throw new Error("Invalid Mission scope extension");
     const workspaceExtension = resolveWorkspaceExtension();
-    const artifactExtension = resolveArtifactExtension?.();
-    const databasePath = artifactExtension ? resolveArtifactDatabase?.() : "";
-    if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
-    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline });
     if (!task.resource.worktreeId) throw new Error("Mission workers require a managed checkout");
     await validateCheckout(task.resource.worktreeId, task.cwd);
+    signal.throwIfAborted();
+    const review = workerExtras && await validatedReviewExtras(task, await workerExtras(task), normalScope);
+    const scopeExtension = review?.extension ?? normalScope;
+    const artifactExtension = review ? undefined : resolveArtifactExtension?.();
+    const databasePath = artifactExtension ? resolveArtifactDatabase?.() : "";
+    if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
+    const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview: Boolean(review) });
     await fs.access(scopeExtension);
     if (role === "executor") await fs.access(workspaceExtension);
     if (artifactExtension) await fs.access(artifactExtension);
@@ -149,8 +180,9 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     const directory = sessionDirectory?.(task);
     if (directory && !path.isAbsolute(directory)) throw new Error("Mission session storage must be absolute");
     if (directory) args.push("--session-dir", directory);
+    const base = Object.fromEntries(Object.entries(childEnvironment()).filter(([key]) => !/^BEICHEN_CODE_REVIEW_/i.test(key)));
     const env = {
-      ...childEnvironment(), BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
+      ...base, ...review?.environment, BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
       BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,
       BEICHEN_ARTIFACT_DATABASE: databasePath, BEICHEN_ARTIFACT_ACCESS: artifactExtension ? "publish" : "",
       BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",
@@ -166,8 +198,17 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
         throw new Error("Pi did not load the configured Mission model and thinking level");
       }
       const registered = await transport.command({ type: "get_commands" });
-      if (!registered?.commands?.some(({ name }) => name === "beichen-mission-scope")) throw new Error("Pi Mission scope extension did not load");
+      const marker = review ? "beichen-code-review-scope" : "beichen-mission-scope";
+      if (!registered?.commands?.some(({ name, sourceInfo }) => name === marker && (!review || pathsEqual(sourceInfo?.path, scopeExtension)))) {
+        throw new Error("Pi Mission scope extension did not load");
+      }
       signal.throwIfAborted();
+      if (review) {
+        const command = transport.command;
+        transport.command = async (payload, timeout) => payload?.type === "prompt"
+          ? review.launch(state.sessionId, () => command(payload, timeout))
+          : command(payload, timeout);
+      }
       return transport;
     } catch (error) {
       await transport.stop();

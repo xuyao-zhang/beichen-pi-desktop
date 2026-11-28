@@ -1,0 +1,189 @@
+/* Diff review surface: syntax colors, totals, discard confirmation and comment markers.
+   Every color derives from the workbench tokens, so the warm obsidian and
+   parchment tones each keep one low-saturation accent. */
+
+.wb-diff {
+  --wb-syntax-keyword: color-mix(in srgb, var(--wb-accent) 88%, var(--wb-text));
+  --wb-syntax-string: color-mix(in srgb, var(--wb-good) 86%, var(--wb-text));
+  --wb-syntax-number: color-mix(in srgb, var(--wb-wait) 86%, var(--wb-text));
+  --wb-syntax-comment: var(--wb-meta);
+  --wb-syntax-type: color-mix(in srgb, var(--wb-wait) 58%, var(--wb-text));
+  --wb-syntax-function: color-mix(in srgb, var(--wb-accent) 52%, var(--wb-text));
+  --wb-syntax-property: color-mix(in srgb, var(--wb-good) 54%, var(--wb-text));
+  --wb-syntax-operator: color-mix(in srgb, var(--wb-meta) 70%, var(--wb-text));
+}
+
+.wb-diff .wb-tok-keyword, .wb-diff .wb-tok-tag { color: var(--wb-syntax-keyword); }
+.wb-diff .wb-tok-string { color: var(--wb-syntax-string); }
+.wb-diff .wb-tok-number { color: var(--wb-syntax-number); }
+.wb-diff .wb-tok-comment { color: var(--wb-syntax-comment); font-style: italic; }
+.wb-diff .wb-tok-type, .wb-diff .wb-tok-attribute { color: var(--wb-syntax-type); }
+.wb-diff .wb-tok-function { color: var(--wb-syntax-function); }
+.wb-diff .wb-tok-property { color: var(--wb-syntax-property); }
+.wb-diff .wb-tok-operator { color: var(--wb-syntax-operator); }
+
+.wb-diff-totals {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: baseline;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-diff .wb-diff-add { color: var(--wb-good); }
+.wb-diff .wb-diff-remove { color: var(--wb-fail); }
+.wb-review-files small { font-variant-numeric: tabular-nums; }
+.wb-diff-note-count {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  color: var(--wb-accent);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.wb-diff-notice {
+  flex: none;
+  min-height: 0;
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-diff-notice:empty { display: none; }
+
+.wb-diff-segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+}
+.wb-review-actions .wb-diff-segmented button { border: 0; border-radius: 0; }
+.wb-review-actions .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
+.wb-review-actions .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+
+.wb-diff .wb-diff-danger-quiet:not(:disabled):hover { color: var(--wb-fail); border-color: color-mix(in srgb, var(--wb-fail) 55%, var(--wb-border)); }
+.wb-diff .wb-diff-danger {
+  color: var(--wb-canvas);
+  background: var(--wb-fail);
+  border-color: var(--wb-fail);
+}
+.wb-diff .wb-diff-primary {
+  color: var(--wb-accent-ink);
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+}
+.wb-diff button:disabled { opacity: .55; cursor: default; }
+.wb-diff button:focus-visible,
+.wb-diff input:focus-visible,
+.wb-diff textarea:focus-visible,
+.wb-diff .wb-diff-scroll:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+
+.wb-diff-confirm {
+  flex: none;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--wb-fail) 45%, var(--wb-border));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--wb-fail) 7%, var(--wb-panel));
+}
+.wb-diff-confirm p { margin: 0 0 5px; color: var(--wb-text); }
+.wb-diff-confirm-inline { display: inline-flex; gap: 4px; }
+
+.wb-diff-frame {
+  display: flex;
+  flex: 1 1 180px;
+  min-height: 90px;
+  flex-direction: column;
+  gap: 3px;
+}
+.wb-diff-hunk-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  color: var(--wb-meta);
+  font-size: 11px;
+}
+.wb-diff-hunk-nav span { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+
+.wb-diff-segment > [data-commented="true"] { color: var(--wb-accent); box-shadow: inset 2px 0 var(--wb-accent); }
+.wb-diff-segment[data-mark="focus"] { box-shadow: inset 0 0 0 1px var(--wb-accent); background-image: linear-gradient(color-mix(in srgb, var(--wb-accent) 14%, transparent), color-mix(in srgb, var(--wb-accent) 14%, transparent)); }
+.wb-diff-segment[data-mark="anchor"] { box-shadow: inset 3px 0 var(--wb-accent); }
+
+.wb-line-comment-quote {
+  display: block;
+  overflow: hidden;
+  padding: 2px 5px;
+  color: var(--wb-meta);
+  background: var(--wb-canvas);
+  border-inline-start: 2px solid var(--wb-border);
+  font: 11px/1.5 var(--wb-mono);
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.wb-line-comment small { margin-inline-end: auto; color: var(--wb-meta); }
+
+.wb-review-notes ul ul { max-height: none; margin: 2px 0 0; overflow: visible; }
+.wb-review-notes > ul { max-height: 220px; }
+.wb-review-note-file > code { color: var(--wb-text); font: 11px var(--wb-mono); }
+.wb-review-note-head { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.wb-review-note-head input { accent-color: var(--wb-accent); }
+.wb-review-notes .wb-review-note-jump { padding: 1px 5px; color: var(--wb-accent); background: transparent; border-color: transparent; }
+.wb-review-notes .wb-review-note-jump:hover { border-color: var(--wb-border); }
+.wb-review-note-ref { color: var(--wb-good); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wb-diff-segment[data-mark="focus"] { transition: background-color var(--wb-motion); }
+}
+
+/* Changes inspector: Diff and Code Review tabs. */
+.wb-review-workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.wb-review-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 6px var(--wb-space) 0;
+  border-bottom: 1px solid var(--wb-border);
+}
+.wb-review-tabs button {
+  padding: 5px 9px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  font-size: 12px;
+}
+.wb-review-tabs button:hover { color: var(--wb-text); }
+.wb-review-tabs button[aria-selected="true"] { color: var(--wb-text); border-bottom-color: var(--wb-accent); }
+.wb-review-tabs button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
+.wb-review-tabpanel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.wb-review-tabpanel > .wb-code-review { flex: 1; min-width: 0; }
+
+/* Hunk headers stay legible next to their actions in a narrow inspector. */
+.wb-diff .wb-hunk-heading code { min-width: 9ch; }
+.wb-diff .wb-hunk-heading button { padding: 1px 5px; font-size: 10px; }
+
+/* The Diff keeps priority over the comment list in a short inspector. */
+.wb-diff .wb-diff-frame { min-height: 170px; }
+.wb-diff .wb-review-notes[open] {
+  display: flex;
+  flex: 0 1 auto;
+  max-height: 42%;
+  min-height: 96px;
+  flex-direction: column;
+  overflow: hidden;
+}
+.wb-diff .wb-review-notes[open] > ul { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }

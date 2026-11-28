@@ -1,0 +1,18 @@
+:root {
+  color-scheme: dark;
+  --wb-canvas: #141719;
+  --wb-text: #f4efe7;
+  --wb-meta: #b5b1a9;
+  --wb-accent: #f6b18d;
+  --wb-accent-ink: #1e1812;
+  --wb-raised: #222728;
+  --wb-hover: #303638;
+  --wb-border: #414646;
+  --wb-good: #a8d5ab;
+  --wb-fail: #faa3a3;
+  --wb-wait: #edd386;
+  --wb-size: 13px;
+  --wb-mono: Consolas, monospace;
+}
+
+body { margin: 0; background: var(--wb-canvas); color: var(--wb-text); font-family: system-ui, sans-serif; }

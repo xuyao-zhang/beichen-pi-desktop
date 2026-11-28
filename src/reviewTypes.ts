@@ -20,6 +20,12 @@ export interface WorkspaceTextFile {
   modifiedAt: number;
 }
 
+export interface WorkspaceChangeStats {
+  added: number;
+  removed: number;
+  binary: boolean;
+}
+
 export interface WorkspaceChange {
   path: string;
   previousPath?: string;
@@ -29,6 +35,19 @@ export interface WorkspaceChange {
   added?: number;
   removed?: number;
   binary?: boolean;
+  /** Git numstat of the staged (index) side. */
+  indexStats?: WorkspaceChangeStats;
+  /** Git numstat of the worktree side; untracked files use the `--no-index` line count. */
+  worktreeStats?: WorkspaceChangeStats;
+}
+
+export interface WorkspaceChangeTotals {
+  files: number;
+  added: number;
+  removed: number;
+  binary: number;
+  /** Listed changes without a line count, such as conflicts or very large new files. */
+  uncounted: number;
 }
 
 export interface WorkspaceChanges {
@@ -36,6 +55,7 @@ export interface WorkspaceChanges {
   branch: string | null;
   entries: WorkspaceChange[];
   truncated: boolean;
+  totals?: WorkspaceChangeTotals;
 }
 
 export interface WorkspaceDiffInput {
@@ -64,8 +84,29 @@ export interface WorkspaceDiff extends Required<WorkspaceDiffInput> {
   truncated: boolean;
   binary: boolean;
   conflicted: boolean;
+  untracked?: boolean;
   canUpdateIndex: boolean;
   canStageHunks: boolean;
+  canDiscard?: boolean;
+  canDiscardHunks?: boolean;
+}
+
+export interface WorkspaceDiffPollInput extends WorkspaceDiffInput {
+  /** The revision already on screen. An unchanged Diff answers with its revision only. */
+  knownRevision?: string;
+}
+
+export interface WorkspaceDiffUnchanged extends Required<WorkspaceDiffInput> {
+  revision: string;
+  unchanged: true;
+}
+
+export type WorkspaceDiffPoll = WorkspaceDiff | WorkspaceDiffUnchanged;
+
+export interface WorkspaceDiscardInput {
+  path: string;
+  revision: string;
+  hunkId?: string;
 }
 
 export interface WorkspaceIndexUpdate extends WorkspaceDiffInput {
@@ -89,4 +130,37 @@ export interface WorkspaceReviewComment extends Omit<WorkspaceReviewCommentInput
   staged: boolean;
   lineText: string;
   createdAt: number;
+  followUp?: { id: string; ref: string };
+}
+
+export interface WorkspaceReviewFollowUpItem {
+  ref: string;
+  commentId: string;
+  path: string;
+  staged: boolean;
+  revision: string;
+  hunkId: string;
+  side: ReviewSide;
+  line: number;
+  lineText: string;
+  body: string;
+  current: boolean;
+}
+
+export interface WorkspaceReviewFollowUp {
+  id: string;
+  createdAt: number;
+  items: WorkspaceReviewFollowUpItem[];
+  text: string;
+}
+
+export interface WorkspaceDiffFocus {
+  requestId: string;
+  path: string;
+  staged: boolean;
+  revision?: string;
+  hunkId?: string;
+  side?: ReviewSide;
+  line?: number;
+  quote?: string;
 }

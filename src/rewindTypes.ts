@@ -6,7 +6,7 @@ export interface WorkbenchCheckpoint {
   entryId: string | null;
   cwd: string;
   createdAt: number;
-  reason: "prompt" | "tool" | "editor" | "before_restore";
+  reason: "prompt" | "tool" | "editor" | "discard" | "before_restore";
   label: string;
   fileCount: number;
   bytes: number;

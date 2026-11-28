@@ -4,7 +4,7 @@ const messages = {
   en: {
     title: "Rewind", noCheckpoints: "No checkpoints for this session.", pick: "Select a checkpoint to review it.",
     loading: "Reading checkpoints…", refresh: "Refresh", start: "Start of conversation",
-    prompt: "Prompt", tool: "Tool edit", editor: "File editor", before_restore: "Recovery snapshot",
+    prompt: "Prompt", tool: "Tool edit", editor: "File editor", discard: "Discarded change", before_restore: "Recovery snapshot",
     code: "Restore code only", conversation: "Restore conversation only", both: "Restore code and conversation",
     create: "Recreate", update: "Update", remove: "Remove", binary: "Binary", tooLarge: "Line counts unavailable",
     bytes: "bytes", current: "Current → checkpoint", files: "files", unmeasured: "files without line counts",
@@ -22,7 +22,7 @@ const messages = {
   zh: {
     title: "回退", noCheckpoints: "此会话没有检查点。", pick: "选择一个检查点以查看恢复范围。",
     loading: "正在读取检查点…", refresh: "刷新", start: "对话起点",
-    prompt: "提问", tool: "工具编辑", editor: "文件编辑器", before_restore: "恢复快照",
+    prompt: "提问", tool: "工具编辑", editor: "文件编辑器", discard: "已丢弃的改动", before_restore: "恢复快照",
     code: "只恢复代码", conversation: "只恢复对话", both: "恢复代码与对话",
     create: "重建", update: "更新", remove: "移除", binary: "二进制", tooLarge: "无法统计行数",
     bytes: "字节", current: "当前 → 检查点", files: "个文件", unmeasured: "个文件无法统计行数",
