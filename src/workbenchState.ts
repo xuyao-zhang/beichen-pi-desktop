@@ -36,7 +36,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
   navigation: true,
   inspector: null,
   navigationWidth: 248,
-  inspectorWidth: 274,
+  inspectorWidth: 360,
   inspectorSide: "end",
   density: "comfortable",
   closed: [],

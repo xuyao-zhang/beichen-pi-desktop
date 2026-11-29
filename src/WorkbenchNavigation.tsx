@@ -233,8 +233,8 @@ export function WorkbenchNavigation({
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
                 {session.parentSessionId ? <GitFork className="wb-session-fork" size={13} aria-hidden="true" />
                   : status ? null : <i aria-hidden="true" />}
+                <span className="wb-session-title-text">{session.title}</span>
                 <SessionStatusGlyph status={status} locale={locale} />
-                <span>{session.title}</span>
                 {parentTitle ? <small className="wb-visually-hidden">{controls.forkOf(parentTitle)}</small> : null}
                 {onBranch && !current ? <small className="wb-visually-hidden">{controls.currentBranch}</small> : null}
                 {session.pinned ? <Pin size={12} aria-label={text.pin} /> : null}

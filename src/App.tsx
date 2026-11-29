@@ -2640,6 +2640,8 @@ export default function App() {
       { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys), action: markAllSessionsRead },
     ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
+    ...(workbench && !busy ? profiles.filter((profile) => profile.id !== config?.profile).map((profile) => ({ id: `profile-${profile.id}`,
+      label: `${shell.responseProfile}: ${profile.label}`, detail: profileSubtitle(profile.id, locale), action: () => applyProfile(profile.id) })) : []),
     { id: "theme", label: workbenchTone === "parchment" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
     { id: "locale", label: locale === "zh" ? "Switch to English" : "切换到中文", action: () => setLocale(locale === "zh" ? "en" : "zh") },
     { id: "density", label: prefs["appearance.density"] === "compact" ? wb.comfortable : wb.compact, action: toggleDensity },

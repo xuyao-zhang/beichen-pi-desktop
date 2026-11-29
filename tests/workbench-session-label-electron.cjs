@@ -139,7 +139,7 @@ void (async () => {
     fs.writeFileSync(cache, JSON.stringify(fixture));
   } else {
     await until(() => onPage((name) => {
-      const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.querySelector("span").textContent === name);
+      const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.querySelector(".wb-session-title-text").textContent === name);
       row?.click();
       return Boolean(row);
     }, title), Boolean, "reopen actual saved branch from the tree");
@@ -147,7 +147,7 @@ void (async () => {
   }
 
   const inspect = () => onPage((name) => {
-    const button = [...document.querySelectorAll(".wb-session-open")].find((item) => item.querySelector("span").textContent === name);
+    const button = [...document.querySelectorAll(".wb-session-open")].find((item) => item.querySelector(".wb-session-title-text").textContent === name);
     const fork = button?.querySelector(".wb-session-fork");
     const pin = button?.querySelector("svg.lucide-pin");
     if (!fork || !pin) return undefined;
@@ -155,7 +155,7 @@ void (async () => {
     const sample = document.createElement("span");
     sample.style.color = "var(--wb-good)";
     row.append(sample);
-    const observation = { label: button.querySelector("span").textContent, color: row.dataset.sessionColor,
+    const observation = { label: button.querySelector(".wb-session-title-text").textContent, color: row.dataset.sessionColor,
       marker: getComputedStyle(fork).color, expected: getComputedStyle(sample).color, pin: pin.getAttribute("aria-label"),
       pinColor: getComputedStyle(pin).color, depth: parseFloat(getComputedStyle(row).paddingInlineStart),
       current: button.getAttribute("aria-current"), viewport: row.getBoundingClientRect().width > 0 };

@@ -852,16 +852,19 @@ async function runPhase() {
         message.reasoning_content.trim()).length, digests: (serialized.match(/<reasoning_digest>/g) ?? []).length,
         removed: (serialized.match(/<reasoning_removed>/g) ?? []).length, messages: history.length };
     };
+    // Round 4: the profile chip left the chrome; the command center lists each response profile.
     const chooseProfile = async (needle, label) => {
-      await until(() => onPage((value) => {
-        const button = [...document.querySelectorAll(".context-mode-footer button")].find((node) => node.title.toLowerCase().includes(value));
-        if (!button || button.disabled) return false;
-        button.click();
-        return true;
-      }, needle), Boolean, "profile button " + needle);
-      await until(() => js("document.querySelector('.mode-chip strong')?.textContent ?? ''"), (value) => value.toUpperCase().includes(label), "profile " + label);
+      await until(async () => {
+        if (!await js("Boolean(document.querySelector('dialog[open].wb-command-center'))")) await js("document.querySelector('.shell-command-button')?.click()");
+        return onPage((value) => {
+          const option = [...document.querySelectorAll("dialog[open].wb-command-center .wb-command-option")].find((node) => node.textContent.toLowerCase().includes(value));
+          option?.click();
+          return Boolean(option);
+        }, needle);
+      }, Boolean, "profile command " + needle);
+      await until(() => js("window.beichen.bootstrap().then((data) => data.config.profile)"), (value) => String(value).toUpperCase().includes(label), "profile " + label);
       await until(state, (value) => value?.sessionId === carry.rootSession && !value.isStreaming, "same session after profile restart");
-      await until(() => js("Boolean(document.querySelector('.composer textarea')) && !document.querySelector('.mode-chip').disabled"), Boolean, "profile applied");
+      await until(() => js("Boolean(document.querySelector('.composer textarea:not(:disabled)'))"), Boolean, "profile applied");
     };
     // The threshold compaction just before this step folded every earlier
     // reasoning turn into the summary, so one Codex turn seeds completed

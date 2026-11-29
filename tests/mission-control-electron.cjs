@@ -426,7 +426,7 @@ void (async () => {
   } else {
     // Restart recovery: limits, plans, telemetry and run log come back from the app profile.
     await js(shellUi.openView("Mission Control"));
-    await until(() => js("document.querySelector('.wb-mission-scheduler-button span')?.textContent"), (text) => text === "10 · 10", "persisted limits");
+    await until(() => js("document.querySelector('.wb-mission-scheduler-button span')?.textContent"), (text) => text === "10 parallel · 10 local", "persisted limits");
     const plans = await js("window.beichen.listWorkbenchMissions()");
     report.reopen = { plans: plans.map((plan) => ({ title: plan.title, states: plan.tasks.map(({ task }) => task?.state), toolCalls: plan.tasks.map(({ task }) => task?.run?.toolCalls) })) };
     assert.deepEqual(plans.map((plan) => plan.title).sort(), ["Deck of ten", "Deck of three"]);

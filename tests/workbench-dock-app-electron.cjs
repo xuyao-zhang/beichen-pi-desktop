@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Real desktop evidence for the inspector dock (W11–W13, V08) and Browser dev server discovery (O15).
 // Two runs share one isolated profile:
 //   BEICHEN_DOCK_QA=<empty %TEMP%\beichen-dock-qa-*> electron tests/workbench-dock-app-electron.cjs [--require-RTX5080]
@@ -191,7 +193,8 @@ void (async () => {
   });
   const groupOf = (state, pane) => state.groups.find((group) => group.panes.includes(pane));
   // Panels contributed by the skills, Git publication and project domains, identified by their own roots.
-  const contributed = { skills: ".wb-skill-library", publish: ".wb-git-publish-host", project: ".wb-project-env" };
+  // Round 4: Skills moved to Customize; Worktree archives stand in as the third contributed panel.
+  const contributed = { archives: "[data-dock-pane=archives] .wb-rules-panel", publish: ".wb-git-publish-host", project: ".wb-project-env" };
   const paneShows = (pane) => page((selector) => {
     const node = document.querySelector("#wb-inspector " + selector);
     return Boolean(node && node.getClientRects().length && !node.closest("[hidden]"));
@@ -234,7 +237,10 @@ void (async () => {
   }
 
   try {
-    await until(() => js("typeof window.beichen?.command === 'function' && document.querySelectorAll('#wb-inspector .wb-dock-tab').length > 6"), Boolean, "workbench dock");
+    // Round 4: the inspector starts closed and its tab strip shows only open panes; open the panes this test arranges.
+    await until(() => js("typeof window.beichen?.command === 'function' && Boolean(document.querySelector('.shell-titlebar'))"), Boolean, "workbench shell");
+    if (!reopening) await until(() => js(shellUi.openPanes(["artifacts", "files", "changes", "details", "project", "publish", "browser", "index", "archives"])).catch(() => false), Boolean, "panes opened");
+    await until(() => js("document.querySelectorAll('#wb-inspector .wb-dock-tab').length > 6"), Boolean, "workbench dock");
     const gpu = await app.getGPUInfo("complete");
     report.gpu = { renderer: gpu.auxAttributes.glRenderer, compositing: app.getGPUFeatureStatus().gpu_compositing };
     if (requireGpu) {
@@ -253,12 +259,12 @@ void (async () => {
 
       // W11: drag Files onto the right half of the Overview content → side-by-side split (inspector grows to fit).
       const files = await revealTab("files");
-      const home = groupOf(initial, "overview");
+      const home = groupOf(initial, "artifacts");
       const content = { x: home.bounds[0] + home.bounds[2] - 28, y: home.bounds[1] + home.bounds[3] / 2 };
       await drag({ x: files.cx, y: files.cy }, content);
       const split = await until(dock, (state) => state.groups.length === 2 && groupOf(state, "files")?.panes.length === 1, "files docked right");
       const right = groupOf(split, "files");
-      assert(right.bounds[0] > groupOf(split, "overview").bounds[0], "files group sits on the right");
+      assert(right.bounds[0] > groupOf(split, "artifacts").bounds[0], "files group sits on the right");
       report.splitRight = { inspectorWidth: split.inspectorWidth, groups: split.groups.map((group) => group.bounds) };
       assert(split.inspectorWidth > initial.inspectorWidth, "the inspector widened for the split");
 
@@ -305,9 +311,9 @@ void (async () => {
       report.collapse = { trayWhileCollapsed: collapsed.tray, restoredBounds: settled.groups.map((group) => group.bounds), expanded: expanded.groups.length };
 
       // Leave Rules collapsed in the tray to check the tray survives a restart.
-      await groupMenu("rules", "Minimize to tray");
-      await until(dock, (state) => state.tray.includes("rules"), "rules minimized");
-      await activate("overview");
+      await groupMenu("index", "Minimize to tray");
+      await until(dock, (state) => state.tray.includes("index"), "rules minimized");
+      await activate("artifacts");
 
       // W13: open a long file, scroll it with the wheel, close the tab, reopen with Ctrl+Shift+T.
       await activate("files");
@@ -432,7 +438,7 @@ void (async () => {
       assert.equal(report.maximizeBrowser.sameContents, true);
 
       // V08: pane transitions use the shared curve; sample one keyboard resize frame by frame.
-      await activate("overview");
+      await activate("artifacts");
       const inline = await rect('#wb-inspector .wb-dock-divider.inline');
       await click(inline.cx, inline.cy);
       await js(`window.__dockMotion = []; window.__dockTransition = {}; (() => {
@@ -464,7 +470,7 @@ void (async () => {
         visuallySettledMs: settledAt && changed ? Math.round(settledAt[0] - changed[0]) : null,
         transitionRunToEndMs: measured === null ? null : Math.round(measured * 10) / 10, fromWidth: first, toWidth: last };
       assert(measured !== null && measured >= 140 && measured <= 200, "width transition 140-200ms: " + measured);
-      assert.match(style.group.easing, /cubic-bezier\(0\.16, 1, 0\.3, 1\)/);
+      assert.match(style.group.easing, /cubic-bezier\(0\.2, 0, 0, 1\)/);
       assert.match(style.group.duration, /0\.16s/);
       assert(moving.length >= 3, "the split animates through intermediate frames");
       await key("Left", ["shift"]);
@@ -477,12 +483,12 @@ void (async () => {
       }
       const beforeProject = await dock();
       const projectTab = await revealTab("project");
-      const homeGroup = groupOf(beforeProject, "overview");
+      const homeGroup = groupOf(beforeProject, "artifacts");
       await drag({ x: projectTab.cx, y: projectTab.cy }, { x: homeGroup.bounds[0] + homeGroup.bounds[2] / 2, y: homeGroup.bounds[1] + homeGroup.bounds[3] - 30 });
       const projectSplit = await until(dock, (state) => state.groups.length === beforeProject.groups.length + 1 && groupOf(state, "project")?.panes.length === 1,
         "project stacked under the overview group");
-      await activate("overview");
-      const sideBySide = await until(() => Promise.all([paneShows("project"), js("Boolean([...document.querySelectorAll('#wb-inspector .wb-dock-pane')].find((node) => node.dataset.dockPane === 'overview' && !node.hidden))")]),
+      await activate("artifacts");
+      const sideBySide = await until(() => Promise.all([paneShows("project"), js("Boolean([...document.querySelectorAll('#wb-inspector .wb-dock-pane')].find((node) => node.dataset.dockPane === 'artifacts' && !node.hidden))")]),
         ([project, overview]) => project && overview, "project content stays on screen beside the active overview pane");
       const projectRail = await tabRect("project");
       const publishTab = await revealTab("publish");
@@ -500,12 +506,12 @@ void (async () => {
       const projectRestore = await rect("#wb-inspector .wb-dock-actions button[aria-pressed=true]");
       await click(projectRestore.cx, projectRestore.cy);
       await until(dock, (state) => state.maxPane === null && state.groups.length === projectSplit.groups.length, "project restored");
-      await groupMenu("skills", "Minimize to tray");
-      await until(dock, (state) => state.tray.includes("skills"), "skills minimized");
-      const skillsTray = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="skills"]');
+      await groupMenu("archives", "Minimize to tray");
+      await until(dock, (state) => state.tray.includes("archives"), "skills minimized");
+      const skillsTray = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="archives"]');
       await click(skillsTray.cx, skillsTray.cy);
-      await until(dock, (state) => groupOf(state, "skills")?.active === "skills" && !state.tray.includes("skills"), "skills re-expanded");
-      await until(() => paneShows("skills"), Boolean, "skills content after the tray");
+      await until(dock, (state) => groupOf(state, "archives")?.active === "archives" && !state.tray.includes("archives"), "skills re-expanded");
+      await until(() => paneShows("archives"), Boolean, "skills content after the tray");
       await activate("publish");
       const publishGroup = groupOf(await dock(), "publish");
       const publishClose = await rect(`#wb-inspector [data-dock-group="${publishGroup.id}"] .wb-dock-tab[data-active=true] .wb-dock-tab-close`);
@@ -525,7 +531,7 @@ void (async () => {
       report.contributedPanes = { shown: Object.keys(contributed), splitGroups: projectSplit.groups.length, sideBySide,
         movedInto: groupOf(moved, "project").panes, reopened: groupOf(reopenedPublish, "publish").panes };
 
-      await activate("overview");
+      await activate("artifacts");
       await activate("project");
 
       // V08: with the wide dock the conversation is narrow; the composer toolbar still never overlaps.
@@ -565,9 +571,9 @@ void (async () => {
       // Collapsed panels re-expand from the tray after the restart.
       // Contributed panels come back in their restored split with live content.
       await until(() => paneShows("project"), Boolean, "project content in its restored split");
-      const rules = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="rules"]');
+      const rules = await rect('#wb-inspector .wb-dock-tray [data-dock-restore="index"]');
       await click(rules.cx, rules.cy);
-      await until(dock, (value) => groupOf(value, "rules")?.active === "rules" && !value.tray.length, "rules re-expanded after restart");
+      await until(dock, (value) => groupOf(value, "index")?.active === "index" && !value.tray.length, "rules re-expanded after restart");
       report.screenshot = await shot("dock-reopened.png");
     }
     assert.equal(report.providerPackets, 0);

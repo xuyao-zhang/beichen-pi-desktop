@@ -302,7 +302,7 @@ void (async () => {
     const rect = document.querySelector(".wb-virtual-transcript").getBoundingClientRect();
     return { x: Math.round(rect.left + 32), y: Math.round(rect.top + 160) };
   });
-  const wheelUp = async () => webContents.sendInputEvent({ type: "mouseWheel", ...await wheelPoint(), deltaX: 0, deltaY: 500, canScroll: true });
+  const wheelUp = async () => { const point = await wheelPoint(); report.history.wheelTarget = await js(`document.elementFromPoint(${point.x}, ${point.y})?.className?.toString().slice(0, 80)`); webContents.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 500, canScroll: true }); };
   webContents.focus();
   await focusViewport();
   sendKey("End");

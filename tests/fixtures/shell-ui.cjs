@@ -130,4 +130,25 @@ function composerMenu(item, { read = false } = {}) {
   })()`;
 }
 
-module.exports = { composerMenu, setPreference, setTone, setLocale, tone, toggleTone, toggleLocale, openPanel, openView, currentView, sessionMenu, showArchived };
+/** Opens inspector panes by id (the launcher's entries carry the pane id), in order, into the current group. */
+function openPanes(ids) {
+  return `(async () => {
+    ${waitFor}
+    for (const id of ${quote(ids)}) {
+      if (document.querySelector('#wb-inspector [data-dock-tab="' + id + '"]')) continue;
+      const inspector = document.querySelector("#wb-inspector");
+      if (!inspector || inspector.hidden) {
+        const toggle = [...document.querySelectorAll(".shell-titlebar-actions button[aria-pressed]")].find((node) => node.getAttribute("aria-pressed") === "false");
+        toggle?.click();
+        await waitFor(() => document.querySelector("#wb-inspector:not([hidden]) .wb-inspector-launcher"), "inspector open");
+      }
+      document.querySelector(".wb-inspector-launcher").click();
+      const entry = await waitFor(() => document.querySelector('.shell-launcher-menu [data-menu-item="' + id + '"]'), "launcher entry " + id);
+      entry.click();
+      await waitFor(() => document.querySelector('#wb-inspector [data-dock-tab="' + id + '"]'), "pane " + id);
+    }
+    return true;
+  })()`;
+}
+
+module.exports = { openPanes, composerMenu, setPreference, setTone, setLocale, tone, toggleTone, toggleLocale, openPanel, openView, currentView, sessionMenu, showArchived };
