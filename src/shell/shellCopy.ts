@@ -4,8 +4,6 @@ import type { Locale } from "../types";
 const zh = {
   hideSidebar: "隐藏侧边栏",
   showSidebar: "显示侧边栏",
-  meteor: "北辰流星",
-  meteorHint: "双击看流星",
   renameSession: "会话名称",
   renameHint: "点击重命名",
   sessionMenu: "会话菜单",
@@ -68,6 +66,7 @@ const zh = {
   settings: "设置",
   customize: "自定义",
   connection: (state: string) => `模型连接：${state}`,
+  connectionNone: "未连接模型。在设置的“模型”中连接。",
   noSessions: "还没有会话",
   // Composer
   addMenu: "添加",
@@ -105,8 +104,6 @@ const zh = {
 const en: typeof zh = {
   hideSidebar: "Hide sidebar",
   showSidebar: "Show sidebar",
-  meteor: "Meteor",
-  meteorHint: "Double-click for a meteor",
   renameSession: "Session name",
   renameHint: "Click to rename",
   sessionMenu: "Session menu",
@@ -169,6 +166,7 @@ const en: typeof zh = {
   settings: "Settings",
   customize: "Customize",
   connection: (state) => `Model connection: ${state}`,
+  connectionNone: "No model connected. Connect one in Settings > Models.",
   noSessions: "No sessions yet",
   addMenu: "Add",
   attach: "Attach image or PDF",

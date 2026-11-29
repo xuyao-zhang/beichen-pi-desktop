@@ -975,7 +975,7 @@ select:focus {
   flex: 1;
 }
 
-.composer-actions button:not(.wb-menu-item) {
+.composer-actions button:not(.wb-menu-item, .model-config-row, .model-connect-row, .model-submenu button, .send-button) {
   display: flex;
   height: 30px;
   align-items: center;
@@ -988,7 +988,7 @@ select:focus {
   border-radius: var(--wb-radius-md);
 }
 
-.composer-actions button:not(.wb-menu-item):hover {
+.composer-actions button:not(.wb-menu-item, .model-config-row, .model-connect-row, .model-submenu button, .send-button):hover {
   color: var(--wb-text);
   background: var(--wb-hover);
 }
@@ -1038,6 +1038,8 @@ select:focus {
   animation: modelControlIn 150ms ease-out;
 }
 
+.model-reasoning-popover:has(> .model-connect-row) { width: 240px; }
+
 .model-config-row,
 .composer-actions .model-config-row {
   position: relative;
@@ -1067,6 +1069,7 @@ select:focus {
 }
 
 .model-config-row > span {
+  text-align: start;
   font-size: 13px;
   font-weight: 600;
 }
@@ -1076,7 +1079,7 @@ select:focus {
   color: var(--wb-muted);
   font-size: 12px;
   font-weight: 600;
-  text-align: right;
+  text-align: end;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

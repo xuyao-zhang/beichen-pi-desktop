@@ -99,7 +99,7 @@ export function WorkbenchNavigation({
   settingsShortcut?: string;
   onCustomize?: () => void;
   customizeActive?: boolean;
-  connection?: { state: "ready" | "starting" | "error"; label: string };
+  connection?: { state: "none" | "starting" | "error"; label: string };
   /** A non-session page that is open (Settings, Customize, Agents): the sidebar carries no session context then. */
   page?: "settings" | "customize" | "agents";
 }) {
@@ -276,7 +276,7 @@ export function WorkbenchNavigation({
           title={settingsShortcut ? `${copy.settings} (${settingsShortcut})` : copy.settings}>
           <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.settings}</span>
           {connection ? <span className="shell-connection" data-state={connection.state} role="img"
-            aria-label={copy.connection(connection.label)} title={copy.connection(connection.label)} /> : null}
+            aria-label={connection.label} title={connection.label} /> : null}
         </button> : null}
         {onCustomize ? <button type="button" className="shell-row wb-selectable" aria-pressed={page === "customize"} onClick={onCustomize}>
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.customize}</span>

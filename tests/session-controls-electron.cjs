@@ -213,10 +213,21 @@ const domClick = (selector, text) => until(() => onPage((query, label) => {
 
 async function chooseThinking(level) {
   await domClick(".model-summary-pill");
+  // R7 (A5-P0-1): the Model and Reasoning rows are the 42 px grid, label flush left and value flush to the chevron.
+  const rows = await js(`[...document.querySelectorAll('.model-reasoning-popover .model-config-row')].map((row) => {
+    const style = getComputedStyle(row), value = row.querySelector('strong'), label = row.querySelector('span');
+    const rowBox = row.getBoundingClientRect(), valueBox = value.getBoundingClientRect(), chevron = row.querySelector('svg').getBoundingClientRect();
+    return { display: style.display, height: row.offsetHeight, valueAlign: getComputedStyle(value).textAlign, labelAlign: getComputedStyle(label).textAlign,
+      gap: Math.round(chevron.left - valueBox.right), labelLeft: Math.round(label.getBoundingClientRect().left - rowBox.left) };
+  })`);
+  assert.equal(rows.length, 2, "two config rows " + JSON.stringify(rows));
+  for (const row of rows) assert(row.display === "grid" && row.height === 42 && row.valueAlign === "end" && row.labelAlign === "start" && row.labelLeft <= 14, "model rows keep their grid " + JSON.stringify(row));
   await domClick(".model-config-row", "Reasoning");
   await domClick(".thinking-list-submenu button[role=option]", level);
   await until(state, (value) => value?.thinkingLevel === level.toLowerCase(), "thinking level " + level);
-  await until(() => js("document.querySelector('.model-summary-pill span')?.textContent"), (value) => value === level, "pill label " + level);
+  // "Off" says nothing on its own, so the chip shows only a level that is on (the tooltip names the level either way).
+  await until(() => js("document.querySelector('.model-summary-pill span')?.textContent ?? null"), (value) => level === "Off" ? value === null : value === level, "pill label " + level);
+  assert.match(await js("document.querySelector('.model-summary-pill').title"), new RegExp("Reasoning: " + level), "the chip tooltip names the level");
 }
 
 async function chooseModel(name, expectedId) {

@@ -85,7 +85,7 @@ Session details shows status, context and token use, tool calls and the files th
 ## Find, the command center and shortcuts
 
 - **Ctrl+F** searches the whole conversation, including rows scrolled out of view. It shows "n of m"; Enter and Shift+Enter move between matches; Esc closes.
-- **Ctrl+K** opens the command center. Tab and Shift+Tab cycle its scopes: **All**, **Sessions**, **Commands**, **Files** and **Settings**. Type `>` first to see only commands, or `#` for sessions. The Files scope searches the project after two characters, and the Settings scope searches every setting by name.
+- **Ctrl+K** opens the command center. Tab and Shift+Tab cycle its scopes: **All**, **Sessions**, **Commands**, **Files** and **Settings**. Type `>` first to see only commands, or `#` for sessions. The Files scope searches the project after two characters, and the Settings scope searches every setting by name. In Chat, Ctrl+K takes you to the sidebar search.
 - **Ctrl+/** shows the shortcut sheet. It reads from the same table as Settings › Keyboard, so it always shows your current keys.
 
 ## Settings

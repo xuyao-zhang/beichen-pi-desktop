@@ -336,6 +336,9 @@ void (async () => {
     const mission = await capture(toneName, "mission", { chroma: true });
     assert.deepEqual(mission.failures, [], toneName + " Agents contrast");
     expectPage(await pageChrome(), L.agents, toneName + " Agents");
+    // R7 (C-P2-10): the title bar names the page once; the page does not repeat it as a heading.
+    assert.equal(await js("document.querySelector('.shell-agents-tabs h1')"), null, toneName + " the Agents page has no second heading");
+    assert.equal(await js("[...document.querySelectorAll('h1')].filter((node) => node.getClientRects().length && node.textContent.trim() === " + JSON.stringify(L.agents) + ").length"), 1, toneName + " the page name is one heading, in the title bar");
     assert(await clickText(".shell-sidebar-footer button", "^" + L.customize + "$"), "Customize");
     await until(() => js("Boolean(document.querySelector('.cz-page [role=tab], .customize-page [role=tab]'))"), Boolean, "Customize page");
     await delay(200);
@@ -667,14 +670,9 @@ void (async () => {
       assert(edges.bubble && edges.prose && edges.composer, 'edges measured ' + JSON.stringify(edges));
       assert(Math.abs(edges.bubble - edges.composer) <= 1 && Math.abs(edges.prose - edges.composer) <= 1, 'bubble, prose and composer share the right edge ' + JSON.stringify(edges));
 
-      // R5-P2-1: the star sits on the brand text's centre line (it was 4.5 px low before).
-      const star = await js(`(() => {
-        const mid = (node) => { const r = node.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
-        const text = document.querySelector('.shell-brand-mark span'), glyph = document.querySelector('.shell-star .star-core');
-        return text && glyph ? { text: mid(text), star: mid(glyph) } : null;
-      })()`);
-      report.evidence[`star-${localeName}`] = star;
-      assert(star && Math.abs(star.text - star.star) <= 1.5, 'the star is centered on the brand text ' + JSON.stringify(star));
+      // R7 (C-P2-1): the title bar carries no hidden easter egg, and the Chinese promo never reaches the window.
+      const starless = await js(`({ star: Boolean(document.querySelector('.shell-star')), promo: document.body.innerText.includes('关注 B 站') })`);
+      assert(!starless.star && !starless.promo, 'no title-bar star or promo ' + JSON.stringify(starless));
 
       // Ctrl+F over the seeded transcript.
       await js("document.querySelector('.wb-conversation textarea')?.focus()");

@@ -41,6 +41,7 @@ import {
   FileText,
   AtSign,
   SquareSlash,
+  Plug,
 } from "lucide-react";
 import logoUrl from "../output/北辰标志_极简漩涡聚焦版_v10.png";
 import { shouldUseLightRoute } from "./autoRouter";
@@ -273,6 +274,11 @@ function sortThinkingLevels(levels: string[]) {
   });
 }
 
+/** Pi calls the model it falls back to when none is connected "unknown"; that is never a model name. */
+function realModelId(id: string | undefined) {
+  return id && id.toLowerCase() !== "unknown" ? id : undefined;
+}
+
 function thinkingLabel(level: string, locale: Locale) {
   const labels: Record<string, [string, string]> = {
     off: ["关闭", "Off"],
@@ -345,8 +351,10 @@ function ModelReasoningControl({
   onConnect?: () => void;
 }) {
   // Pi names the model it falls back to when none is connected "unknown"; a person never sees that word.
-  const namedModelId = configuredModelId && configuredModelId.toLowerCase() !== "unknown" ? configuredModelId : undefined;
+  const namedModelId = realModelId(configuredModelId);
   const unset = !activeModel && !namedModelId;
+  // With nothing to choose from, the popover is one row that leads to Settings > Models (no Model or Reasoning rows).
+  const connectOnly = !models.length && Boolean(onConnect);
   const [open, setOpen] = useState(initialOpen);
   const [submenu, setSubmenu] = useState<"model" | "thinking" | null>(initialSubmenu || null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -360,7 +368,7 @@ function ModelReasoningControl({
     (items.find((item) => item.getAttribute("aria-selected") === "true") ?? items[0])?.focus();
   });
   useEffect(() => {
-    if (open && keyboardOpen.current) focusIn(".model-config-row");
+    if (open && keyboardOpen.current) focusIn(".model-config-row, [data-action=connect-model]");
     keyboardOpen.current = false;
   }, [open]);
   // The submenu opens to the left of the menu (the pill sits at the window's right), so Left and Right both
@@ -427,7 +435,13 @@ function ModelReasoningControl({
     <div className={`model-reasoning-control ${open ? "open" : ""}`} ref={hostRef}>
       {open ? (
         <div className="model-reasoning-popover" onKeyDown={menuKey}>
-          <button
+          {connectOnly ? (
+            <button type="button" className="model-connect-row" data-action="connect-model"
+              onClick={() => { setOpen(false); setSubmenu(null); onConnect?.(); }}>
+              <Plug size={16} aria-hidden="true" />{CONNECT_MODEL[locale]}
+            </button>
+          ) : null}
+          {!connectOnly ? <button
             type="button"
             className={`model-config-row ${submenu === "model" ? "emphasized" : ""}`}
             aria-expanded={submenu === "model"}
@@ -437,8 +451,8 @@ function ModelReasoningControl({
             <span>{locale === "zh" ? "模型" : "Model"}</span>
             <strong>{modelName}</strong>
             <ChevronRight size={16} />
-          </button>
-          <button
+          </button> : null}
+          {!connectOnly ? <button
             type="button"
             className={`model-config-row ${submenu === "thinking" ? "emphasized" : ""}`}
             aria-expanded={submenu === "thinking"}
@@ -448,8 +462,8 @@ function ModelReasoningControl({
             <span>{locale === "zh" ? "推理强度" : "Reasoning"}</span>
             <strong>{thinkingLabel(thinkingLevel, locale)}</strong>
             <ChevronRight size={16} />
-          </button>
-          {submenu === "model" ? (
+          </button> : null}
+          {!connectOnly && submenu === "model" ? (
             <div className="model-submenu model-list-submenu" role="listbox" aria-label={locale === "zh" ? "选择模型" : "Choose model"}>
               <header>{locale === "zh" ? "模型" : "Model"}</header>
               <div>
@@ -471,12 +485,10 @@ function ModelReasoningControl({
                   );
                 })}
                 {!models.length ? <p>{locale === "zh" ? "没有可用模型" : "No available models"}</p> : null}
-                {!models.length && onConnect ? <button type="button" data-action="connect-model"
-                  onClick={() => { setOpen(false); setSubmenu(null); onConnect(); }}>{CONNECT_MODEL[locale]}</button> : null}
               </div>
             </div>
           ) : null}
-          {submenu === "thinking" ? (
+          {!connectOnly && submenu === "thinking" ? (
             <div className="model-submenu thinking-list-submenu" role="listbox" aria-label={locale === "zh" ? "选择推理强度" : "Choose reasoning level"}>
               <header>{locale === "zh" ? "推理强度" : "Reasoning"}</header>
               <div>
@@ -512,15 +524,16 @@ function ModelReasoningControl({
         aria-expanded={open}
         aria-haspopup="menu"
         disabled={busy}
+        title={unset ? undefined : `${modelName} · ${locale === "zh" ? "推理强度" : "Reasoning"}: ${thinkingLabel(thinkingLevel, locale)}`}
         onClick={(event) => {
           keyboardOpen.current = !open && event.detail === 0;
           setOpen((value) => !value);
           // With no model chosen, the picker itself opens: the list is the only useful thing to show.
-          setSubmenu(open ? null : unset ? "model" : null);
+          setSubmenu(open ? null : unset && !connectOnly ? "model" : null);
         }}
       >
         <strong>{modelName}</strong>
-        {unset ? null : <span>{thinkingLabel(thinkingLevel, locale)}</span>}
+        {unset || thinkingLevel === "off" ? null : <span>{thinkingLabel(thinkingLevel, locale)}</span>}
         <ChevronDown size={15} />
       </button>
     </div>
@@ -775,8 +788,6 @@ export default function App() {
   const [selectedModel, setSelectedModel] = useState("");
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
   const [extensionDialog, setExtensionDialog] = useState<ExtensionDialog | null>(null);
-  const [starSeen, setStarSeen] = useState(false);
-  const [starFlight, setStarFlight] = useState(false);
   const [securityNoticeAccepted, setSecurityNoticeAccepted] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptViewport = useRef<TranscriptViewportHandle>(null);
@@ -1351,7 +1362,6 @@ export default function App() {
         setCustomApis(data.customApis || []);
         setSecurityNoticeAccepted(data.securityNoticeAccepted);
         if (data.firstRunPending) setFirstRunOpen(true);
-        setStarSeen(data.starSeen);
         await loadEngineState();
         setSessions(await window.beichen.listSessions());
       } catch (error) {
@@ -2151,18 +2161,6 @@ export default function App() {
     setSettingsOpen(false);
   };
 
-  const clickStar = () => {
-    // Round 4 (P1-2): never on its own, only on a double-click of the brand star, and never with reduced motion.
-    void starSeen;
-    if (starFlight || appearance["data-motion"] === "reduce") return;
-    setStarFlight(true);
-    void window.beichen.markStarSeen();
-    window.setTimeout(() => {
-      setStarFlight(false);
-      setStarSeen(true);
-    }, 5200);
-  };
-
   const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => DARK_THEMES.has(current) ? "paper" : "codex"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
@@ -2318,7 +2316,8 @@ export default function App() {
     && !navigationData.sessions.some((session) => session.id === sessionStats.sessionId)
     ? { id: sessionStats.sessionId, path: "", title: sessionTitle, cwd: config?.cwd ?? "", updatedAt: Date.now(), pinned: false, archived: false } : undefined;
   const sidebarSessions = liveSessionRow && !navigationData.loading ? [liveSessionRow, ...navigationData.sessions] : navigationData.sessions;
-  const workbenchTone = (pluginTheme ? pluginTheme.mode === "dark" : DARK_THEMES.has(theme)) ? "charcoal" : "parchment";
+  // The resolved mode decides the tone, so a dark builder theme gets the dark status and syntax colors.
+  const workbenchTone = appearance["data-theme-dark"] === "true" ? "charcoal" : "parchment";
 
   const toggleMaxPane = (pane: WorkbenchPane) => {
     const visible = pane === "navigation" ? workbenchLayout.navigation : pane === "inspector" ? workbenchLayout.inspector : true;
@@ -2548,6 +2547,12 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [historyHighlight]);
   const openCommandCenter = () => {
+    if (!workbench) {
+      // Chat has no command center: the same shortcut and button take the person to the sidebar's search field.
+      const focusSearch = () => document.querySelector<HTMLInputElement>(".wb-session-search input")?.focus();
+      if (!navigationVisible) { toggleNavigation(); window.requestAnimationFrame(() => window.requestAnimationFrame(focusSearch)); } else focusSearch();
+      return;
+    }
     setCommandQuery("");
     setCommandCenterOpen(true);
   };
@@ -2702,6 +2707,13 @@ export default function App() {
     if (tap.open) {
       event.preventDefault();
       showRewind();
+      return;
+    }
+    // Chat has no window shortcuts, except the one its title bar shows: Ctrl+K goes to the sidebar search.
+    if (!workbench && securityNoticeAccepted && !modal && !event.defaultPrevented && !event.isComposing && !event.repeat
+      && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      openCommandCenter();
       return;
     }
     if (!workbench || !securityNoticeAccepted || event.defaultPrevented || event.isComposing || event.repeat) return;
@@ -2925,7 +2937,7 @@ export default function App() {
       : { starting: "Starting…", slow: "Still starting. This is taking longer than usual.", failed: "Could not start", failedHint: "北辰 Pi could not start. Try again, and copy the diagnostics if it keeps happening.", details: "Details", retry: "Retry", logs: "Open logs", models: "Settings › Models", copy: "Copy diagnostics" };
     return (
       <div className={`app-shell workbench-shell theme-${theme} locale-${locale}`} {...appearance}
-        data-workbench-tone={DARK_THEMES.has(theme) ? "charcoal" : "parchment"}>
+        data-workbench-tone={appearance["data-theme-dark"] === "true" ? "charcoal" : "parchment"}>
         <div className="shell-boot boot-screen" role="status" aria-live="polite">
           <div className="shell-boot-drag" aria-hidden="true" />
           <BrandMark size={40} />
@@ -3014,6 +3026,16 @@ export default function App() {
   };
   // A model is ready when a provider is connected or a custom API is configured (the first-run model step says so).
   const modelReady = providers.some((provider) => provider.ready) || customApis.length > 0 || engineModels.length > 0;
+  const realConfiguredModel = realModelId(config.modelId);
+  const currentModelSelection = config.provider && realConfiguredModel ? { provider: config.provider, modelId: realConfiguredModel, thinkingLevel } : undefined;
+  // The dot says something only when something needs attention: no model, a failed engine, or a start in progress.
+  const modelNameNow = activeModel?.name || realModelId(config.modelId);
+  const connectionDot = backendStatus.state === "ready"
+    ? (modelNameNow || modelReady ? undefined : { state: "none" as const, label: shell.connectionNone })
+    : isTerminalBackendStatus(backendStatus.state)
+      ? { state: "error" as const, label: shell.connection(`${modelNameNow || t("chooseModel")} · ${wb.failed}`) }
+      : { state: "starting" as const, label: shell.connection(`${modelNameNow || t("chooseModel")} · ${wb.starting}`) };
+
 
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
@@ -3045,7 +3067,7 @@ export default function App() {
         active={inspectorShows("changes")} busy={busy}
         revision={workbenchRevision} locale={locale} onChanged={refreshWorkbenchViews} onReview={insertReviewText}
         codeReview={window.beichen.codeReview} models={engineModels} allowedThinkingLevels={thinkingOptions}
-        currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+        currentModel={currentModelSelection}
         intent={codeReviewIntent?.scope === indexScope ? codeReviewIntent.request : undefined} /></Suspense>,
     }] : []),
     ...(workspaceIndex ? [{
@@ -3103,7 +3125,7 @@ export default function App() {
       tab: "publish" as const, label: gitPublishLabel,
       panel: inspectorShows("publish") ? <Suspense fallback={null}>
         <DeferredGitPublish scopeKey={indexScope} locale={locale} api={gitPublishApi}
-          currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+          currentModel={currentModelSelection}
           onOpenWorkflow={workflowApi ? (id) => {
             setWorkflowFocus({ scope: indexScope, request: { id, requestId: crypto.randomUUID() } });
             setView("workflow");
@@ -3203,7 +3225,6 @@ export default function App() {
     ...(automationLabel ? [{ id: "automation" as const, label: shell.automations }] : []),
   ];
   const agentsHeader = (current: "mission" | "workflow" | "automation") => <header className="shell-agents-tabs">
-    <h1>{shell.agents}</h1>
     <p>{shell.agentsDescription[current]}</p>
     <div className="wb-tabs" role="tablist" aria-label={shell.agents}>
       {agentTabs.map((tab) => <button key={tab.id} type="button" role="tab" className="wb-tab" aria-selected={tab.id === current}
@@ -3292,7 +3313,6 @@ export default function App() {
       }}
     >
       <TitleBar locale={locale} logoUrl={logoUrl} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
-        starFlight={starFlight} onStar={clickStar}
         title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : customizeVisible ? shell.customizeTitle : secondaryViewVisible ? shell.agents
           : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
         editable={workbench && !pageChrome} onRename={renameSession}
@@ -3309,7 +3329,7 @@ export default function App() {
           onWorktree={!busy && canCreateManaged ? requestManagedSession : undefined}
           onProject={runContextApi ? () => openInspectorTab("project") : undefined}
           onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
-        onCommands={workbench ? openCommandCenter : undefined} commandShortcut={`${primaryKey} K`}
+        onCommands={openCommandCenter} commandShortcut={`${primaryKey} K`}
         changes={workbench && reviewChangesAvailable && !pageChrome && !empty ? changes : null} onChanges={() => openInspectorTab("changes")}
         inspector={workbench && !pageChrome ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
         overflow={overflow} />
@@ -3353,8 +3373,7 @@ export default function App() {
           onSettings={() => openSettingsTab("general")} settingsShortcut={`${primaryKey} ,`}
           onCustomize={() => setView(customizeVisible ? "code" : "customize")} customizeActive={customizeVisible}
           page={settingsOpen ? "settings" : customizeVisible ? "customize" : missionVisible || workflowVisible || automationVisible ? "agents" : undefined}
-          connection={{ state: backendStatus.state === "ready" ? "ready" : isTerminalBackendStatus(backendStatus.state) ? "error" : "starting",
-            label: `${activeModel?.name || config.modelId || t("chooseModel")} · ${backendStatus.state === "ready" ? wb.idle : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}` }}
+          connection={connectionDot}
           attention={workbench ? <WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys, shortcuts)}
             markShortcut={shortcutText("mark-all-read", macKeys, shortcuts)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} /> : null}
         />
@@ -3374,7 +3393,7 @@ export default function App() {
               onOpenAutomation={automationApi ? () => setView("automation") : undefined}
               planPanel={missionPlansAvailable ? <Suspense fallback={null}><DeferredMissions cwd={config.cwd} locale={locale} models={engineModels}
                 allowedLevels={thinkingOptions} onOpenTask={openMissionTask}
-                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} /></Suspense> : undefined}
+                currentModel={currentModelSelection} /></Suspense> : undefined}
             />
             </Suspense>
           </main>
@@ -3385,7 +3404,7 @@ export default function App() {
             <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取自动化…" : "Loading automations…"}</p>}>
               <DeferredAutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
                 allowedThinkingLevels={thinkingOptions}
-                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined} />
+                currentModel={currentModelSelection} />
             </Suspense>
           </main>
         ) : null}
@@ -3395,7 +3414,7 @@ export default function App() {
             <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取工作流…" : "Loading workflows…"}</p>}>
               <DeferredWorkflowPanel api={workflowApi} projectRoot={config.cwd} locale={locale} models={engineModels}
                 allowedThinkingLevels={thinkingOptions}
-                currentModel={config.provider && config.modelId ? { provider: config.provider, modelId: config.modelId, thinkingLevel } : undefined}
+                currentModel={currentModelSelection}
                 planArtifacts={workflowPlans?.scope === indexScope ? workflowPlans.items : undefined}
                 intent={workflowIntent?.scope === indexScope ? workflowIntent.request : undefined}
                 focus={workflowFocus?.scope === indexScope ? workflowFocus.request : undefined} />
@@ -3555,7 +3574,7 @@ export default function App() {
                     ...(documentsApi ? [{ id: "documents", label: shell.documentPreview, icon: <FileText size={14} />, onSelect: () => openInspectorTab("documents") }] : []),
                     ...(workspaceIndex ? [{ id: "reference", label: shell.reference, icon: <AtSign size={14} />, onSelect: () => insertComposerText("@") }] : []),
                     ...(slashCodeSurface ? [{ id: "commands", label: shell.commands, icon: <SquareSlash size={14} />, onSelect: () => insertComposerText(input ? " /" : "/") }] : []),
-                    ...(composerAssistApi ? [{ id: "suggestions", label: shell.suggestions, separatorBefore: true, checked: config.composerSuggestions === true,
+                    ...(composerAssistApi ? [{ id: "suggestions", label: shell.suggestions, icon: <Sparkles size={14} />, separatorBefore: true, checked: config.composerSuggestions === true,
                       disabled: switching || isStreaming || isCompacting || routeRestoring || rewinding,
                       onSelect: () => void restartWith({ composerSuggestions: config.composerSuggestions !== true }) }] : []),
                   ]}>
@@ -3615,7 +3634,7 @@ export default function App() {
               {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <Suspense fallback={null}><DeferredShellRestriction status={permissionStatus} locale={locale}
                 busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} quietShell /></Suspense> : null}
             </div>
-            {empty && prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
+            {empty && modelReady && prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
               {suggestions.map((suggestion) => (
                 <button key={suggestion} type="button" onClick={() => { setInput(suggestion); focusComposer(); }}>
                   {workbench ? <FileCode2 size={16} strokeWidth={1.75} aria-hidden="true" /> : <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />}
@@ -3635,7 +3654,7 @@ export default function App() {
           <Suspense fallback={null}><WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
             summary={{ mode: permissionStatus?.mode ?? config.permissionMode ?? "manual",
               worktree: runCtx?.worktree?.branch || undefined, changes }}
-            title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
+            title={sessionTitle} model={activeModel?.name ?? realModelId(config.modelId) ?? t("chooseModel")} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
             visible={inspectorVisible} side={workbenchLayout.inspectorSide} launcher={launcher} dock={{ ...inspectorDock.controls,

@@ -287,6 +287,7 @@
 .wb-menu-label { display: grid; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wb-menu-label small { overflow: hidden; color: var(--wb-meta); font-size: 12px; text-overflow: ellipsis; }
 .wb-menu-item > .wb-keycap-group { justify-self: end; }
+.wb-menu-check { display: grid; justify-self: end; color: var(--wb-text); }
 .wb-menu-separator { height: 1px; margin: var(--wb-space-2) 0; background: var(--wb-border); border: 0; }
 .wb-menu-heading { margin: var(--wb-space-3) 0 var(--wb-space-1); padding: 0 var(--wb-space-4); color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
 @media (forced-colors: active) { .wb-menu { border: 1px solid CanvasText; } .wb-menu-item:focus-visible { outline: 2px solid Highlight; } }
@@ -330,3 +331,4 @@
 /* A footer of key hints ("↑ ↓ Select  Enter Open"): keycaps, then the action, 12 px between pairs. */
 .wb-key-hints { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
 .wb-key-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@media (forced-colors: active) { :is(.wb-settings-search, .wb-session-search) input::placeholder { color: GrayText; opacity: 1; } }
