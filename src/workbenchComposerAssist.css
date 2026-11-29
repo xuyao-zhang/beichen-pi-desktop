@@ -19,7 +19,7 @@
   border: 1px solid var(--wb-border);
   border-radius: 3px;
   background: var(--wb-raised);
-  font: 11px var(--wb-mono);
+  font: 12px var(--wb-mono);
 }
 
 .wb-quoteable-message { min-width: 0; }
@@ -60,7 +60,7 @@
   cursor: pointer;
 }
 .wb-composer-suggestion-toggle em { font-style: normal; color: var(--wb-meta); }
-.wb-composer-suggestion-toggle[aria-checked="true"] em { color: var(--wb-accent); }
+.wb-composer-suggestion-toggle[aria-checked="true"] em { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-composer-suggestion-toggle:not(:disabled):hover { border-color: var(--wb-border); }
 .wb-composer-suggestion-toggle:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-composer-suggestion-toggle:disabled { opacity: .55; cursor: default; }
@@ -116,8 +116,8 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.wb-sent-quote small { font-size: 11px; }
+.wb-sent-quote small { font-size: 12px; }
 .composer-actions .wb-composer-suggestion-toggle { flex: none; font-size: 12px; white-space: nowrap; }
-.composer-actions .wb-composer-suggestion-toggle[aria-checked="true"] { color: var(--wb-accent); }
-.composer-actions .wb-composer-suggestion-toggle em { font-size: 11px; }
+.composer-actions .wb-composer-suggestion-toggle[aria-checked="true"] { color: var(--wb-accent-fg, var(--wb-accent)); }
+.composer-actions .wb-composer-suggestion-toggle em { font-size: 12px; }
 @media (max-width: 760px) { .composer-actions .wb-composer-suggestion-toggle > span { display: none; } }

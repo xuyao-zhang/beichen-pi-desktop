@@ -170,8 +170,9 @@ void (async () => {
     await until(() => js("document.querySelectorAll('.cz-page .pl-row').length"), (count) => count >= 3, "Customize › Plugins with the built-ins");
   };
   const closeCustomize = async () => {
-    await click(".cz-close", null, "close Customize");
-    await until(() => js("Boolean(document.querySelector('.cz-overlay'))"), (open) => open === false, "Customize closed");
+    // Round 4 shell: Customize is a main-area page; the sidebar's Code view leaves it.
+    await js("document.querySelector('.shell-view[data-view=\"code\"] button')?.click()");
+    await until(() => js("Boolean(document.querySelector('.wb-customize-shell:not([hidden])'))"), (open) => open === false, "Customize closed");
   };
 
   await until(state, (value) => Boolean(value?.sessionId), "real Pi RPC ready", 60_000);

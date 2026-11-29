@@ -245,9 +245,9 @@ const DockPaneHost = memo(function DockPaneHost({ id, domId, labelledBy, classNa
   </div>;
 });
 
-function DockMenu({ text, title, canSplit, onSplit, onMinimize, onClose, onReset, onDismiss }: {
-  text: DockText; title: string; canSplit: boolean;
-  onSplit: (side: "right" | "bottom") => void; onMinimize: () => void; onClose: () => void; onReset?: () => void;
+function DockMenu({ text, title, canSplit, filled, onSplit, onMaximize, onMinimize, onClose, onReset, onDismiss }: {
+  text: DockText; title: string; canSplit: boolean; filled: boolean;
+  onSplit: (side: "right" | "bottom") => void; onMaximize: () => void; onMinimize: () => void; onClose: () => void; onReset?: () => void;
   onDismiss: (refocus: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -277,6 +277,7 @@ function DockMenu({ text, title, canSplit, onSplit, onMinimize, onClose, onReset
     }}>
     <button type="button" role="menuitem" disabled={!canSplit} onClick={choose(() => onSplit("right"))}><Columns2 size={14} aria-hidden="true" />{text.splitRight}</button>
     <button type="button" role="menuitem" disabled={!canSplit} onClick={choose(() => onSplit("bottom"))}><Rows2 size={14} aria-hidden="true" />{text.splitDown}</button>
+    <button type="button" role="menuitem" onClick={choose(onMaximize)}>{filled ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}{filled ? text.restore(title) : text.maximize(title)}</button>
     <button type="button" role="menuitem" onClick={choose(onMinimize)}><Minus size={14} aria-hidden="true" />{text.minimizeTab}</button>
     <button type="button" role="menuitem" onClick={choose(onClose)}><X size={14} aria-hidden="true" />{text.closeTab}</button>
     {onReset ? <>
@@ -714,7 +715,7 @@ export function DockSurface({
                 onClick={() => setMenu((current) => current?.groupId === group.id ? null : { groupId: group.id, pane: group.active })}>
                 <MoreHorizontal size={14} aria-hidden="true" />
               </button>
-              <button type="button" className="wb-dock-action" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
+              <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
                 title={`${filled ? text.restore(activeTitle) : text.maximize(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
                 onClick={() => onMaximize(group.active)}>
                 {filled ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
@@ -723,6 +724,7 @@ export function DockSurface({
             </div>
           </div>
           {menu?.groupId === group.id ? <DockMenu text={text} title={title(menu.pane)} canSplit={group.panes.length > 1 && !filled}
+            filled={filled} onMaximize={() => onMaximize(menu.pane)}
             onSplit={(side) => splitOut(menu.pane, side)} onMinimize={() => onMinimize(menu.pane, snapshot(menu.pane))}
             onClose={() => onClose(menu.pane, snapshot(menu.pane))} onReset={onReset}
             onDismiss={(refocus) => {

@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for browser_check. Real Electron, the real main
 // session's Pi RPC with the browser-check extension, the real isolated verifier
 // browser, a project-declared loopback dev server, and a counted loopback
@@ -216,7 +218,7 @@ void (async () => {
   assert.equal(stopped?.result, "cancelled", "Stop cancelled the browser run");
 
   // 4. The Browser verification panel lists the Agent's runs with their page errors.
-  await click(".wb-inspector-tabs button", "Browser verification");
+  await js(shellUi.openPanel("Browser verification"));
   await click(".wb-browser-verification button", "Saved verification runs");
   await click(".wb-browser-verification li button", "Failed · 1 console errors · 1 failed requests");
   const errors = await until(() => js("document.querySelector('.wb-browser-verification-errors')?.innerText ?? ''"),
@@ -232,7 +234,7 @@ void (async () => {
   report.contrast = {};
   for (const tone of ["charcoal", "parchment"]) {
     if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await js(shellUi.toggleTone());
       await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
       await delay(250);
     }

@@ -383,6 +383,8 @@ contextBridge.exposeInMainWorld("beichen", {
   setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4 && webFrame.getZoomLevel() !== level) webFrame.setZoomLevel(level); },
   setPreventSleep: (active) => ipcRenderer.invoke("power:prevent-sleep", active === true),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
+  setTitleBarOverlay: (overlay) => ipcRenderer.invoke("window:set-title-bar-overlay", overlay),
+  titleBarOverlay: process.platform === "win32",
   close: () => ipcRenderer.invoke("window:close"),
   onPiEvent: (callback) => subscribe("pi:event", callback),
   onContextReport: (callback) => subscribe("context:report", callback),

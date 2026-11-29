@@ -82,7 +82,7 @@
 .wb-automation-sources span { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
 .wb-automation-sources svg { flex: none; align-self: center; }
 .wb-automation-sources code, .wb-automation-value { font-family: var(--wb-mono); overflow-wrap: anywhere; }
-.wb-automation-state { color: var(--wb-meta); font-size: 11px; font-weight: 600; }
+.wb-automation-state { color: var(--wb-meta); font-size: 12px; font-weight: 600; }
 .wb-automation-state[data-state="succeeded"] { color: var(--wb-good); }
 .wb-automation-state:is([data-state="running"], [data-state="dispatching"], [data-state="cancelling"]) { color: var(--wb-wait); }
 .wb-automation-state:is([data-state="failed"], [data-state="interrupted"]) { color: var(--wb-fail); }

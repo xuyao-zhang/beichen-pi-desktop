@@ -23,7 +23,7 @@
 .wb-code-review p, .wb-code-review code, .wb-code-review strong, .wb-code-review small { overflow-wrap: anywhere; }
 .wb-code-review-meta, .wb-code-review small, .wb-code-review-fingerprint { color: var(--wb-meta); }
 .wb-code-review-error { color: var(--wb-fail); }
-.wb-code-review code { font: 11px var(--wb-mono); }
+.wb-code-review code { font: 12px var(--wb-mono); }
 
 .wb-code-review :is(form,label,.wb-code-review-detail,.wb-code-review-files,.wb-code-review-findings) {
   display: grid;
@@ -78,7 +78,7 @@
 .wb-code-review button.wb-code-review-icon { border-color: transparent; background: transparent; }
 .wb-code-review button.wb-code-review-icon:hover { background: var(--wb-hover); }
 .wb-code-review button.wb-code-review-source { padding: 1px 3px; min-height: 22px; background: transparent; border-color: transparent; }
-.wb-code-review button.wb-code-review-source:hover { color: var(--wb-accent); }
+.wb-code-review button.wb-code-review-source:hover { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-code-review svg { flex: none; }
 
 .wb-code-review-detail { padding-top: 9px; border-top: 1px solid var(--wb-border); }

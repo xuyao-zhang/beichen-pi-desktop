@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for a running Mission worker's live output and
 // owner messages. Real Electron, Mission Control, a real Pi worker in its own
 // managed checkout and a counted loopback scripted provider. Proves: the task
@@ -115,7 +117,7 @@ void (async () => {
   if (process.argv.includes("--require-RTX5080")) assert.match(report.gpu, /NVIDIA GeForce RTX 5080/);
   assert.equal(app.getGPUFeatureStatus().gpu_compositing, "enabled");
 
-  await click(".wb-view-switch button", "Mission Control");
+  await js(shellUi.openView("Mission Control"));
   const mission = await js(`window.beichen.createWorkbenchMission({ title: "Live survey", tasks: [{ key: "survey", title: "Survey the exports",
     role: "executor", text: "[[script:live]] Survey the exports.", model: { provider: "fixture", modelId: "worker-model", thinkingLevel: "off" } }] })`);
   await until(() => evaluate((id) => {
@@ -141,7 +143,7 @@ void (async () => {
   report.contrast = {};
   for (const tone of ["charcoal", "parchment"]) {
     if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await js(shellUi.toggleTone());
       await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
       await delay(250);
     }

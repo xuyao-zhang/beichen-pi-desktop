@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for Mission Control. Real Electron, real Pi RPC
 // workers in real Git worktrees, and a loopback scripted provider that counts
 // every request. Run twice: first without flags, then with --missions-reopen
@@ -178,7 +180,8 @@ void (async () => {
     window.webContents.focus();
     for (const type of ["keyDown", "keyUp"]) window.webContents.sendInputEvent({ type, keyCode: "L", modifiers: ["control", "shift"] });
   };
-  const view = () => js("document.querySelector('.wb-view-switch button[aria-pressed=\"true\"]')?.textContent?.trim()");
+  // Round 4: Mission Control is the Missions tab of the Agents page.
+  const view = () => js(shellUi.currentView()).then((value) => value === "mission" ? "Mission Control" : value === "code" ? "Code" : value);
   const state = () => js("window.beichen.command({type:'get_state'})");
 
   await until(() => js("typeof window.beichen?.missionControl?.inbox === 'function' && Boolean(document.querySelector('.wb-view-switch'))"), Boolean, "preload");
@@ -195,7 +198,7 @@ void (async () => {
     await shortcut();
     let enteredBy = "Ctrl+Shift+L";
     try { await until(view, (value) => value === "Mission Control", "keyboard switch", 3000); }
-    catch { enteredBy = "view switch"; await click(".wb-view-switch button", "Mission Control"); await until(view, (value) => value === "Mission Control", "switch"); }
+    catch { enteredBy = "view switch"; await js(shellUi.openView("Mission Control")); await until(view, (value) => value === "Mission Control", "switch"); }
     report.switch = { enteredBy };
     await until(() => js("document.querySelector('.wb-mission-inbox')?.dataset.count"), (value) => value === "0", "empty pinned inbox");
 
@@ -259,13 +262,13 @@ void (async () => {
     await evaluate(() => [...document.querySelectorAll(".wb-mission-filters button")].find((button) => button.textContent.startsWith("In progress"))?.click());
     const beforeSwitch = await js("({ plan: document.querySelector('.wb-mission-plan-picker select')?.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })");
     await shortcut();
-    await until(view, (value) => value === "Code", "back to Code", 5000).catch(async () => { await click(".wb-view-switch button", "Code"); await until(view, (value) => value === "Code", "Code"); });
+    await until(view, (value) => value === "Code", "back to Code", 5000).catch(async () => { await js(shellUi.openView("Code")); await until(view, (value) => value === "Code", "Code"); });
     const inCode = await state();
     const draftValue = await js("document.querySelector('main.wb-conversation textarea')?.value");
     const inCodeTasks = (await js("window.beichen.listWorkbenchTasks()")).filter((task) => task.missionId === draft.id).map((task) => task.missionState);
     await delay(400);
     await shortcut();
-    await until(view, (value) => value === "Mission Control", "back to Mission Control", 5000).catch(async () => { await click(".wb-view-switch button", "Mission Control"); await until(view, (value) => value === "Mission Control", "Mission"); });
+    await until(view, (value) => value === "Mission Control", "back to Mission Control", 5000).catch(async () => { await js(shellUi.openView("Mission Control")); await until(view, (value) => value === "Mission Control", "Mission"); });
     const afterSwitch = await until(() => js("({ plan: document.querySelector('.wb-mission-plan-picker select')?.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })"),
       (value) => Boolean(value.plan), "restored selection");
     report.switch = { ...report.switch, sessionKept: inCode.sessionId === main.sessionId, messagesInCode: inCode.messageCount, draftKept: draftValue === "Draft kept across Mission Control",
@@ -422,8 +425,8 @@ void (async () => {
     await js("clearInterval(window.__deck.timer); true");
   } else {
     // Restart recovery: limits, plans, telemetry and run log come back from the app profile.
-    await click(".wb-view-switch button", "Mission Control");
-    await until(() => js("document.querySelector('.wb-mission-scheduler-button span')?.textContent"), (text) => text === "10 · 10", "persisted limits");
+    await js(shellUi.openView("Mission Control"));
+    await until(() => js("document.querySelector('.wb-mission-scheduler-button span')?.textContent"), (text) => text === "10 parallel · 10 local", "persisted limits");
     const plans = await js("window.beichen.listWorkbenchMissions()");
     report.reopen = { plans: plans.map((plan) => ({ title: plan.title, states: plan.tasks.map(({ task }) => task?.state), toolCalls: plan.tasks.map(({ task }) => task?.run?.toolCalls) })) };
     assert.deepEqual(plans.map((plan) => plan.title).sort(), ["Deck of ten", "Deck of three"]);

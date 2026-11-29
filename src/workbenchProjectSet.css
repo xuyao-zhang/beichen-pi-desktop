@@ -21,8 +21,8 @@
   justify-content: space-between;
 }
 .wb-project-set :is(p, pre, ul) { margin: 0; }
-.wb-project-set :is(code, pre) { font: 11px var(--wb-mono); }
-.wb-project-set small { font-size: 11px; color: var(--wb-meta); }
+.wb-project-set :is(code, pre) { font: 12px var(--wb-mono); }
+.wb-project-set small { font-size: 12px; color: var(--wb-meta); }
 .wb-project-set small svg { vertical-align: middle; margin-inline-end: 3px; }
 .wb-project-set :is(.wb-project-execution, .wb-project-quote, form) {
   display: grid;

@@ -159,7 +159,8 @@ void (async () => {
     });
 
     await step("reduced motion and forced colors apply", async () => {
-      const motion = () => js("getComputedStyle(document.querySelector('#wb-inspector .wb-dock-group')).transitionDuration");
+      // Round 4: the inspector starts closed; the composer frame is always on screen and transitions its border.
+      const motion = () => js("getComputedStyle(document.querySelector('.wb-conversation .composer')).transitionDuration");
       const normal = await motion();
       web.debugger.attach("1.3");
       await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });

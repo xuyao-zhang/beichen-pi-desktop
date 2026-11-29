@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -89,12 +91,12 @@ async function verify() {
     await until(() => js("document.querySelector('.wb-workflow-dialog select')?.value === 'planner'"), title);
     await click(".wb-workflow-dialog button", "Close");
     assert.deepEqual(await js("window.beichen.workflows.list()"), []);
-    await click(".wb-view-switch button", "Code");
+    await js(shellUi.openView("Code"));
   }
-  await click(".wb-view-switch button", "Workflows");
+  await js(shellUi.openView("Workflows"));
   await until(() => js("!!document.querySelector('.wb-workflow-panel')"), "Reopened workflow list");
   assert.equal(await js("!!document.querySelector('.wb-workflow-dialog')"), false);
-  await click(".wb-view-switch button", "Code");
+  await js(shellUi.openView("Code"));
   await slash("/run-workflow Review fixture README", "Review fixture README");
   assert(await write(".wb-workflow-dialog .wb-workflow-form-row > label input", "Reviewed fixture workflow"));
   assert(await write(".wb-workflow-dialog fieldset input[maxlength='120']", "Read fixture README"));
