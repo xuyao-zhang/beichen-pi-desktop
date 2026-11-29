@@ -80,7 +80,7 @@ export const UI = {
     silentWorking: "Working silently",
     style: "Theme",
     language: "Language",
-    tokenDashboard: "Complete token telemetry",
+    tokenDashboard: "Complete token usage",
     contextUsed: "Context used",
     contextLimit: "Context limit",
     contextRemaining: "Context remaining",

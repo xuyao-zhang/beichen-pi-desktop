@@ -9,7 +9,7 @@ const copy = {
   zh: {
     title: "工作树归档", loading: "正在读取当前 Git 项目的归档…", refresh: "刷新", empty: "当前项目暂无工作树归档。", restore: "恢复到新工作树",
     new: "归档当前会话", selected: "选择要保存的未跟踪文件", none: "没有可选的未跟踪文件。", action: "保存归档", cancel: "取消", staged: "暂存",
-    unstaged: "未暂存", untracked: "未跟踪", retained: "保留的原始会话", confirm: "从此快照新建受管工作树和 Pi 会话。",
+    unstaged: "未暂存", untracked: "未跟踪", retained: "保留的原始会话", confirm: "从此快照新建工作树和 Pi 会话。",
     automatic: "自动回收", pending: "待核验", held: "使用中", refused: "保留工作树", collecting: "正在回收", collected: "已回收",
     reasons: { foreground: "窗口仍在使用", mission: "计划任务仍在使用", terminal: "终端仍在使用", native: "原生租约仍在使用",
       preview: "仍在预览", integration: "仍在合并审阅", authority: "等待文件操作完成", "checkout-dirty": "有未提交更改", "branch-unmerged": "分支尚未合并" },

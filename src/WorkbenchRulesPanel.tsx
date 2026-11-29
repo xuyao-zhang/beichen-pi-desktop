@@ -16,9 +16,9 @@ const copy = {
     importGlobal: "导入全局规则", selectStandard: "规则标准", body: "规则文本", previewImport: "预览导入", confirmImport: "确认导入",
     replace: "此操作将替换同名规则。", enable: "启用", disable: "停用", cancel: "取消", included: "已展开", edit: "编辑",
     newHook: "新建钩子", manage: "钩子草稿", event: "生命周期事件", matchTool: "工具名（可选）", script: "PowerShell 脚本",
-    includeText: "允许钩子读取本次文本", writes: "确认此脚本及版本。脚本可以写入当前受管 Worktree。",
+    includeText: "允许钩子读取本次文本", writes: "确认此脚本及版本。脚本可以写入当前工作树。",
     textConsent: "此钩子会接收本次提示词或工具结果的文本。", saveHook: "保存草稿", approve: "批准此版本并启用",
-    worktreeRequired: "绑定受管 Worktree 后可启用钩子。", unavailable: "Windows 原生隔离不可用。", enabled: "已批准", draft: "待批准", audit: "执行记录",
+    worktreeRequired: "绑定工作树 后可启用钩子。", unavailable: "Windows 原生隔离不可用。", enabled: "已批准", draft: "待批准", audit: "执行记录",
     statuses: { allowed: "已通过", blocked: "已拦截", transformed: "已格式化", failed: "失败", skipped: "已跳过", unavailable: "隔离不可用", interrupted: "已中断", started: "运行中" },
   },
   en: {

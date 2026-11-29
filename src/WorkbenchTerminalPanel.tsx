@@ -22,7 +22,7 @@ const copy = {
   },
   zh: {
     panel: "终端", tabs: "终端会话", create: "新建终端", reopen: "重新打开",
-    hide: "收起终端", show: "展开终端", stop: "停止终端", unavailable: "选择受管理的工作树后可打开 PowerShell。",
+    hide: "收起终端", show: "展开终端", stop: "停止终端", unavailable: "选择工作树后可打开 PowerShell。",
     starting: "正在启动", running: "运行中", closing: "正在停止", closed: "已关闭", interrupted: "已中断", failed: "失败",
     scope: "每个工作树可运行一个终端", clipped: "较早的输出已截断。",
     inputLimit: "终端输入队列已满，请缩短粘贴内容。", loading: "正在读取终端状态…",

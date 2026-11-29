@@ -88,7 +88,7 @@ const zh = {
   // Inspector launcher
   openPanel: "打开面板",
   searchPanels: "搜索面板",
-  groups: { review: "审阅", run: "运行", session: "会话", agent: "代理", configure: "配置" },
+  groups: { review: "审阅", run: "运行", session: "会话", agent: "智能体", configure: "配置" },
   webTools: "网页工具",
   dockLeft: "把检视器移到左侧",
   dockRight: "把检视器移到右侧",
