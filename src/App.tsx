@@ -1418,11 +1418,13 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [isStreaming, liveStore]);
 
+  // Toasts: 4 s, paused while the pointer or focus is on them (P1-29).
+  const [toastHeld, setToastHeld] = useState(false);
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toastHeld) return;
     const timer = window.setTimeout(() => setToast(null), 4200);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, toastHeld]);
 
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -3320,7 +3322,11 @@ export default function App() {
                 <div className="empty-state">
                   <div className="empty-logo"><img src={logoUrl} alt="" /></div>
                   <h1>{workbench ? shell.emptyTitle : shell.chatEmptyTitle}</h1>
-                  {workbench ? <p title={config.cwd}>{workspaceLabel(config.cwd)}</p> : null}
+                  {workbench ? <div className="shell-empty-context">
+                    {breadcrumb?.environment ? <button type="button" onClick={() => setEnvironmentOpen(true)}>{breadcrumb.environment}</button> : null}
+                    <button type="button" title={config.cwd} disabled={busy} onClick={() => void pickDirectory()}>{workspaceLabel(config.cwd)}<ChevronDown size={13} aria-hidden="true" /></button>
+                    {canCreateManaged ? <button type="button" disabled={busy} onClick={requestManagedSession}><GitFork size={13} aria-hidden="true" />{shell.newWorktreeSession}</button> : null}
+                  </div> : null}
                   {prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
                     {suggestions.map((suggestion) => (
                       <button key={suggestion} type="button" onClick={() => setInput(suggestion)}>
@@ -3481,7 +3487,7 @@ export default function App() {
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
                   /> : null}
                   {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
-                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} used={contextTokens} limit={contextWindow}
+                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : `${formatPercent(contextPercent)}%`} used={contextTokens} limit={contextWindow}
                     rate={tokenRate} meter={contextMeter} pinRequest={usagePin}
                     onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}
                     details={<Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
@@ -3660,7 +3666,9 @@ export default function App() {
       {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys)}
         onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
       {/* A polite live region: screen readers hear each toast without losing their place. */}
-      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true"
+        onPointerEnter={() => setToastHeld(true)} onPointerLeave={() => setToastHeld(false)}
+        onFocus={() => setToastHeld(true)} onBlur={() => setToastHeld(false)}>
         {toast ? <div className="toast"><Sparkles size={15} aria-hidden="true" />{toast}</div> : null}
       </div>
     </div>

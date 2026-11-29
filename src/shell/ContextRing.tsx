@@ -10,9 +10,11 @@ const format = (value: number | null, locale: Locale) => value == null ? "—"
  * rate; "All token details" expands the full token dashboard in place; a click opens Session details.
  * /usage pins it open with the details expanded (`pinRequest` changes).
  */
-export function ContextRing({ locale, percent, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0 }: {
+export function ContextRing({ locale, percent, percentText, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0 }: {
   locale: Locale;
   percent: number | null;
+  /** The context share formatted by the one shared formatter (P1-21). */
+  percentText?: string;
   used: number | null;
   limit: number | null;
   rate: number;
@@ -71,7 +73,7 @@ export function ContextRing({ locale, percent, used, limit, rate, meter, details
       <span className="wb-visually-hidden" data-context-meter="composer">{meter}</span>
     </button>
     {open ? <div id={popover} role="dialog" aria-label={text.context} className="wb-context-popover" data-expanded={expanded ? "true" : undefined}>
-      <header><strong>{text.context}</strong><span>{percent == null ? "—" : `${value.toFixed(value < 10 ? 1 : 0)}%`}</span></header>
+      <header><strong>{text.context}</strong><span>{percent == null ? "—" : percentText ?? `${value.toFixed(value < 10 ? 1 : 0)}%`}</span></header>
       <dl>
         <div><dt>{text.contextUsed}</dt><dd>{format(used, locale)}</dd></div>
         <div><dt>{text.contextLimit}</dt><dd>{format(limit, locale)}</dd></div>

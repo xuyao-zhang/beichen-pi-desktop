@@ -1364,3 +1364,20 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-session-open > .wb-session-fork { order: -2; color: var(--wb-session-marker, var(--wb-meta)); }
 .app-shell.workbench-shell .wb-session-open > i { order: -2; }
 .app-shell.workbench-shell .wb-session-open > .wb-session-title-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Empty session: where the session will run (P2-12). */
+.shell-empty-context { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--wb-space-2); }
+.shell-empty-context button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: var(--wb-space-2);
+  padding: 0 var(--wb-space-4);
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-font-size-ui);
+}
+.shell-empty-context button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
+.shell-empty-context button + button::before { margin-inline-end: var(--wb-space-3); color: var(--wb-meta); content: "·"; }
