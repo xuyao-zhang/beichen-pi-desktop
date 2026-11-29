@@ -86,3 +86,19 @@ These are controls that are not buttons in the kit's sense and keep their own sm
 - the error boundary (`WorkbenchErrorBoundary`) draws with its own variables because it must render when the rest of the app has failed.
 
 None of them define a switch track or a keycap, so the lint test does not need an exception for them.
+
+## Fields (added in wave 3, phase 2)
+
+The form pieces of a dialog live in `src/design/fields.css` (imported by `src/mission.css`, so they ship on the first-paint path with no extra chunk) and `src/design/MenuSelect.tsx`:
+
+| Piece | Use |
+|---|---|
+| `.wb-field` | A label (12/400 meta) above one control, with an optional `<small>` help line. |
+| `.wb-input`, `.wb-textarea` | 32 px text input and an auto-growing textarea (no resize grip). 1 px `--wb-strong-border`, radius 6, the token focus ring with offset -1, never a halo. |
+| `MenuSelect` / `.wb-select` | The select: a field-looking button that opens the one menu (radio rows, the current one ticked). Never a native `<select>` in a dialog. |
+| `.wb-card` | A group of fields: 1 px border, radius 8, 12 px padding; its `legend` is 13/600 in the text colour. |
+| `.wb-disclosure` | A `<details>` with a 14 px chevron that turns 90 degrees and a 12/400 meta summary. |
+| `.wb-form`, `.wb-form-header`, `.wb-form-body`, `.wb-form-footer` | A dialog: title and a close icon button, a scrolling body, a sticky footer with Cancel and the one primary button. |
+| `.wb-check-row` | A checkbox or radio with its label, 28 px. |
+
+The Agents page uses them with the kit row: each task is `.wb-row` (status glyph, title, one meta line, actions on the right) with a collapsed Details disclosure.
