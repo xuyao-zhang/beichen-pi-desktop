@@ -3362,7 +3362,7 @@ export default function App() {
   ];
 
   return (
-    <div {...appearance} className={`app-shell theme-${theme} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
+    <div {...appearance} className={`app-shell theme-${theme}${theme === "paper" ? " theme-cream" : ""} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
       data-workbench-tone={workbench ? workbenchTone : undefined}
       data-workbench-density={workbench ? preferences["appearance.density"] : undefined}
       onFocusCapture={(event) => {

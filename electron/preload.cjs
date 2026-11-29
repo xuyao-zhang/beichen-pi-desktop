@@ -366,7 +366,7 @@ contextBridge.exposeInMainWorld("beichen", {
   newWindow: () => ipcRenderer.invoke("window:new"),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.
-  setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4) webFrame.setZoomLevel(level); },
+  setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4 && webFrame.getZoomLevel() !== level) webFrame.setZoomLevel(level); },
   setPreventSleep: (active) => ipcRenderer.invoke("power:prevent-sleep", active === true),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   close: () => ipcRenderer.invoke("window:close"),
