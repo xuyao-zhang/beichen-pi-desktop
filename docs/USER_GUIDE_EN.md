@@ -1,886 +1,145 @@
-# Beichen Pi 1.9.0 Complete User Guide
+# 北辰 Pi user guide
 
-> 中文版本：[北辰 Pi 1.9.0 完整使用说明](北辰Pi使用说明.md)
->
-> Beichen Pi is an independent, unofficial open-source project. It is not affiliated with, sponsored by, or endorsed by any supported model provider.
->
-> What protects you. Commands (the PowerShell the agent runs and the integrated terminal) run in a Windows sandbox: they can write only to this session's worktree and a temporary folder, and have no network access unless you allow it for the session. If the sandbox cannot start (not Windows, or a build without the sandbox helper), commands do not run. File edits you approve, extensions, MCP servers and plugin code run with your own Windows account rights. 北辰 Pi asks before it reads or changes a file outside the workspace; extensions, MCP servers and plugins are not limited this way. Bypass permissions stops asking before each action (protected files included), but your deny and ask rules, the workspace limits and the command sandbox still apply. It is never saved. Open only trusted projects, enable Git, and keep an offline backup of important data.
+北辰 Pi is a Windows desktop workbench for coding agents that run on models you choose, including models on your own machine. This guide covers what you see and what you can change. Chinese readers: [北辰Pi使用说明.md](北辰Pi使用说明.md).
 
-> Supported platform: Windows 10/11 x64<br />
-> Current runtime: Electron 44 + Pi 0.84.4 RPC<br />
-> Document version: 1.9.0
+Contents: [First run](#first-run) · [The three views](#the-three-views) · [Sessions and worktrees](#sessions-and-worktrees) · [The composer](#the-composer) · [Permissions and safety](#permissions-and-safety) · [The inspector](#the-inspector) · [Find, command center and shortcuts](#find-the-command-center-and-shortcuts) · [Settings](#settings) · [Customize and plugins](#customize-and-plugins) · [Agents and missions](#agents-and-missions) · [About, logs and diagnostics](#about-logs-and-diagnostics) · [Troubleshooting](#troubleshooting)
 
-## 1. Product overview
+## First run
 
-Beichen Pi is a local-first minimalist desktop agent platform that packages the Pi coding agent as a Windows application. It supports ordinary conversation and project execution while retaining Pi models, sessions, tools, skills, extensions, authentication, context compaction, and session history.
+1. **Security notice.** The first launch shows what protects you and what does not (see [Permissions and safety](#permissions-and-safety)). Choose **I understand and continue**, or **Exit** to close the app.
+2. **Setup, three steps** (progress shows as "Step 1 of 3"). You can pick **Set up later** and come back from Settings › General › Setup.
+   - **Language and look.** Choose the language (中文 or English) and a look: Obsidian, Paper, or Follow the system. The full gallery, including the art themes, is in Settings › Appearance.
+   - **Connect a model.** Sign in with a subscription, add an API key, or add a custom API (Settings › Models later). Saving a key sends nothing: the first real message is the first test.
+   - **Choose a project folder**, or **Start without a project** to work in a scratch folder.
+3. Select **Start**. The Code view opens on an empty session.
 
-Core capabilities:
+Without a connected model you can look around, but sending a message needs one.
 
-- Chat and Agent workspaces.
-- One independent Pi RPC process per window.
-- Built-in API-key access, subscription OAuth, custom APIs, and keyless local-model endpoints.
-- Independent provider, model, reasoning level, workspace, and context mode in every window.
-- Installer and portable builds.
-- Seven interface themes and instant Chinese/English switching.
-- Live token/s and a Codex-style context ring.
-- Independent local-context policy, model request budgeting, and tool evidence recovery.
-- Pi sessions, skills, extensions, and prompt templates.
-- Five visible Agent performance modes; the legacy Extreme implementation is currently hidden.
-- Image attachments, streamed responses, task cancellation, and structured error messages.
+## The three views
 
-Beichen Pi is designed primarily for locally deployed models such as Ollama, LM Studio, and vLLM. Cloud providers remain available, but the application does not require a cloud-only workflow.
+The sidebar switches between three views.
 
-## 2. Download editions
+| View | Use it for |
+| --- | --- |
+| **Code** | Work on a project: the agent reads and edits files, runs commands in a sandbox, and you review the changes. |
+| **Agents** | Hand bigger goals to several agents at once: missions, workflows and automations. Each unit of work runs in its own worktree. |
+| **Chat** | Questions, writing and planning. Chat does not read or write project files. Switching between Code and Chat is unavailable while a turn is running. |
 
-Building this version produces the following files in the project's `release` directory. Published builds are listed on [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest).
+Ctrl+Shift+L switches between Code and Agents. **Settings** and **Customize** are pages in the main area, reached from the bottom of the sidebar. They carry no session, so the title bar shows only the page name.
 
-- `Beichen-Pi-Setup-1.9.0-x64.exe` is the installer.
-- `Beichen-Pi-Portable-1.9.0-x64.exe` is the portable executable. It includes the same model and reasoning menus, context ring, context-mode slider, real-time provider-returned thinking, and Quantum/Ghost visualization.
+## Sessions and worktrees
 
-### 2.1 Installer
+A **session** is one conversation with its history. The sidebar lists sessions grouped by Today, Yesterday, Previous 7 days and Older, with pinned ones on top. A colored dot shows a session that is running or needs you, and Ctrl+Alt+A opens the next session that needs you.
 
-Recommended for daily use. The setup wizard lets you choose an installation directory and create desktop and Start Menu shortcuts.
+- **New session**: Ctrl+N. The arrow beside it opens a menu with **New session in a worktree…** and **New window**.
+- **Row actions**: pin, rename (F2), change color, archive. **Fork from here** (message menu or session menu) starts a new session from any message. **Show archived** is in the session list menu.
+- **Switch**: Ctrl+Tab and Ctrl+Shift+Tab move between sessions, Ctrl+1 to Ctrl+9 open the first nine in the sidebar. A running turn must stop or finish before you switch.
+- **Copy as Markdown**, **Copy session ID** and **Session details** are in the session menu (⋯ in the title bar).
 
-### 2.2 Portable build
+A **worktree** is an isolated checkout of your Git project on its own branch, created from the committed HEAD. A session in a worktree can change files without touching your working folder, and you merge the result when you are happy. Not using a worktree is normal: changes then go straight to the project, and the environment popover (title bar) says so. The **Worktrees** pane lists each worktree with its branch, status and merge state, and removes merged ones.
 
-No installation is required. Run the executable directly. It extracts runtime files to the Windows temporary directory on first launch, so the first start can be slower than the installed edition.
+## The composer
 
-### 2.3 SmartScreen
+Type in the box at the bottom. **Enter** sends and Shift+Enter adds a line, unless you chose Ctrl+Enter in Settings › General. While a turn runs, a new message steers it after the current step; Settings › General can make it queue until the turn ends instead. Esc stops a running turn, and the work done so far is kept. Pressing Esc twice on an empty box opens Rewind.
 
-The current builds do not use a purchased commercial code-signing certificate. Windows may show “Unknown publisher” or a SmartScreen warning. Download only from this project’s GitHub Release and verify the published SHA-256. Do not disable antivirus software to bypass the warning.
+- **+ menu**: attach an image or PDF, add a document preview, reference a file (@), open commands (/), and turn next-step suggestions on or off.
+- **@** references a file, symbol, branch or session. **/** opens the commands: /new, /fork, /rewind, /compact, /btw (side chat), /plan, /swarm, /run-workflow, /mission, /changes, /terminal, /usage, /model, /settings, plus commands from skills and plugins. Plugin commands only insert text; they never send on their own.
+- **Permission mode** button (Ctrl+Shift+M), **model and effort** button (Ctrl+Shift+I), the **context ring** (click it for token details) and, if enabled, the generation speed. Settings › Layout can hide any of these.
+- **Up arrow** on an empty box recalls earlier prompts of this project. Queued messages can be moved back to the box or removed, and removing one shows an Undo notice.
+- After a turn, one grayed next-step suggestion may appear. Tab accepts it.
 
-## 3. System requirements
+## Permissions and safety
 
-- Windows 10 or Windows 11, x64.
-- 8 GB RAM or more recommended.
-- At least 500 MB of free disk space.
-- Internet access for cloud models.
-- Node.js does not need to be installed on the target machine; Node 24 is bundled.
-- Cloud calls require a valid API key or supported subscription. Keyless access is available for local endpoints that do not require authentication.
-
-## 4. First launch
-
-1. Run the installer build or portable executable.
-2. The app reads the global Pi configuration directory.
-3. It opens the last workspace; if none exists, it uses the launch directory or Documents.
-4. A green model-status dot means the Pi RPC backend and model catalog are ready.
-5. If credentials are missing, open **Settings → Models & Access**.
-6. The purple Beichen star promotion animation is shown once per application version.
-
-## 5. Main interface
-
-### 5.1 Custom title bar
-
-The title bar contains:
-
-- Beichen Pi icon and product name.
-- Purple Beichen star in the center.
-- Minimize, maximize, and close buttons.
-
-Blank title-bar areas can drag the window. Control areas do not trigger dragging.
-
-### 5.2 Left sidebar
-
-The sidebar contains:
-
-- **New task**: create an empty Pi session in the current window.
-- **Search tasks**: filter session history by title or workspace.
-- **Plugins & Skills**: open extensions, skills, and prompt templates.
-- **Performance Lab**: open Agent performance-mode settings.
-- **Workspace**: show and switch the current working directory.
-- **Task list**: display saved Pi sessions.
-- **New window**: create an independent window and Pi process.
-- **Settings**: open the settings panel on the right.
-
-Click the sidebar icon to collapse or expand it. When collapsed, its width and border drop to zero, and the conversation, composer, and token row reflow across the full window rather than leaving an invisible spacer.
-
-The task search field follows the selected theme. Light themes update its background, border, text, placeholder, focus, and autofill states without a restart.
-
-### 5.3 Top work bar
-
-The top bar contains:
-
-- Chat/Agent workspace switch.
-- Agent performance-mode control.
-- Active model, provider state, and reasoning level.
-- Chinese/English switch.
-- Theme shortcut.
-- New-window button.
-
-### 5.4 Conversation area
-
-The conversation area displays:
-
-- User messages.
-- Assistant responses and Markdown.
-- Code blocks, tables, lists, and links.
-- Expandable provider-returned thinking.
-- Tool calls and execution states.
-- Structured model errors.
-
-Ultra Max, Quantum Collapse, and Ghost Payload suppress progress chatter and tool timelines while a task runs, then show the final result. Provider-returned thinking remains visible in real time in every mode.
-
-### 5.4.1 Thinking and the actual model context
-
-- The thinking panel is expanded by default and grows from Pi `thinking_delta` events. It can be collapsed manually.
-- Quantum/Ghost show a live state until the current tool loop is finished; they do not claim compression or removal early.
-- After a Quantum turn, a vertical brace connects the complete visible thinking to a **Compressed** card. That card shows the digest actually carried into the next request.
-- After a Ghost turn, a brace marks the completed thinking as **Removed**. The visible original remains in the local session, but it is not injected into later model context.
-- Thinking from every assistant segment in a multi-tool turn remains visible. Quiet modes suppress progress prose, not provider-returned thinking.
-- The interface only displays thinking supplied by the provider through Pi. It does not infer or fabricate hidden chain-of-thought.
-
-### 5.5 Composer
-
-The composer supports:
-
-- Plain text.
-- `Shift + Enter` for a line break.
-- `Enter` to send.
-- Up to four image attachments.
-- Workspace switching.
-- Stopping an active streamed task.
-- Changing the current window’s model under the composer.
-- Changing the reasoning level in Chat and every Agent performance mode.
-- Displaying the active performance mode, effective reasoning level, token/s, and context ring.
-
-Model and reasoning controls share one compact pill. Opening it shows only two rows—**Model** and **Reasoning level**—with custom right-side submenus. The selected item has a check mark, providers and models are grouped, and long model lists scroll inside the submenu.
-
-The token dashboard keeps its own context-ring entry. Agent context modes use the separate top-left mode slider: CODEX/BENCHMARK use a blue track; Ultra Max, Quantum Collapse, and Ghost Payload use a purple gradient, star particles, and a white thumb.
-
-### 5.6 Input and link safety
-
-- While a Chinese IME is composing text, `Enter` confirms the candidate rather than sending the message.
-- Removing an image clears the file input so the same image can be selected again.
-- Streaming auto-scroll follows only when the view is near the bottom; it does not pull the user down after manual scrolling.
-- Markdown links never create an Electron child window. Only `http`, `https`, and `mailto` are handed to the system default application. `file`, `javascript`, `data`, and unknown schemes are blocked.
-
-## 6. Chat and Agent workspaces
-
-### 6.1 Chat
-
-Use Chat for questions, explanations, writing, analysis, and creative work.
-
-- File-editing tools are not loaded.
-- A general conversation prompt is used.
-- It does not directly modify project files.
-
-### 6.2 Agent
-
-Use Agent to inspect projects, modify code, execute commands, run tests, and deliver completed work.
-
-Default tools include:
-
-- `read`
-- `powershell`
-- `edit`
-- `write`
-- `grep`
-- `find`
-- `ls`
-
-Agent also loads Pi project context, skills, and extensions.
-
-## 7. Workspace
-
-The workspace determines:
-
-- Where Pi tools execute.
-- Where project-level `.pi`, `.agents`, and instruction files are discovered.
-- How saved sessions are grouped.
-- The default root for file operations.
-
-Switch it by:
-
-1. Clicking the workspace card in the sidebar;
-2. Clicking the directory button beside the composer; or
-3. Opening **Settings → General**.
-
-Changing the workspace restarts the Pi RPC for the current window only. Other windows are unaffected.
-
-### 7.1 Permission modes and native tools
-
-In the Code workbench the shield button beside the composer (or **Ctrl+Shift+M**) opens the permission menu. Each mode has one line saying what it lets through; the folder's remembered mode carries a **Default** badge. A change takes effect at once in the running session: the Pi engine, its Side Chat and its grants stay as they are, and an approval card that is already open is decided again under the new mode.
+The permission mode decides what asks first.
 
 | Mode | What happens |
 | --- | --- |
-| Manual | Every edit and command shows an approval card first. Deny leaves files and Git untouched. |
-| Accept edits | Edits inside the workspace apply at once. Commands and sensitive files still ask. |
-| Plan | Read-only. The agent writes a plan and submits it; the plan card offers **Approve and accept edits**, **Approve, ask for each step**, or **Keep planning** with your notes, and the same turn continues. |
-| Auto | Safe read-only commands such as `Get-ChildItem` run. Risky commands and sensitive files ask. |
-| Bypass permissions | Nothing asks. PowerShell still runs in the Windows AppContainer, which blocks writes outside the worktree. |
+| **Manual** | Every file change, search and command asks first. |
+| **Accept edits** | Workspace edits apply at once. Commands and sensitive files still ask. |
+| **Plan** | Read-only planning. Edits and commands are blocked until you approve the plan. Chosen per session. |
+| **Auto** | Safe in-scope actions run. Risky commands and sensitive files still ask. |
+| **Bypass permissions** | Stops asking for each action. Hidden until you unlock it in Settings › Permissions & safety. It is never saved: it ends when 北辰 Pi restarts. |
 
-How modes are remembered:
+What protects you, exactly as the app states it:
 
-- Manual, Accept edits and Auto are remembered per folder, and the last choice becomes the default for new folders.
-- Plan belongs to one session and is never stored; a new session leaves Plan.
-- Bypass permissions is hidden until you unlock it in **Settings → Permissions & safety**. While it is on, a warm-amber banner offers **Return to Manual**. It is never stored, so Beichen always restarts outside Bypass.
-- An unreadable or unknown stored mode falls back to Manual.
+> Commands (the PowerShell the agent runs and the integrated terminal) run in a Windows sandbox: they can write only to this session's worktree and a temporary folder, and have no network access unless you allow it for the session. If the sandbox cannot start (not Windows, or a build without the sandbox helper), commands do not run.
+>
+> File edits you approve, extensions, MCP servers and plugin code run with your own Windows account rights. 北辰 Pi asks before it reads or changes a file outside the workspace; extensions, MCP servers and plugins are not limited this way.
+>
+> Bypass permissions stops asking before each action (protected files included), but your deny and ask rules, the workspace limits and the command sandbox still apply. It is never saved.
 
-Approval cards show the exact change: write, edit, multi-edit and `apply_patch` cards carry a unified diff with its added and removed line counts, and a file that changes on disk after you approve is not overwritten. With the card focused, **Enter** allows and **Esc** denies; **Deny with a note** sends your note back to the agent so the turn continues with it. Reloading the window settles open cards as not approved.
+Rules (Allow, Ask, Deny), project trust, sandbox tools and the settings file are under Settings › Permissions & safety › Safety controls. Deny always wins. A folder's own Pi settings and extensions never load; its skills and prompt templates load only after you trust the folder.
 
-**View effective rules** in the permission menu shows, for the current session, what each mode does per action, the protected paths, your permission rules, the network policy, workspace trust and the sandbox. Permission rules are edited in **Settings → Permissions & safety** using `Tool(pattern)` entries such as `Edit(src/**)`, `PowerShell(npm test*)` or `WebFetch(domain:example.com)`: deny always wins (Bypass included), ask always asks, and allow only lets through calls the mode would otherwise ask about, never protected paths or Plan.
+## The inspector
 
-Protected paths always ask in Accept edits and Auto: secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI definitions, lockfiles, `.gitattributes`, `.envrc`, `.mcp.json` and tool folders such as `.vscode`, `.idea`, `.pi`, `.devcontainer` or `.cursor`. Replacing a non-UTF-8 file, or writing text that contains U+FFFD, asks in every mode except Bypass.
+The inspector is a panel beside the conversation (Ctrl+Alt+B shows or hides it; Settings › Layout moves it to the other side or opens it automatically). Panes can be split, dragged, maximized (Ctrl+Alt+M) and closed, and Ctrl+Shift+T reopens the last one. The **Open a panel** menu groups them:
 
-The native tools stay inside the workspace: parent traversal, links and Git metadata are refused, and the Worktree's `.git` pointer cannot be changed from the sandbox (a Worktree whose pointer changed is frozen). Read pages long files and reports the exact line range; Write replaces an existing file only after it was read in full; Edit refuses non-UTF-8 files and files that mix line endings (use `apply_patch` or `multi_edit`, which keep every line's ending); `apply_patch` is all-or-nothing and returns a diff that `git apply` reproduces. Grep and Find use the pinned ripgrep build shipped with the app, respect `.gitignore` and work offline.
+- **Review**: Changes (Ctrl+Shift+D) with line comments, Files with an editor, Code review, Rewind.
+- **Run**: Terminal (Ctrl+`), Browser (Ctrl+Shift+B), Browser verification, Document preview.
+- **Session**: Session details, Artifacts, Side chat (Ctrl+;), Worktrees, Git publication, Worktree archives.
+- **Agent**: Questions and tasks, Project and environment, Index.
+- **Configure**: Rules, Skills, Local ecosystem, Web tools.
 
-Commands run in the isolated PowerShell with their own output and exit codes, including native programs such as `cmd.exe`. Toolchains installed outside the worktree (for example Node, Git or Python) run only after you allow their folders in **Settings → Permissions & safety**, and variables that look like credentials (`*KEY*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and similar) are never passed to the sandbox. Files listed in a `.worktreeinclude` file are copied into new Worktrees (never links, never over existing files).
+Session details shows status, context and token use, tool calls and the files the agent changed.
 
-A folder that carries Pi project resources (`.pi`, `.agents`) shows a **Trust** chip. Beichen always starts Pi with project trust off, so the folder's settings, packages and extensions never load; trusting it, which you can revoke in **Settings → Permissions & safety**, loads only its skills and prompt templates as text.
+## Find, the command center and shortcuts
 
-## 8. Sessions and history
+- **Ctrl+F** searches the whole conversation, including rows scrolled out of view. It shows "n of m"; Enter and Shift+Enter move between matches; Esc closes.
+- **Ctrl+K** opens the command center. Tab and Shift+Tab cycle its scopes: **All**, **Sessions**, **Commands**, **Files** and **Settings**. Type `>` first to see only commands, or `#` for sessions. The Files scope searches the project after two characters, and the Settings scope searches every setting by name.
+- **Ctrl+/** shows the shortcut sheet. It reads from the same table as Settings › Keyboard, so it always shows your current keys.
 
-Pi sessions are stored under:
+## Settings
 
-```text
-%USERPROFILE%\.pi\agent\sessions
-```
+Open Settings with Ctrl+, or from the sidebar. The search box finds any setting. Every setting is on one of eight pages.
 
-The app can:
-
-- Create a session.
-- Restore history from the sidebar.
-- Save model, reasoning level, messages, and tool results.
-- Preserve Pi session trees, branches, and compaction records.
-
-Automated tests may create sessions named after test prompts. They can be archived or removed from the Pi session directory when no longer needed.
-
-## 9. Models and access
-
-Open **Settings → Models & Access**.
-
-### 9.1 Subscription access
-
-The **Subscription** view lists providers for which Pi supports OAuth, which may include:
-
-- OpenAI Codex through ChatGPT Plus/Pro.
-- Anthropic.
-- GitHub Copilot.
-- xAI.
-- Other subscription providers supported by Pi.
-
-Select **Connect subscription** and finish the provider’s browser authorization flow.
-
-### 9.2 API keys
-
-The **API** view lists API providers supported by Pi. Select **Configure API key** and enter the key in the secure field.
-
-API keys are not written into chat history. Credentials are managed by Pi authentication storage.
-
-Authentication prompts include **Cancel**. Canceling rejects the pending input; closing the owning window also rejects and clears its pending authentication promise.
-
-### 9.3 Selecting a model
-
-The fastest method is the model control under the composer. It changes the model in the current Pi session without restarting RPC, clearing messages, or affecting other windows.
-
-You can also use settings:
-
-1. Select a provider.
-2. Confirm that its state is **Connected**.
-3. Select a model.
-4. Choose **Apply to current window**.
-
-The session remains intact. If the new model does not support the previous reasoning level, Pi falls back to a supported value and the UI displays the value that actually took effect.
-
-### 9.4 Reasoning levels
-
-The reasoning menu comes from Pi `get_available_thinking_levels`, so it lists only values genuinely supported by the current model:
-
-- `Off`: no additional reasoning.
-- `Minimal`: minimal reasoning.
-- `Low`: low reasoning.
-- `Medium`: medium reasoning.
-- `High`: high reasoning.
-- `Extra High`: maps to `xhigh`.
-- `Max`: the highest level publicly supported by that model.
-
-Different models expose different lists. Non-reasoning models usually show only `Off`. A selection applies immediately to the current window and session.
-
-Model, reasoning level, and performance mode are independent:
-
-- The model determines capability, context limit, price, and available reasoning levels.
-- The reasoning level determines the effort used for the current work.
-- The performance mode determines progress visibility, verification bias, tool strategy, and post-turn context handling.
-
-Changing Chat/Agent, changing a performance mode, triggering the exact-greeting light route, or changing the workspace does not overwrite a manually selected reasoning level.
-
-### 9.5 Custom API endpoints
-
-Open **Settings → Models & Access**, scroll to **Custom API**, and select **Add custom API**. Saving the endpoint applies it to the current window and adds it to the composer model list.
-
-The app ships **Quick setup** presets (for example Baimeow · Kimi K3 Max): selecting a preset fills in the endpoint and model automatically — paste your API key and choose **Save and apply**. Presets whose endpoint and model are already saved hide themselves.
-
-Basic fields:
-
-- **Connection name**: a local label such as “Office Gateway” or “Local Ollama”.
-- **API base URL**: the service root, for example `https://api.example.com/v1` or `http://127.0.0.1:11434/v1`. Do not put credentials or a terminal `/chat/completions` path in this field.
-- **Protocol**: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Google Generative AI.
-- **Model ID**: the exact identifier accepted by the server.
-- **Display name**: an optional friendly name.
-- **API key**: required only when the endpoint authenticates. Check **Local service requires no key** for keyless Ollama, LM Studio, vLLM, and similar deployments.
-
-Advanced compatibility fields:
-
-- Context limit and maximum output tokens.
-- Reasoning and image-input support.
-- `Extra High / Max` support.
-- Reasoning parameter format: automatic, OpenAI `reasoning_effort`, OpenRouter, DeepSeek, or Qwen.
-- `developer` role support.
-- Whether `Authorization: Bearer` must be forced.
-
-Save behavior:
-
-1. The app validates URL, model ID, and token limits.
-2. API keys are encrypted through Electron `safeStorage` and Windows-backed credentials.
-3. The model is merged into Pi `%USERPROFILE%\.pi\agent\models.json` without overwriting existing providers.
-4. `models.json` stores only a `$BEICHEN_CUSTOM_API_...` environment-variable reference, not the plaintext key.
-5. Every window refreshes the Pi model catalog. The current window switches to the new model; other windows keep their own selections.
-
-Leaving the key blank while editing keeps the existing encrypted value. Deleting an endpoint requires confirmation; windows currently using it fall back to the model selected before that endpoint was activated.
-
-Custom endpoints use Pi’s native model layer, so tools, sessions, token telemetry, reasoning levels, and performance modes remain available. Actual behavior depends on the server’s protocol implementation. Saving does not send a test chat or consume model tokens; the first real conversation validates networking and credentials.
-
-### 9.6 Common model states
-
-- Green: backend and model catalog are ready.
-- Yellow: starting or refreshing.
-- Red: Pi process, credentials, or model loading failed.
-
-## 10. Multiple windows and instances
-
-**New window** creates another Electron `BrowserWindow` and an independent Pi RPC.
-
-Each window can independently use a different:
-
-- Workspace.
-- Chat/Agent mode.
-- Model and provider.
-- Reasoning level and performance mode.
-- Session.
-
-Beichen runs one instance per profile. Starting the EXE again hands the request to the running instance and exits: a folder passed on the command line opens in a window (or focuses the window that already has it), a fork request opens the fork, and otherwise the most recent window comes to the front, restored if it was minimized.
-
-If a window's interface stops unexpectedly or hangs for 30 seconds, it reloads into the same running session and keeps your unsent text; approval cards that only the old page could answer are settled as not approved. After more than three crashes in two minutes Beichen asks before reloading again. A failing panel or message is contained in its own area with **Reload panel** and **Copy diagnostics**.
-
-### 10.1 Keyboard shortcuts
-
-Press **Ctrl+/** for the full, searchable list generated from the app's keymap. The most used:
-
-| Keys | Action |
+| Page | What it holds |
 | --- | --- |
-| Ctrl+K | Command center (Tab switches between All, Actions, Sessions and Worktrees) |
-| Ctrl+Shift+M | Permission menu |
-| Ctrl+Alt+M | Maximize or restore the focused pane |
-| Ctrl+Shift+T | Reopen the last closed pane at its place and scroll position |
-| Ctrl+; | Side Chat |
-| Ctrl+Alt+A / Shift+Esc | Next session that needs you / mark every session read |
-| Esc | Stop the running turn from the composer |
-| Esc Esc (empty composer) or `/rewind` | Rewind timeline |
-| `[` and `]` | Previous or next user turn while reading the transcript |
-| Up (empty composer) | Recall prompts sent in this workspace |
-| Ctrl+Z (outside text fields) | Undo removing a queued message, an attachment or a pane |
+| **General** | Language, send key, what sending during a turn does, workspace folder, new window, keep the computer awake, notifications, setup again, export and import of your settings. |
+| **Appearance** | Theme, follow the system (separate light and dark themes), accent color, interface and code fonts and sizes, line spacing, density, reading width, motion, and a custom theme builder. |
+| **Layout** | Presets (Focus, Standard, Pro), which composer controls show, title bar path, run context strip, inspector side and auto-open, tool detail, timestamps, new-session suggestions, and reset. |
+| **Models** | Connect with a subscription or API key, the default model and effort for new sessions, custom APIs, and the response profile. |
+| **Permissions & safety** | Default permission mode, how protection works, safety controls, trimming old tool output, web tools, next-step suggestions. |
+| **Keyboard** | Every shortcut, grouped. |
+| **Plugins and extensions** | Restricted mode, plugins, slash commands and skills. |
+| **About** | Version, diagnostics, user guide, updates, privacy, license, reset. |
 
-## 11. Agent performance modes
+**Themes.** Obsidian (default dark) and Paper (default light) are neutral. Art themes add illustrated backgrounds: Creamy Cozy, Ink Wash, Wuxia, Gentle Nekomimi, Midnight Glass and Cyber Tech. Plugins and the custom theme builder can add more; every theme keeps text contrast at 4.5:1 or better.
 
-Hover the top Agent performance control or open **Settings → Performance Modes**.
+**Response profile** (Models): Balanced is the everyday default; Thorough measures and verifies before concluding; Fast thinks less; Quiet works without progress notes; Quiet + summarized reasoning and Quiet + drop old reasoning shrink the context of long sessions. The model, effort and profile are independent choices.
 
-| Mode | Reasoning | Output strategy | Context strategy | Best use |
-| --- | --- | --- | --- | --- |
-| CODEX | User-selected | Sparse useful progress | Lean Pi prompt + Pi native compaction | Daily project work |
-| BENCHMARK | User-selected; Max recommended when supported | Benchmark evidence remains visible | Real metrics, baseline, bottleneck analysis, strict verification | Benchmarks and extreme optimization |
-| ULTRA MAX | User-selected and fully executed | Silent while running; final response only | Lean Pi prompt + Pi native compaction | Unattended complex tasks |
-| QUANTUM COLLAPSE | User-selected and fully executed | Same as Ultra Max | Completed thinking becomes a local digest + Pi native compaction | Long sessions that still need reasoning breadcrumbs |
-| GHOST PAYLOAD | User-selected and fully executed | Same as Ultra Max | Completed thinking removed from future requests + Pi native compaction | Minimum future context payload |
+**Customizing.** Density has three steps; reading width, line spacing and fonts are free. Settings › Layout presets set several options at once and each stays adjustable. Settings › General exports your appearance, layout and shortcuts to a file and restores them.
 
-No performance mode forces or resets reasoning effort. When a model change makes the selected level unavailable, Pi performs a capability-based fallback and the UI shows the effective value.
+**Keyboard.** Click a shortcut, press the new keys to record them. A conflict is shown before it is applied. Esc, Enter, F6, the editing keys (Ctrl+C, V, X, Z, Y, A) and Alt+F4 cannot be changed, and Ctrl+1 to Ctrl+9 are fixed. **Reset all shortcuts** restores the defaults.
 
-The `EXTREME EFFICIENCY` implementation is retained internally but is hidden from the slider, settings, and guide. Legacy settings that reference it fall back to CODEX.
+## Customize and plugins
 
-### 11.1 Built-in mode guide
+**Customize** (sidebar) has five tabs: **Plugins**, **Skills**, **MCP**, **Instructions** and **Commands** (the slash commands, searchable; Insert puts one in the composer).
 
-The final settings item is **User Guide**. It contains:
+A **plugin** is a folder with a manifest. It can add themes, slash commands, skills, prompt templates, shortcuts and settings, and, if you allow it, extensions and MCP servers that run code.
 
-- A comparison of Chat, Agent, and five visible modes.
-- Reasoning selection, progress visibility, tools, and compaction behavior.
-- Suitable and unsuitable task types.
-- Latency, cost, context, and observability tradeoffs.
-- Recommendations for switching modes.
-- The real boundaries of Quantum compression and Ghost removal.
+- **Install**: Plugins › Install from folder. Themes, commands and Markdown skills are declarative and turn on immediately.
+- **Trust**: before a plugin that runs code is enabled, a disclosure lists exactly what runs, the capabilities it declares, and states that it runs outside the sandbox with your account rights. The default button is Cancel. 北辰 Pi remembers a fingerprint of the whole folder; if any file changes, the plugin goes back to "needs approval" and its code stops.
+- **Restricted mode** (top of Plugins and Settings › Plugins and extensions) turns off every plugin extension and MCP server at once. Declarative parts keep working.
+- Plugins in a project's `.beichen/plugins` folder load only when the folder is trusted and never run code.
 
-Expanding a guide section does not change the active mode. Modes are changed only from the top performance control or **Settings → Performance Modes**.
+The developer reference is [PLUGINS.md](PLUGINS.md).
 
-### 11.2 Shared post-turn lifecycle
+## Agents and missions
 
-Quantum Collapse and Ghost Payload follow the same lifecycle boundary:
+**Agents** has three tabs.
 
-1. The current turn runs at the user-selected reasoning level.
-2. The model calls tools, verifies work, and produces the final result normally.
-3. Completed-turn thinking is processed only when the next request is prepared.
-4. The active tool loop and its signatures remain intact.
-5. Pi native automatic compaction stays enabled. Mode processing is an additive layer and does not replace the complete `compact` operation.
+- **Missions**: a **mission** splits a goal into tasks that run side by side, each in its own worktree. Choose **New mission**, name it, add tasks (a title, instructions, a role of planner, executor or reviewer, and what each waits for), and **Start mission**. Tasks wait for a free worker, and the number running at once is limited in the parallel-tasks setting. A task that needs you shows **Needs input**; answer it from its row. Details, live output, documents and the activity log are under each task. **Cancel mission** stops the rest.
+- **Workflows**: a reusable plan. Plan it, review it, then run it step by step. In the composer, /plan starts one.
+- **Automations**: run on a schedule, a Git event or a file change, in their own worktree, and wait for your review.
 
-Compression or removal therefore does not mean that the model was prevented from thinking. It does not reduce the quality or provider billing of a turn that has already finished.
+## About, logs and diagnostics
 
-### 11.3 Quantum Collapse boundaries
+Settings › About shows the version and the agent engine version. **Copy diagnostics** puts the version, platform, model, window size and your changed preferences on the clipboard, with no prompts or file contents. **Open logs** opens the logs folder. Updates are manual: **Release page** opens the download page. **Reset…** restores appearance, layout and shortcuts after a confirmation; models, permissions and sessions stay.
 
-Quantum adds local, post-turn reasoning compression on top of Ultra Max:
+## Troubleshooting
 
-- Completed thinking becomes a `<reasoning_digest>` of up to roughly 480 characters.
-- The digest favors the opening premise, conclusion, root cause, verification, and next step.
-- User messages, final responses, and tool evidence are unchanged.
-- No extra model request is made, so there is no summarization call latency or cost.
-- The original on-disk session is not rewritten; only temporary context prepared for later model requests changes.
-
-### 11.4 Ghost Payload boundaries
-
-Ghost changes only the context sent with future requests:
-
-- Completed-turn thinking blocks are removed.
-- Signatures required by the active tool loop are retained.
-- Final responses, tool evidence, and user messages remain.
-- Pi native compaction remains enabled.
-
-Ghost cannot make provider-generated tokens free and cannot bypass provider context or billing rules.
-
-## 12. Appearance and themes
-
-Open **Settings → Appearance** and select a theme tile. The change applies immediately and is stored locally.
-
-Themes only change presentation. They do not alter models, prompts, context, permissions, or performance behavior. They cover the title bar, sidebar, search, conversation, composer, model/reasoning submenus, settings, and token dashboard.
-
-### 12.1 Obsidian
-
-- Flat dark interface.
-- Information density close to the Codex desktop experience.
-- Minimal decoration for sustained work.
-
-### 12.2 Paper
-
-- The default light theme: warm white, flat and quiet.
-- Starts light on the first frame, so the window never flashes dark.
-- Follows the system when you turn on Follow the system.
-
-### 12.3 Ink Wash
-
-- Rice paper, ink diffusion, and negative space.
-- Light reading environment.
-- Low-contrast background that does not obscure code.
-
-### 12.4 Wuxia
-
-- Dark jianghu atmosphere, distant ink mountains, and a swordsman background.
-- Ink black, smoke gray, and restrained cinnabar accents.
-- Chinese headings use a more martial type style.
-
-### 12.5 Gentle Nekomimi
-
-- Warm white, soft pink, and pale purple.
-- A gentle adult cat-eared character on the right.
-- Low-contrast, adult, non-revealing design.
-
-### 12.6 Creamy Cozy
-
-- Cream, oat, and sage-green palette.
-- Plants and soft paper texture.
-- Intended for long reading with low visual fatigue.
-
-### 12.7 Midnight Glass
-
-- Deep blue night, aurora haze, and glass arcs.
-- Broad-appeal dark theme.
-- Technical character without dense cyberpunk noise.
-
-### 12.8 Cyber Tech
-
-- Preserves the purple glow language from version 1.0.
-- Stronger purple mode slider and glow effects.
-- Intended for users who prefer a more expressive visual style.
-
-## 13. Chinese/English switching
-
-Select `EN` or `中` in the top bar.
-
-The switch updates:
-
-- Navigation and settings.
-- Empty states.
-- Buttons, hints, errors, and metric labels.
-- Time formatting.
-
-User messages, model responses, provider names, and existing session titles are not translated automatically.
-
-## 14. Token speed
-
-The composer footer shows `tok/s`.
-
-Calculation:
-
-1. During streaming, text deltas are converted into a local token estimate.
-2. When final assistant usage arrives, real output-token data corrects the estimate.
-3. Speed is output tokens divided by total run time.
-
-Tool execution, network waits, and silent reasoning reduce the displayed average. This is end-to-end run speed, not a provider’s isolated peak decoder speed.
-
-### 14.1 Opening the complete token dashboard
-
-A dedicated token status row remains visible at the bottom. It includes the context ring, model, used tokens, context limit, remaining tokens, and live speed. Click the row or arrow to expand **Complete Token Dashboard** upward from the bottom.
-
-When expanded:
-
-- The composer moves upward.
-- The conversation gains matching bottom space.
-- The dashboard occupies its own layout row and does not cover content.
-- It does not depend on hover, so it works consistently with touchpads, touchscreens, and different DPI settings.
-
-### 14.2 Context capacity
-
-The large ring and capacity bar show:
-
-- Context tokens used.
-- Context tokens remaining.
-- Model context limit.
-- Used percentage, with two decimal places below 1%.
-- Maximum model output tokens.
-- Ring progress and a used/remaining position marker.
-
-### 14.3 Session totals
-
-The session section uses Pi `get_session_stats` and includes:
-
-- Input tokens.
-- Output tokens.
-- Cache-read tokens.
-- Cache-write tokens.
-- Total tokens.
-- Cache hit rate.
-- Accumulated cost.
-- A colored stacked proportion chart.
-
-Session totals can include assistant messages, internal model calls made by tools, context compaction, and branch summaries, so they may exceed the visible-message total.
-
-### 14.4 Latest model response
-
-When the provider returns complete usage, the dashboard shows:
-
-- Input and output tokens.
-- Reasoning tokens.
-- Cache reads and writes.
-- Anthropic one-hour cache writes when supplied.
-- Total tokens and cache hit rate.
-- Total cost and input/output/cache cost breakdown.
-
-Reasoning tokens are a subset of output tokens and are not added twice. If a provider does not report reasoning, the field shows `—`.
-
-### 14.5 Current-run chart
-
-The current-run section shows:
-
-- Live token/s.
-- Output tokens so far.
-- Elapsed seconds.
-- A line/area chart for roughly the latest 40 speed samples.
-- Whether the source is a streaming estimate or provider usage.
-- Automatic-compaction state.
-- Active reasoning level.
-
-### 14.6 Message and tool counts
-
-The activity section shows:
-
-- User-message count.
-- Assistant-message count.
-- Tool-call count.
-- Tool-result count.
-- Total messages.
-- Short session ID.
-
-### 14.7 Accuracy and unavailable data
-
-- Final usage and `SessionStats` are authoritative when available.
-- Token/s is estimated during streaming because final provider usage has not arrived.
-- The estimate is corrected by real output usage at completion.
-- Context tokens are Pi’s current estimate for compaction decisions.
-- The local-context dashboard estimates request size before and after tool-evidence budgeting. It counts Ghost's omitted reasoning blocks separately. Provider templates, tokenization, and media input affect final usage.
-- Context and percentage can show `—` after compaction and before the next model response.
-- Subscription providers may omit monetary cost.
-- Some models omit reasoning, cache-write, or cache-read details.
-- Missing fields show `—`; they are never replaced with a fake zero.
-
-## 15. Context ring
-
-The ring uses real context statistics from Pi `get_session_stats`.
-
-- Center value: current context percentage, including decimals at low usage.
-- Ring progress: proportion of the context window in use.
-- Click the bottom status row: expand or collapse the complete dashboard.
-- `0` or an empty ring: new session or no valid usage yet.
-- Temporarily empty after compaction: the next response must produce a fresh valid statistic.
-
-## 16. Plugins, skills, and prompt templates
-
-Open **Settings → Plugins & Skills**. The list is retrieved live through Pi RPC `get_commands`.
-
-Source types:
-
-- `extension`: Pi extension command.
-- `skill`: a skill command beginning with `/skill:`.
-- `prompt`: a prompt template.
-
-Selecting an item inserts its slash command into the composer; it does not send immediately.
-
-**Open Pi resource directory** opens:
-
-```text
-%USERPROFILE%\.pi\agent
-```
-
-Restart the window after adding or modifying resources to ensure complete loading.
-
-## 17. Image attachments
-
-1. Select the paperclip beside the composer.
-2. Choose PNG, JPG, WebP, or another supported image.
-3. Attach up to four images per message.
-4. Use the close button on a thumbnail to remove it.
-
-Only models that support image input can process attachments.
-
-## 18. Context compaction
-
-Pi automatically compacts history as context approaches the limit.
-
-Compaction aims to retain:
-
-- User goals.
-- Hard constraints.
-- Completed work.
-- Files read or modified.
-- Verification evidence.
-- Blockers and next steps.
-
-Quantum Collapse and Ghost Payload do not replace this mechanism. They process only completed-turn thinking before the next request: Quantum creates a local digest; Ghost removes it. Current-turn thinking and the active tool loop are unaffected.
-
-### 18.1 Local-context policy
-
-Open **Settings → Context** for **Structural optimization** and **Prompt token target**. These controls work independently of performance mode, reasoning level, and Pi native compaction.
-
-- **Auto · Local endpoints** is the default and enables budgeting for recognized loopback and private IP literals.
-- **On · Selected endpoint** applies to the selected model and can cover a self-hosted domain name. **Off** disables request budgeting.
-- Choose **Auto · Fit model capacity** under **Prompt token target** to have the app calculate the target. Model capacity and reserved space also bound the manual presets. Enter the inference server's available context length and maximum output in the custom API configuration.
-
-As the request grows, the budgeting step can replace tool-result text with a preview and a reference. Pi keeps its session record, including tool arguments and matched results. The model can call `beichen_recall_tool_result` to retrieve a bounded exact excerpt of Pi-persisted tool text from the active session branch. Pi's existing capture limits determine the text available for recovery.
-
-Budgeting runs locally and adds zero model calls of its own. Provider templates, tokenizers, and media input affect the actual token count. The app's request budget, Pi's compaction threshold, and the inference server's KV-cache settings work independently. See [Local context design and research](LOCAL_CONTEXT.md).
-
-## 19. Credentials, privacy, and local data
-
-Pi’s default configuration directory is:
-
-```text
-%USERPROFILE%\.pi\agent
-```
-
-Common resources:
-
-- `settings.json`: default Pi model and settings.
-- `auth.json`: API/OAuth credentials.
-- `models-store.json`: model-catalog cache.
-- `sessions/`: session history.
-- `skills/`: global skills.
-- `extensions/`: global extensions.
-
-Security recommendations:
-
-- Never upload `auth.json` to a public repository.
-- Never paste a complete API key into chat.
-- Review provider usage and cost regularly.
-- Handle credential files separately when backing up sessions.
-- Theme and language are stored in Electron local storage.
-
-## 20. Errors and troubleshooting
-
-### 20.1 HTTP 401: authentication failed
-
-Cause: invalid or expired API key, or expired OAuth authorization.
-
-1. Open **Settings → Models & Access**.
-2. Disconnect the provider.
-3. Configure the key again or reconnect the subscription.
-
-### 20.2 HTTP 403: permission denied
-
-Cause: the API project lacks model access or the provider rejected the current project.
-
-Use a project or subscription with access, or switch providers.
-
-### 20.3 HTTP 404: model unavailable
-
-Cause: the model was retired, renamed, or is not visible to the current account.
-
-Refresh the model catalog and choose a currently supported model.
-
-### 20.4 HTTP 429: quota or rate limit
-
-Possible causes include exhausted credit, zero free quota, per-minute/daily limits, or provider load.
-
-- Retry later.
-- Switch models.
-- Check billing and quota.
-- Use another API or subscription.
-
-### 20.5 Red backend-status dot
-
-Check:
-
-- The workspace still exists.
-- Pi CLI and bundled Node runtime are complete.
-- `resources/app.asar.unpacked` contains Pi and `jiti` in packaged builds.
-- Credentials are valid.
-- Extensions do not contain syntax or dependency errors.
-
-### 20.6 Empty plugin list
-
-Check:
-
-- The window is in Agent mode.
-- The Pi resource directory exists.
-- Extension and skill files are valid.
-- The window was restarted after changing resources or workspace.
-
-### 20.7 Slow portable startup
-
-The portable build extracts roughly hundreds of megabytes of runtime files on first launch. The installed edition starts faster and is recommended for daily use.
-
-### 20.8 A new task has no tools
-
-1. Check whether the previous request used the exact-greeting light route or ended abnormally.
-2. **New task** stops residual streaming work, restores `routeTier: full`, and then creates a session.
-3. If tools are still absent, toggle Agent mode once or restart the window and inspect extension errors.
-
-## 21. Backup and migration
-
-Recommended backup targets:
-
-```text
-%USERPROFILE%\.pi\agent\sessions
-%USERPROFILE%\.pi\agent\skills
-%USERPROFILE%\.pi\agent\extensions
-%USERPROFILE%\.pi\agent\prompts
-```
-
-Back up with additional care:
-
-```text
-%USERPROFILE%\.pi\agent\auth.json
-```
-
-To migrate:
-
-1. Install or copy Beichen Pi to the new machine.
-2. Copy only the required sessions and resource directories.
-3. Sign in to providers again on the new machine; avoid copying long-lived credentials when practical.
-
-## 22. Uninstall
-
-### Installed edition
-
-Use **Windows Settings → Apps → Installed apps**.
-
-### Portable edition
-
-Close the app and delete the portable executable.
-
-### User data
-
-Uninstalling does not automatically remove Pi sessions or credentials. For a complete cleanup, handle these directories manually:
-
-```text
-%USERPROFILE%\.pi\agent
-%APPDATA%\北辰 Pi
-```
-
-Back up sessions and resources before deleting them.
-
-## 23. Development and build
-
-From the project root:
-
-```powershell
-npm ci
-npm run prepare:runtime
-npm run dev
-```
-
-Complete validation:
-
-```powershell
-npm run check
-```
-
-This includes:
-
-- TypeScript validation.
-- Node unit tests.
-- Vite production build.
-
-Build Windows executables:
-
-```powershell
-npm run dist
-```
-
-Build only the unpacked directory:
-
-```powershell
-npm run dist:dir
-```
-
-`dist:dir` prepares the pinned Node runtime, builds the two native helpers (`npm run prepare:sandbox`: the Windows sandbox and the outside-file approval helper), fetches the pinned ripgrep and fd, runs `npm run check`, and then packages `release/win-unpacked`.
-
-Desktop tests are Electron scripts under `tests/*-electron.cjs`. After `npm run build`, `npm run test:desktop` runs all of them one at a time (pass names to run a subset); to run one by hand, use `node_modules/electron/dist/electron.exe tests/<name>-electron.cjs --require-RTX5080`, giving it a fresh empty `%TEMP%\beichen-<name>-qa-*` folder through the environment variable named in its header. Each test exits non-zero on failure and writes its evidence (`report.json`, screenshots) to that folder. The packaged build is checked with `resources\runtime\node.exe tests/workbench-*-packaged.mjs release/win-unpacked/resources` and `node tests/packaged-launch-smoke.mjs`, which starts `北辰 Pi.exe` with its own profile and a loopback model.
-
-## 24. Project structure
-
-```text
-electron/
-  main.cjs              Electron main process, Pi RPC, authentication, windows, packaging smoke hooks
-  preload.cjs           Secure IPC bridge
-  prompts.cjs           Chat/Agent and performance-mode prompts
-src/
-  App.tsx               Main UI, themes, language, telemetry, and settings
-  styles.css            Seven themes and component styles
-  assets/               Ink and additional theme backgrounds
-resources/
-  pi-extensions/        Ghost/Quantum context extensions
-  runtime/node.exe      Bundled Node runtime generated during preparation; not tracked in Git
-tests/                  Prompt, mode, runtime, security, and UI tests
-output/                 Production icon; local verification screenshots are ignored
-release/                Local installer, portable build, checksums, and unpacked output; ignored by Git
-```
-
-## 25. Known limitations
-
-- The app cannot bypass provider access, balance, quota, billing, or context limits.
-- Windows executables are not commercially code-signed.
-- token/s is an estimate during streaming and is corrected only after final usage arrives.
-- Reasoning, cache, or cost fields omitted by a provider can only be shown as unavailable.
-- Image, tool, reasoning-level, and context-persistence support varies by model and server.
-- Chat mode does not load file-modification tools.
-- Theme backgrounds add several megabytes to the package.
-- Post-turn context modes do not refund already generated tokens or expose provider-hidden chain-of-thought.
-- Each sandboxed command starts a fresh AppContainer: about 0.9 s for an empty Worktree plus roughly 0.2 ms per file in it. Links inside a Worktree are still refused.
-- The native sandbox is available on Windows only; Linux, macOS, WSL, container and SSH environments are not offered yet.
-- On keyboard layouts where Ctrl+Alt+M types a character (AltGr), maximize panes from the command center or by double-clicking a tab.
-
-## 26. Quick checklist
-
-Before the first task, confirm:
-
-- [ ] Backend status is green.
-- [ ] The workspace is correct and trusted.
-- [ ] The provider or local endpoint is connected.
-- [ ] The selected model is available.
-- [ ] Chat or Agent matches the task.
-- [ ] Performance mode matches quality, latency, and context requirements.
-- [ ] The context ring is not near capacity.
-- [ ] Provider quota and cost have been checked when relevant.
+- **The window stays on "Starting…"**: after 10 seconds it says it is taking longer than usual and offers **Retry** and **Copy diagnostics**. If startup fails it says "Could not start" with a collapsed **Details** section. Retry first. If it repeats, copy the diagnostics and send them with your report; the log files are in the `logs` folder inside the app's data folder, and Settings › About › Open logs opens it once a window starts.
+- **"The agent stopped. Your draft is kept."**: a card above the composer when the agent process ended. Select **Restart**; your draft and session are still there. Details shows the reason.
+- **A turn failed**: the message shows **Retry**, which puts your last prompt back and sends it, and **Retry with another model**. Rate-limit and quota errors say which, and Settings › Models switches provider or model.
+- **A panel stopped working**: only that panel shows an error with **Reload panel**; the conversation continues. **Reload window** is offered for a window-level problem, and saved sessions are not lost.
+- **A command did nothing**: commands run only in the sandbox. If the sandbox cannot start, commands do not run; check About › Diagnostics when you report it.
