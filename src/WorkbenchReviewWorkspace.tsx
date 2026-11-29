@@ -67,9 +67,9 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
   if (!codeReview) return diff;
   return (
     <div className="wb-review-workspace">
-      <div className="wb-review-tabs" role="tablist" aria-label={text.changes}>
+      <div className="wb-tabs wb-review-tabs" role="tablist" aria-label={text.changes}>
         {(["changes", "review"] as const).map((name) => (
-          <button key={name} type="button" role="tab" id={`wb-review-tab-${name}`} aria-controls={`wb-review-panel-${name}`}
+          <button key={name} type="button" role="tab" className="wb-tab" id={`wb-review-tab-${name}`} aria-controls={`wb-review-panel-${name}`}
             aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} ref={(element) => { tabs.current[name] = element; }}
             onKeyDown={onTabKey} onClick={() => select(name)}>
             {name === "changes" ? text.changes : copy.title}

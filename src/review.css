@@ -29,7 +29,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--wb-text);
-  font-weight: 610;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -38,9 +38,6 @@
 .wb-review-actions label { display: flex; align-items: center; gap: 4px; }
 .wb-review-actions input { accent-color: var(--wb-accent); }
 
-.wb-review-toolbar > button:not(.wb-icon-button),
-.wb-review-actions button,
-.wb-review-notes button,
 .wb-hunk-heading button {
   padding: 4px 7px;
   color: var(--wb-meta);
@@ -50,11 +47,6 @@
   font-size: 12px;
 }
 
-.wb-review-toolbar button[aria-pressed="true"],
-.wb-review-actions button[aria-pressed="true"] {
-  color: var(--wb-text);
-  border-color: var(--wb-accent);
-}
 
 .wb-review-files {
   flex: 0 1 110px;
@@ -79,7 +71,6 @@
 }
 
 .wb-review-files button:hover,
-.wb-review-files button[aria-current="true"] { background: var(--wb-hover); }
 .wb-review-files button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
 .wb-review-files span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-review-files small { margin-inline-start: auto; flex: none; color: var(--wb-meta); }
@@ -189,7 +180,6 @@
 .wb-checkpoint-list button[aria-current="true"], .wb-checkpoint-list button:hover {
   background: var(--wb-hover);
 }
-.wb-checkpoint-list button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
 .wb-checkpoint-list strong, .wb-checkpoint-changes code {
   min-width: 0;
   overflow: hidden;

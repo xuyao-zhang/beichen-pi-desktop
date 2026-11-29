@@ -17,20 +17,9 @@
   outline-offset: var(--wb-focus-offset);
 }
 .app-shell.workbench-shell :focus:not(:focus-visible) { outline: none; }
-.app-shell.workbench-shell button { font: inherit; color: inherit; }
-.app-shell.workbench-shell button:disabled { opacity: .45; }
-.app-shell.workbench-shell kbd {
-  display: inline-grid;
-  min-width: 20px;
-  height: 20px;
-  place-items: center;
-  padding: 0 var(--wb-space-2);
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  font: var(--wb-text-xs) / 1 var(--wb-font-ui);
-}
+/* Zero specificity, so the control kit (controls.css) and any component class wins over the reset. */
+:where(.app-shell.workbench-shell) button { font: inherit; color: inherit; }
+:where(.app-shell.workbench-shell) button:disabled { opacity: .45; }
 .app-shell.workbench-shell .wb-visually-hidden {
   position: absolute !important;
   width: 1px;
@@ -39,24 +28,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.shell-icon-button,
-.app-shell.workbench-shell .wb-icon-button {
-  display: inline-grid;
-  width: var(--wb-h-icon);
-  height: var(--wb-h-icon);
-  flex: none;
-  place-items: center;
-  padding: 0;
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  transition: background-color var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
-}
-.shell-icon-button:hover:not(:disabled),
-.shell-icon-button[aria-expanded="true"],
-.app-shell.workbench-shell .wb-icon-button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
-.shell-icon-button[aria-pressed="true"] { color: var(--wb-text); }
 
 /* ---------- Title bar (§4.1) ---------- */
 .shell-titlebar {
@@ -176,7 +147,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-sm);
   font-weight: var(--wb-weight-strong);
 }
-.shell-title-menu { width: 22px; height: 22px; }
 .shell-breadcrumb-host { position: relative; min-width: 0; }
 .shell-breadcrumb {
   display: flex;
@@ -199,23 +169,11 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .shell-breadcrumb:disabled { opacity: 1; cursor: default; }
 .shell-breadcrumb > span { overflow: hidden; text-overflow: ellipsis; }
 .shell-breadcrumb-sep { flex: none; color: var(--wb-meta); }
-.shell-breadcrumb-warning {
-  display: inline-flex;
-  flex: none;
-  height: 20px;
-  align-items: center;
-  gap: var(--wb-space-2);
-  padding: 0 var(--wb-space-3);
-  color: color-mix(in srgb, var(--wb-wait) 90%, var(--wb-text));
-  background: color-mix(in srgb, var(--wb-wait) 12%, transparent);
-  border-radius: var(--wb-radius-xs);
-  font-size: var(--wb-text-xs);
-  font-weight: var(--wb-weight-strong);
-}
+.shell-breadcrumb-warning { max-width: 220px; overflow: hidden; }
 .shell-titlebar-actions { display: flex; align-items: center; gap: var(--wb-space-2); padding: 0 var(--wb-space-4); }
-.shell-command-button { width: auto; gap: var(--wb-space-3); padding: 0 var(--wb-space-3); }
-.shell-command-button kbd { display: none !important; }
-@media (min-width: 1100px) { .shell-command-button kbd { display: inline-grid !important; } }
+.wb-icon-btn.shell-command-button { width: auto; gap: var(--wb-space-3); padding: 0 var(--wb-space-3); }
+.shell-command-button .wb-keycap-group { display: none; }
+@media (min-width: 1100px) { .shell-command-button .wb-keycap-group { display: inline-flex; } }
 .shell-changes {
   display: inline-flex;
   height: var(--wb-h-icon);
@@ -267,14 +225,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   animation: shell-pop-in var(--wb-motion-base) var(--wb-ease-enter);
   cursor: default;
 }
-.shell-environment-warning {
-  margin: 0;
-  padding: var(--wb-space-3) var(--wb-space-4);
-  color: var(--wb-wait);
-  background: color-mix(in srgb, var(--wb-wait) 12%, transparent);
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-text-sm);
-}
+.shell-environment-warning { margin: 0; color: var(--wb-meta); font-size: var(--wb-text-sm); }
 .shell-environment-rows { display: grid; gap: var(--wb-space-3); margin: 0; }
 .shell-environment-rows > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: var(--wb-space-4); }
 .shell-environment-rows dt { color: var(--wb-meta); font-size: var(--wb-text-sm); }
@@ -293,21 +244,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .shell-environment-link:hover { text-decoration: underline; }
 .shell-environment-link:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); border-radius: var(--wb-radius-xs); }
-.shell-environment-actions { display: grid; gap: var(--wb-space-1); margin-inline: calc(-1 * var(--wb-space-3)); }
-.shell-environment-actions button {
-  display: flex;
-  min-height: var(--wb-h-menu-row);
-  align-items: center;
-  padding: 0 var(--wb-space-3);
-  color: var(--wb-text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-font-size-ui);
-  text-align: start;
-}
-.shell-environment-actions button:hover { background: var(--wb-hover); }
-.shell-environment-actions button:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
+.shell-environment-actions { display: grid; gap: 0; margin-inline: calc(-1 * var(--wb-space-3)); }
+/* Action rows are kit menu rows (.wb-menu-item); this file only places them. */
 
 /* ---------- Layout ---------- */
 .app-shell.workbench-shell .wb-body { display: flex; background: var(--wb-canvas); }
@@ -348,11 +286,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .shell-row > span,
 .app-shell.workbench-shell .shell-row > strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-shell.workbench-shell .shell-row:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
-.app-shell.workbench-shell .shell-row[aria-pressed="true"] {
-  color: var(--wb-text);
-  background: var(--wb-selected);
-  box-shadow: inset 2px 0 var(--wb-accent);
-}
+.app-shell.workbench-shell .shell-row[aria-pressed="true"] { color: var(--wb-text); }
 .app-shell.workbench-shell .shell-row[aria-pressed="true"] svg { color: var(--wb-text); }
 .shell-row-hint { margin-inline-start: auto; opacity: 0; transition: opacity var(--wb-motion-fast) var(--wb-ease-enter); }
 .shell-row:hover .shell-row-hint, .shell-row:focus-visible .shell-row-hint { opacity: 1; }
@@ -393,24 +327,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-session-search input::-webkit-search-cancel-button { display: none; }
 .wb-session-locate { display: grid; place-items: center; padding: var(--wb-space-1); color: var(--wb-meta); background: transparent; border: 0; border-radius: var(--wb-radius-xs); }
 .shell-view { position: relative; }
-.shell-badge {
-  position: absolute;
-  top: 50%;
-  inset-inline-end: var(--wb-space-4);
-  display: grid;
-  min-width: 20px;
-  height: 20px;
-  place-items: center;
-  padding: 0 var(--wb-space-3);
-  color: var(--wb-wait);
-  background: color-mix(in srgb, var(--wb-wait) 16%, transparent);
-  border-radius: var(--wb-radius-pill);
-  font-size: var(--wb-text-xs);
-  font-weight: var(--wb-weight-strong);
-  font-variant-numeric: tabular-nums;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
+.shell-badge { position: absolute; top: 50%; inset-inline-end: var(--wb-space-4); transform: translateY(-50%); pointer-events: none; }
 .app-shell.workbench-shell .shell-project-button { width: 100%; color: var(--wb-text); }
 .app-shell.workbench-shell .shell-project-button strong { font-weight: var(--wb-weight-strong); }
 .shell-project .shell-menu-host { display: block; }
@@ -423,7 +340,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   padding: 0 var(--wb-space-4) 0 var(--wb-space-9);
 }
 .shell-sessions-header h2 { margin: 0; color: var(--wb-meta); font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); }
-.shell-sessions-header .shell-icon-button { width: 24px; height: 24px; }
+.shell-sessions-header .wb-icon-btn { width: 24px; height: 24px; }
 .app-shell.workbench-shell .wb-session-list { padding: 0 var(--wb-space-4) var(--wb-space-4); }
 .shell-group-heading {
   margin: var(--wb-space-5) 0 var(--wb-space-2);
@@ -442,7 +359,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   box-shadow: none;
 }
 .app-shell.workbench-shell .wb-session-row:hover { background: var(--wb-hover); }
-.app-shell.workbench-shell .wb-session-row.current { background: var(--wb-selected); box-shadow: inset 2px 0 var(--wb-accent); }
 .app-shell.workbench-shell .wb-session-open {
   min-height: var(--wb-h-row);
   gap: 10px;
@@ -772,7 +688,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
    composer card, then three suggestion rows. */
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] { justify-content: center; padding-bottom: 12vh; }
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] .transcript { flex: 0 0 auto; overflow: visible; }
-.app-shell.workbench-shell .wb-conversation[data-empty="true"] .composer-zone { max-width: calc(640px + 2 * var(--wb-space-11)); }
+/* the empty session narrows the column through --wb-col (see the reading-column rules at the end of this file) */
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] .composer { min-height: 120px; }
 .app-shell.workbench-shell .empty-state {
   display: grid;
@@ -815,6 +731,10 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 
 /* ---------- Composer (§4.4) ---------- */
 .app-shell.workbench-shell .composer-zone {
+  position: relative;
+  inset: auto;
+  z-index: 20;
+  flex: none;
   display: grid;
   width: 100%;
   max-width: calc(var(--wb-transcript-width) + 96px);
@@ -839,6 +759,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   backdrop-filter: none;
   transition: border-color var(--wb-motion-fast) var(--wb-ease-enter);
 }
+.app-shell.workbench-shell .wb-conversation .composer { width: 100%; box-sizing: border-box; }
 .app-shell.workbench-shell .wb-conversation .composer:hover,
 .app-shell.workbench-shell .wb-conversation .composer:focus-within { border-color: var(--wb-border-hover, var(--wb-strong-border)); box-shadow: var(--wb-elevation-1); }
 .app-shell.workbench-shell .composer textarea {
@@ -973,8 +894,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .wb-context-popover dt { color: var(--wb-meta); }
 .wb-context-popover dd { margin: 0; font-variant-numeric: tabular-nums; }
 .wb-context-actions { display: flex; flex-wrap: wrap; gap: var(--wb-space-2); margin-top: var(--wb-space-5); padding-top: var(--wb-space-4); border-top: 1px solid var(--wb-border); }
-.wb-context-actions button { min-height: 28px; padding: 0 var(--wb-space-4); color: var(--wb-text); background: transparent; border: 0; border-radius: var(--wb-radius-sm); }
-.wb-context-actions button:hover { background: var(--wb-hover); }
 .wb-context-details { margin-top: var(--wb-space-5); }
 
 /* Docked cards (approval, plan, question, outside approval) share the composer's width and language. */
@@ -1018,34 +937,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .app-shell.workbench-shell .wb-approval-foot { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: var(--wb-space-5); }
 .app-shell.workbench-shell .wb-approval-keys { display: inline-flex; flex: none; align-items: center; gap: var(--wb-space-3); color: var(--wb-meta); font-size: var(--wb-text-xs); white-space: nowrap; }
-.app-shell.workbench-shell .wb-approval-keys kbd { margin-inline-start: var(--wb-space-3); }
-.app-shell.workbench-shell .wb-approval-keys kbd:first-child { margin-inline-start: 0; }
-.app-shell.workbench-shell .wb-approval-keys kbd,
-.app-shell.workbench-shell .wb-find-bar kbd {
-  padding: 1px var(--wb-space-3);
-  color: var(--wb-meta);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  font: var(--wb-text-xs) / 1.4 var(--wb-font-ui);
-}
 .app-shell.workbench-shell .wb-approval-foot .wb-review-actions { display: flex; flex: 0 1 auto; flex-wrap: nowrap; justify-content: flex-end; gap: var(--wb-space-3); min-width: 0; }
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions button {
-  min-height: var(--wb-h-button);
-  height: var(--wb-h-button);
-  padding: 0 var(--wb-space-5);
-  color: var(--wb-text);
-  background: transparent;
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-font-size-ui);
-  white-space: nowrap;
-}
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions .wb-approval-ghost { border-color: transparent; color: var(--wb-muted); }
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions button:hover:not(:disabled) { background: var(--wb-hover); }
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions .wb-approval-allow { color: var(--wb-accent-text); background: var(--wb-accent); border-color: var(--wb-accent); }
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions .wb-approval-allow:hover:not(:disabled) { background: var(--wb-accent-hover); }
-.app-shell.workbench-shell .wb-approval-foot .wb-review-actions button:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); }
 @media (max-width: 1100px) { .app-shell.workbench-shell .wb-approval-foot { flex-wrap: wrap; } }
 .app-shell.workbench-shell :is(.wb-plan-gate, .wb-bypass-banner) {
   display: flex;
@@ -1061,15 +953,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   font-size: var(--wb-text-sm);
 }
 .app-shell.workbench-shell .wb-bypass-banner { color: var(--wb-fail); }
-.app-shell.workbench-shell :is(.wb-plan-gate, .wb-bypass-banner) button {
-  min-height: 26px;
-  padding: 0 var(--wb-space-4);
-  color: var(--wb-text);
-  background: transparent;
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-sm);
-}
-.app-shell.workbench-shell .wb-plan-gate .wb-plan-approve { color: var(--wb-accent-text); background: var(--wb-accent); border-color: var(--wb-accent); }
 
 /* Connection card and failed-turn row (P0-15) */
 .shell-connection-card {
@@ -1082,15 +965,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-lg);
 }
 .shell-connection-card p { flex: 1; margin: 0; }
-.shell-connection-card small { display: block; color: var(--wb-meta); font-size: var(--wb-text-xs); }
-.app-shell.workbench-shell .shell-connection-card button {
-  min-height: var(--wb-h-button);
-  padding: 0 var(--wb-space-5);
-  color: var(--wb-accent-text);
-  background: var(--wb-accent);
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-}
+.shell-connection-details { margin-top: var(--wb-space-2); color: var(--wb-meta); font-size: var(--wb-text-sm); }
+.shell-connection-details summary { width: fit-content; cursor: pointer; }
+.shell-connection-details small { display: block; margin-top: var(--wb-space-2); overflow-wrap: anywhere; }
 
 /* ---------- Inspector (§4.5) ---------- */
 .app-shell.workbench-shell .wb-inspector { background: var(--wb-panel); border: 0; }
@@ -1109,21 +986,12 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   box-shadow: none;
   font-size: var(--wb-font-size-ui);
 }
-.app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"] { color: var(--wb-text); box-shadow: inset 0 -2px var(--wb-accent); }
+.app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"] { color: var(--wb-text); }
 .app-shell.workbench-shell .wb-dock-tab button[role="tab"]:hover { color: var(--wb-text); }
 .app-shell.workbench-shell .wb-dock-tab-close { color: var(--wb-meta); border-radius: var(--wb-radius-xs); opacity: 0; }
-.app-shell.workbench-shell .wb-dock-tab:is(:hover, :focus-within) .wb-dock-tab-close { opacity: 1; }
+.app-shell.workbench-shell .wb-dock-tab:hover .wb-dock-tab-close,
+.app-shell.workbench-shell .wb-dock-tab-close:focus-visible { opacity: 1; }
 .app-shell.workbench-shell .wb-dock-action { color: var(--wb-muted); border-radius: var(--wb-radius-sm); }
-.app-shell.workbench-shell :is(.wb-dock-menu, .shell-menu) {
-  min-width: 200px;
-  padding: var(--wb-space-2);
-  color: var(--wb-text);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-md);
-  box-shadow: var(--wb-elevation-2);
-  backdrop-filter: none;
-}
 .app-shell.workbench-shell .wb-session-details,
 .app-shell.workbench-shell .wb-overview { padding: var(--wb-space-6); }
 .app-shell.workbench-shell .wb-session-details .wb-overview { padding: var(--wb-space-6) 0 0; }
@@ -1140,29 +1008,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   overflow: auto;
   animation: shell-pop-in var(--wb-motion-base) var(--wb-ease-enter);
 }
-.shell-menu-item {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  min-height: var(--wb-h-menu-row);
-  align-items: center;
-  gap: var(--wb-space-4);
-  padding: 0 var(--wb-space-4);
-  color: var(--wb-text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-xs);
-  font-size: var(--wb-font-size-ui);
-  text-align: start;
-  white-space: nowrap;
-}
-.shell-menu-item:is(:hover, :focus-visible):not(:disabled) { background: var(--wb-hover); outline: none; }
-.shell-menu-item.is-danger { color: var(--wb-fail); }
-.shell-menu-icon { display: grid; place-items: center; color: var(--wb-muted); }
-.shell-menu-label { display: grid; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.shell-menu-label small { overflow: hidden; color: var(--wb-meta); font-size: var(--wb-text-xs); text-overflow: ellipsis; }
-.app-shell.workbench-shell .shell-menu-shortcut { color: var(--wb-meta); border: 0; font-size: var(--wb-text-xs); }
-.shell-menu-separator { height: 1px; margin: var(--wb-space-2) 0; background: var(--wb-border); border: 0; }
-.shell-menu-heading { margin: var(--wb-space-3) 0 var(--wb-space-1); padding: 0 var(--wb-space-4); color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .shell-menu-search {
   display: flex;
   height: 32px;
@@ -1174,8 +1019,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-bottom: 1px solid var(--wb-border);
 }
 .app-shell.workbench-shell .shell-menu-search input { min-width: 0; flex: 1; padding: 0; color: var(--wb-text); background: transparent; border: 0; box-shadow: none; }
-.shell-launcher-menu { width: 260px; }
-.shell-open-dot { display: block; width: 6px; height: 6px; border-radius: var(--wb-radius-pill); background: var(--wb-accent); }
+.shell-launcher-menu { width: 240px; max-height: 320px; }
 
 /* ---------- Command center, dialogs, toasts (§4.8, P0-8) ---------- */
 .app-shell.workbench-shell .wb-modal {
@@ -1198,20 +1042,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-command-center .wb-modal-body { background: var(--wb-raised); }
 .app-shell.workbench-shell .wb-command-input { height: 48px; padding: 0 var(--wb-space-6); border-bottom: 1px solid var(--wb-border); }
 .app-shell.workbench-shell .wb-command-input input { font-size: var(--wb-font-size-body); }
-.app-shell.workbench-shell .wb-command-scopes { display: flex; gap: var(--wb-space-2); padding: var(--wb-space-4) var(--wb-space-5) 0; }
-.app-shell.workbench-shell .wb-command-scopes button {
-  height: 24px;
-  padding: 0 var(--wb-space-4);
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-text-sm);
-}
-.app-shell.workbench-shell .wb-command-scopes button[aria-checked="true"] { color: var(--wb-text); background: var(--wb-selected); }
+.app-shell.workbench-shell .wb-command-scopes { max-width: calc(100% - var(--wb-space-8)); margin: var(--wb-space-4) var(--wb-space-5) 0; overflow-x: auto; }
 .app-shell.workbench-shell .wb-command-results { max-height: min(52vh, 440px); padding: var(--wb-space-2); }
 .app-shell.workbench-shell .wb-command-option { min-height: 40px; padding: 0 var(--wb-space-5); border-radius: var(--wb-radius-sm); }
-.app-shell.workbench-shell .wb-command-option[aria-selected="true"] { background: var(--wb-selected); }
 .app-shell.workbench-shell .wb-command-heading { padding: var(--wb-space-3) var(--wb-space-5) var(--wb-space-1); color: var(--wb-meta); font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); letter-spacing: 0; }
 .app-shell.workbench-shell .wb-command-hint { padding: var(--wb-space-3) var(--wb-space-6); color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .toast-region {
@@ -1251,37 +1084,22 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .shell-page-header h1 { margin: 0; font-size: var(--wb-text-xl); font-weight: var(--wb-weight-strong); }
 .shell-page-header p { margin: var(--wb-space-2) 0 0; color: var(--wb-meta); }
 .shell-page-empty { margin: var(--wb-space-6) 0; color: var(--wb-muted); }
-.shell-tabs {
-  display: flex;
-  gap: var(--wb-space-5);
-  margin-bottom: var(--wb-space-8);
-  border-bottom: 1px solid var(--wb-border);
-}
-.shell-tabs button {
-  height: 36px;
-  padding: 0 var(--wb-space-1);
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  font-size: var(--wb-font-size-ui);
-}
-.shell-tabs button:hover { color: var(--wb-text); }
-.shell-tabs button[aria-selected="true"] { color: var(--wb-text); box-shadow: inset 0 -2px var(--wb-accent); }
 .shell-agents-tabs { position: sticky; top: 0; z-index: 3; width: 100%; max-width: 1080px; margin: 0 auto; padding: var(--wb-space-9) var(--wb-space-9) 0; background: var(--wb-canvas); }
 .shell-agents-tabs h1 { margin: 0 0 var(--wb-space-2); font-size: var(--wb-text-xl); font-weight: var(--wb-weight-strong); }
 .shell-agents-tabs > p { margin: 0 0 var(--wb-space-6); color: var(--wb-meta); }
-.shell-agents-tabs .shell-tabs { margin-bottom: 0; }
+.shell-agents-tabs .wb-tabs { margin-bottom: 0; }
 
 /* ---------- Boot screen (P0-15) ---------- */
 .shell-boot { display: grid; height: 100%; place-content: center; justify-items: center; gap: var(--wb-space-5); padding: var(--wb-space-9); text-align: center; }
 .shell-boot img { width: 40px; height: 40px; }
 .shell-boot h1 { margin: 0; font-size: var(--wb-text-xl); font-weight: var(--wb-weight-strong); }
-.shell-boot p { max-width: 520px; margin: 0; color: var(--wb-muted); }
+.shell-boot p { max-width: 520px; margin: 0; color: var(--wb-muted); font-size: 13px; line-height: 1.5; }
+.shell-boot-drag { position: absolute; inset: 0 0 auto 0; height: var(--wb-h-titlebar); -webkit-app-region: drag; }
+.shell-boot { position: relative; }
+.shell-boot-details { max-width: 640px; color: var(--wb-meta); font-size: var(--wb-text-sm); }
+.shell-boot-details summary { cursor: pointer; }
 .shell-boot pre { max-width: 640px; max-height: 200px; overflow: auto; padding: var(--wb-space-5); color: var(--wb-code-text); background: var(--wb-code-bg); border-radius: var(--wb-radius-md); font: var(--wb-text-sm) var(--wb-font-mono); text-align: start; white-space: pre-wrap; }
 .shell-boot-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--wb-space-4); }
-.shell-boot-actions button { min-height: var(--wb-h-button); padding: 0 var(--wb-space-6); color: var(--wb-text); background: transparent; border: 1px solid var(--wb-strong-border); border-radius: var(--wb-radius-sm); }
-.shell-boot-actions button:first-child { color: var(--wb-accent-text); background: var(--wb-accent); border-color: var(--wb-accent); }
 
 /* ---------- Motion ---------- */
 @keyframes shell-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -1308,7 +1126,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   .app-shell.workbench-shell .shell-titlebar-brand .shell-brand-mark span,
   .app-shell.workbench-shell .shell-titlebar-brand .shell-star { display: none; }
   .app-shell.workbench-shell .shell-sidebar { flex-basis: 56px !important; min-width: 56px; }
-  .app-shell.workbench-shell .shell-sidebar :is(.shell-row > span, .shell-row > strong, .shell-row kbd, .shell-row > .lucide-chevron-down,
+  .app-shell.workbench-shell .shell-sidebar :is(.shell-row > span, .shell-row > strong, .shell-row .wb-keycap-group, .shell-row > .lucide-chevron-down,
     .wb-session-list, .shell-sessions-header, .wb-attention, .shell-split > .shell-menu-host, .wb-session-locate, .shell-badge) { display: none; }
   .app-shell.workbench-shell .shell-sidebar .shell-row { justify-content: center; padding: 0; font-size: 0; }
   .app-shell.workbench-shell .shell-sidebar .wb-session-search input { display: none; }
@@ -1329,8 +1147,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   .app-shell.workbench-shell :is(.composer, .shell-menu, .wb-modal, .shell-environment, .wb-context-popover) { border: 1px solid CanvasText; }
   .app-shell.workbench-shell .send-button { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
   .app-shell.workbench-shell :is(.user-message .message-content, .wb-approval-dock, .wb-find-bar, .shell-connection-card, .wb-sidechat-composer, .wb-undo-notice) { border: 1px solid CanvasText; }
-  .app-shell.workbench-shell :is(.shell-menu-item, .wb-approval-foot button, .wb-failed-turn > button) { border: 1px solid ButtonText; }
-  .app-shell.workbench-shell :is(.wb-approval-keys kbd, .shell-command-button kbd) { border: 1px solid CanvasText; }
+  .app-shell.workbench-shell :is(.wb-menu-item, .wb-btn, .wb-failed-turn > button) { border: 1px solid ButtonText; }
   .app-shell.workbench-shell :is(.wb-syn-keyword, .wb-syn-string, .wb-syn-number, .wb-syn-comment, .wb-syn-function, .wb-syn-type, .wb-syn-constant) { forced-color-adjust: none; }
 }
 
@@ -1341,33 +1158,21 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-tool-counts strong { font-size: var(--wb-font-size-ui); }
 .app-shell.workbench-shell :is(.wb-details-heading, .wb-overview ol, .wb-overview time, .wb-session-details dl > div, .wb-session-details small) { font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .wb-overview button { font-size: var(--wb-font-size-ui); }
-.app-shell.workbench-shell .shell-command-button { display: inline-flex; align-items: center; }
+.app-shell.workbench-shell .wb-icon-btn.shell-command-button { display: inline-flex; align-items: center; }
 .app-shell.workbench-shell .user-message .message-content { margin-inline-start: auto; }
 .app-shell.workbench-shell .composer-zone { border: 0; box-shadow: none; }
 .app-shell.workbench-shell .shell-star .star-core { font-size: var(--wb-text-sm); }
 
 /* Failed turn: one row, no box (P0-15). */
-.app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-2); margin-top: var(--wb-space-3); }
-.app-shell.workbench-shell .wb-failed-turn > button,
-.app-shell.workbench-shell .wb-failed-turn summary {
-  min-height: 28px;
-  padding: 0 var(--wb-space-4);
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-font-size-ui);
-  line-height: 28px;
-  cursor: pointer;
-}
-.app-shell.workbench-shell .wb-failed-turn > button:first-child { color: var(--wb-text); background: var(--wb-hover); }
-.app-shell.workbench-shell .wb-failed-turn > button:hover,
-.app-shell.workbench-shell .wb-failed-turn summary:hover { color: var(--wb-text); background: var(--wb-hover); }
+/* Failed turn (R5-P2-5): three kit buttons on one row (Retry, Retry with another model, Details). Only an open
+   Details disclosure takes the full row for its text, so "Details" never wraps onto a line of its own. */
+.app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-3); margin-top: var(--wb-space-5); }
+.app-shell.workbench-shell .wb-failed-turn .wb-btn { white-space: nowrap; }
 .app-shell.workbench-shell .wb-failed-turn summary { list-style: none; }
 .app-shell.workbench-shell .wb-failed-turn summary::-webkit-details-marker { display: none; }
-.app-shell.workbench-shell .wb-failed-turn details { width: 100%; }
-.app-shell.workbench-shell .wb-failed-turn details[open] summary { color: var(--wb-text); }
-.app-shell.workbench-shell .wb-failed-turn pre { max-height: 200px; overflow: auto; font-size: var(--wb-text-sm); white-space: pre-wrap; }
+.app-shell.workbench-shell .wb-failed-turn details[open] { flex-basis: 100%; }
+.app-shell.workbench-shell .wb-failed-turn details[open] > summary { margin-bottom: var(--wb-space-3); }
+.app-shell.workbench-shell .wb-failed-turn pre { max-height: 200px; margin: 0; overflow: auto; font-size: var(--wb-text-sm); white-space: pre-wrap; }
 .app-shell.workbench-shell .error-message .message-content > :first-child { color: var(--wb-fail); }
 
 /* Customize commands list */
@@ -1408,8 +1213,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-mission-deck-summary[data-queued="0"] [data-tone="queued"] { display: none; }
 .app-shell.workbench-shell .wb-mission-deck-header { display: flex; align-items: center; justify-content: space-between; gap: var(--wb-space-6); padding: var(--wb-space-6) 0 0; }
 .app-shell.workbench-shell .wb-mission-deck-summary { display: flex; gap: var(--wb-space-5); margin: 0; color: var(--wb-meta); font-size: var(--wb-text-sm); }
-.app-shell.workbench-shell .shell-menu-item { display: grid; justify-content: stretch; justify-items: start; text-align: start; box-shadow: none; }
-.app-shell.workbench-shell .shell-menu-item > .shell-menu-shortcut { justify-self: end; }
 .app-shell.workbench-shell .shell-star,
 .app-shell.workbench-shell .shell-star:hover { background: transparent; box-shadow: none; filter: none; }
 .app-shell.workbench-shell .shell-star .star-halo { display: none; }
@@ -1474,7 +1277,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 /* Title bar round B: SVG mark, small accent star, keycaps, labelled warning badge. */
 .shell-brand-mark svg { flex: none; color: var(--wb-text); }
 .app-shell.workbench-shell .shell-star .star-core { display: grid; place-items: center; color: color-mix(in srgb, var(--wb-accent-fg, var(--wb-accent)) 60%, transparent); }
-.app-shell.workbench-shell .shell-command-button kbd + kbd { margin-inline-start: calc(-1 * var(--wb-space-2)); }
 .app-shell.workbench-shell .shell-breadcrumb { font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); color: var(--wb-meta); }
 .app-shell.workbench-shell .empty-logo svg,
 .app-shell.workbench-shell .shell-boot svg { color: var(--wb-text); }
@@ -1512,13 +1314,10 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   font-size: var(--wb-font-size-ui);
   font-weight: var(--wb-weight-regular);
 }
-.app-shell.workbench-shell .wb-command-option[aria-selected="true"] { background: var(--wb-selected); box-shadow: none; }
-.app-shell.workbench-shell .wb-command-option::before { display: none; }
 .app-shell.workbench-shell .wb-command-option strong { color: var(--wb-text); font-weight: var(--wb-weight-regular); }
 .app-shell.workbench-shell .wb-command-option small { color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .wb-command-icon { display: grid; place-items: center; color: var(--wb-muted); }
-.app-shell.workbench-shell .wb-command-category { color: var(--wb-meta); font-size: var(--wb-text-xs); font-style: normal; white-space: nowrap; }
-.app-shell.workbench-shell .wb-command-option kbd { justify-self: end; }
+.app-shell.workbench-shell .wb-command-option .wb-keycap-group { justify-self: end; }
 .app-shell.workbench-shell .wb-command-results { scrollbar-gutter: stable; }
 .app-shell.workbench-shell .wb-command-hint { margin: 0; border-top: 1px solid var(--wb-border); font-size: var(--wb-text-xs); }
 
@@ -1566,24 +1365,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   text-align: right;
   white-space: nowrap;
 }
-.app-shell.workbench-shell .wb-find-bar button {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: var(--wb-h-icon);
-  height: var(--wb-h-icon);
-  padding: 0;
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-}
-.app-shell.workbench-shell .wb-find-bar button:hover:not(:disabled) { background: var(--wb-hover); color: var(--wb-text); }
-.app-shell.workbench-shell .wb-find-bar button:disabled { opacity: .4; }
-.app-shell.workbench-shell .wb-find-bar button:focus-visible {
-  outline: var(--wb-focus-width) solid var(--wb-focus);
-  outline-offset: 0;
-}
 ::highlight(wb-find) { background-color: color-mix(in srgb, var(--wb-wait) 38%, transparent); color: inherit; }
 ::highlight(wb-find-current) { background-color: var(--wb-accent); color: var(--wb-accent-text); }
 @media (forced-colors: active) {
@@ -1591,3 +1372,27 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   ::highlight(wb-find-current) { background-color: Highlight; color: HighlightText; }
 }
 .app-shell.workbench-shell .wb-approval-command [data-line="rest"] { color: var(--wb-meta); }
+
+/* Modal scrim over the title bar (A-P1-2). Native dialogs (command center, shortcut sheet, .wb-modal) cover the whole
+   window through ::backdrop; layers that live inside the page (plugin dialogs, first run, rules) sit below the title
+   bar's stacking level, so the bar takes the same overlay token as one more layer. */
+.app-shell:has(.pl-scrim, .wb-rules-backdrop, .wb-first-run-layer) .shell-titlebar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--wb-overlay);
+  pointer-events: none;
+}
+
+/* One right edge (A-P1-3): the transcript reserves its 8 px scrollbar, so the composer zone reserves the same 8 px on the
+   right and centres in what is left. Bubbles, prose and the composer then end on the same x at every width. */
+.app-shell.workbench-shell .wb-conversation { --wb-sb: 8px; --wb-col: var(--wb-transcript-width); }
+.app-shell.workbench-shell .wb-conversation[data-empty="true"] { --wb-col: 640px; }
+.app-shell.workbench-shell .wb-conversation .transcript { scrollbar-gutter: stable; }
+.app-shell.workbench-shell .wb-conversation .composer-zone {
+  --wb-edge: max(48px, calc((100% - var(--wb-sb) - var(--wb-col)) / 2));
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: var(--wb-edge) calc(var(--wb-edge) + var(--wb-sb));
+}

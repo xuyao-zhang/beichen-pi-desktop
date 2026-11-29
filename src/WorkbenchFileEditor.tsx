@@ -162,7 +162,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
       </div>
       <div className="wb-review-files" data-dock-scroll="file-list">
         {fileList?.entries.map((entry) => (
-          <button type="button" key={entry.path} title={entry.path} aria-current={entry.path === selected ? "true" : undefined}
+          <button className="wb-selectable" type="button" key={entry.path} title={entry.path} aria-current={entry.path === selected ? "true" : undefined}
             disabled={saving} onClick={() => {
               setSelection(false);
               setErrors(null);
@@ -201,10 +201,10 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
             }} />
           <div className="wb-review-actions">
             {window.beichen.saveWorkbenchFile && !document.base.readOnly ? (
-              <button type="button" disabled={busy || saving || !dirty} onClick={() => void save()}>{text.save}</button>
+              <button className="wb-btn" type="button" disabled={busy || saving || !dirty} onClick={() => void save()}>{text.save}</button>
             ) : null}
-            <button type="button" disabled={saving} onClick={() => dirty ? setReload(true) : refreshDocument()}>{text.reload}</button>
-            {selection ? <button type="button" onClick={quote}>{text.quote}</button> : null}
+            <button className="wb-btn" type="button" disabled={saving} onClick={() => dirty ? setReload(true) : refreshDocument()}>{text.reload}</button>
+            {selection ? <button className="wb-btn" type="button" onClick={quote}>{text.quote}</button> : null}
           </div>
         </>
       ) : <p className="wb-empty">{selected && !error ? text.loading : !selected ? text.openFile : ""}</p>}
@@ -212,8 +212,8 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
         <div className="wb-session-editor">
           <p>{text.replaceDraft}</p>
           <div className="wb-modal-actions">
-            <button type="button" onClick={() => setReload(false)}>{text.cancel}</button>
-            <button type="button" onClick={refreshDocument}>{text.reload}</button>
+            <button className="wb-btn" type="button" onClick={() => setReload(false)}>{text.cancel}</button>
+            <button className="wb-btn" type="button" onClick={refreshDocument}>{text.reload}</button>
           </div>
         </div>
       </WorkbenchDialog> : null}

@@ -139,23 +139,23 @@ export function WorkbenchOutsideApprovalDock({ api, locale, scopeKey, placement 
       {item.state === "pending" ? <>
         <small>{text.scope}</small>
         <div className="wb-outside-actions">
-          <button type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "deny" }))}>{text.deny}</button>
-          <button type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "once" }))}>{text.once}</button>
-          <button type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "project" }))}>{text.project}</button>
+          <button className="wb-btn" type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "deny" }))}>{text.deny}</button>
+          <button className="wb-btn" type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "once" }))}>{text.once}</button>
+          <button className="wb-btn" type="button" disabled={disabled} onClick={() => void act(() => api.decide({ id: item.id, decision: "project" }))}>{text.project}</button>
         </div>
       </> : <div className="wb-outside-actions"><small role="status">{text.running}</small>
-        <button type="button" onClick={() => void act(() => api.cancel({ id: item.id }))}>{text.cancel}</button></div>}
+        <button className="wb-btn" type="button" onClick={() => void act(() => api.cancel({ id: item.id }))}>{text.cancel}</button></div>}
     </article>) : null}
     {showHistory && data?.grants.length ? <details open={placement === "panel"}><summary>{text.grants}</summary>
       <ul>{data.grants.map((entry) => <li key={entry.id}>
-        <span>{text[entry.action]} <code>{entry.file}</code></span><button type="button" disabled={disabled}
+        <span>{text[entry.action]} <code>{entry.file}</code></span><button className="wb-btn" type="button" disabled={disabled}
           aria-label={`${text.revoke} · ${text[entry.action]} · ${entry.file}`}
           onClick={() => void act(() => api.revoke({ id: entry.id }))}>{text.revoke}</button>
       </li>)}</ul>
     </details> : null}
     {data?.recovery.length ? <details open><summary>{text.recovery}</summary>
       <ul>{data.recovery.map((entry) => <li key={entry.id}>
-        <code>{entry.file}</code><button type="button" disabled={disabled || !data.updateAvailable}
+        <code>{entry.file}</code><button className="wb-btn" type="button" disabled={disabled || !data.updateAvailable}
           onClick={() => void act(() => api.recover({ id: entry.id }))}>{text.recover}</button>
       </li>)}</ul>
     </details> : null}

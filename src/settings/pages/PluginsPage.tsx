@@ -32,7 +32,7 @@ export default function PluginsPage(props: SettingsPageProps) {
       <SettingSection title={zh ? "斜杠命令和技能" : "Slash commands and skills"}>
         <SettingBlock id="plugins.commands">
           <div className="wb-command-list">
-            <button type="button" className="wb-button" onClick={props.onOpenPluginRoot}>
+            <button type="button" className="wb-btn" onClick={props.onOpenPluginRoot}>
               <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开代理文件夹" : "Open the agent folder"}
             </button>
             {props.commands.map((command) => (

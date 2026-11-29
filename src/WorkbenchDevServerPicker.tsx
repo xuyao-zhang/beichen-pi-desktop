@@ -63,14 +63,14 @@ function DevServerPicker({ api, locale, onSelect }: {
 
   return <section className="wb-dev-server-picker" aria-label={text.title} aria-busy={pending}>
     <div className="wb-dev-server-row">
-      <button type="button" onClick={find} disabled={pending}>
+      <button className="wb-btn" type="button" onClick={find} disabled={pending}>
         {pending ? <RefreshCw size={13} aria-hidden="true" className="wb-dev-server-spin" /> : <Search size={13} aria-hidden="true" />}
         {pending ? text.searching : text.find}
       </button>
       {result?.length ? <small>{text.hint}</small> : null}
     </div>
     {failed ? <p className="wb-error" role="alert">{text.unavailable}
-      <button type="button" onClick={find}>{text.retry}</button></p> : null}
+      <button className="wb-btn" type="button" onClick={find}>{text.retry}</button></p> : null}
     <p className="wb-dev-server-status" role="status">{pending ? text.searching : result ? result.length ? text.found(result.length) : text.empty : ""}</p>
     {result?.length ? <ul>
       {result.map((candidate) => <li key={candidate.origin}>
@@ -79,7 +79,7 @@ function DevServerPicker({ api, locale, onSelect }: {
           <small>{candidate.source === "project" ? [text.declared, candidate.framework, candidate.script].join(" · ") :
             text.owned + " · " + (candidate.state === "responded" ? "HTTP " + candidate.statusCode : text.unavailablePort)}</small>
         </div>
-        <button type="button" aria-label={text.select + " " + candidate.origin} onClick={() => {
+        <button className="wb-btn" type="button" aria-label={text.select + " " + candidate.origin} onClick={() => {
           setResult(undefined);
           onSelect(candidate.url);
         }}>{text.select}</button>

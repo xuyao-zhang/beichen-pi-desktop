@@ -67,7 +67,7 @@ function SourceRow({ source, text, busy, toggle }: { source: RuleSource; text: L
         {source.includes?.length ? <ul className="wb-rule-list">{source.includes.map((item, index) =>
           <li key={`${item.file}-${index}`}><code>{item.file}</code><span>{item.state === "included" ? text.included : item.state}</span></li>)}</ul> : null}
         {source.body ? <pre>{source.body}</pre> : null}
-        {source.storageId ? <button type="button" disabled={busy} onClick={toggle}>{source.state === "disabled" ? text.enable : text.disable}</button> : null}
+        {source.storageId ? <button className="wb-btn" type="button" disabled={busy} onClick={toggle}>{source.state === "disabled" ? text.enable : text.disable}</button> : null}
       </div>
     </details>
   );
@@ -149,11 +149,11 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
   return (
     <section className="wb-rules-panel" aria-label={`${text.instructions} / ${text.hooks}`}>
       <header className="wb-rule-header">
-        <div className="wb-rule-tabs" role="group" aria-label={`${text.instructions} / ${text.hooks}`}>
-          <button type="button" aria-pressed={tab === "rules"} onClick={() => { setProblem(undefined); setTab("rules"); }}><FileText size={14} />{text.instructions}</button>
-          <button type="button" aria-pressed={tab === "hooks"} onClick={() => { setProblem(undefined); setTab("hooks"); }}><Workflow size={14} />{text.hooks}</button>
+        <div className="wb-segmented wb-rule-tabs" role="group" aria-label={`${text.instructions} / ${text.hooks}`}>
+          <button type="button" className="wb-segment" aria-pressed={tab === "rules"} onClick={() => { setProblem(undefined); setTab("rules"); }}><FileText size={14} />{text.instructions}</button>
+          <button type="button" className="wb-segment" aria-pressed={tab === "hooks"} onClick={() => { setProblem(undefined); setTab("hooks"); }}><Workflow size={14} />{text.hooks}</button>
         </div>
-        <button type="button" title={text.refresh} aria-label={text.refresh} disabled={busy} onClick={() => { setProblem(undefined); refresh(); }}><RefreshCw size={14} /></button>
+        <button className="wb-icon-btn" type="button" title={text.refresh} aria-label={text.refresh} disabled={busy} onClick={() => { setProblem(undefined); refresh(); }}><RefreshCw size={14} /></button>
       </header>
       {showProblem ? <p className="wb-rule-error" role="alert">{problem.message}</p> : null}
       {tab === "rules" ? rules ? <div className="wb-rule-content">
@@ -171,7 +171,7 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           }}>
             <label>{text.targets}<textarea rows={3} value={scopeDraft} onChange={(event) => setScopeDraft(event.currentTarget.value)} /></label>
             <small>{text.pathHelp}</small>
-            <button type="submit" disabled={busy}>{text.saveTargets}</button>
+            <button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.saveTargets}</button>
           </form>
         </details>
         {rules.sources.length ? <div className="wb-rule-sources">
@@ -195,16 +195,16 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
             <span>{standards[globalConfirm.standard]} · {globalConfirm.label}</span>
             {globalConfirm.expectedSha ? <small>{text.replace}</small> : null}
             <pre>{globalConfirm.content}</pre>
-            <div className="wb-rule-actions"><button type="button" disabled={busy}
+            <div className="wb-rule-actions"><button className="wb-btn" type="button" disabled={busy}
               onClick={() => void mutate(() => api.importGlobal(globalConfirm), () => { setGlobalConfirmation(undefined); setGlobalDraft(blankGlobal()); })}>{text.confirmImport}</button>
-            <button type="button" onClick={() => setGlobalConfirmation(undefined)}>{text.cancel}</button></div>
+            <button className="wb-btn" type="button" onClick={() => setGlobalConfirmation(undefined)}>{text.cancel}</button></div>
           </div> : <form onSubmit={previewGlobal}>
             <label>{text.selectStandard}<select value={globalDraft.standard} onChange={(event) => setGlobalDraft({ ...globalDraft, standard: event.currentTarget.value as GlobalRuleDraft["standard"] })}>
               {ruleStandards.map((kind) => <option key={kind} value={kind}>{standards[kind]}</option>)}
             </select></label>
             <label>{text.file}<input maxLength={120} required value={globalDraft.label} onChange={(event) => setGlobalDraft({ ...globalDraft, label: event.currentTarget.value })} /></label>
             <label>{text.body}<textarea rows={4} maxLength={24 * 1024} required value={globalDraft.content} onChange={(event) => setGlobalDraft({ ...globalDraft, content: event.currentTarget.value })} /></label>
-            <button type="submit" disabled={busy}>{text.previewImport}</button>
+            <button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.previewImport}</button>
           </form>}
         </details>
       </div> : !showProblem ? <p role="status">{text.loading}</p> : null : hooks ? <div className="wb-rule-content">
@@ -218,9 +218,9 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
             <div className="wb-rule-chips"><code title={hook.revision}>{hook.revision.slice(0, 12)}</code>{hook.tool ? <code>{hook.tool}</code> : null}</div>
             <pre>{hook.script}</pre>
             <div className="wb-rule-actions">
-              <button type="button" disabled={busy} onClick={() => setHookDraft({ id: hook.id, expectedRevision: hook.revision,
+              <button className="wb-btn" type="button" disabled={busy} onClick={() => setHookDraft({ id: hook.id, expectedRevision: hook.revision,
                 label: hook.label, event: hook.event, tool: hook.tool, script: hook.script, content: hook.content, position: hook.position })}>{text.edit}</button>
-              <button type="button" disabled={busy || (!hook.enabled && !hooks.available)} onClick={() => {
+              <button className="wb-btn" type="button" disabled={busy || (!hook.enabled && !hooks.available)} onClick={() => {
                 if (!hook.enabled) setApproval({ scope: scopeKey, hook });
                 else void mutate(() => api.setHookEnabled({ id: hook.id, expectedRevision: hook.revision, enabled: false }));
               }}>{hook.enabled ? text.disable : text.enable}</button>
@@ -231,9 +231,9 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           <p>{text.writes}</p>
           {confirmedHook.content ? <p>{text.textConsent}</p> : null}
           <pre>{confirmedHook.script}</pre>
-          <div className="wb-rule-actions"><button type="button" disabled={busy} onClick={() => void mutate(() => api.setHookEnabled({ id: confirmedHook.id,
+          <div className="wb-rule-actions"><button className="wb-btn" type="button" disabled={busy} onClick={() => void mutate(() => api.setHookEnabled({ id: confirmedHook.id,
             expectedRevision: confirmedHook.revision, enabled: true }), () => setApproval(undefined))}>{text.approve}</button>
-          <button type="button" onClick={() => setApproval(undefined)}>{text.cancel}</button></div>
+          <button className="wb-btn" type="button" onClick={() => setApproval(undefined)}>{text.cancel}</button></div>
         </div> : null}
         {hookDraft ? <form className="wb-rule-confirm" onSubmit={(event) => {
           event.preventDefault(); void mutate(() => api.saveHook(hookDraft), () => setHookDraft(undefined));
@@ -249,7 +249,7 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
             <input type="checkbox" checked={hookDraft.content ?? false} onChange={(event) => setHookDraft({ ...hookDraft, content: event.currentTarget.checked })} />{text.includeText}
           </label> : null}
           <label>{text.script}<textarea required rows={6} maxLength={2500} value={hookDraft.script} onChange={(event) => setHookDraft({ ...hookDraft, script: event.currentTarget.value })} /></label>
-          <div className="wb-rule-actions"><button type="submit" disabled={busy}>{text.saveHook}</button><button type="button" onClick={() => setHookDraft(undefined)}>{text.cancel}</button></div>
+          <div className="wb-rule-actions"><button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.saveHook}</button><button className="wb-btn" type="button" onClick={() => setHookDraft(undefined)}>{text.cancel}</button></div>
         </form> : <button className="wb-rule-new-hook" type="button" disabled={busy} onClick={() => setHookDraft(blankHook())}>{text.newHook}</button>}
         {hooks.audit.length ? <details className="wb-rule-section">
           <summary>{text.audit} · {hooks.audit.length}</summary>

@@ -48,9 +48,9 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
           <SettingRow id="models.connection" locale={locale}
             description={`${(props.authMode === "subscription" ? active.oauth?.name : active.apiKey?.name) ?? active.name} · ${active.authSource || (zh ? "本机凭据" : "Local credential")}`}>
             {active.ready ? (
-              <button type="button" className="wb-button is-danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
+              <button type="button" className="wb-btn wb-btn--danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
             ) : (
-              <button type="button" className={`wb-button${props.firstRun ? "" : " is-primary"}`} disabled={props.busy} onClick={props.onConnect}>
+              <button type="button" className={`wb-btn${props.firstRun ? "" : " wb-btn--primary"}`} disabled={props.busy} onClick={props.onConnect}>
                 {props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}
                 <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>
@@ -77,7 +77,7 @@ export default function ModelsPage(props: SettingsPageProps) {
               { value: "", label: zh ? "选择模型" : "Choose a model" },
               ...props.models.map((model) => ({ value: model.id, label: `${model.name} · ${formatContextWindow(model.contextWindow)}` })),
             ]} />
-            <button type="button" className="wb-button" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
+            <button type="button" className="wb-btn" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
               {props.busy ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : null}{zh ? "设为默认" : "Set as default"}
             </button>
           </div>

@@ -59,7 +59,7 @@
 .wb-operator-choice small { display: block; }
 .wb-operator-panel input:is([type="radio"], [type="checkbox"]) { margin: 2px 0 0; accent-color: var(--wb-accent); }
 .wb-operator-written { display: grid; gap: 4px; }
-.wb-operator-panel textarea, .wb-operator-panel button {
+.wb-operator-panel textarea {
   min-width: 0;
   min-height: 28px;
   color: var(--wb-text);
@@ -70,11 +70,7 @@
 }
 
 .wb-operator-panel textarea { box-sizing: border-box; width: 100%; padding: 4px 6px; resize: vertical; }
-.wb-operator-panel button { padding: 2px 7px; text-align: start; }
-.wb-operator-panel button[type="submit"] { border-color: var(--wb-accent); }
-.wb-operator-panel button:disabled { opacity: .55; }
-.wb-operator-panel button:not(:disabled):hover { border-color: var(--wb-strong-border); }
-.wb-operator-panel :is(input, button, textarea, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-operator-panel :is(input, textarea, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-operator-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; padding: 6px 8px; border-block-start: 1px solid var(--wb-border); }
 .wb-operator-panel .wb-operator-error { margin: 0; padding: 5px 8px; color: var(--wb-fail); overflow-wrap: anywhere; }
 .wb-operator-checklist summary, .wb-operator-history summary { cursor: pointer; }

@@ -261,7 +261,7 @@ function DockMenu({ text, title, canSplit, filled, onSplit, onMaximize, onMinimi
     return () => { window.removeEventListener("pointerdown", outside, true); window.requestAnimationFrame(announceLayout); };
   }, []);
   const choose = (action: () => void) => () => { dismiss.current(true); action(); };
-  return <div ref={ref} className="wb-dock-menu" role="menu" aria-label={text.more(title)} data-workbench-overlay=""
+  return <div ref={ref} className="wb-menu wb-dock-menu" role="menu" aria-label={text.more(title)} data-workbench-overlay=""
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return;
       const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
@@ -275,14 +275,14 @@ function DockMenu({ text, title, canSplit, filled, onSplit, onMaximize, onMinimi
         items[event.key === "Home" ? 0 : items.length - 1]?.focus();
       }
     }}>
-    <button type="button" role="menuitem" disabled={!canSplit} onClick={choose(() => onSplit("right"))}><Columns2 size={14} aria-hidden="true" />{text.splitRight}</button>
-    <button type="button" role="menuitem" disabled={!canSplit} onClick={choose(() => onSplit("bottom"))}><Rows2 size={14} aria-hidden="true" />{text.splitDown}</button>
-    <button type="button" role="menuitem" onClick={choose(onMaximize)}>{filled ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}{filled ? text.restore(title) : text.maximize(title)}</button>
-    <button type="button" role="menuitem" onClick={choose(onMinimize)}><Minus size={14} aria-hidden="true" />{text.minimizeTab}</button>
-    <button type="button" role="menuitem" onClick={choose(onClose)}><X size={14} aria-hidden="true" />{text.closeTab}</button>
+    <button type="button" role="menuitem" className="wb-menu-item" disabled={!canSplit} onClick={choose(() => onSplit("right"))}><span className="wb-menu-icon"><Columns2 size={14} aria-hidden="true" /></span><span className="wb-menu-label">{text.splitRight}</span></button>
+    <button type="button" role="menuitem" className="wb-menu-item" disabled={!canSplit} onClick={choose(() => onSplit("bottom"))}><span className="wb-menu-icon"><Rows2 size={14} aria-hidden="true" /></span><span className="wb-menu-label">{text.splitDown}</span></button>
+    <button type="button" role="menuitem" className="wb-menu-item" onClick={choose(onMaximize)}><span className="wb-menu-icon">{filled ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}</span><span className="wb-menu-label">{filled ? text.restore(title) : text.maximize(title)}</span></button>
+    <button type="button" role="menuitem" className="wb-menu-item" onClick={choose(onMinimize)}><span className="wb-menu-icon"><Minus size={14} aria-hidden="true" /></span><span className="wb-menu-label">{text.minimizeTab}</span></button>
+    <button type="button" role="menuitem" className="wb-menu-item" onClick={choose(onClose)}><span className="wb-menu-icon"><X size={14} aria-hidden="true" /></span><span className="wb-menu-label">{text.closeTab}</span></button>
     {onReset ? <>
-      <hr />
-      <button type="button" role="menuitem" onClick={choose(onReset)}><RotateCcw size={14} aria-hidden="true" />{text.resetLayout}</button>
+      <hr className="wb-menu-separator" />
+      <button type="button" role="menuitem" className="wb-menu-item" onClick={choose(onReset)}><span className="wb-menu-icon"><RotateCcw size={14} aria-hidden="true" /></span><span className="wb-menu-label">{text.resetLayout}</span></button>
     </> : null}
   </div>;
 }
@@ -692,7 +692,7 @@ export function DockSurface({
               {group.panes.map((pane) => {
                 const active = pane === group.active;
                 const name = title(pane);
-                return <div key={pane} className="wb-dock-tab" data-active={active ? "true" : undefined}
+                return <div key={pane} className="wb-dock-tab wb-tab" data-active={active ? "true" : undefined}
                   data-dragging={drag?.pane === pane ? "true" : undefined}>
                   <button type="button" role="tab" id={tabDomId(pane)} data-dock-tab={pane} aria-selected={active}
                     aria-controls={paneDomId(pane)} tabIndex={active ? 0 : -1} title={`${name} · ${text.dragHint}`}
@@ -710,17 +710,18 @@ export function DockSurface({
               })}
             </div>
             <div className="wb-dock-actions">
+              {corner === group.id ? cornerControls : null}
               <button type="button" className="wb-dock-action" aria-label={text.more(activeTitle)} title={text.more(activeTitle)}
                 aria-haspopup="menu" aria-expanded={menu?.groupId === group.id}
                 onClick={() => setMenu((current) => current?.groupId === group.id ? null : { groupId: group.id, pane: group.active })}>
                 <MoreHorizontal size={14} aria-hidden="true" />
               </button>
-              {filled ? <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
-                title={`${filled ? text.restore(activeTitle) : text.maximize(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
+              {/* Maximize lives in ⋯; the Restore control shows only while maximized, so the way out is always visible. */}
+              {filled ? <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={text.restore(activeTitle)}
+                title={`${text.restore(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
                 onClick={() => onMaximize(group.active)}>
                 <Minimize2 size={13} aria-hidden="true" />
               </button> : null}
-              {corner === group.id ? cornerControls : null}
             </div>
           </div>
           {menu?.groupId === group.id ? <DockMenu text={text} title={title(menu.pane)} canSplit={group.panes.length > 1 && !filled}

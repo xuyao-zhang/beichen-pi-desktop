@@ -39,7 +39,7 @@ function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContex
   const fact = (label: string, value: React.ReactNode, tone?: string) =>
     <div key={label}><dt>{label}</dt><dd data-tone={tone}>{value}</dd></div>;
   return <dl className="wb-project-env-facts">
-    {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? " · AppContainer + Job Object" : ""}
+    {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}
       {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, "").message
         || shellReasonText(env.reason, locale) || text.unverified}</span>}</>, env.verified ? "good" : "wait")}
     {fact(text.worktree, context.worktree ? <><code>{context.worktree.branch}</code>
@@ -110,14 +110,14 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
   return <section aria-labelledby={titleId + "-heading"} className="wb-project-env-network">
     <h3 id={titleId + "-heading"}>{text.networkTitle}</h3>
     <div className="wb-network-state">
-      <span className="wb-network-badge" data-policy={context.network.policy} role="status">
+      <span className={`wb-badge${internet ? " wb-badge--wait" : ""} wb-network-badge`} data-policy={context.network.policy} role="status">
         {internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />}
         {text.effective}: {networkName(text, context.network.policy)}
       </span>
       {granted && !internet ? <small title={context.network.detail}>{text.networkGranted} · {friendlyIssue(locale, context.network.reason, text.notAvailable).message}</small> : null}
-      {internet ? <button ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
+      {internet ? <button className="wb-btn" ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
         <WifiOff size={13} aria-hidden="true" />{text.blockNetwork}</button> :
-        <button ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}
+        <button className="wb-btn" ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}
           onClick={() => setConfirming(scopeKey)}><Globe size={13} aria-hidden="true" />{text.allowNetwork}</button>}
     </div>
     <small>{text.networkScope}</small>
@@ -132,8 +132,8 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
       <p>{text.confirmNetwork}</p>
       <small>{text.loopback}</small>
       <div>
-        <button ref={cancel} type="button" disabled={busy} onClick={close}>{text.cancel}</button>
-        <button type="button" disabled={busy} onClick={() => void apply("internet-client")}>
+        <button className="wb-btn" ref={cancel} type="button" disabled={busy} onClick={close}>{text.cancel}</button>
+        <button className="wb-btn" type="button" disabled={busy} onClick={() => void apply("internet-client")}>
           <ShieldCheck size={13} aria-hidden="true" />{text.confirm}</button>
       </div>
     </div> : null}
@@ -155,8 +155,7 @@ function AuditList({ audit, locale }: { audit?: Audit; locale: Locale }) {
           <code title={run.command.preview}>{run.command.preview || run.command.sha256.slice(0, 16)}</code>
           <small>{permissionModeLabel(locale, run.permissionMode)} · {text.requested} {networkName(text, run.network.requested)}
             {" → "}{text.effectivePolicy} {networkName(text, run.network.effective)}</small>
-          {token ? <small>{text.networkNative}: {token.appContainer && token.jobAssigned ? "AppContainer + Job" : text.unverified} ·{" "}
-            {text.tokenShape(token.capabilityCount ?? 0)}{token.networkCapabilitySid ? ` (${token.networkCapabilitySid})` : ""}</small> : null}
+          {token ? <small>{text.networkNative}: {token.appContainer && token.jobAssigned ? (locale === "zh" ? "沙箱" : "sandboxed") : text.unverified}</small> : null}
           {run.reason ? <small title={run.reason}>{friendlyIssue(locale, run.reason, run.reason).message}</small> : null}
         </li>;
       })}
@@ -225,7 +224,7 @@ export function WorkbenchProjectEnvironmentPanel({ runContext, projectSet, envir
   return <div className="wb-project-env" aria-label={text.panelTitle} role="region">
     <header>
       <strong>{text.panelTitle}</strong>
-      <button type="button" aria-label={text.refresh} title={text.refresh} onClick={refresh}><RefreshCw size={13} aria-hidden="true" /></button>
+      <button className="wb-icon-btn" type="button" aria-label={text.refresh} title={text.refresh} onClick={refresh}><RefreshCw size={13} aria-hidden="true" /></button>
     </header>
     <section aria-label={text.executionTitle}>
       <h3>{text.executionTitle}</h3>

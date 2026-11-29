@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Keycaps } from "./design/Keycaps.tsx";
 import { Archive, ChevronDown, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
   Settings, SquarePen, AppWindow, ArchiveRestore, ListFilter } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
@@ -52,11 +53,6 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
   const days = Math.round(hours / 24);
   if (days < 7) return locale === "zh" ? `${days} 天` : `${days}d`;
   return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" }).format(timestamp);
-}
-
-/** "Ctrl+N" as separate keycaps: Ctrl · N. */
-function Keycaps({ chord, className = "shell-row-hint" }: { chord: string; className?: string }) {
-  return <span className={className} aria-hidden="true">{chord.split("+").filter(Boolean).map((key) => <kbd key={key}>{key}</kbd>)}</span>;
 }
 
 /**
@@ -164,7 +160,7 @@ export function WorkbenchNavigation({
           <button className="shell-row wb-new-session" type="button" disabled={busy} onClick={onNew}
             title={newShortcut ? `${copy.newSession} (${newShortcut})` : copy.newSession}>
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" /><span>{text.newSession}</span>
-            {newShortcut ? <Keycaps chord={newShortcut} /> : null}
+            {newShortcut ? <Keycaps chord={newShortcut} className="shell-row-hint" hidden /> : null}
           </button>
           {onNewManaged || onNewWindow ? <ShellMenuButton label={copy.newSessionOptions} className="shell-split-toggle" align="end"
             items={() => [
@@ -180,14 +176,14 @@ export function WorkbenchNavigation({
           <input type="search" aria-label={text.search} placeholder={copy.search} value={query}
             onChange={(event) => onQuery(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); onQuery(""); } }} />
-          <Keycaps chord="Ctrl+K" />
+          <Keycaps chord="Ctrl+K" className="shell-row-hint" hidden />
         </div>
       </div>
       {views?.length ? <nav className="shell-views wb-view-switch" aria-label={copy.views}>
         {views.map((view) => <div className="shell-view" key={view.id} data-view={view.id}>
-          <button type="button" className="shell-row" aria-pressed={view.active} disabled={view.disabled} onClick={view.onSelect}
+          <button type="button" className="shell-row wb-selectable" aria-pressed={view.active} disabled={view.disabled} onClick={view.onSelect}
             aria-describedby={view.badge ? `shell-view-badge-${view.id}` : undefined}>{view.icon}{view.label}</button>
-          {view.badge ? <span className="shell-badge" id={`shell-view-badge-${view.id}`}>{view.badge}</span> : null}
+          {view.badge ? <span className="wb-badge wb-badge--wait shell-badge" id={`shell-view-badge-${view.id}`}>{view.badge}</span> : null}
         </div>)}
       </nav> : null}
       <div className="shell-project">
@@ -198,7 +194,7 @@ export function WorkbenchNavigation({
           <strong>{workspaceLabel(cwd)}</strong>
           <ChevronDown size={12} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton>
-        {canArchive || currentListed ? <ShellMenuButton label={copy.sessionsMenu} className="shell-icon-button wb-archive-toggle" align="end"
+        {canArchive || currentListed ? <ShellMenuButton label={copy.sessionsMenu} className="wb-icon-btn wb-archive-toggle" align="end"
           buttonProps={{ "aria-pressed": archived ? "true" : "false" }}
           items={() => [
             ...(canArchive ? [
@@ -226,7 +222,7 @@ export function WorkbenchNavigation({
           const menu = rowMenu(session);
           return <div key={session.id} className="shell-session-item">
             {heading ? <h3 className="shell-group-heading">{heading}</h3> : null}
-            <div className={`wb-session-row ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
+            <div className={`wb-session-row wb-selectable ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
               style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}
               onContextMenu={(event) => {
                 // Right-click offers the same actions as the row's ⋯ menu (P0-16).
@@ -265,7 +261,7 @@ export function WorkbenchNavigation({
           title={settingsShortcut ? `${copy.settings} (${settingsShortcut})` : copy.settings}>
           <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.settings}</span>
         </button> : null}
-        {onCustomize ? <button type="button" className="shell-row" aria-pressed={customizeActive} onClick={onCustomize}>
+        {onCustomize ? <button type="button" className="shell-row wb-selectable" aria-pressed={customizeActive} onClick={onCustomize}>
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.customize}</span>
         </button> : null}
         {connection ? <span className="shell-connection" data-state={connection.state} role="img"
@@ -312,8 +308,8 @@ export function WorkbenchSessionEditor({ session, text, close, save }: {
         <label className="wb-check"><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.currentTarget.checked)} />{text.archive}</label>
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" onClick={close}>{text.cancel}</button>
-          <button type="submit" disabled={busy || !title.trim()}>{text.save}</button>
+          <button type="button" className="wb-btn" onClick={close}>{text.cancel}</button>
+          <button type="submit" className="wb-btn wb-btn--primary" disabled={busy || !title.trim()}>{text.save}</button>
         </div>
       </form>
     </WorkbenchDialog>

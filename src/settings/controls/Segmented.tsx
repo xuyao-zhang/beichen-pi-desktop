@@ -32,7 +32,7 @@ export function Segmented<T extends string>({ value, options, onChange, disabled
         const checked = position === found;
         return (
           <button key={option.value} type="button" role="radio" aria-checked={checked} tabIndex={position === index ? 0 : -1} disabled={disabled}
-            className={checked ? "is-checked" : undefined} onClick={() => onChange(option.value)}>
+            className="wb-segment" onClick={() => onChange(option.value)}>
             {option.label}
           </button>
         );

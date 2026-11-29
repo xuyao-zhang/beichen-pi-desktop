@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { Columns2, Maximize2, Minimize2, PanelLeft, PanelRight, Search, X } from "lucide-react";
 import type { WorkbenchText } from "./workbenchCopy";
 import { restoreFocusAfterCommit } from "./dialogFocus";
+import { Keycaps } from "./design/Keycaps.tsx";
 import {
   clampPaneWidth,
   PANEL_BOUNDS,
@@ -49,7 +50,7 @@ export function WorkbenchIconButton({
   pressed?: boolean;
 }) {
   return (
-    <button type="button" className="wb-icon-button" aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}>
+    <button type="button" className="wb-icon-btn" aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}>
       {children}
     </button>
   );
@@ -96,7 +97,7 @@ export function WorkbenchHeader({
       </div>
       <div className="wb-header-group">
         <button type="button" className="wb-command-trigger" onClick={onCommands}>
-          <Search size={14} /><span>{text.commands}</span><kbd>{primaryKey} K</kbd>
+          <Search size={14} /><span>{text.commands}</span><Keycaps chord={`${primaryKey} K`} />
         </button>
         {view === "code" ? (
           <>

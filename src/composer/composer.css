@@ -21,21 +21,6 @@
   font-size: 13px;
 }
 .wb-undo-notice > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-undo-notice button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  color: var(--wb-text, #ede6dc);
-  background: var(--wb-panel, #1d1a16);
-  border: 1px solid var(--wb-strong-border, #4a4238);
-  border-radius: var(--wb-radius-sm);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.wb-undo-notice button:hover { background: var(--wb-hover, #2e2923); }
-.wb-undo-notice button:focus-visible { outline: 2px solid var(--wb-accent, #c98b62); outline-offset: 2px; }
 .wb-undo-notice small { color: var(--wb-meta, #b5aa9b); font-size: 12px; white-space: nowrap; }
 @media (forced-colors: active) {
   .wb-undo-notice { border-color: CanvasText; }

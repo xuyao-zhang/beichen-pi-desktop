@@ -305,10 +305,10 @@ export function WorkbenchDiff(props: WorkbenchDiffProps) {
   const focusId = props.focus?.requestId;
   useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
   const { text } = props;
-  const switcher = turnAvailable || branchAvailable ? <span className="wb-diff-scope" role="group" aria-label={text.scope}>
-    {turnAvailable ? <button type="button" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
-    <button type="button" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
-    {branchAvailable ? <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
+  const switcher = turnAvailable || branchAvailable ? <span className="wb-segmented wb-diff-scope" role="group" aria-label={text.scope}>
+    {turnAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
+    <button type="button" className="wb-segment" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
+    {branchAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
   </span> : null;
   return <>
     <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} scopeSwitch={switcher} />
@@ -620,7 +620,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
       <div className="wb-review-files" role="group" aria-label={text.changes}>
         {entries.map((item) => {
           const count = allNotes.filter((note) => note.path === item.path).length;
-          return <button type="button" key={item.path} title={item.previousPath ? `${item.previousPath} → ${item.path}` : item.path}
+          return <button type="button" className="wb-selectable" key={item.path} title={item.previousPath ? `${item.previousPath} → ${item.path}` : item.path}
             aria-current={item.path === selected ? "true" : undefined} disabled={pending} onKeyDown={moveFocus} onClick={() => choose(item)}>
             <code>{item.indexStatus}{item.worktreeStatus}</code><span>{item.path}</span>
             {count ? <em className="wb-diff-note-count" title={count === 1 ? text.fileCommentsOne : fillReviewText(text.fileComments, { n: count })}
@@ -642,10 +642,10 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
         <>
           <div className="wb-diff-filebar">
             <strong title={diff?.previousPath ? `${diff.previousPath} → ${selected}` : selected}>{selected}</strong>
-            <span className="wb-diff-side" role="group" aria-label={text.sideLabel}>
-              <button type="button" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
+            <span className="wb-segmented wb-diff-side" role="group" aria-label={text.sideLabel}>
+              <button type="button" className="wb-segment" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
                 onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>{text.unstaged}</button>
-              <button type="button" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
+              <button type="button" className="wb-segment" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
                 onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>{text.staged}</button>
             </span>
           </div>
@@ -653,10 +653,10 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
             <div className="wb-diff-confirm" role="group" aria-label={diff.untracked ? text.deleteFile : text.discardFile}>
               <p>{text.discardHint}</p>
               <div className="wb-review-actions">
-                <button type="button" className="wb-diff-danger" autoFocus disabled={pending || busy} onClick={discard}
+                <button type="button" className="wb-btn wb-btn--danger wb-diff-danger" autoFocus disabled={pending || busy} onClick={discard}
                   onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); setConfirm(null); } }}>
                   {diff.untracked ? text.confirmDelete : text.confirmDiscard}</button>
-                <button type="button" onClick={() => setConfirm(null)}>{text.cancel}</button>
+                <button className="wb-btn" type="button" onClick={() => setConfirm(null)}>{text.cancel}</button>
               </div>
             </div>
           ) : null}
@@ -692,7 +692,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
                 }} />
               <div className="wb-review-actions">
                 <small id="wb-line-comment-hint">{text.commentHint}</small>
-                <button type="submit" disabled={pending || draft.stale || !comment.trim()}>{text.addComment}</button>
+                <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || draft.stale || !comment.trim()}>{text.addComment}</button>
               </div>
             </form>
           ) : null}
@@ -702,8 +702,8 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
         <details className="wb-review-notes" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
           <summary>{text.allComments} {allNotes.length}</summary>
           <div className="wb-review-actions">
-            <button type="button" onClick={() => setChosen(allNotes.slice(0, 50).map((note) => note.id))}>{text.selectAll}</button>
-            <button type="button" disabled={!chosen.length} onClick={() => setChosen([])}>{text.clearSelection}</button>
+            <button className="wb-btn" type="button" onClick={() => setChosen(allNotes.slice(0, 50).map((note) => note.id))}>{text.selectAll}</button>
+            <button className="wb-btn" type="button" disabled={!chosen.length} onClick={() => setChosen([])}>{text.clearSelection}</button>
           </div>
           <ul>{grouped.map(([file, list]) => <li key={file} className="wb-review-note-file">
             <code title={file}>{file}</code>
@@ -725,7 +725,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
                 </div>
                 <code className="wb-line-comment-quote" title={note.lineText}>{note.lineText}</code>
                 <p>{note.body}</p>
-                {window.beichen.removeWorkbenchReviewComment ? <button type="button" disabled={pending}
+                {window.beichen.removeWorkbenchReviewComment ? <button className="wb-btn" type="button" disabled={pending}
                   onClick={() => void mutate(async () => {
                     await window.beichen.removeWorkbenchReviewComment?.({ id: note.id });
                     setChosen((prior) => prior.filter((id) => id !== note.id));
@@ -734,9 +734,9 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
             })}</ul>
           </li>)}</ul>
           <div className="wb-review-actions">
-            {window.beichen.createWorkbenchReviewFollowUp ? <button type="button" className="wb-diff-primary" disabled={pending || !chosen.length}
+            {window.beichen.createWorkbenchReviewFollowUp ? <button type="button" className="wb-btn wb-btn--primary wb-diff-primary" disabled={pending || !chosen.length}
               onClick={sendFollowUp}>{chosen.length ? fillReviewText(text.followUp, { n: chosen.length }) : text.followUpHint}</button> : (
-              <button type="button" onClick={() => onReview(fileNotes.map((note) =>
+              <button className="wb-btn" type="button" onClick={() => onReview(fileNotes.map((note) =>
                 `${note.path}:${note.line} (${note.side})\n> ${note.lineText}\n${note.body}`).join("\n\n"))}>{text.composer}</button>
             )}
           </div>

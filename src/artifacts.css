@@ -8,7 +8,7 @@
 
 .wb-artifact-section { min-width: 0; border-top: 1px solid var(--wb-border); padding-block: 12px 0; }
 .wb-artifact-section h3, .wb-artifact-section h4 { margin: 0; color: var(--wb-text); }
-.wb-artifact-section h3 { font-size: 13px; font-weight: 640; }
+.wb-artifact-section h3 { font-size: 13px; font-weight: 600; }
 .wb-artifact-section h4 { margin-top: 8px; font-size: 12px; font-weight: 600; }
 .wb-artifact-section-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px 9px; }
 .wb-artifact-text {
@@ -51,15 +51,16 @@
 .wb-artifact-check-state[data-state=failed] { color: var(--wb-fail); }
 
 .wb-artifact-panel { display: grid; gap: 9px; }
-.wb-artifact-panel button, .wb-artifact-panel select, .wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
+.wb-artifact-panel select,
+.wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
   min-width: 0;
   border: 1px solid var(--wb-border);
   border-radius: 5px;
   color: var(--wb-text);
   background: var(--wb-panel);
 }
-.wb-artifact-panel button:hover:not(:disabled) { background: var(--wb-hover); }
-.wb-artifact-panel button:not(.wb-icon-button), .wb-artifact-panel select, .wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
+.wb-artifact-panel select,
+.wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
   padding: 4px 6px;
   font-size: 12px;
 }
@@ -94,7 +95,7 @@
 .wb-artifact-map-stage svg > path { fill: none; stroke: var(--wb-meta); stroke-width: 1.25; opacity: 0.55; }
 .wb-artifact-map-stage svg > path[data-related=true] { stroke: var(--wb-accent); opacity: 1; }
 .wb-artifact-map-stage > button { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-artifact-map-stage > button[aria-pressed=true] { color: var(--wb-accent-fg, var(--wb-accent)); border-color: var(--wb-accent); font-weight: 620; }
+.wb-artifact-map-stage > button[aria-pressed=true] { color: var(--wb-accent-fg, var(--wb-accent)); border-color: var(--wb-accent); font-weight: 600; }
 
 /* r3-missions: revision comparison, Planner revision status, addressed comments */
 .wb-artifact-compare-toggle { display: inline-flex; align-items: center; gap: 4px; }
@@ -107,7 +108,7 @@
 .wb-artifact-compare ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .wb-artifact-compare li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .wb-artifact-compare li header small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
-.wb-artifact-compare li[data-compare-status=same] header strong { color: var(--wb-meta); font-weight: 500; }
+.wb-artifact-compare li[data-compare-status=same] header strong { color: var(--wb-meta); font-weight: 400; }
 .wb-artifact-compare-lines { margin: 4px 0 0; padding: 4px 0; overflow-x: auto; border: 1px solid var(--wb-border); border-radius: 5px;
   color: var(--wb-text); background: var(--wb-canvas); font: 12px/1.55 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wb-artifact-compare-lines span { display: block; padding-inline: 6px 8px; }

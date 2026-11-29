@@ -54,14 +54,6 @@
 .wb-mission-plan-tasks li code { display: flex; align-items: center; gap: 4px; color: var(--wb-meta); font: 12px var(--wb-mono); }
 .wb-mission-plan-tasks li[data-state="awaiting_input"] .wb-mission-observed > span:first-child { color: var(--wb-wait); }
 .wb-mission-plan-tasks li[data-state="failed"] .wb-mission-observed > span:first-child { color: var(--wb-fail); }
-.wb-mission-observed button:not(.wb-icon-button) {
-  padding: 3px 5px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: 4px;
-  font-size: 12px;
-}
 
 .wb-mission-approval-inbox {
   padding: 7px;
@@ -70,22 +62,6 @@
   border-radius: 5px;
 }
 .wb-mission-approval-inbox h2 { margin: 0 0 5px; font-size: 12px; color: var(--wb-wait); }
-.wb-mission-approval-inbox button {
-  display: flex;
-  width: 100%;
-  gap: 6px;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 5px 3px;
-  color: var(--wb-text);
-  background: transparent;
-  border: 0;
-  text-align: start;
-  font-size: var(--wb-size);
-}
-.wb-mission-approval-inbox button:hover { background: var(--wb-hover); }
-.wb-mission-approval-inbox button span { color: var(--wb-meta); }
 
 .wb-mission-draft { width: min(740px, calc(100vw - 26px)); }
 .wb-mission-task-draft {
@@ -98,7 +74,7 @@
 }
 .wb-mission-task-draft legend { padding-inline: 4px; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-form-row label { flex: 1 1 125px; min-width: 0; }
-.wb-mission-form-row .wb-icon-button { align-self: end; }
+.wb-mission-form-row .wb-icon-btn { align-self: end; }
 .wb-mission-dependencies summary { cursor: pointer; color: var(--wb-meta); }
 .wb-mission-request-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -133,26 +109,6 @@
 .wb-mission-deck-title { margin: 18px 0 8px; color: var(--wb-text); font-size: 14px; font-weight: 600; }
 /* The Agents header: counters that are not zero (meta colour, never accent or red), New mission as the one primary button, a ⋯ menu. */
 .wb-mission-deck-actions { display: flex; flex: none; align-items: center; gap: 8px; margin-inline-start: auto; }
-.app-shell.workbench-shell .wb-mission-new, .app-shell.workbench-shell .wb-mission-more, .app-shell.workbench-shell .wb-mission-answer {
-  display: inline-flex;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
-  color: var(--wb-text);
-  font: inherit;
-  white-space: nowrap;
-  background: var(--wb-hover);
-  border: 0;
-  border-radius: var(--wb-radius-sm, 6px);
-}
-.app-shell.workbench-shell .wb-mission-new { color: var(--wb-accent-text, var(--wb-accent-ink)); font-weight: 600; background: var(--wb-accent); }
-.app-shell.workbench-shell .wb-mission-new:hover { background: var(--wb-accent-hover, var(--wb-accent)); }
-.app-shell.workbench-shell .wb-mission-more { width: 30px; padding: 0; color: var(--wb-muted); background: transparent; }
-.app-shell.workbench-shell .wb-mission-more:hover, .app-shell.workbench-shell .wb-mission-more[aria-expanded="true"], .app-shell.workbench-shell .wb-mission-answer:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
-.app-shell.workbench-shell .wb-mission-answer { height: 26px; padding: 0 10px; font-size: 12px; background: transparent; box-shadow: inset 0 0 0 1px var(--wb-strong-border); }
-.app-shell.workbench-shell .wb-mission-answer:disabled { color: var(--wb-meta); opacity: .55; }
 .wb-mission-answer-note { color: var(--wb-meta); font-size: 12px; }
 .wb-mission-deck-summary span::before { content: none; }
 .wb-mission-deck-summary [data-tone] { color: var(--wb-meta); }
@@ -215,23 +171,6 @@
   border-radius: 3px;
   font-size: 12px;
 }
-.wb-mission-artifacts-button {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  place-items: center;
-  padding: 0;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: 5px;
-}
-.wb-mission-artifacts-button:hover { color: var(--wb-text); background: var(--wb-hover); }
-.wb-mission-artifacts-button:focus-visible, .wb-mission-new:focus-visible, .wb-mission-more:focus-visible, .wb-mission-answer:focus-visible {
-  outline: 2px solid var(--wb-accent);
-  outline-offset: 2px;
-}
 .wb-mission-plan-tasks li .wb-mission-role { color: var(--wb-text); font-size: 12px; }
 .wb-mission-plan-tasks li .wb-mission-role[data-role="executor"] { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-observed { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; }
@@ -281,20 +220,6 @@
 
 .wb-mission-artifacts { width: min(900px, calc(100vw - 26px)); }
 .wb-mission-artifacts h2 { display: flex; align-items: center; gap: 6px; }
-.wb-mission-artifact-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.wb-mission-artifact-tabs button {
-  display: grid;
-  justify-items: start;
-  gap: 1px;
-  padding: 5px 8px;
-  color: var(--wb-text);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: 5px;
-  text-align: start;
-}
-.wb-mission-artifact-tabs button[aria-selected="true"] { background: var(--wb-raised); border-color: var(--wb-strong-border); }
-.wb-mission-artifact-tabs small { color: var(--wb-meta); font-size: 12px; }
 .wb-mission-artifact-body { max-height: min(62vh, 620px); overflow: auto; padding: 4px 2px; }
 .wb-mission-choices { display: grid; gap: 4px; margin: 0; padding: 7px; border: 1px solid var(--wb-border); border-radius: 5px; }
 .wb-mission-choices legend { padding-inline: 4px; color: var(--wb-meta); }

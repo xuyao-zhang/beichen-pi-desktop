@@ -10,18 +10,7 @@
 .cz-header h1 { margin: 0; font-size: var(--wb-text-xl, 20px); font-weight: 600; }
 .cz-header p { margin: 4px 0 0; color: var(--wb-meta); }
 
-.cz-tabs { display: flex; gap: 4px; height: 36px; margin-top: 20px; border-bottom: 1px solid var(--wb-border); overflow: auto hidden; scrollbar-width: none; }
-.cz-tabs button {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 35px; flex: none; padding: 0 10px; border: 0; background: transparent;
-  color: var(--wb-muted); font: inherit; cursor: pointer; white-space: nowrap;
-}
-.cz-tabs button:hover { color: var(--wb-text); }
-.cz-tabs button.is-active { color: var(--wb-text); }
-.cz-tabs button.is-active::after {
-  content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--wb-accent);
-}
-.cz-tabs button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: -2px; border-radius: var(--wb-radius-sm, 6px); }
-.cz-count { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); font-variant-numeric: tabular-nums; }
+.cz-tabs { margin-top: 20px; }
 
 .cz-panel { margin-top: 24px; min-width: 0; }
 .cz-empty { margin: 0; padding: 24px 0; color: var(--wb-muted); text-align: center; }
@@ -44,18 +33,7 @@
 .cz-command-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .cz-command-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cz-command-name code { color: var(--wb-text); font-family: var(--wb-font-mono); font-size: var(--wb-font-size-ui, 13px); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.cz-source {
-  height: 20px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--wb-radius-xs, 4px);
-  background: var(--wb-hover); color: var(--wb-muted); font-size: var(--wb-text-sm, 12px); flex: none;
-}
-.cz-command:hover .cz-source { background: var(--wb-selected, var(--wb-hover)); }
 .cz-command-description { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cz-button {
-  height: 30px; padding: 0 12px; border: 0; border-radius: var(--wb-radius-sm, 6px); background: var(--wb-hover); color: var(--wb-text);
-  font: inherit; cursor: pointer; flex: none;
-}
-.cz-command:hover .cz-button, .cz-button:hover { background: var(--wb-selected, var(--wb-hover)); }
-.cz-button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
 
 .cz-diagnostics { margin-top: 24px; }
 .cz-diagnostics > summary {

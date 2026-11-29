@@ -10,7 +10,7 @@ const format = (value: number | null, locale: Locale) => value == null ? "—"
  * rate; "All token details" expands the full token dashboard in place; a click opens Session details.
  * /usage pins it open with the details expanded (`pinRequest` changes).
  */
-export function ContextRing({ locale, percent, percentText, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0 }: {
+export function ContextRing({ locale, percent, percentText, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0, alwaysShow = false }: {
   locale: Locale;
   percent: number | null;
   /** The context share formatted by the one shared formatter (P1-21). */
@@ -23,6 +23,8 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
   details: ReactNode;
   onOpenDetails?: () => void;
   pinRequest?: number;
+  /** Keep the ring visible below the 5 % threshold (while compacting). */
+  alwaysShow?: boolean;
 }) {
   const text = shellCopy(locale);
   const [hover, setHover] = useState(false);
@@ -58,6 +60,11 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
   const remaining = used != null && limit != null ? Math.max(0, limit - used) : null;
   const open = pinned || hover;
   const level = value >= 90 ? "fail" : value >= 75 ? "wait" : undefined;
+  // Below 5 % the ring says nothing and reads as an empty radio button, so it steps aside (the meter stays for screen readers
+  // and Session details has the numbers). /usage and compaction bring it back.
+  if (!alwaysShow && !pinRequest && !pinned && (percent == null || percent < 5)) {
+    return <span className="wb-visually-hidden" data-context-meter="composer">{meter}</span>;
+  }
   return <div ref={host} className="wb-context-ring-host" data-open={open ? "true" : undefined}
     onPointerEnter={() => { window.clearTimeout(closeTimer.current); setHover(true); }}
     onPointerLeave={() => { closeTimer.current = window.setTimeout(() => setHover(false), 160); }}
@@ -81,8 +88,8 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
         <div><dt>{text.tokenRate}</dt><dd className="live-token-rate">{rate.toFixed(1)} tok/s</dd></div>
       </dl>
       <div className="wb-context-actions">
-        <button type="button" aria-expanded={expanded} onClick={() => { setPinned(true); setExpanded((current) => !current); }}>{text.tokenDetails}</button>
-        {onOpenDetails ? <button type="button" onClick={() => { setPinned(false); setHover(false); onOpenDetails(); }}>{text.openDetails}</button> : null}
+        <button type="button" className="wb-btn" aria-expanded={expanded} onClick={() => { setPinned(true); setExpanded((current) => !current); }}>{text.tokenDetails}</button>
+        {onOpenDetails ? <button type="button" className="wb-btn" onClick={() => { setPinned(false); setHover(false); onOpenDetails(); }}>{text.openDetails}</button> : null}
       </div>
       {expanded ? <div className="wb-context-details">{details}</div> : null}
     </div> : null}

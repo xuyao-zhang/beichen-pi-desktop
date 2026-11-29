@@ -190,7 +190,7 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
               <option value="">{text.noAlias}</option>
               {saved.credentialAliases.map((item) => <option key={item}>{item}</option>)}
             </select></label>
-            <button type="button" disabled={changed || !alias} onClick={linkCredential}>{text.link}</button>
+            <button className="wb-btn" type="button" disabled={changed || !alias} onClick={linkCredential}>{text.link}</button>
           </> : null}
         </> : null}
       </fieldset>
@@ -204,28 +204,28 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
             onChange={(event) => updateGrant(grant.key, { pathPrefix: event.currentTarget.value })} /></label>
           <label className="wb-web-settings-check"><input type="checkbox" checked={Boolean(grant.allowLoopback)}
             onChange={(event) => updateGrant(grant.key, { allowLoopback: event.currentTarget.checked || undefined })} />{text.loopback}</label>
-          <button type="button" onClick={() => update((value) => ({
+          <button className="wb-btn" type="button" onClick={() => update((value) => ({
             ...value, grants: value.grants.filter((item) => item.key !== grant.key),
           }))}>{text.remove}</button>
         </div>)}
-        <button type="button" disabled={draft.grants.length >= 20} onClick={() => {
+        <button className="wb-btn" type="button" disabled={draft.grants.length >= 20} onClick={() => {
           const key = ++id.current;
           update((value) => ({ ...value, grants: [...value.grants, { key, origin: "", pathPrefix: "/" }] }));
         }}>{text.add}</button>
       </fieldset>
-      <button type="submit" disabled={!changed || Boolean(pending)}>{text.save}</button>
+      <button className="wb-btn wb-btn--primary" type="submit" disabled={!changed || Boolean(pending)}>{text.save}</button>
     </form> : null}
     {notice ? <p className={statusNotice ? "" : "wb-error"} role={statusNotice ? "status" : "alert"}>{text[notice]}</p> : null}
-    {notice === "stale" || notice === "unavailable" ? <button type="button" disabled={Boolean(pending)}
+    {notice === "stale" || notice === "unavailable" ? <button className="wb-btn" type="button" disabled={Boolean(pending)}
       onClick={load}>{text.reload}</button> : null}
     {saved?.policy.search || saved?.policy.fetch?.length ? <fieldset disabled={Boolean(pending) || changed}>
       <legend>{text.diagnostic}</legend>
       {changed ? <p>{text.changeFirst}</p> : null}
-      {saved.policy.search ? <button type="button" onClick={() => diagnose("search")}>{text.testSearch}</button> : null}
+      {saved.policy.search ? <button className="wb-btn" type="button" onClick={() => diagnose("search")}>{text.testSearch}</button> : null}
       {saved.policy.fetch?.length ? <>
         <label>{text.page}<input type="url" spellCheck={false} value={url} maxLength={2048}
           onChange={(event) => setUrl(event.currentTarget.value)} /></label>
-        <button type="button" disabled={!url.trim()} onClick={() => diagnose("fetch")}>{text.testFetch}</button>
+        <button className="wb-btn" type="button" disabled={!url.trim()} onClick={() => diagnose("fetch")}>{text.testFetch}</button>
       </> : null}
     </fieldset> : null}
     {pending === "diagnostic" ? <p role="status">{text.checking}</p> : null}

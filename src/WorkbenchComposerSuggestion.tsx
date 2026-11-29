@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { Lightbulb } from "lucide-react";
 import type { Locale } from "./types";
 import type { ComposerAssistApi, ComposerAssistView, ComposerSuggestion } from "./composerAssistTypes";
 import "./workbenchComposerAssist.css";
+import { Keycaps } from "./design/Keycaps.tsx";
 
 function selectedDocumentText() {
   const selection = document.getSelection();
@@ -107,30 +107,6 @@ export function WorkbenchComposerSuggestion({ value, locale, anchor }: {
   if (!value) return null;
   const keys = locale === "zh" ? "按 Tab 或右方向键填入输入框，按 Esc 忽略" : "Press Tab or Right Arrow to add this to the draft, or Escape to dismiss it";
   return <span ref={ghost} className={`wb-composer-ghost${anchor ? " wb-composer-ghost-anchored" : ""}`} role="status" aria-label={`${value.text}. ${keys}`}>
-    <span>{value.text}</span><kbd aria-hidden="true">Tab</kbd>
+    <span>{value.text}</span><Keycaps chord="Tab" hidden />
   </span>;
-}
-
-const toggleCopy = {
-  zh: {
-    label: "下一步建议", short: "建议", on: "开", off: "关",
-    title: "开启后，模型会在完成的回复末尾附上一条后续建议，经本机核验后显示在空输入框中。不会产生额外模型请求。切换会重新启动当前 Pi 引擎并保留会话。",
-  },
-  en: {
-    label: "Next-step suggestions", short: "Suggestions", on: "On", off: "Off",
-    title: "When on, the model appends one follow-up to a completed reply. After local verification it appears in the empty composer. No extra model request is made. Switching restarts the current Pi engine and keeps the session.",
-  },
-} as const;
-
-export function WorkbenchComposerSuggestionToggle({ enabled, disabled, locale, onChange }: {
-  enabled: boolean;
-  disabled?: boolean;
-  locale: Locale;
-  onChange: (enabled: boolean) => void;
-}) {
-  const text = toggleCopy[locale];
-  return <button type="button" role="switch" aria-checked={enabled} className="wb-composer-suggestion-toggle" disabled={disabled}
-    title={text.title} aria-label={text.label} onClick={() => onChange(!enabled)}>
-    <Lightbulb size={12} aria-hidden="true" /><span>{text.short}</span><em aria-hidden="true">{enabled ? text.on : text.off}</em>
-  </button>;
 }

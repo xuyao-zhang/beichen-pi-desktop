@@ -152,8 +152,8 @@ function QuestionCard({ card, text, api, refresh, focusQuestion }: {
       </div>
       {error ? <p className="wb-operator-error" role="alert">{error}</p> : null}
       <div className="wb-operator-actions">
-        <button type="button" disabled={busy || expired} onClick={() => void send(() => api.cancel({ id: card.id }))}>{text.cancel}</button>
-        <button type="submit" disabled={busy || expired || !card.questions.every((question) => validEntry(question, responses.get(question.id)))}>{text.answer}</button>
+        <button className="wb-btn" type="button" disabled={busy || expired} onClick={() => void send(() => api.cancel({ id: card.id }))}>{text.cancel}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || expired || !card.questions.every((question) => validEntry(question, responses.get(question.id)))}>{text.answer}</button>
       </div>
     </form>
   );

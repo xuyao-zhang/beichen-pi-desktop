@@ -823,10 +823,12 @@ async function runPhase() {
     await composerIdle();
     const auto = readEntries(carry.rootFile).filter((entry) => entry.type === "compaction").at(-1);
     // Round 4: the token footer became the composer's context ring; its popover holds the full token details.
-    const dock = await js("document.querySelector('.wb-context-ring')?.getAttribute('aria-label') ?? ''");
+    // R5-P2-10: the ring steps aside below 5 % (the meter stays in the DOM for screen readers); /usage brings it back, expanded.
+    const dock = await js("document.querySelector('[data-context-meter=composer]')?.textContent ?? ''");
     const markers = await js("document.querySelectorAll('.wb-compaction-marker').length");
-    await js("document.querySelector('.wb-context-ring').focus()");
-    await domClick(".wb-context-actions button[aria-expanded]");
+    await submit("/usage");
+    await until(() => js("Boolean(document.querySelector('.wb-context-ring'))"), Boolean, "context ring pinned by /usage");
+    if (!await js("Boolean(document.querySelector('.wb-context-actions button[aria-expanded=true]'))")) await domClick(".wb-context-actions button[aria-expanded]");
     const panel = await until(() => onPage(() => ({
       latest: document.querySelector(".latest-usage-section .token-section-heading span")?.textContent,
       latestInput: document.querySelector(".latest-usage-grid div strong")?.textContent,

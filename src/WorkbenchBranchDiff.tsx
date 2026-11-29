@@ -102,7 +102,7 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden, scope
             {status.bases.map((ref) => <option key={ref} value={ref}>{shortRef(ref)}</option>)}
           </select></label> : null} />
       <div className="wb-review-files" role="group" aria-label={text.scopeBranch}>
-        {entries.map((entry) => <button type="button" key={entry.path} title={`${label(entry)} · ${entry.previousPath ? entry.previousPath + " → " : ""}${entry.path}`}
+        {entries.map((entry) => <button className="wb-btn" type="button" key={entry.path} title={`${label(entry)} · ${entry.previousPath ? entry.previousPath + " → " : ""}${entry.path}`}
           aria-current={entry.path === selected ? "true" : undefined} onKeyDown={moveFocus}
           onClick={() => { setError(""); setSelection({ root, path: entry.path }); }}>
           <code aria-label={label(entry)}>{entry.worktreeStatus}</code><span>{entry.path}</span>

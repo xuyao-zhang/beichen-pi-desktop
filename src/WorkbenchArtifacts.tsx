@@ -46,8 +46,8 @@ function ArtifactNote({ draft, text, close, submit, describe }: {
         </label>
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" onClick={close} disabled={saving}>{text.close}</button>
-          <button type="submit" disabled={saving || !value.trim() || new TextEncoder().encode(value).length > 8192}>
+          <button className="wb-btn" type="button" onClick={close} disabled={saving}>{text.close}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={saving || !value.trim() || new TextEncoder().encode(value).length > 8192}>
             {draft.comment ? text.resolve : text.save}
           </button>
         </div>
@@ -77,12 +77,12 @@ function ArtifactComments({ artifact, comments, capable, text, checked, onCommen
             <small>{text[comment.state]}</small>
             {comment.addressedRevision ? <small className="wb-artifact-addressed" data-addressed-revision={comment.addressedRevision}>
               {text.addressed.replace("{n}", String(comment.addressedRevision))}</small> : null}
-            {earlier ? <button type="button" onClick={() => onComment(comment.revision)}>{text.previous} {comment.revision}</button> : null}
+            {earlier ? <button className="wb-btn" type="button" onClick={() => onComment(comment.revision)}>{text.previous} {comment.revision}</button> : null}
           </header>
           {lines ? <blockquote>{lines.quote}</blockquote> : null}
           <p>{comment.body}</p>
           {comment.resolution ? <p className="wb-artifact-muted">{text.resolution} · {comment.resolution.text}</p> : null}
-          {onResolve && comment.state === "open" ? <button type="button" onClick={() => onResolve(comment)}>{text.resolve}</button> : null}
+          {onResolve && comment.state === "open" ? <button className="wb-btn" type="button" onClick={() => onResolve(comment)}>{text.resolve}</button> : null}
         </li>;
       })}</ul>
     </section>
@@ -211,12 +211,12 @@ export function WorkbenchArtifacts({ active, canDeliver, streaming = false, loca
       {artifact && chosen && visible ? <>
         <div className="wb-artifact-version">
           <span>{text.revision} {artifact.revision}</span>
-          <button type="button" aria-label={text.previousRevision} title={text.previousRevision} disabled={artifact.revision <= 1}
+          <button className="wb-icon-btn" type="button" aria-label={text.previousRevision} title={text.previousRevision} disabled={artifact.revision <= 1}
             onClick={() => openVersion(artifact.revision - 1)}><ArrowLeft size={14} /></button>
-          <button type="button" aria-label={text.nextRevision} title={text.nextRevision} disabled={isLatest}
+          <button className="wb-icon-btn" type="button" aria-label={text.nextRevision} title={text.nextRevision} disabled={isLatest}
             onClick={() => openVersion(artifact.revision + 1)}><ArrowRight size={14} /></button>
-          {!isLatest ? <button type="button" onClick={() => openVersion(null)}>{text.currentRevision}</button> : null}
-          {artifact.revision > 1 ? <button type="button" className="wb-artifact-compare-toggle" aria-pressed={comparing}
+          {!isLatest ? <button className="wb-btn" type="button" onClick={() => openVersion(null)}>{text.currentRevision}</button> : null}
+          {artifact.revision > 1 ? <button type="button" className="wb-btn wb-artifact-compare-toggle" aria-pressed={comparing}
             onClick={() => setComparing((value) => !value)}><GitCompare size={13} aria-hidden="true" />
             {text.compare.replace("{n}", String(artifact.revision - 1))}</button> : null}
         </div>
@@ -234,12 +234,12 @@ export function WorkbenchArtifacts({ active, canDeliver, streaming = false, loca
           capable={Boolean(isLatest && !revising && (queue || requestRevision))} onComment={openVersion}
           onCheck={(id) => setSelection((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
           onResolve={isLatest && !revising && source.resolveComment ? (comment) => setDraft({ artifact, comment }) : undefined} />
-        {checked.length && isLatest && !revising && requestRevision ? <button type="button" className="wb-artifact-send" disabled={working}
+        {checked.length && isLatest && !revising && requestRevision ? <button type="button" className="wb-btn wb-artifact-send" disabled={working}
           onClick={() => void action(async () => {
             await requestRevision({ artifact: { id: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash }, commentIds: checked });
             setSelection([]);
           })}>{text.requestRevision}</button> : null}
-        {checked.length && isLatest && !requestRevision && queue ? <button type="button" className="wb-artifact-send" disabled={working} onClick={() => void action(async () => {
+        {checked.length && isLatest && !requestRevision && queue ? <button type="button" className="wb-btn wb-artifact-send" disabled={working} onClick={() => void action(async () => {
           const queued = await queue({ artifactId: artifact.id, revision: artifact.revision, contentHash: artifact.contentHash, commentIds: checked });
           setSelection([]);
           // One action: queued feedback goes to an idle session now, or after the running turn.
@@ -251,7 +251,7 @@ export function WorkbenchArtifacts({ active, canDeliver, streaming = false, loca
             <span role="status" data-feedback-state={item.waiting ? "waiting" : item.state}>{item.waiting ? text.waiting : text[item.state]}</span>
             <small>{text.revision} {item.revision} · {item.commentIds.length} {text.comments}</small>
             {canDeliver && isLatest && deliver && item.state === "queued" && !item.waiting && item.revision === artifact.revision ?
-              <button type="button" disabled={working} onClick={() => void action(() => deliver(item.id))}>{streaming ? text.deliverLater : text.deliver}</button> : null}
+              <button className="wb-btn" type="button" disabled={working} onClick={() => void action(() => deliver(item.id))}>{streaming ? text.deliverLater : text.deliver}</button> : null}
           </li>)}</ul>
         </section> : null}
       </> : null}
@@ -262,7 +262,7 @@ export function WorkbenchArtifacts({ active, canDeliver, streaming = false, loca
         <ol className="wb-preview-trail">{recording.steps.map((step, index) => <li key={index}>
           <span>{browser.action[step.type]}</span><code>{describeBrowserStep(step)}</code>
         </li>)}</ol>
-        <div className="wb-modal-actions"><button type="button" onClick={() => setRecording(null)}>{text.close}</button></div>
+        <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={() => setRecording(null)}>{text.close}</button></div>
       </WorkbenchDialog> : null}
     </section>
   );

@@ -59,18 +59,18 @@ export default function AboutPage(props: SettingsPageProps) {
         </SettingRow>
         <SettingRow id="about.diagnostics" locale={locale}>
           <div className="wb-inline-controls">
-            <button type="button" className="wb-button" onClick={() => void copy()}>
+            <button type="button" className="wb-btn" onClick={() => void copy()}>
               {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} strokeWidth={1.75} aria-hidden="true" />}{copied ? (zh ? "已复制" : "Copied") : (zh ? "复制诊断信息" : "Copy diagnostics")}
             </button>
             {window.beichen?.openLogs ? (
-              <button type="button" className="wb-button" onClick={() => void window.beichen.openLogs?.()}>
+              <button type="button" className="wb-btn" onClick={() => void window.beichen.openLogs?.()}>
                 <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开日志" : "Open logs"}
               </button>
             ) : null}
           </div>
         </SettingRow>
         <SettingRow id="about.updates" locale={locale}>
-          <button type="button" className="wb-button" onClick={() => window.open(RELEASES_URL)}>
+          <button type="button" className="wb-btn" onClick={() => window.open(RELEASES_URL)}>
             <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "发布页" : "Release page"}
           </button>
         </SettingRow>
@@ -106,11 +106,11 @@ export default function AboutPage(props: SettingsPageProps) {
           aside={resetDone ? <span className="wb-setting-note" role="status">{zh ? "已恢复默认。" : "Defaults restored."}</span> : undefined}>
           {confirming ? (
             <div className="wb-inline-controls" role="group" aria-label={zh ? "确认重置" : "Confirm reset"}>
-              <button type="button" className="wb-button is-ghost" autoFocus onClick={() => setConfirming(false)}>{zh ? "取消" : "Cancel"}</button>
-              <button type="button" className="wb-button is-danger-solid" onClick={resetAll}>{zh ? "重置" : "Reset"}</button>
+              <button type="button" className="wb-btn wb-btn--ghost" autoFocus onClick={() => setConfirming(false)}>{zh ? "取消" : "Cancel"}</button>
+              <button type="button" className="wb-btn wb-btn--danger-solid" onClick={resetAll}>{zh ? "重置" : "Reset"}</button>
             </div>
           ) : (
-            <button type="button" className="wb-button is-danger" onClick={() => { setResetDone(false); setConfirming(true); }}>
+            <button type="button" className="wb-btn wb-btn--danger" onClick={() => { setResetDone(false); setConfirming(true); }}>
               <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "重置…" : "Reset…"}
             </button>
           )}

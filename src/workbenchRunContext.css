@@ -122,32 +122,8 @@
 .wb-project-env-facts .wb-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-project-env-facts [data-tone="good"] { color: var(--wb-good); }
 .wb-project-env-facts [data-tone="wait"] { color: var(--wb-wait); }
-.wb-project-env button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  background: var(--wb-raised);
-  color: var(--wb-text);
-  font: inherit;
-}
-.wb-project-env button:disabled { opacity: .55; }
-.wb-project-env button:not(:disabled):hover { border-color: var(--wb-accent); }
-.wb-project-env :is(button, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-project-env :is(summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-project-env .wb-network-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.wb-project-env .wb-network-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border: 1px solid var(--wb-border);
-  border-radius: 999px;
-  font-size: 12px;
-}
-.wb-project-env .wb-network-badge[data-policy="internet-client"] { border-color: color-mix(in srgb, var(--wb-wait) 55%, var(--wb-border)); color: var(--wb-wait); }
 .wb-project-env .wb-network-confirm {
   display: grid;
   gap: 6px;
@@ -189,14 +165,3 @@
 .wb-project-trust li small { color: var(--wb-meta); font-size: 12px; }
 .wb-project-trust .wb-project-trust-error { color: var(--wb-fail); }
 .wb-project-trust-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.wb-project-trust-actions button {
-  min-height: 26px;
-  padding: 2px 9px;
-  color: var(--wb-text);
-  background: var(--wb-panel);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-  font: inherit;
-  font-size: 12px;
-}
-.wb-project-trust-actions button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }

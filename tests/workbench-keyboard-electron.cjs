@@ -248,7 +248,7 @@ void (async () => {
     const sheet = await js(`(() => {
       const dialog = document.querySelector('dialog[open].wb-shortcut-sheet');
       const row = (id) => { const node = dialog.querySelector('[data-shortcut="' + id + '"]');
-        return node ? [...node.querySelectorAll('dd > kbd')].map((chord) => [...chord.querySelectorAll('kbd')].map((cap) => cap.textContent)) : null; };
+        return node ? [...node.querySelectorAll('dd .wb-keycap-group')].map((chord) => [...chord.querySelectorAll('kbd')].map((cap) => cap.textContent)) : null; };
       return { rows: dialog.querySelectorAll('.wb-shortcut-row').length, groups: [...dialog.querySelectorAll('.wb-shortcut-group h3')].map((node) => node.textContent),
         filterFocused: document.activeElement === dialog.querySelector('.wb-shortcut-filter'), label: dialog.getAttribute('aria-label'),
         maximize: row('maximize'), permission: row('permission-mode'), shortcuts: row('shortcuts'), rewind: row('rewind') };
@@ -317,7 +317,7 @@ void (async () => {
     await typeChars("> maxim");
     const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");
     assert.deepEqual(prefixed.headings, ["Actions"]);
-    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /Ctrl\+Alt\+M/.test(text || ""),
+    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /CtrlAltM/.test(text || ""),
       "the action lists its keymap shortcut");
     await press("Return");
     await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "maximized from the actions scope");

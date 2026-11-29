@@ -34,7 +34,7 @@
   background: var(--wb-canvas);
 }
 .wb-project-folders { display: grid; gap: 4px; padding: 0; list-style: none; }
-.wb-project-set :is(button, input) {
+.wb-project-set :is(input) {
   box-sizing: border-box;
   min-width: 0;
   min-height: 28px;
@@ -45,13 +45,11 @@
   color: var(--wb-text);
   font: inherit;
 }
-.wb-project-set button { display: inline-flex; align-items: center; gap: 5px; justify-self: start; }
-.wb-project-set button:disabled { opacity: .58; }
-.wb-project-set button:not(:disabled):hover, .wb-project-set .wb-project-folder[aria-pressed="true"] { border-color: var(--wb-accent); }
-.wb-project-set :is(button, input):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.wb-project-set .wb-project-folder { display: grid; gap: 3px; flex: 1; text-align: start; }
+.wb-project-set :is(input):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-project-set .wb-project-folder { display: grid; gap: 3px; flex: 1; padding: 6px 8px; color: inherit; text-align: start; background: transparent; border: 0; border-radius: var(--wb-radius-sm); }
+.wb-project-set .wb-project-folder:not([aria-pressed="true"]):hover { background: var(--wb-hover); }
+.wb-project-set form .wb-btn { grid-column: 1 / -1; }
 .wb-project-set form { grid-template-columns: minmax(0, 1fr) minmax(58px, 23%); }
-.wb-project-set form button { grid-column: 1 / -1; }
 .wb-project-set form label { min-width: 0; }
 .wb-project-set input { display: block; width: 100%; margin-top: 2px; }
 .wb-project-set pre { max-height: 210px; overflow: auto; white-space: pre-wrap; }

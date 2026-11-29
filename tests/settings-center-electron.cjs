@@ -250,21 +250,21 @@ void (async () => {
     report.contrast[name] = { measured: audit.measured, minimum: audit.minimum, failures: audit.failures.slice(0, 8) };
     assert.deepEqual(audit.failures, [], name + " contrast");
     // One primary button per step; no bordered box inside the dialog; a true model status; the one safety statement for the folder.
-    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-button.is-primary').length"), 1, `step ${stepNumber} has one primary button`);
+    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, `step ${stepNumber} has one primary button`);
     assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-setting-group, .wb-first-run .wb-setting-block')].every((node) => getComputedStyle(node).borderTopWidth === '0px')"), true, "no bordered box inside the dialog");
     if (stepNumber === 2) {
       const status = await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''");
       assert.doesNotMatch(status, /A model is ready/, "never claims a model is ready from the fixture alone");
       assert.match(status, /^(Connected: |No model connected yet|A custom API is saved)/);
       assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-provider-mark')].length > 1"), true, "provider marks");
-      assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-button')?.classList.contains('is-primary')"), false, "Sign in is secondary");
+      assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-btn')?.classList.contains('wb-btn--primary')"), false, "Sign in is secondary");
       report.firstRunStatus = status;
     }
     if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^The agent edits files only in this folder \(the workspace\), and commands can write only to the session's worktree\./);
-    if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-button.is-primary').click()");
+    if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   assert.match(await js("document.querySelector('.wb-first-run-folder .wb-setting-path')?.textContent || ''"), /project$/, "the current folder is shown");
-  await js("document.querySelector('.wb-first-run-actions .wb-button.is-ghost').click()");
+  await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");
   await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "Set up later closes the setup");
   step("first run", 3);
   s.key(",", ["control"]);
@@ -303,12 +303,12 @@ void (async () => {
     await delay(200);
     const name = "paper-first-run-" + stepNumber + "-zh";
     report.screens[name] = path.basename(await shot(name));
-    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-button.is-primary').length"), 1, `zh step ${stepNumber} has one primary button`);
+    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, `zh step ${stepNumber} has one primary button`);
     if (stepNumber === 2) assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), /^(已连接：|尚未连接模型|已保存自定义 API)/);
     if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^代理只在这个文件夹（工作区）里编辑文件，命令只能写入会话的工作树/);
-    if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-button.is-primary').click()");
+    if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
-  await js("document.querySelector('.wb-first-run-actions .wb-button.is-ghost').click()");
+  await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");
   await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "Set up later closes the setup (zh)");
   step("chinese pages and first run", Object.keys(report.screens).filter((name) => name.endsWith("-zh")).length);
   s.key(",", ["control"]);

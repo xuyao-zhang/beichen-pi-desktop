@@ -36,11 +36,9 @@
   cursor: pointer;
 }
 .wb-slash-option:hover,
-.wb-slash-option[aria-selected="true"] { background: var(--wb-hover); }
-.wb-slash-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--wb-accent); }
 .wb-slash-option code {
   color: var(--wb-text);
-  font: 560 12px/1.4 var(--wb-font-mono, var(--wb-mono));
+  font: 600 12px/1.4 var(--wb-font-mono, var(--wb-mono));
   white-space: nowrap;
 }
 .wb-slash-option code span { color: var(--wb-meta); font-weight: 400; }
@@ -65,3 +63,5 @@
 @media (prefers-reduced-motion: reduce) {
   .wb-slash-menu { animation: none; }
 }
+/* The slash menu is a transient suggestion list: it tints the active option and does not draw the selection bar. */
+.wb-slash-option[aria-selected="true"] { background: var(--wb-hover); }

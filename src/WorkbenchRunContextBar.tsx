@@ -42,7 +42,7 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
   const model = context.model ? context.model.name || context.model.id : text.noModel;
   return <ul className="wb-run-context" aria-label={text.runContext}>
     <Chip icon={<Monitor size={12} aria-hidden="true" />} label={text.environment}
-      value={`${envName}${env.backend === "windows-appcontainer" ? " · AppContainer" : ""}`}
+      value={`${envName}${env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}`}
       detail={env.verified ? text.verified : friendlyIssue(locale, env.reason, text.unverified).message} tone={env.verified ? "good" : "wait"} onClick={onOpen} />
     <Chip icon={<FolderTree size={12} aria-hidden="true" />} label={text.project}
       value={context.project.references ? `${context.project.title} ${text.references(context.project.references)}` : context.project.title}

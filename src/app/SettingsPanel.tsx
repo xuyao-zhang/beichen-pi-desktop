@@ -175,7 +175,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               {NAV_PAGES.map((id) => {
                 const Icon = ICONS[id];
                 return (
-                  <button key={id} type="button" className={`wb-settings-nav-row${page === id ? " is-active" : ""}`} data-page={id}
+                  <button key={id} type="button" className="wb-settings-nav-row wb-selectable" data-page={id}
                     aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
                     <span>{copyOf(PAGE_COPY[id].title, props.locale)}</span>
@@ -183,7 +183,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 );
               })}
               <div className="wb-settings-nav-separator" role="separator" />
-              <button type="button" className={`wb-settings-nav-row${page === "plugins" ? " is-active" : ""}`} data-page="plugins"
+              <button type="button" className="wb-settings-nav-row wb-selectable" data-page="plugins"
                 aria-current={page === "plugins" ? "page" : undefined} onClick={openPlugins}>
                 <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span>{text.plugins}</span>
@@ -193,7 +193,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
           )}
         </nav>
         <div className="wb-settings-content" ref={content}>
-          <button type="button" className="wb-icon-button wb-settings-close" aria-label={text.close} title={text.close} onClick={props.onClose}>
+          <button type="button" className="wb-icon-btn wb-settings-close" aria-label={text.close} title={text.close} onClick={props.onClose}>
             <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <div className="wb-settings-column" key={page}>

@@ -116,6 +116,12 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 
 对话框关闭后焦点和光标回到打开前的位置；输入法组合期间，`Enter` 只用于确认候选词。
 
+## 4a. 控件套件 / Control kit
+
+按钮、开关、快捷键键帽、标签页、分段控件、徽标、菜单行、设置行和选中标记只在 `src/design/controls.css` 里定义一次（`.wb-btn`、`.wb-icon-btn`、`.wb-switch`、`.wb-keycap`、`.wb-tabs`/`.wb-tab`、`.wb-segmented`、`.wb-badge`、`.wb-menu`、`.wb-row`、`.wb-selectable`）；组件是 `Switch`（`src/settings/controls/Switch.tsx`）和 `Keycaps`（`src/design/Keycaps.tsx`）。其他样式表只能摆放控件，不能重画它；`tests/design-kit.test.mjs` 会在开关轨道或键帽规则出现在套件之外、或出现 400/600 之外的字重、背景模糊、字间距、小于 12 px 的字号时失败。每个类的用法见 [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)。
+
+Every button, switch, keycap, tab, segmented control, badge, menu row, settings row and selection mark is defined once in `src/design/controls.css`. Other stylesheets may place a control but never restyle it; `tests/design-kit.test.mjs` enforces that. Classes, components and when to use which: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
 ## 5. 数据位置 / Where data lives
 
 | 位置 / Location | 内容 / Contents |

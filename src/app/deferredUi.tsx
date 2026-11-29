@@ -59,6 +59,8 @@ const loadPermissions = () => import("../WorkbenchPermissions");
 export const DeferredPermissions = eagerLazy(() => loadPermissions().then((module) => module.WorkbenchPermissions));
 export const DeferredShellRestriction = eagerLazy(() => loadPermissions().then((module) => module.WorkbenchShellRestriction));
 // Ctrl+F: find in the conversation (opens on demand).
+export const DeferredMentions = lazy(() => import("../WorkbenchMentionViews").then((module) => ({ default: module.WorkbenchMentions })));
+export const DeferredReferenceChips = lazy(() => import("../WorkbenchMentionViews").then((module) => ({ default: module.WorkbenchReferenceChips })));
 export const DeferredFindBar = lazy(() => import("../shell/FindBar").then((module) => ({ default: module.FindBar })));
 export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) => ({ default: module.TokenDrawer })));
 // The in-session Plan card (r3-safety); prefetched when idle so a submitted plan shows at once.

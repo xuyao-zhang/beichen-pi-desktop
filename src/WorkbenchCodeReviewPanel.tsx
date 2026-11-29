@@ -138,7 +138,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
   return <section className="wb-code-review" aria-label={copy.title}>
     <header>
       <h2>{copy.title}</h2>
-      <button type="button" className="wb-code-review-icon" title={copy.refresh} aria-label={copy.refresh}
+      <button type="button" className="wb-icon-btn wb-code-review-icon" title={copy.refresh} aria-label={copy.refresh}
         onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></button>
     </header>
     <form className="wb-code-review-capture" onSubmit={(event) => {
@@ -153,7 +153,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
         <textarea aria-label={copy.pathHint} placeholder={copy.pathHint} rows={2} maxLength={12_000}
           value={paths} onChange={(event) => setPaths(event.currentTarget.value)} />
       </details>
-      <button type="submit" disabled={busy.includes("capture")}><FileDiff size={15} />{copy.capture}</button>
+      <button className="wb-btn wb-btn--primary" type="submit" disabled={busy.includes("capture")}><FileDiff size={15} />{copy.capture}</button>
     </form>
     {errorText ? <p className="wb-code-review-error" role="alert">{errorText}</p> : null}
     {reviews.length ? <label>{copy.history}
@@ -193,9 +193,9 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
             {levels.map((level) => <option key={level} value={level}>{level}</option>)}
           </select></label> : null}
         </div>
-        <button className="wb-code-review-primary" type="submit" ref={startButton} disabled={busy.includes("start")}>{copy.start}</button>
+        <button className="wb-btn wb-btn--primary wb-code-review-primary" type="submit" ref={startButton} disabled={busy.includes("start")}>{copy.start}</button>
       </form> : null}
-      {review.state === "starting" || review.state === "active" ? <button type="button" disabled={busy.includes("cancel")}
+      {review.state === "starting" || review.state === "active" ? <button className="wb-btn" type="button" disabled={busy.includes("cancel")}
         onClick={() => void run("cancel", () => api.cancel({ id: review.id }))}>{copy.stop}</button> : null}
       {review.state !== "draft" ? <section className="wb-code-review-findings" aria-label={copy.findings}>
         <h3>{copy.findings} <span>{findings.length}</span>{findings.length ? <small className="wb-code-review-severity-summary">
@@ -214,7 +214,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
               : <code>{location}</code>}
             <code className="wb-code-review-quote">{quote}</code>
             <p>{finding.body}</p>
-            {finding.commentId ? <small>{copy.attached}</small> : <button type="button" disabled={busy.includes(finding.id)}
+            {finding.commentId ? <small>{copy.attached}</small> : <button className="wb-btn" type="button" disabled={busy.includes(finding.id)}
               onClick={() => void run(finding.id, () => api.attachComment({ id: review.id, findingId: finding.id, fingerprint: finding.fingerprint }))}>
               <MessageSquarePlus size={14} />{copy.attach}
             </button>}

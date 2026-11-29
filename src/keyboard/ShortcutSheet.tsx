@@ -9,6 +9,7 @@ import { groupLabel, SHORTCUT_GROUPS, shortcutRows } from "./keymapTools.ts";
 import { useEffectiveShortcuts } from "./useEffectiveShortcuts.ts";
 import { usePreference } from "../settings/usePreferences.ts";
 import "./keyboard.css";
+import { Keycaps } from "../design/Keycaps.tsx";
 
 /**
  * The Ctrl+/ cheat sheet. Every row comes from the keymap the window handler dispatches
@@ -54,7 +55,7 @@ export function ShortcutSheet({ locale, mac, close }: { locale: Locale; mac: boo
                           {sequence.map((chord, step) => (
                             <Fragment key={step}>
                               {step ? <span className="wb-shortcut-then" aria-label={text.then}> </span> : null}
-                              <kbd>{chord.map((cap, index) => <kbd key={index}>{cap}</kbd>)}</kbd>
+                              <Keycaps keys={chord} />
                             </Fragment>
                           ))}
                         </Fragment>

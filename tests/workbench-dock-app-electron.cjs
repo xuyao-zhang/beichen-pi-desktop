@@ -239,6 +239,8 @@ void (async () => {
   try {
     // Round 4: the inspector starts closed and its tab strip shows only open panes; open the panes this test arranges.
     await until(() => js("typeof window.beichen?.command === 'function' && Boolean(document.querySelector('.shell-titlebar'))"), Boolean, "workbench shell");
+    // An empty session keeps the inspector closed until it is asked for; the reopened profile starts empty, so ask for it.
+    if (reopening) await until(() => js("(() => { const inspector = document.querySelector('#wb-inspector'); if (inspector && !inspector.hidden) return true; document.querySelector('.shell-titlebar-actions button[aria-pressed=false]:not([aria-haspopup])')?.click(); return false; })()"), Boolean, "inspector asked for after reopening");
     if (!reopening) await until(() => js(shellUi.openPanes(["artifacts", "files", "changes", "details", "project", "publish", "browser", "index", "archives"])).catch(() => false), Boolean, "panes opened");
     await until(() => js("document.querySelectorAll('#wb-inspector .wb-dock-tab').length > 6"), Boolean, "workbench dock");
     const gpu = await app.getGPUInfo("complete");

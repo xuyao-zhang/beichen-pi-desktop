@@ -84,7 +84,7 @@ export function WorkbenchPermissionRules({ api, locale, status, onStatus }: {
               {rules[group].map((item) => (
                 <li key={item}>
                   <code>{item}</code>
-                  <button type="button" disabled={busy} aria-label={text.remove(item)} title={text.remove(item)}
+                  <button className="wb-icon-btn" type="button" disabled={busy} aria-label={text.remove(item)} title={text.remove(item)}
                     onClick={() => void save({ ...rules, [group]: rules[group].filter((entry) => entry !== item) })}>
                     <Trash2 size={13} aria-hidden="true" />
                   </button>
@@ -102,7 +102,7 @@ export function WorkbenchPermissionRules({ api, locale, status, onStatus }: {
         <label htmlFor={ruleId}>{text.ruleLabel}</label>
         <input id={ruleId} value={rule} disabled={busy} placeholder={text.placeholder} aria-describedby={hintId} spellCheck={false}
           autoComplete="off" onChange={(event) => setRule(event.currentTarget.value)} />
-        <button type="submit" disabled={busy || !rule.trim()}>{text.add}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !rule.trim()}>{text.add}</button>
       </form>
       <small id={hintId} className="wb-permission-rule-syntax">{text.syntax}</small>
       {message ? <p className={message.kind === "error" ? "wb-safety-error" : "wb-safety-note"} role={message.kind === "error" ? "alert" : "status"}>

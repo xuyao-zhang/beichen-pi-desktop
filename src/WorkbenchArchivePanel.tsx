@@ -68,11 +68,11 @@ export function WorkbenchArchivePanel({ api, sessionId, locale, onSaved, onResto
     <section className="wb-rules-panel" aria-label={text.title}>
       <header className="wb-rule-header">
         <div className="wb-rule-tabs"><Archive size={14} />{text.title}</div>
-        <button type="button" aria-label={text.refresh} title={text.refresh} disabled={busy} onClick={() => { setFailure(""); refresh(); }}><RefreshCw size={14} /></button>
+        <button className="wb-icon-btn" type="button" aria-label={text.refresh} title={text.refresh} disabled={busy} onClick={() => { setFailure(""); refresh(); }}><RefreshCw size={14} /></button>
       </header>
       {failure ? <p className="wb-rule-error" role="alert">{failure}</p> : null}
       <div className="wb-rule-content">
-        {!plan ? <button type="button" disabled={busy} onClick={() => void run(async () => {
+        {!plan ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void run(async () => {
           const value = await api.plan({ sessionId });
           if (mounted.current) { setSelected([]); setPlan(value); }
         })}>{text.new}</button> : <div className="wb-rule-confirm">
@@ -86,10 +86,10 @@ export function WorkbenchArchivePanel({ api, sessionId, locale, onSaved, onResto
               }} />
               <code>{file}</code></label>
           </li>)}</ul> : <small>{text.none}</small>}
-          <div className="wb-rule-actions"><button type="button" disabled={busy} onClick={() => void run(async () => {
+          <div className="wb-rule-actions"><button className="wb-btn" type="button" disabled={busy} onClick={() => void run(async () => {
             await api.save({ sessionId, snapshot: selectedSnapshot(plan, selected) });
             if (mounted.current) { setPlan(undefined); onSaved(); refresh(); }
-          })}>{text.action}</button><button type="button" disabled={busy} onClick={() => setPlan(undefined)}>{text.cancel}</button></div>
+          })}>{text.action}</button><button className="wb-btn" type="button" disabled={busy} onClick={() => setPlan(undefined)}>{text.cancel}</button></div>
         </div>}
         {!view && !failure ? <p role="status">{text.loading}</p> : null}
         {view && !view.archives.length ? <p>{text.empty}</p> : null}
@@ -106,12 +106,12 @@ export function WorkbenchArchivePanel({ api, sessionId, locale, onSaved, onResto
             {archive.sessionId ? <small>{text.retained}</small> : null}
             {restore?.archiveId === archive.archiveId ? <>
               <p>{text.confirm}</p><div className="wb-rule-actions">
-                <button type="button" disabled={busy} onClick={() => void run(async () => {
+                <button className="wb-btn" type="button" disabled={busy} onClick={() => void run(async () => {
                   const value = await api.restore({ archiveId: archive.archiveId });
                   if (mounted.current) { setRestore(undefined); onSaved(); await onRestored(value.session); }
-                })}>{text.restore}</button><button type="button" disabled={busy} onClick={() => setRestore(undefined)}>{text.cancel}</button>
+                })}>{text.restore}</button><button className="wb-btn" type="button" disabled={busy} onClick={() => setRestore(undefined)}>{text.cancel}</button>
               </div>
-            </> : <button type="button" disabled={busy} onClick={() => setRestore(archive)}>{text.restore}</button>}
+            </> : <button className="wb-btn" type="button" disabled={busy} onClick={() => setRestore(archive)}>{text.restore}</button>}
           </div>
         </details>)}
         {view?.collection.length ? <details className="wb-rule-section">

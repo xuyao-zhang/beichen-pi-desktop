@@ -96,8 +96,8 @@ export function FindBar({ locale, rows, reveal, onClose, focusToken = 0 }: {
         if (event.key === "Enter") { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
       }} />
     <span className="wb-find-count" aria-live="polite">{needle ? matches.length ? copy.count(Math.min(current, matches.length - 1) + 1, matches.length) : copy.none : ""}</span>
-    <button type="button" aria-label={copy.previous} title={copy.previous} disabled={!matches.length} onClick={() => step(-1)}><ChevronUp size={14} aria-hidden="true" /></button>
-    <button type="button" aria-label={copy.next} title={copy.next} disabled={!matches.length} onClick={() => step(1)}><ChevronDown size={14} aria-hidden="true" /></button>
-    <button type="button" aria-label={copy.close} title={copy.close} onClick={onClose}><X size={14} aria-hidden="true" /></button>
+    <button type="button" className="wb-icon-btn" aria-label={copy.previous} title={copy.previous} disabled={!matches.length} onClick={() => step(-1)}><ChevronUp size={14} aria-hidden="true" /></button>
+    <button type="button" className="wb-icon-btn" aria-label={copy.next} title={copy.next} disabled={!matches.length} onClick={() => step(1)}><ChevronDown size={14} aria-hidden="true" /></button>
+    <button type="button" className="wb-icon-btn" aria-label={copy.close} title={copy.close} onClick={onClose}><X size={14} aria-hidden="true" /></button>
   </div>;
 }

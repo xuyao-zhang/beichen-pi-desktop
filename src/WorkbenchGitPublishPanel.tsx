@@ -166,15 +166,15 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
   const showMessage = !commit || selected === message?.id || busy.includes("confirm-message");
   const displayTime = (time: number) => new Date(time).toLocaleString(locale === "zh" ? "zh-CN" : "en-US");
   const links = (name: string, url: string | undefined) => url ? onOpenLink ?
-    <button type="button" onClick={() => void run("open-link", async () => onOpenLink(url))}>{name}</button>
+    <button className="wb-btn" type="button" onClick={() => void run("open-link", async () => onOpenLink(url))}>{name}</button>
     : <span className="wb-git-publish-link"><span>{name}</span><code>{url}</code></span> : null;
 
   return <section className="wb-git-publish" aria-label={copy.title}>
-    <header><h2>{copy.title}</h2><button type="button" className="wb-git-publish-icon" aria-label={copy.refresh} title={copy.refresh}
+    <header><h2>{copy.title}</h2><button type="button" className="wb-icon-btn wb-git-publish-icon" aria-label={copy.refresh} title={copy.refresh}
       onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></button></header>
-    <nav aria-label={copy.title}>{VIEWS.map((item) => {
+    <nav className="wb-segmented" aria-label={copy.title}>{VIEWS.map((item) => {
       const Icon = ICONS[item];
-      return <button type="button" key={item} aria-pressed={view === item} onClick={() => { setView(item); setError(undefined); }}>
+      return <button type="button" className="wb-segment" key={item} aria-pressed={view === item} onClick={() => { setView(item); setError(undefined); }}>
         <Icon size={14} />{copy.kinds[item]}
       </button>;
     })}</nav>
@@ -194,11 +194,11 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
         <label>{copy.message}<textarea rows={4} placeholder={copy.messageHint} maxLength={16384} value={stageText}
           onChange={(event) => setStageText(event.currentTarget.value)} /></label>
         <div className="wb-git-publish-actions">
-          {api.message && currentModel ? <button type="button" disabled={busy.includes("preview-message")}
+          {api.message && currentModel ? <button className="wb-btn" type="button" disabled={busy.includes("preview-message")}
             onClick={() => void recordAction("preview-message", () => api.message!.preview({ selection: currentModel }), setMessage)}>
             {copy.previewMessage}
           </button> : null}
-          <button type="submit" disabled={!stageText.trim() || busy.includes("preview-commit")}>{copy.previewCommit}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={!stageText.trim() || busy.includes("preview-commit")}>{copy.previewCommit}</button>
         </div>
       </form>
       {message && api.message && showMessage ? <PublicationCard copy={copy} item={message} label={copy.kinds.message}>
@@ -209,11 +209,11 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
         {message.status === "preview" ? <Confirm copy={copy} label={copy.generateMessage} aligned busy={busy.includes("confirm-message")}
           onConfirm={() => void recordAction("confirm-message", () => api.message!.confirm(approve(message)), setMessage)} /> : null}
         {message.status === "applying" || busy.includes("confirm-message") ?
-          <button type="button" disabled={busy.includes("cancel-message")}
+          <button className="wb-btn" type="button" disabled={busy.includes("cancel-message")}
             onClick={() => void recordAction("cancel-message", () => api.message!.cancel({ id: message.id }), setMessage)}>{copy.cancelMessage}</button> : null}
         {message.receipt ? <>
           <pre>{message.receipt.message}</pre>
-          <button type="button" onClick={() => setStageText(message.receipt!.message)}>{copy.useMessage}</button>
+          <button className="wb-btn" type="button" onClick={() => setStageText(message.receipt!.message)}>{copy.useMessage}</button>
         </> : null}
       </PublicationCard> : null}
       {commit && (!message || !showMessage) ? <PublicationCard copy={copy} item={commit} label={copy.kinds.commit}>
@@ -232,7 +232,7 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
       }}>
         <RemoteSelect copy={copy} remotes={remotes} chosen={pushRemote} choose={setPushRemote} />
         <label>{copy.refTarget}<input value={pushRef} placeholder={copy.currentBranch} maxLength={1024} onChange={(event) => setPushRef(event.currentTarget.value)} /></label>
-        <button type="submit" disabled={!pushRemote || busy.includes("preview-push")}>{copy.previewPush}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={!pushRemote || busy.includes("preview-push")}>{copy.previewPush}</button>
       </form>
       {push ? <PublicationCard copy={copy} item={push} label={copy.kinds.push}>
         <Facts entries={[[copy.dest, push.destination], [copy.refTarget, push.destinationRef], [copy.expectedSha, push.commit]]} />
@@ -261,7 +261,7 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
           onChange={(event) => setPullInput({ ...pullInput, body: event.currentTarget.value })} /></label>
         <label className="wb-git-publish-checkbox"><input type="checkbox" checked={pullInput.draft}
           onChange={(event) => setPullInput({ ...pullInput, draft: event.currentTarget.checked })} />{copy.draftPr}</label>
-        <button type="submit" disabled={!pullInput.remote || !pullInput.base.trim() || !pullInput.title.trim() || busy.includes("preview-pr")}>{copy.previewPr}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={!pullInput.remote || !pullInput.base.trim() || !pullInput.title.trim() || busy.includes("preview-pr")}>{copy.previewPr}</button>
       </form>
       {pull ? <PublicationCard copy={copy} item={pull} label={pull.title}>
         <Facts entries={[[copy.dest, pull.target.owner + "/" + pull.target.repo], [copy.head, pull.headRef], [copy.base, pull.baseRef], [copy.expectedSha, pull.commit]]} />
@@ -292,7 +292,7 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
             <option value="">{copy.pickPr}</option>
             {appliedPulls.map((entry) => <option key={entry.id} value={entry.id}>{entry.subject ?? entry.ref} · {displayTime(entry.createdAt)}</option>)}
           </select></label>}
-        <button type="submit" disabled={!(checksKind === "remote" ? checksRemote : checksPull) || busy.includes("preview-checks")}>{copy.previewChecks}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={!(checksKind === "remote" ? checksRemote : checksPull) || busy.includes("preview-checks")}>{copy.previewChecks}</button>
       </form>
       {checks ? <PublicationCard copy={copy} item={checks} label={copy.kinds.checks}>
         <Facts entries={[[copy.dest, checks.target.owner + "/" + checks.target.repo], [copy.head, checks.headRef], [copy.expectedSha, checks.commit]]} />
@@ -337,7 +337,7 @@ function PublicationCard({ item, label, copy, children }: { item: PublicationRec
 
 function Confirm({ copy, label, aligned, busy, onConfirm }: { copy: GitPublishCopy; label: string; aligned: boolean; busy: boolean; onConfirm: () => void }) {
   return <div className="wb-git-publish-actions">
-    <button type="button" className="wb-git-publish-primary" disabled={!aligned || busy} aria-busy={busy} onClick={onConfirm}>{label}</button>
+    <button type="button" className="wb-btn wb-btn--primary wb-git-publish-primary" disabled={!aligned || busy} aria-busy={busy} onClick={onConfirm}>{label}</button>
     {!aligned ? <small role="status">{copy.refreshNeeded}</small> : null}
   </div>;
 }

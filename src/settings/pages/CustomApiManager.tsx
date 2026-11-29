@@ -111,7 +111,7 @@ export function CustomApiManager({
           <strong>{t("customApiTitle")}</strong>
           <small>{t("customApiDesc")}</small>
         </div>
-        <button type="button" className="outline-button" onClick={beginNew}><Plus size={14} />{t("addCustomApi")}</button>
+        <button type="button" className="wb-btn" onClick={beginNew}><Plus size={14} />{t("addCustomApi")}</button>
       </div>
 
       {/* Community presets are third-party relays: collapsed, out of the primary path, with a disclosure. */}
@@ -125,7 +125,7 @@ export function CustomApiManager({
                 <p className="wb-setting-description">{locale === "zh"
                   ? `请求和你的密钥会发送到 ${host}，这是第三方服务，不由北辰 Pi 运营。`
                   : `Requests and your key go to ${host}, a third party not operated by 北辰 Pi.`}</p>
-                <button type="button" className="wb-button" title={preset.baseUrl} onClick={() => beginPreset(preset)}>
+                <button type="button" className="wb-btn" title={preset.baseUrl} onClick={() => beginPreset(preset)}>
                   {preset.name} · {preset.modelName}
                 </button>
               </div>
@@ -203,8 +203,8 @@ export function CustomApiManager({
             </div>
           </details>
           <div className="custom-form-actions">
-            <button type="button" className="outline-button" onClick={() => setFormOpen(false)}>{t("cancel")}</button>
-            <button type="submit" className="primary-button" disabled={busy || saving}>{saving ? <RefreshCw className="spin" size={14} /> : <Check size={14} />}{t("saveAndApply")}</button>
+            <button type="button" className="wb-btn" onClick={() => setFormOpen(false)}>{t("cancel")}</button>
+            <button type="submit" className="wb-btn wb-btn--primary" disabled={busy || saving}>{saving ? <RefreshCw className="spin" size={14} /> : <Check size={14} />}{t("saveAndApply")}</button>
           </div>
         </form>
       ) : null}

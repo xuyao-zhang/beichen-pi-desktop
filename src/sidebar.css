@@ -16,19 +16,6 @@
 }
 .app-shell.workbench-shell .shell-sidebar .shell-view .shell-row { margin: 0; }
 
-/* Selected: background plus a 2 px accent bar inset 8 px top and bottom (never an outlined box). */
-.app-shell.workbench-shell .shell-sidebar :is(.shell-row[aria-pressed="true"], .wb-session-row.current) { box-shadow: none; }
-.app-shell.workbench-shell .shell-sidebar :is(.shell-row[aria-pressed="true"], .wb-session-row.current)::before {
-  content: "";
-  position: absolute;
-  inset: 8px auto 8px 0;
-  width: 2px;
-  height: auto;
-  border-radius: 1px;
-  background: var(--wb-accent);
-  pointer-events: none;
-}
-.app-shell.workbench-shell .shell-sidebar .wb-session-row.current { position: relative; }
 .app-shell.workbench-shell .shell-sidebar :is(.shell-row, .wb-session-open):focus-visible { outline-offset: -2px; }
 
 /* Keycap hints: Ctrl N on the new-session row, Ctrl K on Search, only on hover or keyboard focus. */
@@ -136,15 +123,15 @@
 .app-shell.workbench-shell .shell-sidebar .wb-session-status { display: grid; width: 16px; height: 16px; place-items: center; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status > i { display: block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status svg { animation: none; }
-.app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="running"] { color: var(--wb-muted); }
+.app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="running"] { color: var(--wb-text); }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="running"] > i { animation: wb-session-pulse 1.2s ease-in-out infinite; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="waiting"] { color: var(--wb-wait); }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="waiting"] > i { width: 7px; height: 7px; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="unread"] { color: var(--wb-text); }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="failed"] { color: var(--wb-fail); }
-@keyframes wb-session-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
-[data-motion="reduce"] .wb-session-status[data-status="running"] > i { animation: none; opacity: .7; }
-@media (prefers-reduced-motion: reduce) { .wb-session-status[data-status="running"] > i { animation: none; opacity: .7; } }
+@keyframes wb-session-pulse { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+[data-motion="reduce"] .wb-session-status[data-status="running"] > i { animation: none; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .wb-session-status[data-status="running"] > i { animation: none; opacity: 1; } }
 
 /* Footer: Settings and Customize on one quiet row, no rule above it. */
 .app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer { padding: var(--wb-space-4); border-top: 0; }
@@ -154,7 +141,6 @@
   .app-shell.workbench-shell .shell-sidebar .shell-project { display: none; }
 }
 @media (forced-colors: active) {
-  .app-shell.workbench-shell .shell-sidebar :is(.shell-row[aria-pressed="true"], .wb-session-row.current)::before { display: none; }
   .app-shell.workbench-shell .shell-sidebar .wb-session-status > i { forced-color-adjust: none; background: CanvasText; }
 }
 

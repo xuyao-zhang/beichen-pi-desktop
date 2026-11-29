@@ -87,8 +87,8 @@ function ImportPreview({ copy, result, busy, issue, close, accept }: {
       </details> : null}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions">
-        <button type="button" onClick={close}>{copy.close}</button>
-        <button type="submit" disabled={busy || selected.length === 0}><Download size={14} />{copy.importSelection}</button>
+        <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || selected.length === 0}><Download size={14} />{copy.importSelection}</button>
       </div>
     </form>
   </WorkbenchDialog>;
@@ -126,8 +126,8 @@ function AuthorizeServer({ copy, status, busy, issue, close, accept }: {
       </fieldset> : null}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <div className="wb-modal-actions">
-        <button type="button" onClick={close}>{copy.close}</button>
-        <button type="submit" disabled={busy || !canEnableMcp(status)}>{copy.enable}</button>
+        <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !canEnableMcp(status)}>{copy.enable}</button>
       </div>
     </form>
   </WorkbenchDialog>;
@@ -205,13 +205,13 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
       <div><h2>{copy.title}</h2><small title={projectRoot}>{projectRoot.split(/[\\/]/).filter(Boolean).at(-1)}</small></div>
       <div className="wb-ecosystem-actions">
         <WorkbenchIconButton label={copy.refresh} onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></WorkbenchIconButton>
-        <button type="button" className="wb-ecosystem-primary" disabled={busy} onClick={() => void openPreview()}><ScanLine size={15} />{copy.scan}</button>
+        <button type="button" className="wb-btn wb-btn--primary wb-ecosystem-primary" disabled={busy} onClick={() => void openPreview()}><ScanLine size={15} />{copy.scan}</button>
       </div>
     </header>
-    <nav className="wb-ecosystem-tabs" aria-label={copy.title}>
-      <button type="button" aria-pressed={tab === "servers"} onClick={() => setTab("servers")}><Plug size={14} />{copy.servers}
+    <nav className="wb-segmented wb-ecosystem-tabs" aria-label={copy.title}>
+      <button type="button" className="wb-segment" aria-pressed={tab === "servers"} onClick={() => setTab("servers")}><Plug size={14} />{copy.servers}
         {servers.length ? <small>{servers.length}</small> : null}</button>
-      <button type="button" aria-pressed={tab === "imported"} onClick={() => setTab("imported")}>{copy.imported}
+      <button type="button" className="wb-segment" aria-pressed={tab === "imported"} onClick={() => setTab("imported")}>{copy.imported}
         {imported.length ? <small>{imported.length}</small> : null}</button>
     </nav>
     {issue && !dialog ? <p className="wb-error" role="alert">{issue}</p> : null}
@@ -227,13 +227,13 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
           </div>
           <div className="wb-ecosystem-actions">
             {item.enabled ? <>
-              <button type="button" disabled={busy || status.connection === "connecting"} onClick={() => void run(() => api.diagnose({ id: item.id }))}>{copy.diagnose}</button>
-              {status.connection === "connected" || status.connection === "connecting" ? <button type="button" disabled={busy}
+              <button className="wb-btn" type="button" disabled={busy || status.connection === "connecting"} onClick={() => void run(() => api.diagnose({ id: item.id }))}>{copy.diagnose}</button>
+              {status.connection === "connected" || status.connection === "connecting" ? <button className="wb-btn" type="button" disabled={busy}
                 onClick={() => void run(() => api.disconnect({ id: item.id }))}>{copy.disconnect}</button> : null}
-              <button type="button" disabled={busy} onClick={() => void run(() => api.setServerEnabled({
+              <button className="wb-btn" type="button" disabled={busy} onClick={() => void run(() => api.setServerEnabled({
                 id: item.id, revision: item.revision, enabled: false,
               }))}>{copy.disable}</button>
-            </> : canEnableMcp(status) ? <button type="button" disabled={busy} onClick={() => {
+            </> : canEnableMcp(status) ? <button className="wb-btn" type="button" disabled={busy} onClick={() => {
               setError(undefined); setDialog({ kind: "authorize", status });
             }}>{copy.enable}</button> : <p className="wb-ecosystem-meta">{copy.unverifiedOrigin}</p>}
           </div>
@@ -247,10 +247,10 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
               <div><code>{tool.name}</code>{tool.enabled ? <small>{copy.granted}</small> : null}
                 {tool.stale ? <small>{copy.staleGrant}</small> : null}</div>
               <div className="wb-ecosystem-actions">
-                {tool.canEnable && tool.definitionHash ? <button type="button" disabled={busy} onClick={() => void run(() => api.setToolEnabled({
+                {tool.canEnable && tool.definitionHash ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void run(() => api.setToolEnabled({
                   id: item.id, revision: item.revision, name: tool.name, enabled: true, definitionHash: tool.definitionHash!,
                 }))}>{copy.approve}</button> : null}
-                {tool.canRevoke ? <button type="button" disabled={busy} onClick={() => void run(() => api.setToolEnabled({
+                {tool.canRevoke ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void run(() => api.setToolEnabled({
                   id: item.id, revision: item.revision, name: tool.name, enabled: false,
                 }))}>{copy.revoke}</button> : null}
               </div>
@@ -262,7 +262,7 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
     </ul> : <ul className="wb-ecosystem-list wb-ecosystem-imported">
       {imported.map((item) => <li key={item.id}>
         <CandidateDetails item={item} copy={copy} />
-        {item.kind === "project" && onOpenProject ? <button type="button" disabled={busy}
+        {item.kind === "project" && onOpenProject ? <button className="wb-btn" type="button" disabled={busy}
           onClick={() => void run(() => Promise.resolve(onOpenProject({ id: item.id, revision: item.revision })), undefined, false)}>
           <FolderOpen size={14} />{copy.openProject}</button> : null}
       </li>)}

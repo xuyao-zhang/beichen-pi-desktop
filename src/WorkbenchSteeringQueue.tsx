@@ -35,7 +35,7 @@ export function WorkbenchSteeringQueue({ queue, locale, busy, onEdit, onEditItem
       <CornerDownLeft size={13} aria-hidden="true" />
       <strong>{text.queuedTitle}</strong>
       <span className="wb-steer-count" aria-hidden="true">{count}</span>
-      <button type="button" disabled={busy} onClick={onEdit}>{text.queueEdit}</button>
+      <button className="wb-btn" type="button" disabled={busy} onClick={onEdit}>{text.queueEdit}</button>
     </header>
     <ol aria-live="polite">
       {items.map((item, index) => <li key={item.type + index} data-queue-kind={item.type} data-queue-index={index}>

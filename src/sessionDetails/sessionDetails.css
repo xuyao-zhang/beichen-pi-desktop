@@ -63,5 +63,5 @@
 .app-shell.workbench-shell .wb-session-details .wb-details-files code { color: var(--wb-text); }
 .app-shell.workbench-shell .wb-session-details .wb-details-more { color: var(--wb-meta); }
 .app-shell.workbench-shell .wb-session-details .wb-empty { margin: 4px 0; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
-.app-shell.workbench-shell .wb-session-details .wb-usage-link { margin-top: 16px; }
+.app-shell.workbench-shell .wb-session-details .wb-details-usage { margin-top: 16px; }
 .app-shell.workbench-shell .wb-session-details .wb-details-files code { font-weight: 400; }

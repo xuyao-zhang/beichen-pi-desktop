@@ -197,7 +197,7 @@ void (async () => {
   await capture("customize-plugins-builtins.png");
   const spawnsBeforeKit = report.spawns.length;
   nextFolder = kitSource;
-  await click(".cz-actions .pl-button", "Install from folder…");
+  await click(".cz-actions .wb-btn", "Install from folder…");
   await until(() => pluginRow("qa-kit"), (row) => row?.checked === "true", "qa-kit installed and on");
   assert.ok(fs.existsSync(path.join(profile, "plugins", "qa-kit", "commands", "greet.md")), "installed into <userData>/plugins");
   assert.ok(!fs.existsSync(path.join(process.env.APPDATA ?? "", "beichen-pi-desktop", "plugins", "qa-kit")), "the real profile is untouched");
@@ -244,7 +244,7 @@ void (async () => {
   // 4. An executable plugin: install (off), enable through the disclosure, Pi respawns with the extension.
   await openCustomize();
   nextFolder = execSource;
-  await click(".cz-actions .pl-button", "Install from folder…");
+  await click(".cz-actions .wb-btn", "Install from folder…");
   await until(() => pluginRow("qa-exec"), (row) => row?.checked === "false", "qa-exec installed and off");
   assert.ok(!latestSpawn().extensions.some((entry) => entry.includes("qa-exec")), "nothing runs before approval");
   await until(() => js("document.querySelector('.pl-toast')?.textContent ?? ''"), (text) => text === "Installed QA extension", "install toast");
@@ -284,7 +284,7 @@ void (async () => {
   assert.match(zhDisclosure.text, /未经北辰 Pi 验证/);
   assert.match(zhDisclosure.text, /受限模式会关闭以上全部内容/);
   await capture("plugin-disclosure-zh.png");
-  await click(".pl-dialog .pl-button", "取消", "cancel the disclosure");
+  await click(".pl-dialog .wb-btn", "取消", "cancel the disclosure");
   await until(disclosureView, (value) => value === null, "disclosure closed");
   assert.equal((await pluginRow("qa-exec")).checked, "false", "Cancel enables nothing");
   await setLocale("en");
@@ -305,7 +305,7 @@ void (async () => {
   assert.equal(disclosure.focused, "Cancel", "Cancel is the default button");
   await capture("plugin-disclosure-en.png");
   const spawnsBeforeApproval = report.spawns.length;
-  await click(".pl-dialog .pl-button.is-primary", "Allow and enable");
+  await click(".pl-dialog .wb-btn--primary", "Allow and enable");
   const withExtension = await until(latestSpawn, (spawned) => report.spawns.length > spawnsBeforeApproval &&
     spawned.extensions.some((entry) => entry.endsWith(path.join("qa-exec", "ext", "marker.ts"))), "Pi respawned with the plugin extension", 60_000);
   assert.ok(withExtension.tools.includes("qa_plugin_ping"), "the plugin's tool is allow-listed");
@@ -349,12 +349,12 @@ void (async () => {
   // 6. Uninstall removes the folder and the extension.
   await click(`.pl-row[data-plugin-id="qa-exec"] .pl-row-main`, null, "select qa-exec");
   await until(() => js("document.querySelector('.pl-details h3')?.textContent"), (name) => name === "QA extension", "qa-exec details");
-  await click(".pl-details-header .pl-icon-button", "More actions");
+  await click(".pl-details-header .wb-icon-btn", "More actions");
   await click(".pl-menu [role=menuitem]", "Uninstall");
   await until(() => js("document.querySelector('.pl-dialog')?.textContent ?? ''"), (text) => /Keep plugin data/.test(text), "uninstall dialog");
   assert.equal(await js("document.querySelector('.pl-dialog input[type=checkbox]').checked"), false, "keep data is unticked");
   const spawnsBeforeUninstall = report.spawns.length;
-  await click(".pl-dialog .pl-button.is-danger", "Uninstall");
+  await click(".pl-dialog .wb-btn--danger-solid", "Uninstall");
   await until(() => pluginRow("qa-exec"), (row) => row === null, "qa-exec gone from the list");
   assert.ok(!fs.existsSync(path.join(profile, "plugins", "qa-exec")), "the plugin folder is removed");
   assert.deepEqual(fs.readdirSync(path.join(profile, "plugin-backups")), [], "the backup copy is deleted");

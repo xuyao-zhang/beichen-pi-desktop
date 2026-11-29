@@ -124,7 +124,7 @@ export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts
             <label>{copy.role}<select value={task.role} onChange={(event) => updateTask(index, { role: event.currentTarget.value as WorkflowRole })}>
               {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{copy[role]}</option>)}
             </select></label>
-            {tasks.length > 1 ? <button type="button" title={copy.remove} aria-label={copy.remove} onClick={() => {
+            {tasks.length > 1 ? <button className="wb-icon-btn" type="button" title={copy.remove} aria-label={copy.remove} onClick={() => {
               setTasks((current) => current.filter((_, at) => at !== index).map((item) =>
                 ({ ...item, dependencyText: split(item.dependencyText, ",").filter((key) => key !== task.key).join(", ") })));
             }}><Trash2 size={14} /></button> : null}
@@ -140,14 +140,14 @@ export function WorkflowCreateDialog({ copy, intent, capabilities, planArtifacts
             <small id={`wb-workflow-commands-${task.row}`}>{copy.commandsHelp}</small></label> : null}
           <ModelPicker {...modelSettings} copy={copy} label={copy.chooseModel} value={task.model} change={(model) => updateTask(index, { model })} />
         </fieldset>)}
-        <button type="button" disabled={tasks.length >= 50} onClick={() => {
+        <button className="wb-btn" type="button" disabled={tasks.length >= 50} onClick={() => {
           setTasks((current) => [...current, { row: nextTask, dependencyText: "", pathText: "", key: "task-" + nextTask, title: "", text: "", role: "executor", model: modelSettings.currentModel }]);
           setNextTask(nextTask + 1);
         }}><Plus size={14} />{copy.add}</button>
       </> : null}
       {notice || issue ? <p className="wb-error" role="alert">{notice || issue}</p> : null}
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>
-        <button type="submit" disabled={busy || mode === "planner" && !capabilities.plannerArtifacts}>{copy.save}</button></div>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || mode === "planner" && !capabilities.plannerArtifacts}>{copy.save}</button></div>
     </form>
   </WorkbenchDialog>;
 }
@@ -168,8 +168,8 @@ export function WorkflowArtifactDialog({ copy, title, artifacts, empty, busy, is
         {artifacts.map((artifact) => <option key={artifact.id} value={artifact.id}>{artifact.title} · {copy.sourceRevision} {artifact.revision}</option>)}
       </select></label> : <p role="status">{empty}</p>}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>
-        {artifacts.length ? <button type="submit" disabled={busy || !selected}>{title}</button> : null}</div>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        {artifacts.length ? <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !selected}>{title}</button> : null}</div>
     </form>
   </WorkbenchDialog>;
 }
@@ -212,8 +212,8 @@ export function WorkflowReviewDialog({ copy, workflow, busy, issue, close, appro
       </details>)}
       {workflow.policy ? <WorkflowPolicyView copy={copy} policy={workflow.policy} /> : null}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>
-        <button type="button" disabled={busy} onClick={approve}>{copy.reviewed}</button></div>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        <button className="wb-btn" type="button" disabled={busy} onClick={approve}>{copy.reviewed}</button></div>
     </div>
   </WorkbenchDialog>;
 }
@@ -236,10 +236,10 @@ export function WorkflowApprovalDialog({ copy, approval, busy, issue, close, sub
       {approval.method === "input" || approval.method === "editor" ? <textarea rows={approval.method === "editor" ? 6 : 2}
         value={value} onChange={(event) => setValue(event.currentTarget.value)} /> : null}
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button>
-        <button type="button" disabled={busy} onClick={() => reply(approval.method === "confirm" ? { confirmed: false } : { cancelled: true })}>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        <button className="wb-btn" type="button" disabled={busy} onClick={() => reply(approval.method === "confirm" ? { confirmed: false } : { cancelled: true })}>
           {approval.method === "confirm" ? copy.deny : copy.cancel}</button>
-        <button type="submit" disabled={busy || approval.state !== "pending"}>{approval.method === "confirm" ? copy.allow : copy.send}</button></div>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || approval.state !== "pending"}>{approval.method === "confirm" ? copy.allow : copy.send}</button></div>
     </form>
   </WorkbenchDialog>;
 }

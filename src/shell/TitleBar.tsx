@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAlert } from "lucide-react";
+import { Keycaps } from "../design/Keycaps.tsx";
 import { BrandMark, StarGlyph } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
@@ -64,7 +65,7 @@ export function TitleBar({
   };
   return <header className="shell-titlebar" data-renaming={renaming ? "true" : undefined}>
     <div className="shell-titlebar-brand">
-      <button type="button" className="shell-icon-button" aria-label={navigation ? text.hideSidebar : text.showSidebar}
+      <button type="button" className="wb-icon-btn" aria-label={navigation ? text.hideSidebar : text.showSidebar}
         title={navigation ? text.hideSidebar : text.showSidebar} aria-pressed={navigation} onClick={onToggleNavigation}>
         <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
@@ -88,7 +89,7 @@ export function TitleBar({
             {editable && onRename ? <button type="button" className="shell-title-text" title={text.renameHint}
               onClick={() => setRenaming(true)}>{title}</button> : <span className="shell-title-text">{title}</span>}
           </h1>}
-        {sessionMenu && !renaming ? <ShellMenuButton label={text.sessionMenu} className="shell-icon-button shell-title-menu"
+        {sessionMenu && !renaming ? <ShellMenuButton label={text.sessionMenu} className="wb-icon-btn shell-title-menu"
           items={() => sessionMenu().map((item) => item.id === "rename" ? { ...item, onSelect: () => setRenaming(true) } : item)}>
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton> : null}
@@ -100,27 +101,27 @@ export function TitleBar({
           <span className="shell-breadcrumb-project">{breadcrumb.project}</span>
           {breadcrumb.branch ? <><span className="shell-breadcrumb-sep" aria-hidden="true">›</span><span>{breadcrumb.branch}</span></> : null}
           {breadcrumb.environment ? <><span className="shell-breadcrumb-sep" aria-hidden="true">·</span><span>{breadcrumb.environment}</span></> : null}
-          {breadcrumb.warning ? <span className="shell-breadcrumb-warning" data-warning="true" title={breadcrumb.warning}>
+          {breadcrumb.warning ? <span className="wb-badge wb-badge--wait shell-breadcrumb-warning" data-warning="true" title={breadcrumb.warning}>
             <TriangleAlert size={12} strokeWidth={2} aria-hidden="true" /><span>{breadcrumb.warningLabel ?? breadcrumb.warning}</span></span> : null}
         </button>
         {environmentOpen ? environment : null}
       </div> : null}
     </div>
     <div className="shell-titlebar-actions">
-      {onCommands ? <button type="button" className="shell-icon-button shell-command-button" aria-label={text.commandCenter}
+      {onCommands ? <button type="button" className="wb-icon-btn shell-command-button" aria-label={text.commandCenter}
         title={`${text.commandCenter} (${commandShortcut})`} aria-keyshortcuts="Control+K" onClick={onCommands}>
-        <Search size={16} strokeWidth={1.75} aria-hidden="true" />{commandShortcut.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}
+        <Search size={16} strokeWidth={1.75} aria-hidden="true" /><Keycaps chord={commandShortcut} />
       </button> : null}
       {changes && changes.files > 0 ? <button type="button" className="shell-changes" onClick={onChanges}
         aria-label={text.changes(changes.files, changes.added, changes.removed)} title={text.changes(changes.files, changes.added, changes.removed)}>
         <ins>+{changes.added}</ins><del>−{changes.removed}</del>
       </button> : null}
-      {inspector !== undefined ? <button type="button" className="shell-icon-button" aria-pressed={inspector}
+      {inspector !== undefined ? <button type="button" className="wb-icon-btn" aria-pressed={inspector}
         aria-label={inspector ? text.hideInspector : text.showInspector} title={inspector ? text.hideInspector : text.showInspector}
         onClick={onToggleInspector}>
         <PanelRight size={16} strokeWidth={1.75} aria-hidden="true" />
       </button> : null}
-      <ShellMenuButton label={text.more} className="shell-icon-button" align="end" items={overflow}>
+      <ShellMenuButton label={text.more} className="wb-icon-btn" align="end" items={overflow}>
         <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
       </ShellMenuButton>
     </div>

@@ -119,14 +119,14 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
             </fieldset>
           );
         })}
-        <button type="button" className="wb-usage-link" disabled={busy || tasks.length >= 50}
+        <button type="button" className="wb-btn" disabled={busy || tasks.length >= 50}
           onClick={() => { const task = newTask(nextKey.current++); setTasks((current) => [...current, task]); }}>
           <Plus size={15} />{text.add}
         </button>
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" onClick={cancel} disabled={busy}>{text.close}</button>
-          <button type="submit" disabled={busy}>{text.create}</button>
+          <button className="wb-btn" type="button" onClick={cancel} disabled={busy}>{text.close}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.create}</button>
         </div>
       </form>
     </WorkbenchDialog>
@@ -221,11 +221,11 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
             <span>{text[plan.state]} · {plan.tasks.length} {text.tasks}</span>
             <div className="wb-review-actions">
               {plan.state === "draft" && window.beichen.startWorkbenchMission ? (
-                <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.startWorkbenchMission?.(plan.id))}>{text.start}</button>
+                <button className="wb-btn" type="button" disabled={busy} onClick={() => void action(async () => window.beichen.startWorkbenchMission?.(plan.id))}>{text.start}</button>
               ) : null}
               {plan.state !== "cancelled" && (plan.state !== "active" || plan.tasks.some(({ task }) => task && canCancelMissionTask(task))) &&
                 window.beichen.cancelWorkbenchMission ? (
-                <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMission?.(plan.id))}>{text.cancel}</button>
+                <button className="wb-btn" type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMission?.(plan.id))}>{text.cancel}</button>
               ) : null}
             </div>
           </div>
@@ -263,7 +263,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
                       <WorkbenchIconButton label={text.openTask} onClick={() => void action(() => onOpenTask(observed.id))}><ExternalLink size={14} /></WorkbenchIconButton>
                     ) : null}
                     {canCancelMissionTask(observed) && window.beichen.cancelWorkbenchMissionTask ? (
-                      <button type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMissionTask?.(observed.id))}>{text.stopTask}</button>
+                      <button className="wb-btn" type="button" disabled={busy} onClick={() => void action(async () => window.beichen.cancelWorkbenchMissionTask?.(observed.id))}>{text.stopTask}</button>
                     ) : null}
                   </div> : null}
                   {observed?.state === "running" ? <MissionLiveOutput taskId={observed.id} title={row.title} locale={locale} /> : null}

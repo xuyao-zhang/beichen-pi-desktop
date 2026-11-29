@@ -59,7 +59,7 @@ export function AuthPromptModal({
         />
         <div className="modal-actions">
           <button type="button" onClick={onCancel}>{t("cancel")}</button>
-          <button className="primary-button" type="submit" disabled={!value.trim()}>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={!value.trim()}>
             {t("continue")}
             <ArrowUp size={15} />
           </button>
@@ -118,7 +118,7 @@ export function ExtensionModal({
         <div className="modal-actions">
           <button disabled={responding} onClick={() => void respond({ cancelled: true })}>{t("cancel")}</button>
           <button
-            className="primary-button"
+            className="wb-btn wb-btn--primary"
             disabled={responding}
             onClick={() => void respond(dialog.method === "confirm" ? { confirmed: true } : { value })}
           >
@@ -144,7 +144,7 @@ export function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAc
         </ul>
         <div className="modal-actions">
           <button type="button" onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
-          <button className="primary-button" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
+          <button className="wb-btn wb-btn--primary" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
         </div>
     </ModalCard>
   );

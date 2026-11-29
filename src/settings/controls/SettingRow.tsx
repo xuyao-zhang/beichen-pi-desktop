@@ -32,14 +32,14 @@ export function SettingRow({ id, locale, children, stack, description, aside, di
   const descriptionId = useId();
   const text = description ?? copyOf(entry?.description, locale);
   return (
-    <div className={`wb-setting-row${stack ? " is-stacked" : ""}`} data-setting={id} data-disabled={disabled ? "true" : undefined}>
-      <div className={`wb-setting-text${hideLabel ? " wb-visually-hidden" : ""}`}>
-        <div className="wb-setting-label" id={labelId}>{label ?? (copyOf(entry?.label, locale) || id)}</div>
-        {text ? <div className="wb-setting-description" id={descriptionId}>{text}</div> : null}
+    <div className={`wb-row wb-setting-row${stack ? " is-stacked" : ""}`} data-setting={id} data-disabled={disabled ? "true" : undefined}>
+      <div className={`wb-row-text wb-setting-text${hideLabel ? " wb-visually-hidden" : ""}`}>
+        <div className="wb-row-title wb-setting-label" id={labelId}>{label ?? (copyOf(entry?.label, locale) || id)}</div>
+        {text ? <div className="wb-row-meta wb-setting-description" id={descriptionId}>{text}</div> : null}
         {aside ? <div className="wb-setting-aside">{aside}</div> : null}
       </div>
       {children ? (
-        <div className="wb-setting-control">
+        <div className="wb-row-control wb-setting-control">
           <RowContext.Provider value={{ labelId, descriptionId: text ? descriptionId : undefined }}>{children}</RowContext.Provider>
         </div>
       ) : null}

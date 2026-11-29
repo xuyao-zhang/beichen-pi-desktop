@@ -65,8 +65,8 @@ export function WorkbenchForkDialog({ text, locale, close, fork, snapshotPreview
         {useWorktree && snapshot.error ? <p className="wb-error" role="alert">{snapshot.error}</p> : null}
         {error ? <p className="wb-error" role="alert">{text.forkError}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" disabled={pending} onClick={close}>{text.cancel}</button>
-          <button type="submit" disabled={pending}>{text.forkSession}</button>
+          <button className="wb-btn" type="button" disabled={pending} onClick={close}>{text.cancel}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={pending}>{text.forkSession}</button>
         </div>
       </form>
     </WorkbenchDialog>
@@ -92,8 +92,8 @@ export function WorkbenchManagedSessionDialog({ text, locale, close, snapshotPre
         chosen={snapshot.chosen} onChosen={snapshot.setChosen} onEnabled={snapshot.setInclude} disabled={pending} /> : null}
       {snapshot.error ? <p className="wb-error" role="alert">{snapshot.error}</p> : null}
       <div className="wb-modal-actions">
-        <button type="button" disabled={pending} onClick={close}>{text.cancel}</button>
-        <button type="submit" disabled={pending}>{text.createManagedSession}</button>
+        <button className="wb-btn" type="button" disabled={pending} onClick={close}>{text.cancel}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={pending}>{text.createManagedSession}</button>
       </div>
     </form>
   </WorkbenchDialog>;
@@ -225,12 +225,12 @@ export function WorkbenchWorktrees({ cwd, text, revision, active: shown }: {
                     ? <li key={key}>{text[key]} {details[key]}</li> : null)}
                 </ul>
                 {details.exists ? (
-                  <button className="wb-usage-link" type="button" onClick={() => void window.beichen.showItem(item.cwd)}>
+                  <button className="wb-btn" type="button" onClick={() => void window.beichen.showItem(item.cwd)}>
                     <FolderOpen size={14} />{text.showFolder}
                   </button>
                 ) : null}
                 {canRemove ? (
-                  <button className="wb-usage-link" type="button" onClick={() => setConfirmRemove(true)}>
+                  <button className="wb-btn" type="button" onClick={() => setConfirmRemove(true)}>
                     <Trash2 size={14} />{text.removeWorktree}
                   </button>
                 ) : null}
@@ -247,8 +247,8 @@ export function WorkbenchWorktrees({ cwd, text, revision, active: shown }: {
             <p>{text.removeWorktreeQuestion}</p>
             <code>{status?.branch}</code>
             <div className="wb-modal-actions">
-              <button type="button" disabled={removing} onClick={() => setConfirmRemove(false)}>{text.cancel}</button>
-              <button type="button" disabled={removing} onClick={async () => {
+              <button className="wb-btn" type="button" disabled={removing} onClick={() => setConfirmRemove(false)}>{text.cancel}</button>
+              <button className="wb-btn" type="button" disabled={removing} onClick={async () => {
                 setRemoving(true);
                 setError("");
                 try {

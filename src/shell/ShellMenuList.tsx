@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Check } from "lucide-react";
+import { Keycaps } from "../design/Keycaps.tsx";
 import type { ShellMenuItem } from "./ShellMenu";
 
 /** The open menu (loaded on first use, off the entry bundle). See ShellMenu.tsx for the contract. */
@@ -28,7 +29,7 @@ export function ShellMenuList({ items, label, onClose, className = "", autoFocus
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
   }, []);
-  return <div ref={ref} role="menu" aria-label={label} className={`shell-menu ${className}`} data-workbench-overlay=""
+  return <div ref={ref} role="menu" aria-label={label} className={`wb-menu shell-menu ${className}`} data-workbench-overlay=""
     onKeyDown={(event) => {
       if (event.nativeEvent.isComposing) return;
       const target = event.target as HTMLElement;
@@ -59,14 +60,14 @@ export function ShellMenuList({ items, label, onClose, className = "", autoFocus
 function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: () => void }) {
   const role = item.checked === undefined ? "menuitem" : item.radio ? "menuitemradio" : "menuitemcheckbox";
   return <>
-    {item.separatorBefore ? <hr className="shell-menu-separator" /> : null}
-    {item.heading ? <p className="shell-menu-heading" role="presentation">{item.heading}</p> : null}
-    <button type="button" role={role} className={`shell-menu-item${item.danger ? " is-danger" : ""}`} data-menu-item={item.id}
+    {item.separatorBefore ? <hr className="wb-menu-separator shell-menu-separator" /> : null}
+    {item.heading ? <p className="wb-menu-heading shell-menu-heading" role="presentation">{item.heading}</p> : null}
+    <button type="button" role={role} className={`wb-menu-item shell-menu-item${item.danger ? " is-danger" : ""}`} data-menu-item={item.id}
       data-label={item.label} aria-checked={item.checked === undefined ? undefined : item.checked} disabled={item.disabled}
-      tabIndex={-1} onClick={() => { onChosen(); item.onSelect(); }}>
-      <span className="shell-menu-icon" aria-hidden="true">{item.checked ? <Check size={14} /> : item.icon}</span>
-      <span className="shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
-      {item.shortcut ? <kbd className="shell-menu-shortcut">{item.shortcut}</kbd> : null}
+      aria-expanded={item.expanded} tabIndex={-1} onClick={() => { if (!item.keepOpen) onChosen(); item.onSelect(); }}>
+      <span className="wb-menu-icon shell-menu-icon" aria-hidden="true">{item.checked ? <Check size={14} /> : item.icon}</span>
+      <span className="wb-menu-label shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
+      {item.shortcut ? <Keycaps chord={item.shortcut} /> : null}
     </button>
   </>;
 }

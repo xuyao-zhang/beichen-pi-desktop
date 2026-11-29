@@ -120,23 +120,23 @@ function IntegrationActions({ value, text, disabled, pending, review, resolve, c
           {review ? <button type="button" className="wb-lifecycle-path" title={conflict.path}
             onClick={() => review(value, conflict.path)}><code>{conflict.path}</code></button> : <code>{conflict.path}</code>}
           <div className="wb-lifecycle-actions">
-            <button type="button" disabled={disabled} onClick={() => resolve(conflict.path, "target")}>
+            <button className="wb-btn" type="button" disabled={disabled} onClick={() => resolve(conflict.path, "target")}>
               {conflict.target ? text.chooseTarget : text.removeTarget}
             </button>
-            <button type="button" disabled={disabled} onClick={() => resolve(conflict.path, "task")}>
+            <button className="wb-btn" type="button" disabled={disabled} onClick={() => resolve(conflict.path, "task")}>
               {conflict.task ? text.chooseTask : text.removeTask}
             </button>
-            <button type="button" disabled={disabled} onClick={() => resolve(conflict.path, "working")}>{text.stage}</button>
+            <button className="wb-btn" type="button" disabled={disabled} onClick={() => resolve(conflict.path, "working")}>{text.stage}</button>
           </div>
         </li>
       ))}
     </ul> : null}
     <div className="wb-lifecycle-actions">
-      {review && isPendingIntegration(value) ? <button type="button" onClick={() => review(value)}>{text.review}</button> : null}
-      {value.phase === "conflicts" && !value.conflicts.length ? <button type="button" disabled={disabled} onClick={continued}>{text.resume}</button> : null}
-      {value.phase === "ready" ? <button type="button" disabled={disabled} onClick={apply}>{text.apply}</button> : null}
+      {review && isPendingIntegration(value) ? <button className="wb-btn" type="button" onClick={() => review(value)}>{text.review}</button> : null}
+      {value.phase === "conflicts" && !value.conflicts.length ? <button className="wb-btn" type="button" disabled={disabled} onClick={continued}>{text.resume}</button> : null}
+      {value.phase === "ready" ? <button className="wb-btn" type="button" disabled={disabled} onClick={apply}>{text.apply}</button> : null}
       {value.phase === "preparing" || value.phase === "ready" || value.phase === "applied" ?
-        <button type="button" disabled={disabled} onClick={close}>{text.close}</button> : null}
+        <button className="wb-btn" type="button" disabled={disabled} onClick={close}>{text.close}</button> : null}
     </div>
   </section>;
 }
@@ -313,8 +313,8 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
   })[confirm.kind] : undefined;
   return <section ref={panel} className="wb-lifecycle" aria-label={text.worktrees} aria-busy={loading || pending}>
     <div className="wb-lifecycle-actions">
-      <button type="button" disabled={disabled} onClick={() => showSnapshot("create")}><Plus size={14} />{text.create}</button>
-      {selected ? <button type="button" disabled={disabled || loading} onClick={() => void refresh()}>{text.refresh}</button> : null}
+      <button className="wb-btn" type="button" disabled={disabled} onClick={() => showSnapshot("create")}><Plus size={14} />{text.create}</button>
+      {selected ? <button className="wb-btn" type="button" disabled={disabled || loading} onClick={() => void refresh()}>{text.refresh}</button> : null}
     </div>
     {worktrees.length ? <select value={selected} disabled={disabled} aria-label={text.choose} onChange={(event) => setSelection(event.currentTarget.value)}>
       {worktrees.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
@@ -331,17 +331,17 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
         {preview.hasDirtyBackup ? <p>{text.backup}</p> : null}
         {preview.position === "changed" ? <p role="status">{text.changed}</p> : null}
         <div className="wb-lifecycle-actions">
-          <button type="button" disabled={disabled || preview.position === "changed"} onClick={() => showSnapshot("return")}>
+          <button className="wb-btn" type="button" disabled={disabled || preview.position === "changed"} onClick={() => showSnapshot("return")}>
             <ArrowLeft size={14} />{text.return}
           </button>
         </div>
       </section> : null}
       <div className="wb-lifecycle-actions">
-        {actions.preview ? <button type="button" disabled={disabled} onClick={() => showSnapshot("preview")}><ArrowDownToLine size={14} />{text.preview}</button> : null}
-        {actions.merge ? <button type="button" disabled={disabled} onClick={() => { setStrategy("squash"); setMessage(""); setConfirm({ scope: scopeKey, kind: "merge" }); }}>
+        {actions.preview ? <button className="wb-btn" type="button" disabled={disabled} onClick={() => showSnapshot("preview")}><ArrowDownToLine size={14} />{text.preview}</button> : null}
+        {actions.merge ? <button className="wb-btn" type="button" disabled={disabled} onClick={() => { setStrategy("squash"); setMessage(""); setConfirm({ scope: scopeKey, kind: "merge" }); }}>
           <GitMerge size={14} />{text.integrate}
         </button> : null}
-        {actions.collect ? <button type="button" disabled={disabled} onClick={() => setConfirm({ scope: scopeKey, kind: "collect" })}>{text.collect}</button> : null}
+        {actions.collect ? <button className="wb-btn" type="button" disabled={disabled} onClick={() => setConfirm({ scope: scopeKey, kind: "collect" })}>{text.collect}</button> : null}
       </div>
       {integrations.length > 1 && integration ? <select aria-label={text.receipt} value={integration.mergeId} disabled={disabled || confirm?.kind === "apply"}
         onChange={(event) => setIntegrationChoice(event.currentTarget.value)}>
@@ -355,7 +355,7 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
     </> : null}
     {recovery ? <div className="wb-lifecycle-receipt" role="status">
       <p>{text.recovery}</p>
-      {onOpenRecovery ? <button type="button" onClick={() => onOpenRecovery(recovery)}>{text.showRecovery}</button> : <code>{recovery}</code>}
+      {onOpenRecovery ? <button className="wb-btn" type="button" onClick={() => onOpenRecovery(recovery)}>{text.showRecovery}</button> : <code>{recovery}</code>}
     </div> : null}
     {confirm ? <form className="wb-lifecycle-receipt wb-lifecycle-form" onSubmit={submit} aria-label={confirmationLabel}>
       {confirm.kind === "create" ? <label>{text.title}<input value={title} maxLength={120} onChange={(event) => setTitle(event.currentTarget.value)} /></label> : null}
@@ -372,8 +372,8 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
         {strategy === "squash" ? <label>{text.commitMessage}<textarea rows={2} maxLength={4096} value={message} onChange={(event) => setMessage(event.currentTarget.value)} /></label> : null}
       </> : null}
       <div className="wb-lifecycle-actions">
-        <button type="button" disabled={pending} onClick={() => setConfirm(null)}>{text.cancel}</button>
-        <button type="submit" className="wb-lifecycle-confirm" disabled={disabled}>{confirmationLabel}</button>
+        <button className="wb-btn" type="button" disabled={pending} onClick={() => setConfirm(null)}>{text.cancel}</button>
+        <button type="submit" className="wb-btn wb-btn--primary wb-lifecycle-confirm" disabled={disabled}>{confirmationLabel}</button>
       </div>
     </form> : null}
     {error ? <p role="alert" className="wb-lifecycle-error">{error}</p> : null}

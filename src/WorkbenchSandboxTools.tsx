@@ -18,7 +18,7 @@ function CommandBlock({ command, text }: { command: string; text: ToolsCopy }) {
   const [copied, setCopied] = useState(false);
   return <div className="wb-sandbox-command">
     <code>{command}</code>
-    <button type="button" className="wb-button" onClick={() => {
+    <button type="button" className="wb-btn" onClick={() => {
       void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => setCopied(false));
     }}><CopyIcon size={13} aria-hidden="true" /> {copied ? text.copied : text.copy}</button>
   </div>;
@@ -64,7 +64,7 @@ export function WorkbenchSandboxTools({ api, locale }: { api: SafetyApi; locale:
     return <section className="wb-safety-card wb-sandbox-tools" aria-labelledby={`${id}-title`}>
       {header}
       <p role="alert">{/safety_sandbox_unavailable/.test(loadError) ? text.unavailable : text.failed}</p>
-      <button type="button" className="wb-button" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
+      <button type="button" className="wb-btn" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
     </section>;
   }
   if (!status) {
@@ -94,32 +94,32 @@ export function WorkbenchSandboxTools({ api, locale }: { api: SafetyApi; locale:
             <p>{pending.kind === "grant" ? text.adminBody : text.removalBody}</p>
             <CommandBlock command={pending.command} text={text} />
             {pending.kind === "grant" ? <div className="wb-safety-actions">
-              <button type="button" className="wb-button" disabled={Boolean(busy)}
+              <button type="button" className="wb-btn" disabled={Boolean(busy)}
                 onClick={() => void act(key, () => api.recheckToolchain!({ directory: item.directory }), item.directory)}>{text.recheck}</button>
-              <button type="button" className="wb-button" onClick={() => setAdmin(undefined)}>{text.cancel}</button>
+              <button type="button" className="wb-btn" onClick={() => setAdmin(undefined)}>{text.cancel}</button>
             </div> : null}
           </div> : null}
           {confirming === key ? <div className="wb-safety-confirm" role="group" aria-label={text.allowAccess}>
             <p>{text.confirmBody}</p>
             <div className="wb-safety-actions">
-              <button type="button" className="wb-button" disabled={Boolean(busy)} onClick={() => setConfirming(undefined)}>{text.cancel}</button>
+              <button type="button" className="wb-btn" disabled={Boolean(busy)} onClick={() => setConfirming(undefined)}>{text.cancel}</button>
               <button type="button" className="wb-safety-danger" disabled={Boolean(busy)} autoFocus
                 onClick={() => void act(key, () => api.allowToolchain!({ directory: item.directory }), item.directory)}>{text.confirmAccess}</button>
             </div>
           </div> : !pending ? <div className="wb-safety-actions">
-            {allowed ? <button type="button" className="wb-button" disabled={Boolean(busy)} aria-label={`${text.revoke} · ${item.directory}`}
+            {allowed ? <button type="button" className="wb-btn" disabled={Boolean(busy)} aria-label={`${text.revoke} · ${item.directory}`}
               onClick={() => void act(key, async () => {
                 const next = await api.revokeToolchain!({ directory: item.directory });
                 const command = next.outcome?.ok ? next.outcome.removal?.command : undefined;
                 if (command) setAdmin({ directory: item.directory, command, kind: "removal" });
                 return next;
               }, item.directory, "removal")}>{text.revoke}</button> :
-              item.state === "available" ? <button type="button" className="wb-button" disabled={Boolean(busy) || !item.found}
+              item.state === "available" ? <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found}
                 aria-label={`${text.allow} · ${item.directory}`}
                 onClick={() => void act(key, () => api.allowToolchain!({ directory: item.directory }), item.directory)}>{text.allow}</button> :
-              <button type="button" className="wb-button" disabled={Boolean(busy) || !item.found} aria-label={`${text.allowAccess} · ${item.directory}`}
+              <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found} aria-label={`${text.allowAccess} · ${item.directory}`}
                 onClick={() => setConfirming(key)}>{text.allowAccess}</button>}
-            {item.state === "unreadable" ? <button type="button" className="wb-button" disabled={Boolean(busy)}
+            {item.state === "unreadable" ? <button type="button" className="wb-btn" disabled={Boolean(busy)}
               onClick={() => void act(key, () => api.recheckToolchain!({ directory: item.directory }), item.directory)}>{text.recheck}</button> : null}
           </div> : null}
         </li>;

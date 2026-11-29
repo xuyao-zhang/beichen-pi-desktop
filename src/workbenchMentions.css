@@ -28,7 +28,6 @@
   cursor: pointer;
 }
 .wb-mention-options > [role="option"]:hover,
-.wb-mention-options > [role="option"][aria-selected="true"] { background: var(--wb-hover); }
 .wb-mention-options > [role="option"] > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mention-options > [role="option"] > span { display: grid; min-width: 0; }
 .wb-mention-options strong, .wb-mention-options small, .wb-reference-chips span {
@@ -62,3 +61,5 @@
 .wb-reference-chips button:hover { background: var(--wb-hover); }
 .wb-reference-chips button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-reference-chips button > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
+/* The @ mention popup is a transient suggestion list: it tints the active option and does not draw the selection bar. */
+.wb-mention-options > [role="option"][aria-selected="true"] { background: var(--wb-hover); }

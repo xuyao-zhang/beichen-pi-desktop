@@ -43,10 +43,8 @@
   margin-inline-start: 5px;
 }
 .wb-view-switch button,
-.wb-icon-button,
 .wb-inspector-tabs button,
-.wb-command-trigger,
-.wb-mission-filters button {
+.wb-command-trigger {
   border: 0;
   color: var(--wb-meta);
   background: transparent;
@@ -61,25 +59,12 @@
 }
 .wb-view-switch button:hover,
 .wb-view-switch button[aria-pressed="true"],
-.wb-icon-button:hover,
-.wb-icon-button[aria-pressed="true"],
-.wb-inspector-tabs button:hover,
-.wb-mission-filters button:hover,
-.wb-mission-filters button[aria-pressed="true"] {
+.wb-inspector-tabs button:hover {
   color: var(--wb-text);
   background: var(--wb-hover);
 }
 .wb-view-switch button[aria-pressed="true"] {
   box-shadow: inset 0 -2px var(--wb-accent);
-}
-.wb-icon-button {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  place-items: center;
-  padding: 0;
-  border-radius: var(--wb-radius-sm);
 }
 .wb-command-trigger {
   display: flex;
@@ -95,15 +80,6 @@
 .wb-command-trigger:hover {
   color: var(--wb-text);
   border-color: var(--wb-strong-border);
-}
-.workbench-shell kbd {
-  flex: none;
-  padding: 2px 4px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  color: var(--wb-meta);
-  font: 12px var(--wb-mono);
-  white-space: nowrap;
 }
 
 .wb-body {
@@ -160,6 +136,8 @@
   inset: 0 -2px;
   content: "";
 }
+/* The grab zone of the inspector divider reaches into the inspector only: the conversation's own scrollbar ends at the divider and stays grabbable. */
+.wb-body:not([data-inspector-side="start"]) .wb-separator[aria-controls="wb-inspector"]::before { inset: 0 -5px 0 0; }
 .wb-separator:hover,
 .wb-separator:focus-visible {
   background: var(--wb-accent);
@@ -216,7 +194,7 @@
   margin-top: 6px;
 }
 .wb-workspace-link span,
-.wb-command-option > span {
+.wb-command-option > span:not(.wb-keycap-group) {
   display: grid;
   min-width: 0;
   gap: 2px;
@@ -247,8 +225,7 @@
 .wb-new-session:hover,
 .wb-workspace-link:hover,
 .wb-archive-toggle:hover,
-.wb-session-open:hover,
-.wb-usage-link:hover {
+.wb-session-open:hover {
   color: var(--wb-text);
   background: var(--wb-hover);
 }
@@ -295,10 +272,6 @@
   align-items: center;
   gap: 2px;
   border-radius: var(--wb-radius-sm);
-}
-.wb-session-row.current {
-  background: var(--wb-hover);
-  box-shadow: inset 2px 0 var(--wb-accent);
 }
 .wb-session-open,
 .wb-session-more {
@@ -356,7 +329,6 @@
 
 .wb-inspector-header .wb-pane-controls { gap: 0; }
 .wb-inspector-header { cursor: grab; }
-.wb-inspector-header .wb-icon-button { width: 24px; }
 .wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; }
 .wb-inspector-tabs button {
   flex: none;
@@ -459,18 +431,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wb-usage-link {
-  display: flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 6px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-  font-size: 12px;
-}
 .wb-session-title {
   max-width: 210px;
   min-width: 0;
@@ -490,46 +450,12 @@
   padding: var(--wb-space) 0 22px;
 }
 .wb-message { position: relative; scroll-margin-top: 8px; }
-.wb-message-fork-slot { padding-inline-end: 32px; }
+/* The fork button lives in the gutter beside the column, so bubble, prose and composer share one right edge. */
 .wb-message .message-card { margin-bottom: var(--wb-space); }
 .wb-message .message-content { color: var(--wb-text); font-size: var(--wb-size); line-height: 1.65; }
 .wb-message .message-content :is(code, pre), .wb-tool-step pre { font-family: var(--wb-mono); }
 .wb-message .user-message .message-content { background: var(--wb-raised); border-radius: var(--wb-radius-md); }
 .wb-message .assistant-message .message-content { background: transparent; }
-.wb-fork-message {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  color: var(--wb-meta);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-  opacity: .35;
-  transition: opacity var(--wb-motion);
-}
-.wb-message:hover .wb-fork-message,
-.wb-fork-message:focus-visible { opacity: 1; }
-.wb-conversation .composer-zone {
-  position: relative;
-  inset: auto;
-  flex: none;
-  padding: 8px 12px 7px;
-  background: var(--wb-canvas);
-  border-top: 1px solid var(--wb-border);
-}
-.wb-conversation .composer {
-  width: min(100%, 820px);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-md);
-  box-shadow: none;
-}
-.wb-conversation .composer:focus-within { border-color: var(--wb-accent); box-shadow: none; }
 .wb-conversation .composer textarea { color: var(--wb-text); font-size: var(--wb-size); }
 .wb-conversation .composer textarea::placeholder { color: var(--wb-meta); }
 .wb-conversation .composer-left { min-width: 0; }
@@ -630,10 +556,6 @@
   font-size: 13px;
   cursor: pointer;
 }
-.wb-command-option[aria-selected="true"] {
-  background: var(--wb-hover);
-  box-shadow: inset 2px 0 var(--wb-accent);
-}
 .wb-empty,
 .wb-error { margin: 10px 7px; color: var(--wb-meta); font-size: 12px; line-height: 1.55; }
 .wb-error { color: var(--wb-fail); overflow-wrap: anywhere; }
@@ -652,26 +574,11 @@
 .wb-session-editor .wb-check { display: flex; align-items: center; gap: 7px; }
 .wb-check input { accent-color: var(--wb-accent); }
 .wb-modal-actions { display: flex; justify-content: flex-end; gap: 5px; }
-.wb-modal-actions button {
-  min-height: 32px;
-  padding: 0 10px;
-  color: var(--wb-text);
-  background: var(--wb-panel);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-}
-.wb-modal-actions button[type=submit] { color: var(--wb-accent-ink); background: var(--wb-accent); }
 
 .wb-mission { width: min(1080px, 100%); margin: 0 auto; padding: clamp(22px, 4vw, 50px); }
 .wb-mission h1 { margin: 0 0 17px; color: var(--wb-text); font-size: 20px; font-weight: 600; }
-.wb-mission-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-.wb-mission-filters button {
-  min-height: 32px;
-  padding: 3px 8px;
-  border-radius: var(--wb-radius-sm);
-  font-size: 12px;
-}
-.wb-mission-filters span { margin-inline-start: 3px; color: var(--wb-accent-fg, var(--wb-accent)); }
+.wb-mission-filters { margin-bottom: 10px; }
+.wb-mission-filters span { margin-inline-start: 4px; color: var(--wb-meta); }
 .wb-mission-tasks { margin: 0; padding: 0; border-top: 1px solid var(--wb-border); list-style: none; }
 .wb-mission-task {
   display: flex;

@@ -154,7 +154,7 @@ export function WorkbenchRewind({ sessionId, tree, locale, active, busy, revisio
       <ol className="wb-checkpoint-list">
         {checkpoints.map((checkpoint) => (
           <li key={checkpoint.id}>
-            <button type="button" aria-current={checkpoint.id === selectedId ? "true" : undefined}
+            <button className="wb-selectable" type="button" aria-current={checkpoint.id === selectedId ? "true" : undefined}
               disabled={pending || summaryRunning} onClick={() => {
                 setError("");
                 setNotice("");
@@ -172,7 +172,7 @@ export function WorkbenchRewind({ sessionId, tree, locale, active, busy, revisio
       {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
       {summaryRunning ? <div className="wb-review-actions">
         <span role="status">{cancelling ? text.cancelling : text.summarizing}</span>
-        <button type="button" disabled={cancelling} onClick={() => void cancelSummary()}>{text.cancelSummary}</button>
+        <button className="wb-btn" type="button" disabled={cancelling} onClick={() => void cancelSummary()}>{text.cancelSummary}</button>
       </div> : null}
       {preview ? (
         <>
@@ -198,12 +198,12 @@ export function WorkbenchRewind({ sessionId, tree, locale, active, busy, revisio
       {checkpoint ? <>
         <p className="wb-empty">{text.newBranch}</p>
         <div className="wb-review-actions">
-          <button type="button" disabled={busy || pending} onClick={() => void restore("conversation")}>{text.conversation}</button>
+          <button className="wb-btn" type="button" disabled={busy || pending} onClick={() => void restore("conversation")}>{text.conversation}</button>
           {preview ? (["code", "both"] as const).map((mode) => (
-            <button type="button" disabled={busy || pending} key={mode} onClick={() =>
+            <button className="wb-btn" type="button" disabled={busy || pending} key={mode} onClick={() =>
               setConfirmation({ id: preview.checkpoint.id, revision: preview.revision, mode })}>{text[mode]}</button>
           )) : null}
-          {summaryEnabled ? <button type="button" disabled={busy || pending || summaryRunning}
+          {summaryEnabled ? <button className="wb-btn" type="button" disabled={busy || pending || summaryRunning}
             onClick={() => void summarize()}>{text.summarize}</button> : null}
         </div>
         {summaryEnabled && !summaryRunning ? <p className="wb-empty">{text.summaryHelp}</p> : null}
@@ -214,8 +214,8 @@ export function WorkbenchRewind({ sessionId, tree, locale, active, busy, revisio
           <p>{text.confirmCopy}</p>
           {preview ? <strong>{number.format(preview.changes.length)} {text.files}</strong> : null}
           <div className="wb-modal-actions">
-            <button type="button" disabled={pending} onClick={() => setConfirmation(null)}>{text.cancel}</button>
-            <button type="button" disabled={pending || busy} onClick={() => void restore(confirmation.mode)}>{text.confirm}</button>
+            <button className="wb-btn" type="button" disabled={pending} onClick={() => setConfirmation(null)}>{text.cancel}</button>
+            <button className="wb-btn" type="button" disabled={pending || busy} onClick={() => void restore(confirmation.mode)}>{text.confirm}</button>
           </div>
         </div>
       </WorkbenchDialog> : null}

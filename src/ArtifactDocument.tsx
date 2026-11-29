@@ -44,7 +44,7 @@ function ArtifactLines({ body, sectionId, text, onAnchor }: DocumentActions & { 
         <span key={index} data-artifact-line={index + 1}>{line}{index < lines.length - 1 ? "\n" : ""}</span>
       )}</pre>
       {onAnchor ? <div className="wb-artifact-line-actions">
-        {selected ? <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onAnchor(selected)}>
+        {selected ? <button className="wb-btn" type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onAnchor(selected)}>
           {text.selected}
         </button> : null}
         <details>
@@ -54,7 +54,7 @@ function ArtifactLines({ body, sectionId, text, onAnchor }: DocumentActions & { 
               onChange={(event) => setRange({ ...range, first: event.currentTarget.value })} /></label>
             <label>{text.toLine}<input type="number" min={1} max={lines.length} value={range.last}
               onChange={(event) => setRange({ ...range, last: event.currentTarget.value })} /></label>
-            <button type="button" disabled={!rangeAnchor} onClick={() => rangeAnchor && onAnchor(rangeAnchor)}>{text.ask}</button>
+            <button className="wb-btn" type="button" disabled={!rangeAnchor} onClick={() => rangeAnchor && onAnchor(rangeAnchor)}>{text.ask}</button>
           </div>
           {!rangeAnchor ? <p className="wb-artifact-muted">{text.selectionLimit}</p> : null}
         </details>
@@ -69,7 +69,7 @@ function SourceFiles({ files, onSource, text }: DocumentActions & { files: Sourc
     <ul className="wb-artifact-sources" aria-label={text.linkedFiles}>
       {files.map((file, index) => {
         const label = [file.path, file.line, file.endLine].filter((value) => value !== undefined).join(":");
-        return <li key={label + index}>{onSource ? <button type="button" onClick={() => onSource(file)}>{label}</button> : <code>{label}</code>}</li>;
+        return <li key={label + index}>{onSource ? <button className="wb-btn" type="button" onClick={() => onSource(file)}>{label}</button> : <code>{label}</code>}</li>;
       })}
     </ul>
   );
@@ -79,7 +79,7 @@ function SectionTitle({ id, label, text, onAnchor }: DocumentActions & { id: str
   return (
     <header className="wb-artifact-section-title">
       <h3>{label}</h3>
-      {onAnchor ? <button type="button" onClick={() => onAnchor({ kind: "section", sectionId: id })}>{text.section}</button> : null}
+      {onAnchor ? <button className="wb-btn" type="button" onClick={() => onAnchor({ kind: "section", sectionId: id })}>{text.section}</button> : null}
     </header>
   );
 }
@@ -152,7 +152,7 @@ function InteractiveDocument({ artifact, text, locale, onAnchor, current, evalua
         <div className="wb-artifact-controls">
           {artifact.content.controls.map((control) => <InteractiveControl key={control.id} control={control}
             value={values[control.id] ?? control.initial} onChange={(value) => setValues((before) => ({ ...before, [control.id]: value }))} />)}
-          {Object.keys(values).length ? <button type="button" onClick={() => setValues({})}>{text.reset}</button> : null}
+          {Object.keys(values).length ? <button className="wb-btn" type="button" onClick={() => setValues({})}>{text.reset}</button> : null}
         </div>
       ) : null}
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
@@ -222,7 +222,7 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
           {check.source ? <SourceFiles files={[check.source]} {...actions} /> : null}
         </section>)}
         {onRecording ? <ul className="wb-artifact-sources">{artifact.content.recordingIds.map((id, index, recordings) => (
-          <li key={id}><button type="button" onClick={() => onRecording(id)}>
+          <li key={id}><button className="wb-btn" type="button" onClick={() => onRecording(id)}>
             {text.inspect}{recordings.length > 1 ? ` ${index + 1}` : ""}
           </button></li>
         ))}</ul> : null}

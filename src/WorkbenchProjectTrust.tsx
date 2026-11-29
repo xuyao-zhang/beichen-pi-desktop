@@ -76,10 +76,10 @@ export function WorkbenchProjectTrust({ api, trust, locale, onChanged }: {
     {failure ? <p role="alert" className="wb-project-trust-error">{failure}</p> : null}
     {busy ? <small role="status">{text.busy}</small> : null}
     {trust.state !== "none" && api.setTrust ? <div className="wb-project-trust-actions">
-      {trust.state !== "trusted" ? <button type="button" disabled={busy} onClick={() => void decide("trusted")}>{text.trust}</button> : null}
-      {trust.state === "undecided" ? <button type="button" disabled={busy} onClick={() => void decide("untrusted")}>{text.keep}</button> : null}
+      {trust.state !== "trusted" ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void decide("trusted")}>{text.trust}</button> : null}
+      {trust.state === "undecided" ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void decide("untrusted")}>{text.keep}</button> : null}
       {trust.state === "trusted" || trust.state === "untrusted" ?
-        <button type="button" disabled={busy} onClick={() => void decide("reset")}>{text.revoke}</button> : null}
+        <button className="wb-btn" type="button" disabled={busy} onClick={() => void decide("reset")}>{text.revoke}</button> : null}
     </div> : null}
   </section>;
 }

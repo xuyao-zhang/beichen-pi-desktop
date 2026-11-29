@@ -30,8 +30,9 @@
 .wb-rule-overview > code:first-child { flex: 1 1 100%; }
 .wb-rule-overview code, .wb-rule-entry summary code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-rule-overview code, .wb-rule-metrics, .wb-rule-list time { font-variant-numeric: tabular-nums; }
-.wb-rule-tabs button[aria-pressed="true"] { border-color: var(--wb-accent); }
-.wb-rules-panel button, .wb-rules-panel input:not([type="checkbox"]), .wb-rules-panel select, .wb-rules-panel textarea {
+.wb-rules-panel input:not([type="checkbox"]),
+.wb-rules-panel select,
+.wb-rules-panel textarea {
   min-width: 0;
   min-height: 28px;
   padding: 3px 7px;
@@ -41,11 +42,7 @@
   background: var(--wb-raised);
   font: inherit;
 }
-
-.wb-rules-panel button { display: inline-flex; align-items: center; justify-self: start; gap: 5px; }
-.wb-rules-panel button:disabled { opacity: .55; }
-.wb-rules-panel button:not(:disabled):hover { border-color: var(--wb-strong-border); }
-.wb-rules-panel :is(button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-rules-panel :is(input, textarea, select, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-rules-panel textarea { width: 100%; resize: vertical; font-family: var(--wb-mono); }
 .wb-rules-panel label { display: grid; gap: 4px; }
 .wb-rules-panel p { margin: 0; color: var(--wb-meta); }

@@ -84,7 +84,7 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
   if (loadError && !status) {
     return <div className="settings-section wb-safety-settings">
       <p role="alert">{text.failed}</p>
-      <button type="button" className="wb-button" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
+      <button type="button" className="wb-btn" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
     </div>;
   }
   if (!status) return <div className="settings-section wb-safety-settings"><p role="status">{text.loading}</p></div>;
@@ -99,17 +99,17 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
       {actionError ? <p className="wb-safety-error" role="alert">{actionError}</p> : null}
       {status.bypassUnlocked ? <>
         {status.bypassInUse ? <p role="status">{text.inUse}</p> : null}
-        <button type="button" className="wb-button" disabled={busy || status.bypassInUse}
+        <button type="button" className="wb-btn" disabled={busy || status.bypassInUse}
           onClick={() => void apply({ unlocked: false })}>{text.lock}</button>
       </> : confirming ? <div className="wb-safety-confirm" role="group" aria-labelledby={`${confirmId}-confirm`}>
         <strong id={`${confirmId}-confirm`}>{text.confirmTitle}</strong>
         <p>{text.confirmBody}</p>
         <div className="wb-safety-actions">
-          <button type="button" className="wb-button" disabled={busy} onClick={() => setConfirming(false)}>{text.cancel}</button>
-          <button type="button" className="wb-button is-danger-solid" disabled={busy} autoFocus
+          <button type="button" className="wb-btn" disabled={busy} onClick={() => setConfirming(false)}>{text.cancel}</button>
+          <button type="button" className="wb-btn wb-btn--danger-solid" disabled={busy} autoFocus
             onClick={() => void apply({ unlocked: true, consent: BYPASS_CONSENT })}>{text.confirm}</button>
         </div>
-      </div> : <button type="button" className="wb-button" disabled={busy} onClick={() => setConfirming(true)}>{text.unlock}</button>}
+      </div> : <button type="button" className="wb-btn" disabled={busy} onClick={() => setConfirming(true)}>{text.unlock}</button>}
     </section>
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-trust`}>
@@ -119,7 +119,7 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
         {status.trust.map((entry) => <li key={entry.path}>
           <code className="wb-path" title={entry.path}>{entry.path}</code>
           <span>{entry.decision === "trusted" ? text.trusted : text.untrusted}</span>
-          {api.revokeTrust ? <button type="button" className="wb-button" disabled={busy} aria-label={`${text.revoke} · ${entry.path}`}
+          {api.revokeTrust ? <button type="button" className="wb-btn" disabled={busy} aria-label={`${text.revoke} · ${entry.path}`}
             onClick={() => void act(() => api.revokeTrust!({ path: entry.path }))}>{text.revoke}</button> : null}
         </li>)}
       </ul> : null}
