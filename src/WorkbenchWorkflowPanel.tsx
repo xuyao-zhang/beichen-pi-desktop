@@ -20,6 +20,8 @@ import type { ArtifactSource } from "./artifactSource";
 import type { Locale, ModelInfo } from "./types";
 import "./workbenchWorkflow.css";
 
+const STATUS_TONE: Record<string, string> = { draft: "wait", awaiting_input: "wait", paused_for_decision: "wait", cancelling: "wait", failed: "error", succeeded: "success", approved: "success" };
+
 export type { WorkflowPanelActions } from "./workbenchWorkflowTypes";
 
 export interface WorkbenchWorkflowPanelProps {
@@ -212,7 +214,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
         </button>)}
       </nav>
       {body && controls && details ? <div className="wb-workflow-body">
-        <div className="wb-workflow-header"><h3>{body.title}</h3><span className="wb-workflow-status" data-state={body.state}
+        <div className="wb-workflow-header"><h3>{body.title}</h3><span className={`wb-badge wb-workflow-status${STATUS_TONE[body.state] ? " wb-badge--" + STATUS_TONE[body.state] : ""}`} data-state={body.state}
           data-revising={revision || undefined}>{revision ? copy.revisingPlan : copy[body.state]}</span></div>
         {body.origin.kind === "plan" ? <p className="wb-workflow-meta" title={body.origin.artifact.contentHash}>{copy.sourceRevision} {body.origin.artifact.revision}</p> : null}
         {body.origin.kind === "planner" ? <p className="wb-workflow-meta">{body.origin.goal}</p> : null}
@@ -220,10 +222,10 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
           {copy.ciSource} · {body.origin.target.owner}/{body.origin.target.repo} · {body.origin.sourceRef.replace(/^refs\/heads\//, "")}
           {" · "}<Digest value={body.origin.commit} length={7} /></p> : null}
         <div className="wb-workflow-actions">
-          {controls.review ? <button className="wb-btn" type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", workflow: body }); }}>{copy.approve}</button> : null}
+          {controls.review ? <button className="wb-btn wb-btn--primary wb-workflow-primary" type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", workflow: body }); }}>{copy.approve}</button> : null}
           {controls.start || controls.recover ? <button className="wb-btn wb-btn--primary wb-workflow-primary" type="button" disabled={actionBusy}
             onClick={() => void run("start", () => api.start(workflowDecision(body)))}>{controls.recover ? copy.recover : copy.start}</button> : null}
-          {controls.cancel ? <button className="wb-btn" type="button" disabled={busy.includes("cancel")}
+          {controls.cancel ? <button className="wb-btn wb-btn--ghost" type="button" disabled={busy.includes("cancel")}
             onClick={() => void run("cancel", () => api.cancel({ id: body.id }))}>{copy.stop}</button> : null}
           {controls.retry ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.retry(workflowDecision(body)))}>{copy.retry}</button> : null}
           {canResume ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.resume(workflowDecision(body)))}>{copy.resume}</button> : null}

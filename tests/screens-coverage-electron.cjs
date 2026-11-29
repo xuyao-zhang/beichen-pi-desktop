@@ -46,7 +46,7 @@ app.on("will-quit", () => { if (failed) app.exit(1); });
 
 const T = {
   en: { newSession: "New session", newJob: "New job", editJob: "Edit job", enable: "Enable", newWorkflow: "New workflow", ask: "Ask anything", general: "General", cancel: "Cancel" },
-  zh: { newSession: "新建会话", newJob: "新建任务", editJob: "编辑任务", enable: "启用", newWorkflow: "新建工作流", ask: "", general: "通用", cancel: "取消" },
+  zh: { newSession: "新建会话", newJob: "新建定时任务", editJob: "编辑定时任务", enable: "启用", newWorkflow: "新建工作流", ask: "", general: "通用", cancel: "取消" },
 };
 
 void (async () => {
@@ -149,8 +149,10 @@ void (async () => {
       await goAgentsTab("automation");
       await until(() => js("document.querySelectorAll('.wb-automation-list > li').length >= 3"), Boolean, suffix + ": three jobs listed");
       assert.equal(await js("document.querySelectorAll('.wb-automation-list > li .wb-automation-job').length"), 3);
-      assert.match(await text(".wb-automation-header p"), locale_ === "zh" ? /0 个已启用任务|已启用任务/ : /0 enabled jobs/, suffix + ": the count reads in lower case");
+      assert.match(await text(".wb-automation-header p"), locale_ === "zh" ? /已启用定时任务/ : /0 enabled jobs/, suffix + ": the count reads in lower case");
       assert.equal(await js("(() => { const strip = document.querySelector('.wb-automation-tabs').getBoundingClientRect(); const panel = document.querySelector('.wb-automation-panel').getBoundingClientRect(); return strip.width < panel.width * 0.6; })()"), true, "the Jobs / Runs / Triage strip hugs its content");
+      assert.equal(await js("(() => { const strip = document.querySelector('.wb-automation-tabs').getBoundingClientRect(); const selected = document.querySelector('.wb-automation-tabs [aria-pressed=true]').getBoundingClientRect(); return selected.height >= strip.height - 6 && selected.height >= 24; })()"), true, suffix + ": the selected Jobs pill fills its track");
+      assert.equal(await js("/refs.heads|Git ref/.test(document.querySelector('.wb-automation-list').innerText)"), false, suffix + ": no Git ref in the job rows");
       assert.equal(await js(hits(".wb-automation-primary")), true);
       await check("automations-list-" + suffix);
       if (dark) {
@@ -181,6 +183,10 @@ void (async () => {
       assert.equal(await js("document.querySelectorAll('.wb-workflow-tasks > li').length"), 2, suffix + ": two steps");
       await check("workflows-list-" + suffix);
       if (dark) {
+        const detail = await js("(() => { const head = document.querySelector('.wb-workflow-body .wb-workflow-header'); const title = head.querySelector('h3').getBoundingClientRect(); const status = head.querySelector('.wb-workflow-status').getBoundingClientRect(); const review = [...document.querySelectorAll('.wb-workflow-body .wb-workflow-actions .wb-btn')]; return { gap: status.left - title.right, badge: head.querySelector('.wb-workflow-status').classList.contains('wb-badge'), primary: review.filter((b) => b.classList.contains('wb-btn--primary')).length, stopGhost: review.filter((b) => b.classList.contains('wb-btn--ghost')).length, h1Visible: [...document.querySelectorAll('.shell-agents-tabs h1')].some((h) => h.getBoundingClientRect().width > 2) }; })()");
+        assert(detail.badge && detail.gap < 60, suffix + ": the status badge sits next to the title " + JSON.stringify(detail));
+        assert.equal(detail.primary, 1, suffix + ": one primary action in the workflow detail " + JSON.stringify(detail));
+        assert.equal(detail.h1Visible, false, suffix + ": the page name is shown once, in the title bar");
         const row = ".wb-workflow-tasks > li:first-child";
         await js(`(() => { const row = document.querySelector(${JSON.stringify(row)}); (row.querySelector('summary, button') || row).click(); })()`);
         await until(() => js(`Boolean(document.querySelector(${JSON.stringify(row)} + ' [aria-expanded=true], ' + ${JSON.stringify(row)} + ' details[open]'))`), Boolean, suffix + ": the step row expands");

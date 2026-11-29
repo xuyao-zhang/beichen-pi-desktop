@@ -36,7 +36,7 @@
 .wb-settings-layer .settings-panel.wb-settings,
 .workbench-shell .wb-settings-layer .settings-panel.wb-settings {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: var(--wb-navigation-width, var(--wb-sidebar-width, 248px)) minmax(0, 1fr);
   width: 100%;
   height: 100%;
   flex: 1;
@@ -46,7 +46,7 @@
   box-shadow: none;
   animation: none;
 }
-.wb-settings:focus { outline: none; }
+.wb-settings-layer .wb-settings:focus, .wb-settings-layer .wb-settings:focus-visible { outline: none; }
 
 /* ---- Navigation ---- */
 .wb-settings-nav {
@@ -55,7 +55,7 @@
   flex-direction: column;
   padding: 12px 8px;
   overflow-y: auto;
-  background: var(--wb-panel);
+  background: var(--wb-sidebar, var(--wb-panel));
   border-right: 1px solid var(--wb-border);
 }
 .wb-search-field {
@@ -209,7 +209,7 @@
 .wb-inline-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 
 /* ---- Buttons and inputs (§3.16) ---- */
-.wb-settings-layer :is(button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+.wb-settings-layer :is(button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
 .wb-settings-layer .wb-input,
 .wb-settings-layer .wb-native-select select {
   height: 32px;
@@ -554,17 +554,21 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
   flex-direction: column;
   gap: 24px;
   padding: 32px;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--wb-raised);
   border: 1px solid var(--wb-border);
   border-radius: var(--wb-radius-lg, 12px);
   box-shadow: var(--wb-shadow-3, var(--wb-shadow-modal));
 }
-.wb-first-run:focus { outline: none; }
+.wb-first-run:focus, .wb-first-run:focus-visible { outline: none; }
+.wb-first-run .wb-provider-list { max-height: 208px; overflow-y: auto; }
+.wb-provider-search { width: 100%; margin-bottom: 8px; }
+@media (forced-colors: active) { .wb-settings-search input::placeholder { color: GrayText; } }
 .wb-first-run-step { color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-first-run-head h2 { margin: 4px 0 6px; font-size: var(--wb-st-text-xl); font-weight: 600; }
 .wb-first-run-head p { max-width: 520px; margin: 0; color: var(--wb-meta); line-height: 1.5; }
-.wb-first-run-body { display: flex; flex-direction: column; gap: 16px; }
+.wb-first-run-body { display: flex; min-height: 0; flex: 0 1 auto; flex-direction: column; gap: 16px; overflow-y: auto; }
+.wb-first-run-head { flex: none; }
 .wb-first-run-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-weight: 600; }
 .wb-first-run-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .wb-first-run-models .wb-setting-section { margin-top: 0; }
@@ -589,7 +593,7 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
 .wb-first-run-folder { display: flex; flex-direction: column; gap: 4px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-first-run-folder .wb-setting-path { max-width: 100%; }
 .wb-first-run-folder-actions { justify-content: flex-start; }
-.wb-first-run-actions { display: flex; align-items: center; gap: 8px; }
+.wb-first-run-actions { display: flex; flex: none; align-items: center; gap: 8px; }
 .wb-first-run-spacer { flex: 1; }
 
 

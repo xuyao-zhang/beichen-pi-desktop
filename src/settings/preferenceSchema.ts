@@ -33,11 +33,12 @@ const isOverrides = (value: unknown): value is Record<string, StoredChord | null
 /** A colour a theme token may hold: hex or a colour function, never url(), var() or anything longer than 64 characters. */
 export const isThemeColor = (value: unknown) => typeof value === "string" && value.length <= 64
   && /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%\s/+-]+\))$/i.test(value.trim());
-const isCustomThemes = (value: unknown): value is CustomTheme[] => Array.isArray(value) && value.length <= 24 && value.every((theme) =>
+const isCustomTheme = (theme: any): theme is CustomTheme =>
   !!theme && typeof theme === "object" && typeof theme.id === "string" && /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(theme.id)
   && typeof theme.label === "string" && theme.label.length >= 1 && theme.label.length <= 60 && (theme.mode === "light" || theme.mode === "dark")
   && !!theme.tokens && typeof theme.tokens === "object" && !Array.isArray(theme.tokens) && Object.keys(theme.tokens).length <= 80
-  && Object.entries(theme.tokens).every(([token, colour]) => /^--wb-[a-z0-9-]{1,40}$/.test(token) && isThemeColor(colour)));
+  && Object.entries(theme.tokens).every(([token, colour]) => /^--wb-[a-z0-9-]{1,40}$/.test(token) && isThemeColor(colour));
+const isCustomThemes = (value: unknown): value is CustomTheme[] => Array.isArray(value) && value.length <= 24 && value.every(isCustomTheme);
 
 const VALIDATORS: { [K in PreferenceKey]: (value: unknown) => value is Preferences[K] } = {
   "general.locale": enumOf("zh", "en"),
@@ -83,6 +84,14 @@ export function sanitizePreferences(prefs: Preferences): Preferences {
   const result: Preferences = { ...DEFAULT_PREFERENCES, "keyboard.overrides": {}, "appearance.customThemes": [] };
   for (const key of Object.keys(VALIDATORS) as PreferenceKey[]) {
     if (VALIDATORS[key](prefs[key])) (result as unknown as Record<string, unknown>)[key] = prefs[key];
+  }
+  // One bad saved theme must not drop the others: keep the valid entries, and a theme id that points at nothing falls back.
+  const savedThemes: unknown = prefs["appearance.customThemes"];
+  if (Array.isArray(savedThemes) && !isCustomThemes(savedThemes)) result["appearance.customThemes"] = savedThemes.filter(isCustomTheme).slice(0, 24);
+  const known = new Set<string>(result["appearance.customThemes"].map((theme) => theme.id));
+  for (const key of ["appearance.theme", "appearance.lightTheme", "appearance.darkTheme"] as const) {
+    const id = result[key] as string;
+    if (typeof id === "string" && id.startsWith("custom:") && !known.has(id)) (result as unknown as Record<string, unknown>)[key] = DEFAULT_PREFERENCES[key];
   }
   return result;
 }

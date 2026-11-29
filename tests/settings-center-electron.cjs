@@ -54,7 +54,12 @@ void (async () => {
     const bar = document.querySelector('.shell-titlebar, .titlebar')?.getBoundingClientRect(); return { top: layer.top, bar: bar?.bottom ?? 0, width: layer.width, nav: document.querySelector('.wb-settings-nav').getBoundingClientRect().width }; })()`);
   report.layer = layer;
   assert(layer.bar > 20 && Math.abs(layer.top - layer.bar) <= 1, "the overlay starts under the title bar");
-  assert.equal(Math.round(layer.nav), 220, "220 px navigation column");
+  const edges = await js(`(() => { const nav = document.querySelector('.wb-settings-nav').getBoundingClientRect(); const brand = document.querySelector('.shell-titlebar-brand')?.getBoundingClientRect();
+    const dialog = document.querySelector('.wb-settings'); const style = getComputedStyle(dialog);
+    return { navRight: nav.right, brandRight: brand ? brand.right : null, open: document.querySelector('.app-shell')?.dataset.navigation, outline: style.outlineStyle, outlineWidth: style.outlineWidth }; })()`);
+  if (edges.open === "open" && edges.brandRight !== null) assert(Math.abs(edges.navRight - edges.brandRight) <= 1, "the settings navigation divider continues the title-bar brand divider " + JSON.stringify(edges));
+  assert(layer.nav >= 220, "the navigation column is at least 220 px");
+  assert(edges.outline === "none" || edges.outlineWidth === "0px", "the settings dialog draws no focus outline under the title bar " + JSON.stringify(edges));
   step("open with Ctrl+,", layer);
 
   // 2. Search "font", Enter jumps to the interface font row and highlights it.

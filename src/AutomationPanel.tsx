@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Inbox, Pause, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
+import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Pause, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
 import { MenuSelect } from "./design/MenuSelect";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
@@ -56,12 +56,19 @@ function issueText(copy: AutomationCopy, value: unknown): string {
   return known ? copy.issues[known] : copy.error;
 }
 
+/** A Git ref in plain words: "Branch main", "Tag v1", or the current branch for HEAD. */
+function refLabel(ref: string, copy: AutomationCopy) {
+  if (ref.startsWith("refs/heads/")) return copy.branchMeta.replace("{name}", ref.slice(11));
+  if (ref.startsWith("refs/tags/")) return copy.tagMeta.replace("{name}", ref.slice(10));
+  return ref === "HEAD" ? copy.headMeta : ref;
+}
+
 function receiptLabel(receipt: AutomationReceipt, copy: AutomationCopy, locale: Locale) {
   const trigger = receipt.trigger;
   if (trigger.kind === "schedule") return copy.timeEvent + " · " + dateText(locale, trigger.scheduledAt);
   if (trigger.kind === "manual") return copy.manual;
   if (trigger.kind === "webhook") return copy.webhookEvent + " · " + trigger.eventId;
-  if (trigger.kind === "git") return trigger.target + " · " + trigger.before.slice(0, 7) + " → " + trigger.after.slice(0, 7);
+  if (trigger.kind === "git") return refLabel(trigger.target, copy) + " · " + trigger.before.slice(0, 7) + " → " + trigger.after.slice(0, 7);
   return copy.file + " · " + trigger.target;
 }
 
@@ -229,7 +236,7 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review, 
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <dl className="wb-automation-evidence">
         {item.receipt.finishedAt ? <div><dt>{copy.terminated}</dt><dd>{dateText(locale, item.receipt.finishedAt)}</dd></div> : null}
-        {item.receipt.binding?.branch ? <div><dt>{copy.git}</dt><dd><code>{item.receipt.binding.branch}</code></dd></div> : null}
+        {item.receipt.binding?.branch ? <div><dt>{copy.git}</dt><dd>{refLabel(item.receipt.binding.branch, copy)}</dd></div> : null}
         {item.report.result?.exitCode !== undefined ? <div><dt>{copy.processExit}</dt><dd>{item.report.result.exitCode}</dd></div> : null}
         {item.report.result?.stdoutBytes !== undefined ? <div><dt>{copy.output}</dt><dd>{item.report.result.stdoutBytes}</dd></div> : null}
       </dl>
@@ -339,7 +346,7 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
     </header>
     <nav aria-label={copy.heading} className="wb-segmented wb-automation-tabs">
       {(["jobs", "runs", "inbox"] as const).map((key) => <button type="button" className="wb-segment" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
-        {key === "inbox" ? <Inbox size={14} /> : null}{copy[key]}{tabCounts[key] ? <span>{tabCounts[key]}</span> : null}
+        {copy[key]}{tabCounts[key] ? <span>{tabCounts[key]}</span> : null}
       </button>)}
     </nav>
     {!dialog ? inspectionError : null}
@@ -356,8 +363,8 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
             {job.triggers.schedule ? <span><CalendarClock size={13} />{job.nextDueAt
               ? copy.next + " " + dateText(locale, job.nextDueAt, job.triggers.schedule.kind === "calendar" ? job.triggers.schedule.timeZone : undefined)
               : copy.schedule}</span> : null}
-            {job.triggers.gitRef ? <span><GitBranch size={13} /><code>{job.triggers.gitRef}</code></span> : null}
-            {job.triggers.paths?.length ? <span><FolderOpen size={13} />{copy.file} · {job.triggers.paths.length}</span> : null}
+            {job.triggers.gitRef ? <span><GitBranch size={13} />{refLabel(job.triggers.gitRef, copy)}</span> : null}
+            {job.triggers.paths?.length ? <span><FolderOpen size={13} />{(job.triggers.paths.length === 1 ? copy.fileOne : copy.fileMany).replace("{n}", String(job.triggers.paths.length))}</span> : null}
             {job.triggers.webhook ? <span><Webhook size={13} />{copy.webhookEvent}</span> : null}
             {!Object.keys(job.triggers).length ? <span>{copy.manual}</span> : null}
           </div>

@@ -78,7 +78,7 @@ export default function AboutPage(props: SettingsPageProps) {
           aside={zh ? "所有内容都保存在这台电脑上；API 密钥由 Windows 加密。"
             : "Everything stays on this computer; Windows encrypts API keys."} />
         <SettingRow id="about.license" locale={locale} />
-        <SettingRow id="about.author" locale={locale} description={zh ? "关注 B 站的北辰捡垃圾。" : "Follow 北辰捡垃圾 on Bilibili."} />
+        <SettingRow id="about.author" locale={locale} description="北辰" />
       </SettingSection>
 
       <SettingSection title={zh ? "使用指南" : "User guide"}>
