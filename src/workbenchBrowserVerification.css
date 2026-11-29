@@ -34,7 +34,7 @@
   border-radius: 5px;
   font: inherit;
 }
-.wb-browser-verification textarea { resize: vertical; }
+.wb-browser-verification textarea { resize: none; }
 .wb-browser-verification p { margin: 0; color: var(--wb-meta); }
 .wb-browser-verification .wb-error { color: var(--wb-fail); }
 .wb-browser-verification :is(ul, ol) { margin: 0; padding-inline-start: 20px; }

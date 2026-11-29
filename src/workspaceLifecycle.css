@@ -74,7 +74,7 @@
   border-radius: 4px;
 }
 .wb-lifecycle-form > label { display: grid; gap: 3px; min-width: 0; color: var(--wb-meta); }
-.wb-lifecycle-form textarea { resize: vertical; }
+.wb-lifecycle-form textarea { resize: none; }
 
 .wb-lifecycle-conflicts { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .wb-lifecycle-conflicts li { display: grid; gap: 4px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--wb-border); }

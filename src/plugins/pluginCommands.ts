@@ -6,6 +6,7 @@
  */
 import type { SlashCommand } from "../slashCommands.ts";
 import { chordMatches, type Chord, type ShortcutKey } from "../keyboard/workbenchKeymap.ts";
+import { codeFor } from "../keyboard/keymapTools.ts";
 import { WORKBENCH_SHORTCUTS, effectiveShortcuts, normalizeChord } from "../keyboard/keymapTable.ts";
 import type { PluginCommandContribution, PluginKeybindingContribution } from "./pluginTypes.ts";
 
@@ -59,7 +60,9 @@ export function chordOf(key: string): Chord | undefined {
   const parts = key.toLowerCase().split("+");
   const last = parts.pop();
   if (!last) return undefined;
-  return { key: last, mod: parts.includes("ctrl"), shift: parts.includes("shift"), alt: parts.includes("alt") };
+  // With Shift the event's key is the shifted character ("!" for 1), so record the physical key too.
+  const code = codeFor(last);
+  return { key: last, ...(code ? { code } : {}), mod: parts.includes("ctrl"), shift: parts.includes("shift"), alt: parts.includes("alt") };
 }
 
 /** Same shape as a key event, so a binding can be compared with the host's chords. */

@@ -50,7 +50,7 @@
   background: var(--wb-raised);
   font: inherit;
 }
-.wb-skill-library label textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; resize: vertical; }
+.wb-skill-library label textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; resize: none; }
 .wb-skill-library :is(input, textarea, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-skill-library :is(code, pre) { font: 400 12px var(--wb-mono); }
 .wb-skill-library pre { max-height: 220px; overflow: auto; white-space: pre-wrap; }

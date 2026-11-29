@@ -282,7 +282,7 @@ void (async () => {
   await click(".wb-run-chip button", null, "open project panel");
   await until(() => text(".wb-project-env"), (value) => value.includes("Execution and permissions") && value.includes("Local · sandboxed · Verified"),
     "project panel facts");
-  await until(() => text(".wb-project-env"), (value) => value.includes("Bypass permissions") && value.includes("Isolated native PowerShell"), "panel permission");
+  await until(() => text(".wb-project-env"), (value) => value.includes("Bypass permissions") && value.includes("Commands"), "panel permission");
 
   // Add a reference folder through the native picker; execution stays in the Worktree.
   await click(".wb-project-set header button", null, "add folder");

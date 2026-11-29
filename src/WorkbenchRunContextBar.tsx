@@ -43,16 +43,16 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
   return <ul className="wb-run-context" aria-label={text.runContext}>
     <Chip icon={<Monitor size={12} aria-hidden="true" />} label={text.environment}
       value={`${envName}${env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}`}
-      detail={env.verified ? text.verified : friendlyIssue(locale, env.reason, text.unverified).message} tone={env.verified ? "good" : "wait"} onClick={onOpen} />
+      detail={env.verified ? text.verified : friendlyIssue(locale, env.reason, text.unverified).message} tone={env.verified ? "good" : env.reason === "managed_worktree_required" || !context.worktree ? undefined : "wait"} onClick={onOpen} />
     <Chip icon={<FolderTree size={12} aria-hidden="true" />} label={text.project}
       value={context.project.references ? `${context.project.title} ${text.references(context.project.references)}` : context.project.title}
       detail={text.folders(context.project.folders)} onClick={onOpen} />
     <Chip icon={<GitBranch size={12} aria-hidden="true" />} label={text.worktree}
       value={context.worktree?.branch || (context.worktree ? context.worktree.id.slice(0, 8) : text.noWorktree)}
-      detail={context.worktree?.root} tone={context.worktree ? undefined : "wait"} onClick={onOpen} />
+      detail={context.worktree?.root} onClick={onOpen} />
     <Chip icon={context.permission.shell ? <Shield size={12} aria-hidden="true" /> : <ShieldAlert size={12} aria-hidden="true" />}
       label={text.permission} value={permissionModeLabel(locale, context.permission.mode)}
-      detail={`${text.nativeShell}: ${context.permission.shell ? text.available : text.notAvailable}`} tone={context.permission.nativePolicy ? undefined : "wait"} />
+      detail={`${text.nativeShell}: ${context.permission.shell ? text.available : text.notAvailable}`} tone={context.permission.nativePolicy || !context.worktree ? undefined : "wait"} />
     <Chip icon={internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />} label={text.network}
       value={internet ? text.internetClient : text.blocked}
       detail={internet ? context.network.capabilitySid : context.network.reason ? friendlyIssue(locale, context.network.reason, text.unavailable).message : undefined}

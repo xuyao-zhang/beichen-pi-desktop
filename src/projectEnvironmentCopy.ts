@@ -23,7 +23,7 @@ const issues: Record<string, { zh: string; en: string }> = {
   authorization_required: { zh: "此操作需要明确授权。", en: "This action needs explicit authorization." },
   route_unavailable: { zh: "此环境只能核验，命令尚不能路由到该目标。", en: "This environment can be verified, but commands cannot be routed to it yet." },
   native_probe_required: { zh: "请先运行原生核验。", en: "Run the native verification first." },
-  managed_worktree_required: { zh: "需要 Git 工作树。", en: "A Git worktree is required." },
+  managed_worktree_required: { zh: "工作树中可用。", en: "Available in a worktree." },
   plan_read_only: { zh: "规划模式只允许读取。", en: "Plan mode is read-only." },
   native_unavailable: { zh: "此宿主无法生成 Internet 客户端令牌。", en: "This host cannot produce an Internet client token." },
   native_shell_unavailable: { zh: "原生隔离 PowerShell 暂不可用。请重新构建 Windows 隔离组件或重启北辰。", en: "Isolated native PowerShell is unavailable. Rebuild the Windows isolation helper or restart Beichen." },

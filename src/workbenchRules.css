@@ -43,7 +43,7 @@
   font: inherit;
 }
 .wb-rules-panel :is(input, textarea, select, summary):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.wb-rules-panel textarea { width: 100%; resize: vertical; font-family: var(--wb-mono); }
+.wb-rules-panel textarea { width: 100%; resize: none; font-family: var(--wb-mono); }
 .wb-rules-panel label { display: grid; gap: 4px; }
 .wb-rules-panel p { margin: 0; color: var(--wb-meta); }
 .wb-rules-panel > p { padding: 8px 9px; }

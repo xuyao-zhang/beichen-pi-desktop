@@ -399,6 +399,14 @@ export function DockSurface({
       const control = selected.getBoundingClientRect();
       if (control.left < container.left) rail.scrollLeft += control.left - container.left;
       else if (control.right > container.right) rail.scrollLeft += control.right - container.right;
+      // A neighbour left half-cut at the start edge reads as a rendering fault: scroll it fully out of sight when the
+      // current tab stays whole.
+      const start = rail.getBoundingClientRect().left;
+      const cut = Array.from(rail.children).find((tab) => { const box = tab.getBoundingClientRect(); return box.left < start - .5 && box.right > start + .5; });
+      if (cut && cut !== selected) {
+        const shift = cut.getBoundingClientRect().right - start;
+        if (selected.getBoundingClientRect().left - shift >= start - .5) rail.scrollLeft += shift;
+      }
     }
   }, [frameKey]);
 
