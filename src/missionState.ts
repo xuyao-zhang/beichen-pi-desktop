@@ -140,7 +140,7 @@ export function missionInboxEntries({ questions = [], workflows = [], triage = [
   return entries.sort((left, right) => urgency[left.kind] - urgency[right.kind] || left.createdAt - right.createdAt);
 }
 
-const viewMemory = new Map<string, { plan?: string; filter?: string }>();
+const viewMemory = new Map<string, { plan?: string; filter?: string; deck?: boolean }>();
 const viewKey = (cwd: string) => /^[a-z]:[\\/]|^\\\\/i.test(cwd) ? cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() : cwd;
 
 /** In-process memory of Mission Control selections per project, kept across view switches. */
@@ -148,7 +148,7 @@ export function recallMissionView(cwd: string) {
   return viewMemory.get(viewKey(cwd)) ?? {};
 }
 
-export function rememberMissionView(cwd: string, patch: { plan?: string; filter?: string }) {
+export function rememberMissionView(cwd: string, patch: { plan?: string; filter?: string; deck?: boolean }) {
   const key = viewKey(cwd);
   viewMemory.set(key, { ...viewMemory.get(key), ...patch });
   if (viewMemory.size > 32) viewMemory.delete(viewMemory.keys().next().value!);
@@ -179,3 +179,7 @@ export function missionSchedulerIssue(limits: { concurrency: number; localModelC
   if (!valid(limits.concurrency) || !valid(limits.localModelConcurrency)) return "fields";
   return limits.localModelConcurrency > limits.concurrency ? "schedulerInvalid" : null;
 }
+
+/** The Agents page header owns New mission and Refresh; the plans panel (src/WorkbenchMissions.tsx) hears them as window events. */
+export const NEW_MISSION_EVENT = "beichen:new-mission";
+export const REFRESH_MISSIONS_EVENT = "beichen:refresh-missions";

@@ -32,7 +32,7 @@ test("the safety statement is the one text used by the notice, first run and Per
   const page = read("src/settings/pages/AgentPage.tsx");
   assert.match(page, /safetyStatement\(locale\)/);
   // The permission menu's bypass hint is the short form of the same statement.
-  const menu = read("src/permissionCopy.ts");
+  const menu = read("src/permissionModeCopy.ts");
   assert.match(menu, /BYPASS_SHORT\.en/);
   assert.match(menu, /BYPASS_SHORT\.zh/);
   for (const locale of ["en", "zh"]) {

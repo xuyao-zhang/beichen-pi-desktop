@@ -128,11 +128,21 @@ if (!primaryInstance) {
   app.exit(0);
 }
 
+// Diagnostic logs live in one folder under the user data directory; Settings › About opens it.
+function logsDirectory() {
+  return path.join(app.getPath("userData"), "logs");
+}
+function appendDiagnosticLog(name, text) {
+  const directory = logsDirectory();
+  fs.mkdirSync(directory, { recursive: true });
+  fs.appendFileSync(path.join(directory, name), text);
+}
+
 for (const stream of [process.stdout, process.stderr]) {
   stream?.on?.("error", (error) => {
     if (error?.code !== "EPIPE") {
       try {
-        fs.appendFileSync(path.join(os.tmpdir(), "beichen-pi-stream-error.log"), `${error?.stack || error}\n`);
+        appendDiagnosticLog("stream-error.log", `${error?.stack || error}\n`);
       } catch {
         // Avoid surfacing a secondary diagnostics failure.
       }
@@ -1443,11 +1453,24 @@ function windowsHasRecord(win) {
   return false;
 }
 
+// The window background and the native caption start in the colours the renderer last reported through
+// window:set-title-bar-overlay (the resolved theme's canvas and muted text), so a light theme never opens dark.
+// Obsidian, the default theme, is the fallback for a profile that has not reported yet.
+const DEFAULT_WINDOW_CHROME = Object.freeze({ color: "#1c1c1b", symbolColor: "#bfbcb5", height: 44 });
+const OVERLAY_COLOR = /^#[0-9a-f]{6}$/i;
+function savedWindowChrome(settings) {
+  const saved = settings?.windowChrome;
+  return saved && OVERLAY_COLOR.test(saved.color) && OVERLAY_COLOR.test(saved.symbolColor)
+    && Number.isInteger(saved.height) && saved.height >= 32 && saved.height <= 64 ? saved : DEFAULT_WINDOW_CHROME;
+}
+
 function createWindow(overrides = {}) {
   const config = createInitialConfig(overrides);
   // r4: the first window opens where the last one closed; later ones cascade (electron/app/window-state.cjs).
   const { screen } = require("electron");
-  const bounds = initialBounds(readAppSettings().windowState, screen.getAllDisplays(), screen.getPrimaryDisplay().workArea,
+  const startSettings = readAppSettings();
+  const chrome = savedWindowChrome(startSettings);
+  const bounds = initialBounds(startSettings.windowState, screen.getAllDisplays(), screen.getPrimaryDisplay().workArea,
     BrowserWindow.getAllWindows().filter((entry) => !entry.isDestroyed() && windowsHasRecord(entry)).length);
   const win = new BrowserWindow({
     x: bounds.x,
@@ -1459,9 +1482,9 @@ function createWindow(overrides = {}) {
     // Round 4: native Windows caption buttons (Snap Layouts, high contrast) over the renderer's own title bar.
     // The renderer recolours the overlay per theme through window:set-title-bar-overlay.
     ...(process.platform === "win32"
-      ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#1c1c1b", symbolColor: "#bfbcb5", height: 44 } }
+      ? { titleBarStyle: "hidden", titleBarOverlay: { color: chrome.color, symbolColor: chrome.symbolColor, height: chrome.height } }
       : { frame: false }),
-    backgroundColor: "#1c1c1b",
+    backgroundColor: chrome.color,
     title: "北辰 Pi",
     icon: ICON_PATH,
     show: false,
@@ -2710,7 +2733,8 @@ ipcMain.handle("app:bootstrap", async (event) => {
   const automatedUiRun = process.argv.some((arg) =>
     arg.startsWith("--capture-") || arg.startsWith("--smoke-") || arg.startsWith("--benchmark-"));
   return {
-    appVersion: app.getVersion(),
+    // package.json, the same helper the plugin host uses (app.getVersion() is Electron's own version when tests load main.cjs).
+    appVersion: pluginHostVersion(),
     config: { ...record.config, sessionPath: undefined },
     profiles: Object.values(PROFILES).filter((profile) => !profile.hidden),
     customApis: customApiEntries(settings).map(publicCustomApi),
@@ -3735,6 +3759,11 @@ ipcMain.handle("dialog:pick-directory", async (event) => {
   return result.canceled ? null : result.filePaths[0];
 });
 
+ipcMain.handle("app:open-logs", async () => {
+  fs.mkdirSync(logsDirectory(), { recursive: true });
+  return shell.openPath(logsDirectory());
+});
+
 ipcMain.handle("plugins:open-root", async () => {
   fs.mkdirSync(PI_AGENT_DIR, { recursive: true });
   return shell.openPath(PI_AGENT_DIR);
@@ -3794,14 +3823,27 @@ ipcMain.handle("window:toggle-maximize", (event) => {
   return win.isMaximized();
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
-const OVERLAY_COLOR = /^#[0-9a-f]{6}$/i;
+// The renderer reports the resolved theme's canvas and caption colours on every theme change. The window background
+// follows at once (the area behind the page while it resizes or reloads), and the values are saved so the next window
+// opens in them (savedWindowChrome above). The title bar spans the whole window and is the canvas colour, so the caption
+// never sits over another surface and one colour covers it.
+let lastReportedChrome = "";
 ipcMain.handle("window:set-title-bar-overlay", (event, input) => {
   const win = recordForEvent(event).window;
-  if (process.platform !== "win32" || typeof win.setTitleBarOverlay !== "function") return false;
   const color = typeof input?.color === "string" && OVERLAY_COLOR.test(input.color) ? input.color : undefined;
   const symbolColor = typeof input?.symbolColor === "string" && OVERLAY_COLOR.test(input.symbolColor) ? input.symbolColor : undefined;
   const height = Number.isInteger(input?.height) && input.height >= 32 && input.height <= 64 ? input.height : undefined;
-  if (!color || !symbolColor || !height) return false;
+  if (!color || !symbolColor || !height || win.isDestroyed()) return false;
+  win.setBackgroundColor(color);
+  const key = `${color}|${symbolColor}|${height}`;
+  if (key !== lastReportedChrome) {
+    lastReportedChrome = key;
+    const saved = readAppSettings().windowChrome;
+    if (saved?.color !== color || saved?.symbolColor !== symbolColor || saved?.height !== height) {
+      try { writeAppSettings((current) => ({ ...current, windowChrome: { color, symbolColor, height } })); } catch { /* The colours are a convenience; a failed save only means the next window starts in the default. */ }
+    }
+  }
+  if (process.platform !== "win32" || typeof win.setTitleBarOverlay !== "function") return false;
   win.setTitleBarOverlay({ color, symbolColor, height });
   return true;
 });
@@ -3912,7 +3954,7 @@ app.whenReady().then(async () => {
     applyCustomApiEnvironment(settings);
   } catch (error) {
     try {
-      fs.appendFileSync(path.join(os.tmpdir(), "beichen-pi-custom-api.log"), `${error?.stack || error}\n`);
+      appendDiagnosticLog("custom-api.log", `${error?.stack || error}\n`);
     } catch {
       // Startup should continue even if diagnostics cannot be written.
     }

@@ -4,6 +4,7 @@ import type { Locale } from "./types";
 import type { WorkbenchRunContext } from "./runContextTypes";
 import { friendlyIssue, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel } from "./projectEnvironmentCopy";
 import { projectTrustChipCopy } from "./projectTrustChipCopy";
+import { profileDisplayName } from "./settings/profileNames.ts";
 import "./workbenchRunContext.css";
 
 /** The run-context chips: in the title-bar environment popover, or as the optional strip above the composer. */
@@ -57,7 +58,7 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
       tone={internet ? "wait" : undefined} onClick={onOpen} />
     <Chip icon={<Cpu size={12} aria-hidden="true" />} label={text.model} value={model} detail={context.model?.provider} />
     {context.role ? <Chip icon={<Layers size={12} aria-hidden="true" />} label={text.role} value={text[context.role.id]}
-      detail={context.role.profile ? `${text.performance}: ${context.role.profile}` : undefined} /> : null}
+      detail={context.role.profile ? `${text.performance}: ${profileDisplayName(context.role.profile, locale)}` : undefined} /> : null}
     <Chip icon={<BrainCircuit size={12} aria-hidden="true" />} label={text.thinking} value={thinkingLevelLabel(locale, context.thinking)} />
     {context.trust && context.trust.state !== "none" ? <Chip icon={<ShieldQuestion size={12} aria-hidden="true" />}
       label={projectTrustChipCopy[locale].chip} value={projectTrustChipCopy[locale].states[context.trust.state]}

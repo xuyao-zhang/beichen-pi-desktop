@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
-import type { Chord } from "../../keyboard/workbenchKeymap.ts";
+import { chordKeys, type Chord } from "../../keyboard/workbenchKeymap.ts";
 import { isFixedShortcut, WORKBENCH_SHORTCUTS } from "../../keyboard/keymapTable.ts";
 import {
   composerKeyReferences, findShortcutConflicts, formatChord, groupLabel, REFERENCE_SHORTCUTS, SHORTCUT_GROUPS, shortcutLabel, shortcutWhen,
@@ -9,7 +9,7 @@ import { useEffectiveShortcuts } from "../../keyboard/useEffectiveShortcuts.ts";
 import { matchesWorkbenchQuery } from "../../workbenchState";
 import { getPreferences, setPreference, usePreference } from "../usePreferences.ts";
 import type { StoredChord } from "../preferences.ts";
-import { Keycaps, SettingRow, SettingSection, ShortcutRecorder } from "../controls/index.ts";
+import { KeycapList, SettingRow, SettingSection, ShortcutLock, ShortcutRecorder } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
 const toStored = (chord: Chord): StoredChord => ({
@@ -77,11 +77,12 @@ export default function KeyboardPage(props: SettingsPageProps) {
                 <SettingRow key={reference.id} id={`shortcut.${reference.id}`} locale={locale} label={reference.label[locale]}
                   description={reference.id === "send" || reference.id === "newline"
                     ? (zh ? "在“通用 › 发送消息”中更改。" : "Change it in General › Send messages with.") : reference.when?.[locale] ?? ""}>
-                  <span className="wb-shortcut-chord is-fixed">
-                    {keys.map((sequence, index) => <span key={index} className="wb-keycap-sequence">
-                      {sequence.map((chord, step) => typeof chord === "string" ? <kbd key={step} className="wb-keycaps"><kbd>{chord}</kbd></kbd>
-                        : <Keycaps key={step} chord={chord} mac={mac} />)}</span>)}
-                  </span>
+                  <div className="wb-shortcut-recorder"><div className="wb-shortcut-recorder-main">
+                    <span className="wb-shortcut-chord is-fixed">
+                      <KeycapList alternatives={keys.map((sequence) => sequence.map((chord) => chordKeys(chord, mac)))} />
+                    </span>
+                    <span className="wb-shortcut-tail"><ShortcutLock label={zh ? "这个快捷键不能修改" : "This shortcut cannot be changed"} /></span>
+                  </div></div>
                 </SettingRow>
               );
             })}

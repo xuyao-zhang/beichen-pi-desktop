@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type K
 import { ChevronDown, ChevronRight, ClipboardList, FilePen, Hand, ListChecks, ShieldAlert, Zap } from "lucide-react";
 import type { Locale } from "./types";
 import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { PERMISSION_MODES, permissionCopy } from "./permissionCopy";
+import { PERMISSION_MODES, permissionModeCopy } from "./permissionModeCopy.ts";
 import { nextMenuIndex } from "./sessionControlsState";
 // The effective-rules dialog opens on demand, so it stays out of the first-paint bundle.
 const WorkbenchEffectiveRulesDialog = lazy(() => import("./WorkbenchEffectiveRules").then((module) => ({ default: module.WorkbenchEffectiveRulesDialog })));
@@ -29,7 +29,7 @@ export function WorkbenchPermissionPicker({ status, locale, busy, describedBy, o
   onMode: (mode: WorkbenchPermissionMode) => void;
   loadRules?: () => Promise<WorkbenchEffectiveRules>;
 }) {
-  const text = permissionCopy[locale];
+  const text = permissionModeCopy[locale];
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);

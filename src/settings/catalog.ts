@@ -66,7 +66,7 @@ export const PAGE_COPY: Record<SettingsPageId, { title: Copy; description: Copy 
   },
   about: {
     title: { zh: "关于", en: "About" },
-    description: { zh: "版本、使用指南、诊断信息和重置。", en: "Version, user guide, diagnostics and reset." },
+    description: { zh: "版本、诊断信息、使用指南和重置。", en: "Version, diagnostics, user guide and reset." },
   },
 };
 
@@ -206,7 +206,9 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
   { id: "about.guide", page: "about", label: c("使用指南", "User guide"),
     description: c("每种回复风格做什么、适合什么任务。", "What each response profile does and which tasks it suits."), keywords: "guide help modes manual 指南 帮助 说明" },
   { id: "about.diagnostics", page: "about", label: c("诊断信息", "Diagnostics"),
-    description: c("复制版本、平台和设置摘要，反馈问题时附上。", "Copy the version, platform and a summary of your settings to include in a report."), keywords: "diagnostics debug report support 诊断 反馈" },
+    description: c("复制版本、平台和设置摘要，反馈问题时附上；也可以打开日志文件夹。", "Copy the version, platform and a summary of your settings to include in a report, or open the logs folder."), keywords: "diagnostics debug report support logs 诊断 反馈 日志" },
+  { id: "about.updates", page: "about", label: c("更新", "Updates"),
+    description: c("手动更新：没有自动更新源，请从发布页下载新版本。", "Manual: there is no update feed. Download new versions from the release page."), keywords: "update upgrade release download version 更新 升级 下载 发布" },
   { id: "about.reset", page: "about", label: c("重置所有偏好", "Reset all preferences"),
     description: c("外观、布局、发送方式和快捷键恢复默认。模型、权限和会话不受影响。", "Appearance, layout, sending and shortcuts return to their defaults. Models, permissions and sessions are kept."),
     keywords: "reset default 重置 默认" },

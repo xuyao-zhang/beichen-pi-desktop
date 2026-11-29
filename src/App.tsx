@@ -105,7 +105,7 @@ const WorkbenchApprovalDock = lazy(() => loadApprovalDock().then((module) => ({ 
 if (typeof window !== "undefined") window.setTimeout(() => { void loadApprovalDock().catch(() => undefined); }, 600);
 // r3-safety: the in-session Plan loop card and live permission-mode messages.
 import type { PlanDecision } from "./WorkbenchPlanApproval";
-import { describePermissionError, parsePlanCard, parseSettledApproval, permissionCopy } from "./permissionCopy";
+import { describePermissionErrorLater, parsePlanCard, parseSettledApproval, permissionModeCopy } from "./permissionModeCopy.ts";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { ProjectReferenceChips, useProjectReferences, useRunContext } from "./WorkbenchRunContext";
@@ -343,16 +343,6 @@ function friendlyModelError(raw: unknown, locale: Locale) {
 
 /** Actions a failed turn offers inline (Retry, change model). */
 const FailedTurnActions = createContext<{ retry?: () => void; changeModel?: () => void } | null>(null);
-
-function compactProfileLabel(profile: PerformanceProfile | undefined) {
-  if (!profile) return "—";
-  if (profile.id === "codex") return "Codex";
-  if (profile.id === "benchmark") return "Benchmark";
-  if (profile.id === "ultra") return "Ultra";
-  if (profile.id === "quantum") return "Quantum";
-  if (profile.id === "ghost") return "Ghost";
-  return profile.label;
-}
 
 function ModelReasoningControl({
   models,
@@ -1321,7 +1311,7 @@ export default function App() {
           else if (event.method === "setStatus" && event.statusKey === "beichen.approval") {
             const settled = parseSettledApproval(event.statusText);
             if (settled) {
-              const copy = permissionCopy[localeRef.current];
+              const copy = permissionModeCopy[localeRef.current];
               setExtensionDialog((current) => current?.method === "confirm" && current.message?.includes(`审批 · Approval: ${settled.approvalId}`) ? null : current);
               setToast(copy.settled[settled.decision](copy[settled.mode] ?? settled.mode));
             }
@@ -2496,7 +2486,7 @@ export default function App() {
       // A new config object resets the session view; read the engine state again (the Pi process is the same).
       await loadEngineState();
     } catch (error) {
-      setToast(describePermissionError(error, locale));
+      void describePermissionErrorLater(error, locale).then(setToast);
     }
   };
   const decidePlan = async (decision: PlanDecision, feedback: string) => {

@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { ClipboardCheck, FileWarning, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { describePermissionError, parseApprovalRequest, permissionCopy } from "./permissionCopy";
+import { permissionModeCopy } from "./permissionModeCopy.ts";
 import { shellReasonText } from "./shellReasons";
 import { WorkbenchPermissionPicker } from "./WorkbenchPermissionPicker";
 
@@ -13,7 +13,7 @@ export function WorkbenchPermissions({ status, locale, busy, onMode, loadRules }
   onMode: (mode: WorkbenchPermissionMode) => void;
   loadRules?: () => Promise<WorkbenchEffectiveRules>;
 }) {
-  const text = permissionCopy[locale];
+  const text = permissionModeCopy[locale];
   const hintId = useId();
   const enabled = status.shell.available;
   const details = [text.modeHint[status.mode], status.managedWorktree ? text.managed : null,
@@ -36,7 +36,7 @@ export function WorkbenchShellRestriction({ status, locale, busy = false, onMode
   /** Round 4: the unavailable-shell reason moves to the title-bar badge; keep it only as the picker's description. */
   quietShell?: boolean;
 }) {
-  const text = permissionCopy[locale];
+  const text = permissionModeCopy[locale];
   // Plan mode keeps the agent read-only until the person approves the plan;
   // approving switches the same session to an editing mode.
   if (status.mode === "plan" && onMode) {

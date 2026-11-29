@@ -500,14 +500,16 @@ void (async () => {
   report.guardrail.attempts = current.attempts.map(({ number, state }) => ({ number, state }));
   report.guardrail.events = current.events.map(({ kind }) => kind);
 
-  // The Mission inbox routes a pending review to the Workflow panel.
+  // Round 4: the Missions page has no inbox; a workflow waiting for its review is read and answered on the Workflows tab.
   const review = await js(`window.beichen.workflows.create({ source: "authored", title: "Inbox review", models: {}, tasks: [{ key: "look", title: "Look",
     role: "reviewer", text: "Inspect README.md", model: { provider: "fixture", modelId: "executor-model", thinkingLevel: "low" } }] })`);
   await js(shellUi.openView("Mission Control"));
-  await until(() => js("document.querySelector('.wb-mission-inbox li[data-kind=review]')?.innerText"), (text) => /Inbox review/.test(text ?? ""), "review in inbox");
+  assert.equal(await js("document.querySelector('.wb-mission-inbox')"), null, "the Missions page has no inbox");
+  await js(shellUi.openView("Workflows"));
+  await until(() => js("[...document.querySelectorAll('.wb-workflow-nav button strong')].map((node) => node.textContent)"), (titles) => titles.includes("Inbox review"), "the review is listed on the Workflows tab");
   await capture("workflow-inbox-route.png");
-  await evaluate(() => document.querySelector(".wb-mission-inbox li[data-kind=review] button")?.click());
-  await until(() => js("document.querySelector('.wb-workflow-body h3')?.textContent"), (text) => text === "Inbox review", "inbox opened the workflow");
+  await selectWorkflow("Inbox review");
+  await until(() => js("document.querySelector('.wb-workflow-body h3')?.textContent"), (text) => text === "Inbox review", "the Workflows tab opened the workflow");
   report.inboxRoute = { workflow: review.id, opened: true };
 
   const state = await js("window.beichen.command({type:'get_state'})");

@@ -1,4 +1,7 @@
 import type { Locale } from "./types";
+import { BYPASS_SHORT } from "./safetyShort.ts";
+
+export { BYPASS_SHORT };
 
 /**
  * What protects you, stated once and used everywhere (the security notice, first run, Settings › Permissions &
@@ -13,12 +16,6 @@ import type { Locale } from "./types";
  *   - Bypass skips approval prompts (protected files included); deny/ask rules, workspace limits and the command
  *     sandbox still apply, and it is never saved (electron/workbench/permission-rules.cjs, permission-preferences.cjs).
  */
-/** The one-line form, for the permission menu; a separate export so the menu does not pull in the whole statement. */
-export const BYPASS_SHORT = {
-  zh: "不再逐项询问。拒绝和询问规则、工作区限制和命令沙箱仍然有效。",
-  en: "No approval prompts. Your deny and ask rules, the workspace limits and the command sandbox still apply.",
-} as const;
-
 const COPY = {
   zh: {
     commands: "命令（代理运行的 PowerShell 和集成终端）在 Windows 沙箱中运行：只能写入当前会话的工作树和一个临时文件夹，除非你为这个会话允许联网，否则不能访问网络。沙箱无法启动时（不是 Windows，或这个版本缺少沙箱组件），命令不会运行。",
