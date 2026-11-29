@@ -36,7 +36,7 @@ node tools/run-desktop-tests.cjs plugins shell-panes     # 只运行指定名称
 - 包内检查：`node tests/packaged-launch-smoke.mjs`（独立 profile、Pi 目录和项目，回环模型完整回复，窗口关闭后无遗留进程），以及 `resources\runtime\node.exe tests/workbench-operator-packaged.mjs release/win-unpacked/resources` 等 `*-packaged.mjs`。
 - 两个原生助手由 `npm run prepare:sandbox` 从 `native/` 与 `electron/escalations/` 的 C# 源码编译，每次编译的字节不同（编译器写入时间戳），所以校验值只与同一次构建的产物对照。更新这些源码后必须重新运行 `prepare:sandbox`：旧助手会被应用识别并拒绝。
 
-最近一次记录的数字（第 3 阶段合并之后）：入口包 454,161 字节（预算 500,000；新增首屏代码必须按 `src/app/deferredUi.tsx` 的方式延迟加载）；`npm run check` 通过，821 个单元测试中 818 通过、3 个按设计跳过、0 失败；全部 55 个桌面测试连续两次全部通过。本文件所在提交之后的实际数字见该提交的 `npm run check` 输出。
+最近一次记录的数字（文档提交之后）：入口包约 454.2 kB（Vite 报告，预算 500,000 字节；新增首屏代码必须按 `src/app/deferredUi.tsx` 的方式延迟加载）；`npm run check` 通过，825 个单元测试中 822 通过、3 个按设计跳过、0 失败。第 3 阶段合并之后的完整桌面套件连续两次 55 个全部通过；本次只改了 Markdown 和一个文档测试，没有重跑桌面套件。
 
 ## 3. 已知的不稳定项
 
