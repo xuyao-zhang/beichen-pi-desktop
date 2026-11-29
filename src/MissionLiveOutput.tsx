@@ -61,14 +61,14 @@ export function MissionLiveOutput({ taskId, title, locale }: { taskId: string; t
       setSending(false);
     }
   };
-  return <details className="wb-mission-live" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary>{text.output}{live?.activeTool ? <code>{live.activeTool}</code> : null}</summary>
+  return <details className="wb-disclosure wb-mission-live" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>{text.output}</summary>
     <pre ref={tail} className="wb-mission-live-tail" tabIndex={0} aria-label={`${text.output} · ${title}`} aria-live="polite">
       {live?.text ? live.text : text.empty}</pre>
     {live && !live.running ? <p className="wb-mission-live-note" role="status">{text.stopped}</p> : null}
     {message && live?.running !== false ? <form className="wb-mission-live-message" onSubmit={(event) => void submit(event)}>
       <label htmlFor={inputId}>{text.message}</label>
-      <input id={inputId} value={draft} maxLength={2000} onChange={(event) => setDraft(event.currentTarget.value)} />
+      <input id={inputId} className="wb-input" value={draft} maxLength={2000} onChange={(event) => setDraft(event.currentTarget.value)} />
       <button className="wb-btn wb-btn--primary" type="submit" disabled={sending || !draft.trim()}><Send size={13} aria-hidden="true" />{text.send}</button>
     </form> : null}
     {live?.pending ? <p className="wb-mission-live-note" role="status">{text.pending.replace("{n}", String(live.pending))}</p>

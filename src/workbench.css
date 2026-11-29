@@ -577,44 +577,6 @@
 
 .wb-mission { width: min(1080px, 100%); margin: 0 auto; padding: clamp(22px, 4vw, 50px); }
 .wb-mission h1 { margin: 0 0 17px; color: var(--wb-text); font-size: 20px; font-weight: 600; }
-.wb-mission-filters { margin-bottom: 10px; }
-.wb-mission-filters span { margin-inline-start: 4px; color: var(--wb-meta); }
-.wb-mission-tasks { margin: 0; padding: 0; border-top: 1px solid var(--wb-border); list-style: none; }
-.wb-mission-task {
-  display: flex;
-  width: 100%;
-  min-height: calc(var(--wb-row) + 8px);
-  align-items: center;
-  gap: 10px;
-  padding: 4px 7px;
-  border: 0;
-  border-bottom: 1px solid var(--wb-border);
-  color: var(--wb-meta);
-  background: transparent;
-  text-align: start;
-  font-size: var(--wb-size);
-}
-button.wb-mission-task:hover { background: var(--wb-hover); }
-.wb-mission-task strong,
-.wb-task-workspace,
-.wb-mission-task code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wb-mission-task strong { flex: 1; color: var(--wb-text); font-weight: 600; }
-.wb-task-workspace { flex: 0 1 105px; }
-.wb-task-state { display: flex; align-items: center; gap: 3px; min-width: 91px; white-space: nowrap; }
-.wb-mission-task[data-state=awaiting_input] :is(.wb-task-state, svg) { color: var(--wb-wait); }
-.wb-mission-task[data-state=awaiting_input] i { background: var(--wb-wait); }
-.wb-mission-task[data-state=running] i { background: var(--wb-accent); }
-.wb-mission-task[data-state=completed] i { background: var(--wb-good); }
-.wb-mission-task[data-state=failed] i { background: var(--wb-fail); }
-.wb-mission-task code { max-width: 95px; font: 12px var(--wb-mono); }
-.wb-task-artifacts { white-space: nowrap; }
-.wb-mission-task time { flex: none; font-size: 12px; }
-.wb-mission-task progress { width: 53px; accent-color: var(--wb-accent); }
 
 @media (max-width: 1160px) {
   .wb-session-open time { display: none; }
@@ -625,7 +587,6 @@ button.wb-mission-task:hover { background: var(--wb-hover); }
   .wb-inspector { min-width: 170px; }
   .wb-session-title { display: none; }
   .wb-inspector-header { padding-inline-start: 5px; }
-  .wb-task-workspace, .wb-mission-task time { display: none; }
 }
 @container (max-width: 450px) {
   .wb-conversation .mode-chip strong { max-width: 78px; }

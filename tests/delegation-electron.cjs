@@ -131,12 +131,12 @@ void (async () => {
   // Mission Control lists the delegation with its structured result.
   await js(shellUi.openView("Mission Control"));
   const card = await until(() => evaluate(() => {
-    const select = document.querySelector(".wb-mission-plan-picker select");
-    const option = select && [...select.options].find((item) => item.textContent === "Delegated · Map the exports");
-    if (!option) return null;
-    if (select.value !== option.value) {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, option.value);
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+    const button = document.querySelector(".wb-mission-plan-picker .wb-select");
+    if (!button) return null;
+    if (button.textContent.trim() !== "Delegated · Map the exports") {
+      const item = [...document.querySelectorAll("[data-menu-item^='option:']")].find((node) => node.dataset.label === "Delegated · Map the exports");
+      if (item) item.click();
+      else if (button.getAttribute("aria-expanded") !== "true") button.click();
       return null;
     }
     const row = document.querySelector(".wb-mission-plan-tasks li");

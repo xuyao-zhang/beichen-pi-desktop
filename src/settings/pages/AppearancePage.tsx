@@ -17,7 +17,7 @@ interface GalleryTheme {
   group: "neutral" | "mine" | "art";
 }
 
-/** Neutral themes first, then the person's own and plugin themes, then the art themes in their own group. */
+/** The built-in themes (neutral, then art), then the person's own and plugin themes. */
 function useGalleryThemes(locale: Locale): GalleryTheme[] {
   const snapshot = usePluginSnapshot();
   const [custom] = usePreference("appearance.customThemes");
@@ -28,7 +28,7 @@ function useGalleryThemes(locale: Locale): GalleryTheme[] {
     preview: pluginPreview(theme.tokens, theme.mode), source: locale === "zh" ? "自定义" : "Custom", group: "mine" }));
   const plugins = snapshot.themes.map((theme): GalleryTheme => ({ id: theme.id, mode: theme.mode, label: theme.label, description: "",
     preview: pluginPreview(theme.tokens, theme.mode), source: names.get(theme.pluginId) ?? theme.pluginId, group: "mine" }));
-  return [...builtIn.filter((theme) => theme.group === "neutral"), ...mine, ...plugins, ...builtIn.filter((theme) => theme.group === "art")];
+  return [...builtIn.filter((theme) => theme.group === "neutral"), ...builtIn.filter((theme) => theme.group === "art"), ...mine, ...plugins];
 }
 
 /** A colour token of the shell as #rrggbb (the canvas behind the content, for contrast checks). */
@@ -80,12 +80,23 @@ function ThemeGallery({ themes, value, onPick, locale }: { themes: GalleryTheme[
     onPick(themes[target]);
     group.current?.querySelectorAll<HTMLButtonElement>("[role=radio]")[target]?.focus();
   };
+  const tiles = (list: GalleryTheme[]) => list.map((theme) => {
+    const position = themes.indexOf(theme);
+    return <ThemeTile key={theme.id} theme={theme} checked={position === index && theme.id === value}
+      tabIndex={position === index ? 0 : -1} onPick={() => onPick(theme)} locale={locale} />;
+  });
+  const builtIn = themes.filter((theme) => theme.group !== "mine");
+  const extra = themes.filter((theme) => theme.group === "mine");
   return (
     <div ref={group} className="wb-theme-gallery" role="radiogroup" aria-labelledby={labelId} aria-describedby={descriptionId} onKeyDown={move}>
-      <div className="wb-theme-grid">
-        {themes.map((theme, position) => <ThemeTile key={theme.id} theme={theme} checked={position === index && theme.id === value}
-          tabIndex={position === index ? 0 : -1} onPick={() => onPick(theme)} locale={locale} />)}
+      <div>
+        {extra.length ? <p className="wb-theme-group-title">{locale === "zh" ? "内置" : "Built in"}</p> : null}
+        <div className="wb-theme-grid">{tiles(builtIn)}</div>
       </div>
+      {extra.length ? <div>
+        <p className="wb-theme-group-title">{locale === "zh" ? "插件和自定义" : "Plugins and custom"}</p>
+        <div className="wb-theme-grid">{tiles(extra)}</div>
+      </div> : null}
     </div>
   );
 }
@@ -144,7 +155,7 @@ export default function AppearancePage(props: SettingsPageProps) {
         </> : null}
       </SettingSection>
 
-      <SettingSection title={zh ? "颜色与文字" : "Colour and text"}>
+      <SettingSection title={zh ? "颜色与文字" : "Color and text"}>
         <SettingRow id="appearance.accent" locale={locale}>
           <ColorSwatches value={accent} onChange={setAccent} locale={locale} dark={dark} background={canvas}
             themeAccent={currentTheme.preview.accent} swatches={ACCENT_SWATCHES.map((swatch) => ({ value: swatch.value, label: swatch.label[locale] }))} />

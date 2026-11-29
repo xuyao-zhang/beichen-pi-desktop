@@ -10,7 +10,7 @@ import type { WorkflowDetails, WorkflowPanelActions } from "./workbenchWorkflowT
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import type { Workflow, WorkflowCapabilities, WorkflowCommand, WorkflowModel } from "../electron/workflows/contracts";
 import type { MissionApproval } from "./missionTypes";
-import { MissionTelemetry, useMissionClock } from "./MissionDeck";
+import { useMissionClock, MissionStatusLine } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
 import { missionText } from "./missionCopy";
 import { missionWaitText } from "./missionState";
@@ -336,8 +336,8 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
             {/* r3-missions: did this worker launch with the reviewed rules and hooks? */}
             {policyState ? <small className="wb-workflow-policy-receipt" data-policy={policyState}>
               {policyState === "reviewed" ? copy.workerPolicyReviewed : policyState === "changed" ? copy.workerPolicyChanged : copy.workerPolicyUnrecorded}</small> : null}
-            {task ? <MissionTelemetry run={task.run} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
-              finishedAt={task.finishedAt} now={now} locale={locale} /> : null}
+            {task ? <MissionStatusLine text={missionText(locale)} locale={locale} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
+              finishedAt={task.finishedAt} now={now} wait={task.wait} result={task.result} reason={task.reason} /> : null}
             {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}
           </div>
           {task ? <span className="wb-workflow-status" data-state={task.state}>{copy[task.state]}</span> : null}

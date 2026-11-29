@@ -319,9 +319,9 @@ void (async () => {
   assert.deepEqual(report.revision.keyboard, { focused: true, pressed: "true", region: "Revision 1 → 2" });
 
   // Adopt the blueprint and review its modules, impact and checks.
-  await click(".wb-workflow-body button", "Use Planner artifact");
+  await click(".wb-workflow-body button", "Use the planner's plan");
   await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Fixture blueprint/.test(text ?? ""), "blueprint option");
-  await click(".wb-workflow-dialog button[type=submit]", "Use Planner artifact");
+  await click(".wb-workflow-dialog button[type=submit]", "Use the planner's plan");
   const blueprint = await until(workflows, (list) => list.some((item) => item.origin.kind === "plan"), "adopted draft").then((list) => list.find((item) => item.origin.kind === "plan"));
   report.blueprint = { id: blueprint.id, steps: blueprint.tasks.map(({ key, role, fileScope, verification, dependsOn, workspaceKey, model }) =>
     ({ key, role, fileScope, verification, dependsOn, workspaceKey, model: model.modelId + "/" + model.thinkingLevel })) };
@@ -387,7 +387,7 @@ void (async () => {
   report.firstAttempt.results = { core: await until(() => rowResult("core"), Boolean, "core result row"), tests: await rowResult("tests") };
   assert.deepEqual(report.firstAttempt.results.core, { summary: "Exported the feature flag from src/app.ts.", missing: null, files: "1 file changed" });
   assert.equal(coreRun.result.changes.map(({ path: file, status }) => file + ":" + status).join(), "src/app.ts:modified");
-  assert.equal(report.firstAttempt.results.tests?.missing, "No structured result was reported.");
+  assert.equal(report.firstAttempt.results.tests?.missing, "The worker did not write a summary.");
   // r3-missions: each worker launched with the reviewed rules and hooks (digests on its started event).
   report.firstAttempt.policyReceipts = current.policyReceipts;
   assert.deepEqual(current.policyReceipts?.filter(({ taskKey }) => ["core", "docs"].includes(taskKey))
@@ -480,7 +480,7 @@ void (async () => {
   await until(status, (value) => value === "approved", "guarded approved");
   await click(".wb-workflow-body button", "Start");
   await until(status, (value) => value === "failed", "guarded first failure", 60_000);
-  await click(".wb-workflow-body button", "Retry in new checkouts");
+  await click(".wb-workflow-body button", "Retry in new worktrees");
   await until(status, (value) => value === "paused_for_decision", "guardrail pause", 60_000);
   const pausedText = await until(() => js("document.querySelector('.wb-workflow-guardrail')?.innerText"), (text) => /low → medium/.test(text ?? ""), "policy and escalation shown");
   report.guardrail = { pausedText };
@@ -491,7 +491,7 @@ void (async () => {
   report.guardrail.afterEscalation = { state: current.workflow.state, thinking: current.workflow.tasks[0].model.thinkingLevel,
     decision: current.events.at(-1).detail };
   assert.equal(current.workflow.tasks[0].model.thinkingLevel, "medium");
-  await click(".wb-workflow-body button", "Retry in new checkouts");
+  await click(".wb-workflow-body button", "Retry in new worktrees");
   await until(status, (value) => value === "succeeded", "escalated retry succeeds", 60_000);
   const guardRequests = provider.requests.filter((request) => request.script === "wf-guard");
   report.guardrail.requests = guardRequests.map(({ reasoningEffort, turn, step }) => ({ reasoningEffort, turn, step }));

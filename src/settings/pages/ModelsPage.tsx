@@ -3,7 +3,7 @@ import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
 import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
-import { ProviderMark, providerLetters } from "../providerMark.tsx";
+import { ProviderMark, providerDisplayName, providerLetters } from "../providerMark.tsx";
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
 
@@ -11,8 +11,9 @@ import { CustomApiManager } from "./CustomApiManager.tsx";
 export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
-  const providers = props.providers.filter((provider) =>
-    props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey));
+  // A connected provider is always a row with its tick, whichever tab is open; the other providers follow the tab.
+  const providers = props.providers.filter((provider) => provider.ready
+    || (props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey)));
   const active = props.providers.find((provider) => provider.id === props.selectedProvider);
   const letters = providerLetters(providers);
   return (
@@ -31,13 +32,12 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
                     onClick={() => props.setSelectedProvider(provider.id)}>
                     <ProviderMark letters={letters.get(provider.id) ?? ""} />
                     <span className="wb-provider-text">
-                      <strong>{provider.name}</strong>
+                      <strong>{providerDisplayName(provider.name, locale)}</strong>
                       <small>{provider.modelCount} {zh ? "个模型" : provider.modelCount === 1 ? "model" : "models"}</small>
                     </span>
-                    <span className={`wb-setting-status${provider.ready ? " is-good" : ""}`}>
-                      {provider.ready ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : null}
-                      {provider.ready ? (zh ? "已连接" : "Connected") : (zh ? "未连接" : "Not connected")}
-                    </span>
+                    {provider.ready ? <span className="wb-setting-status is-good">
+                      <Check size={13} strokeWidth={2} aria-hidden="true" />{zh ? "已连接" : "Connected"}
+                    </span> : null}
                   </button>
                 );
               })}
@@ -46,7 +46,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
         </SettingBlock>
         {active ? (
           <SettingRow id="models.connection" locale={locale}
-            description={`${(props.authMode === "subscription" ? active.oauth?.name : active.apiKey?.name) ?? active.name} · ${active.authSource || (zh ? "本机凭据" : "Local credential")}`}>
+            description={`${(props.authMode === "subscription" ? active.oauth?.name : active.apiKey?.name) ?? providerDisplayName(active.name, locale)} · ${(/env/i.test(active.authSource ?? "") ? (zh ? "来自环境变量" : "From an environment variable") : (zh ? "保存在这台电脑上" : "Stored on this computer"))}`}>
             {active.ready ? (
               <button type="button" className="wb-btn wb-btn--danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
             ) : (
@@ -95,7 +95,7 @@ export default function ModelsPage(props: SettingsPageProps) {
       </SettingSection>
 
       <SettingSection title={zh ? "回复风格" : "Response profile"}
-        description={zh ? "决定代理怎样汇报进度，以及回合结束后保留多少思考。" : "How the agent reports progress, and how much reasoning it keeps after a turn."}>
+        description={zh ? "决定智能体怎样汇报进度，以及回合结束后保留多少思考。" : "How the agent reports progress, and how much reasoning it keeps after a turn."}>
         <SettingBlock id="models.profile">
           <div className="wb-profile-list" role="radiogroup" aria-label={zh ? "回复风格" : "Response profile"}>
             {profiles.map((profile) => {

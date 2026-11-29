@@ -1,11 +1,11 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { ContextPolicy } from "../../types";
 import type { WorkbenchPermissionMode } from "../../permissionTypes";
 import { permissionModeLabel } from "../../projectEnvironmentCopy";
 import { WorkbenchSafetySettings } from "../../WorkbenchSafetySettings";
 import { safetyStatement } from "../../safetyCopy";
 import { formatTokenCount } from "../../app/appFormat";
-import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
+import { Segmented, Select, SettingBlock, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
 // Web tools were an inspector tab; their home is Settings › Permissions & safety now.
@@ -18,24 +18,33 @@ const CONTEXT_COPY = {
   zh: {
     policy: { auto: "自动（本机和局域网模型）", on: "开启", off: "关闭" } as Record<ContextPolicy, string>,
     policyHelp: {
-      auto: "长会话接近上限时，精简较早回合的大段工具输出。只用于本机或局域网中的模型。",
-      on: "对这个窗口选择的模型都精简旧的工具输出，包括远程服务。",
-      off: "不额外精简，按回复风格和代理自身的上下文处理。",
+      auto: "只对本机或局域网中的模型精简较早的工具输出。",
+      on: "对这个窗口选择的任何模型都精简，包括远程服务。",
+      off: "不额外精简。",
     } as Record<ContextPolicy, string>,
     targetAuto: "自动（按模型容量）",
-    targetHelp: "目标越低越早精简，越高保留越多工具输出细节。",
+    targetHelp: "目标越低，越早开始精简。",
   },
   en: {
     policy: { auto: "Automatic (local and private-network models)", on: "On", off: "Off" } as Record<ContextPolicy, string>,
     policyHelp: {
-      auto: "In long sessions, large tool output from earlier turns is shortened near the limit. Only for models on this computer or a private network.",
-      on: "Shortens old tool output for the model chosen in this window, including remote services.",
-      off: "Nothing extra is trimmed; the response profile and the agent's own context handling apply.",
+      auto: "Shortens old tool output for models on this computer or a private network.",
+      on: "Shortens it for any model chosen in this window, remote services included.",
+      off: "Nothing extra is trimmed.",
     } as Record<ContextPolicy, string>,
     targetAuto: "Automatic (fits the model)",
-    targetHelp: "A lower target trims sooner; a higher one keeps more tool output.",
+    targetHelp: "A lower target starts trimming sooner.",
   },
 } as const;
+
+const PROTECTION_KEY = "beichen.settings.protectionOpen";
+
+/** Open on first view, then whatever the person last chose (the browser store can be unavailable: then it stays open). */
+function useRememberedOpen(key: string) {
+  const [open, setOpen] = useState(() => { try { return window.localStorage.getItem(key) !== "0"; } catch { return true; } });
+  const change = (next: boolean) => { setOpen(next); try { window.localStorage.setItem(key, next ? "1" : "0"); } catch { /* not remembered */ } };
+  return [open, change] as const;
+}
 
 export default function AgentPage(props: SettingsPageProps) {
   const { locale } = props;
@@ -44,10 +53,7 @@ export default function AgentPage(props: SettingsPageProps) {
   const safety = window.beichen?.safety;
   const target = props.config.contextTargetTokens;
   const targets = CONTEXT_TARGETS.includes(target) ? CONTEXT_TARGETS : [...CONTEXT_TARGETS, target].sort((one, two) => one - two);
-  const openComposerMenu = () => {
-    props.onClose();
-    window.setTimeout(() => document.querySelector<HTMLButtonElement>(".wb-composer-add")?.click(), 120);
-  };
+  const [protectionOpen, setProtectionOpen] = useRememberedOpen(PROTECTION_KEY);
   const mode = props.permissionMode && REMEMBERED.includes(props.permissionMode) ? props.permissionMode : undefined;
   return (
     <>
@@ -61,16 +67,19 @@ export default function AgentPage(props: SettingsPageProps) {
           </SettingRow>
         ) : null}
         {props.onComposerSuggestions ? (
-          // Next-step suggestions have one home, the + menu beside the composer; this row only points to it.
+          // The same preference as the composer + menu: one switch here, one check mark there.
           <SettingRow id="agent.suggestions" locale={locale}>
-            <button type="button" className="wb-btn" onClick={openComposerMenu}>{zh ? "打开 + 菜单" : "Open the + menu"}</button>
+            <Switch checked={props.composerSuggestions === true} onChange={props.onComposerSuggestions} />
           </SettingRow>
         ) : null}
       </SettingSection>
 
-      <SettingSection title={zh ? "安全边界" : "What protects you"}>
+      <SettingSection title={zh ? "保护" : "Protection"}>
         <SettingBlock id="agent.safety">
-          <div className="wb-safety-statement">{safetyStatement(locale).map((sentence) => <p key={sentence}>{sentence}</p>)}</div>
+          <details className="wb-disclosure wb-safety-disclosure" open={protectionOpen} onToggle={(event) => setProtectionOpen(event.currentTarget.open)}>
+            <summary>{zh ? "保护机制如何运作" : "How protection works"}</summary>
+            <div className="wb-safety-statement">{safetyStatement(locale).map((sentence) => <p key={sentence}>{sentence}</p>)}</div>
+          </details>
         </SettingBlock>
       </SettingSection>
 

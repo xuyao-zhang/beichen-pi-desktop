@@ -15,7 +15,7 @@ const COPY = {
     useAdjusted: (hex: string) => `改用 ${hex}`,
   },
   en: {
-    themeDefault: "Follow the theme", custom: "Custom colour", hex: "Hex colour", invalid: "Enter a colour as #rrggbb.",
+    themeDefault: "Follow the theme", custom: "Custom color", hex: "Hex color", invalid: "Enter a color as #rrggbb.",
     lowText: (ratio: string) => `Contrast ${ratio}:1: focus rings and selection marks may be hard to see.`,
     lowButton: (ratio: string) => `Text on buttons reads at ${ratio}:1 and may be hard to read.`,
     useAdjusted: (hex: string) => `Use ${hex}`,

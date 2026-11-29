@@ -7,18 +7,18 @@ import { SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
-// There is no update feed: new versions are downloaded from the release page.
+// Updates are manual: new versions are downloaded from the release page.
 const RELEASES_URL = `${String(homepage).replace(/#.*$/, "")}/releases`;
 const ENGINE_VERSION = String(dependencies["@earendil-works/pi-coding-agent"] ?? "").replace(/^[^\d]*/, "");
 
 const GUIDE = {
   zh: {
-    intro: "回复风格只改变代理汇报进度和保留思考的方式，不改变模型、权限或文件。可以随时在“模型 › 回复风格”切换，下一回合生效。",
+    intro: "回复风格只改变智能体汇报进度和保留思考的方式。在“模型 › 回复风格”切换，下一回合生效。",
     suits: "适合", chatTitle: "聊天", chat: "聊天视图用于问答、写作和讨论方案。它不会读写项目文件；需要改动代码时切回编码视图，可以继续同一段对话。",
     apiTitle: "自定义 API", api: "在“模型 › 自定义 API”填写地址、协议、密钥和模型 ID，支持 OpenAI、Anthropic、Google 协议和不需要密钥的本地服务。密钥由 Windows 加密保存。",
   },
   en: {
-    intro: "A response profile changes only how the agent reports progress and how much reasoning it keeps, never the model, permissions or files. Switch it any time in Models › Response profile; it applies from the next turn.",
+    intro: "A response profile changes only how the agent reports progress and how much reasoning it keeps. Switch it in Models › Response profile.",
     suits: "Suits", chatTitle: "Chat", chat: "The Chat view is for questions, writing and planning. It does not read or write project files; switch back to Code when you need changes and the conversation continues.",
     apiTitle: "Custom APIs", api: "Under Models › Custom APIs, enter the address, protocol, key and model ID. OpenAI, Anthropic and Google protocols are supported, as are local servers without a key. Windows encrypts the key.",
   },
@@ -54,7 +54,7 @@ export default function AboutPage(props: SettingsPageProps) {
   return (
     <>
       <SettingSection title="北辰 Pi">
-        <SettingRow id="about.version" locale={locale} description={zh ? `代理引擎 ${ENGINE_VERSION}。` : `Agent engine ${ENGINE_VERSION}.`}>
+        <SettingRow id="about.version" locale={locale} description={zh ? `智能体引擎 ${ENGINE_VERSION}。` : `Agent engine ${ENGINE_VERSION}.`}>
           <span className="wb-setting-value">{props.appVersion ? `v${props.appVersion}` : "—"}</span>
         </SettingRow>
         <SettingRow id="about.diagnostics" locale={locale}>
@@ -75,9 +75,9 @@ export default function AboutPage(props: SettingsPageProps) {
           </button>
         </SettingRow>
         <SettingRow id="about.privacy" locale={locale}
-          aside={zh ? "会话、设置和凭据都保存在这台电脑的用户数据文件夹中；API 密钥由 Windows 加密。"
-            : "Sessions, settings and credentials stay in the user data folder on this computer; Windows encrypts API keys."} />
-        <SettingRow id="about.licence" locale={locale} />
+          aside={zh ? "所有内容都保存在这台电脑上；API 密钥由 Windows 加密。"
+            : "Everything stays on this computer; Windows encrypts API keys."} />
+        <SettingRow id="about.license" locale={locale} />
         <SettingRow id="about.author" locale={locale} description={zh ? "关注 B 站的北辰捡垃圾。" : "Follow 北辰捡垃圾 on Bilibili."} />
       </SettingSection>
 

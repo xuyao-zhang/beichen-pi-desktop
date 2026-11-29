@@ -7,7 +7,7 @@ const text = {
   zh: {
     ...labels.zh,
     runContext: "运行上下文", environment: "环境", project: "项目", worktree: "工作树", permission: "权限", network: "网络",
-    model: "模型", role: "角色", thinking: "思考", noWorktree: "无受管工作树", noModel: "未选择模型",
+    model: "模型", role: "角色", thinking: "思考", noWorktree: "无工作树", noModel: "未选择模型",
     verified: "已核验", unverified: "未核验", references: (count: number) => `+${count} 个引用目录`,
     folders: (count: number) => count === 1 ? "1 个目录" : `${count} 个目录`,
     blocked: "已阻止", internetClient: "Internet 客户端", unavailable: "运行上下文暂不可读", retry: "重试", loading: "正在读取运行上下文…",
@@ -16,7 +16,7 @@ const text = {
     networkTitle: "网络访问", networkScope: "仅作用于此会话与此工作树中的隔离 PowerShell。回环地址与局域网仍被阻止，系统防火墙不会改动。",
     allowNetwork: "允许 Internet 客户端访问…", blockNetwork: "阻止网络", confirmNetworkTitle: "允许此会话访问 Internet？",
     confirmNetwork: "隔离的 PowerShell 从下一次运行起可以访问 Internet，其他权限不变。随时可撤回。",
-    confirm: "确认允许", cancel: "取消", networkNeedsWorktree: "需要受管 Git 工作树才能设置网络策略。", networkPlan: "规划模式下保持网络阻止。",
+    confirm: "确认允许", cancel: "取消", networkNeedsWorktree: "需要 Git 工作树才能设置网络策略。", networkPlan: "规划模式下保持网络阻止。",
     networkGranted: "已授权", networkNative: "原生令牌", auditTitle: "执行审计", auditEmpty: "此会话还没有原生命令记录。",
     networkEvents: "网络策略记录", granted: "已授权 Internet 客户端", revoked: "已撤回网络授权", exit: "退出码", capabilities: "沙箱能力",
     running: "运行中", completed: "已完成", failed: "失败", cancelled: "已停止", refused: "已拒绝", interrupted: "已中断",
@@ -27,7 +27,7 @@ const text = {
     tokenShape: (count: number) => count === 0 ? "无沙箱能力" : `${count} 项沙箱能力`, notRecorded: "未记录",
     refLimit: "最多附加 6 个引用片段。", refAttached: "引用片段已附加到输入框。", folderProject: "多目录项目", grantsTitle: "授权与撤回",
     environmentsTitle: "执行环境", envOnlyLocal: "此版本只将命令路由到本机。WSL 2、容器与 SSH 仅能核验，不能被选为执行目标。",
-    networkSupport: "网络策略仅适用于 Windows x64 上的受管工作树。", networkPending: "正在更新网络策略…",
+    networkSupport: "网络策略仅适用于 Windows x64 上的工作树。", networkPending: "正在更新网络策略…",
   },
   en: {
     ...labels.en,

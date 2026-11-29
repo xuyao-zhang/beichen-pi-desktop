@@ -91,7 +91,7 @@ test("send key hint, response profile names and theme names follow the copy rule
   assert.equal(withSendKeyHint("描述任务", "zh", "mod-enter", true), "描述任务 · ⌘↩ 发送");
   assert.equal(withSendKeyHint(undefined, "en", "mod-enter"), undefined);
   assert.deepEqual(PROFILE_ORDER.map((id) => profileCopy(id, "en").name),
-    ["Balanced", "Thorough", "Fast", "Quiet", "Quiet + summarised reasoning", "Quiet + drop old reasoning"]);
+    ["Balanced", "Thorough", "Fast", "Quiet", "Quiet + summarized reasoning", "Quiet + drop old reasoning"]);
   assert.equal(profileCopy("codex", "zh").name, "均衡");
   assert.deepEqual(BUILTIN_THEMES.filter((theme) => !theme.art).map((theme) => theme.id), ["codex", "paper"], "neutral themes first");
   assert.equal(BUILTIN_THEMES.find((theme) => theme.id === "codex").label.en, "Obsidian");

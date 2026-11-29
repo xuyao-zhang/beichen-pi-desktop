@@ -265,7 +265,7 @@ void (async () => {
   assert.equal(report.searchRequests + report.fetchRequests, 0);
 
   await click("Test search provider");
-  await until(notice, (value) => value?.includes("Connection test cancelled"), "declined diagnostic did not connect");
+  await until(notice, (value) => value?.includes("Connection test canceled"), "declined diagnostic did not connect");
   assert.equal(report.searchRequests, 0);
   await click("Test search provider");
   await until(notice, (value) => value?.includes("Search results 1"), "explicit authenticated search diagnosed");

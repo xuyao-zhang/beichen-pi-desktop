@@ -20,6 +20,12 @@ export function providerLetters(providers: readonly Pick<ProviderInfo, "id" | "n
   return letters;
 }
 
+/** The name a person sees: no product code names, sentence case. */
+export function providerDisplayName(name: string, locale: "zh" | "en") {
+  if (/codex/i.test(name)) return locale === "zh" ? "OpenAI（ChatGPT 订阅）" : "OpenAI (ChatGPT plan)";
+  return name.replace(/\bFor\b/g, "for");
+}
+
 export function ProviderMark({ letters }: { letters: string }) {
   return <span className="wb-provider-mark" aria-hidden="true">{letters}</span>;
 }
