@@ -137,7 +137,7 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
     let longest = 24;
     for (const row of rows) {
       if (row.kind !== "line") continue;
-      for (const line of [row.left, row.right]) if (line) longest = Math.max(longest, line.text.length + 3 * (line.text.split("	").length - 1));
+      for (const line of [row.left, row.right]) if (line) longest = Math.max(longest, line.text.length + 3 * (line.text.split("\t").length - 1));
     }
     return longest;
   }, [rows]);

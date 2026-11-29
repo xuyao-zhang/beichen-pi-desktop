@@ -122,6 +122,10 @@ let provider;
 void (async () => {
   git("init", "-q", "-b", "main");
   fs.writeFileSync(path.join(project, "README.md"), "Plugins fixture\n");
+  // One instruction file and one user skill, so the Instructions and Skills tabs carry counts like the others.
+  fs.writeFileSync(path.join(project, "AGENTS.md"), "# Fixture instructions\n\nKeep answers short.\n");
+  fs.mkdirSync(path.join(agent, "skills", "fixture-skill"), { recursive: true });
+  fs.writeFileSync(path.join(agent, "skills", "fixture-skill", "SKILL.md"), "---\nname: fixture-skill\ndescription: A skill that only exists for the plugins desktop test.\n---\n\nSay hello.\n");
   git("add", "-A");
   git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "baseline");
   provider = await startScriptedProvider({ scripts: { session: () => ({ text: "Plugin fixture reply." }) }, defaultScript: "session" });
@@ -187,6 +191,10 @@ void (async () => {
   // 1. Built-ins are listed; install the declarative fixture from a folder.
   await openCustomize();
   for (const id of ["beichen-themes-classic", "beichen-git-helpers", "beichen-writing"]) assert.match((await pluginRow(id)).text, /Built-in/);
+  const tabsText = await js("[...document.querySelectorAll('.cz-tabs button')].map((node) => node.textContent).join('|')");
+  report.tabs = tabsText;
+  assert.match(tabsText, /Skills\d/, "the Skills tab carries a count: " + tabsText);
+  assert.match(tabsText, /Instructions\d/, "the Instructions tab carries a count: " + tabsText);
   await capture("customize-plugins-builtins.png");
   const spawnsBeforeKit = report.spawns.length;
   nextFolder = kitSource;

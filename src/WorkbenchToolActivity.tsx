@@ -5,27 +5,21 @@ import { textFromContent } from "./messageUtils";
 import type { Locale, ToolRun } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import { useTranscriptDisclosure } from "./transcript/TranscriptDisclosure";
+import { classifyToolRun, describeToolSummary, formatToolDuration, summarizeToolRuns, toolRunCommand, toolRunDetail, type ToolKind } from "./toolActivitySummary";
 import {
-  classifyToolRun,
-  describeToolSummary,
-  formatToolDuration,
   groupToolRuns,
   middleEllipsis,
-  summarizeToolRuns,
   toolCountPhrase,
   toolEditStats,
   toolFailedLabel,
   toolGroupLabel,
   toolOtherFailures,
-  toolRunCommand,
-  toolRunDetail,
   toolTestOutcome,
   toolTestOutcomeLabel,
   toolTestPassed,
   toolVerb,
   toolWorkedLabel,
-  type ToolKind,
-} from "./toolActivitySummary";
+} from "./toolActivityWords";
 import "./transcript/toolActivity.css";
 
 const MAX_VISIBLE_OUTPUT = 20_000;

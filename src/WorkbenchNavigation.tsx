@@ -206,7 +206,7 @@ export function WorkbenchNavigation({
               { id: "archived", label: copy.showArchived, checked: archived, radio: true, onSelect: () => { if (!archived) onArchive(); } },
             ] : []),
             ...(currentListed ? [{ id: "locate", label: controls.locateCurrent, icon: <LocateFixed size={14} />, separatorBefore: canArchive,
-              onSelect: () => { window.requestAnimationFrame(() => locate(true)); } }] : []),
+              onSelect: () => { locate(true); } }] : []),
           ]}>
           <ListFilter size={14} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton> : null}
@@ -238,16 +238,16 @@ export function WorkbenchNavigation({
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
-                {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). */}
+                {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). A pinned fork shows its pin after the title. */}
                 <span className="wb-session-slot" aria-hidden={status ? undefined : "true"}>
                   {status ? <SessionStatusGlyph status={status} locale={locale} />
                     : session.parentSessionId ? <GitFork className="wb-session-fork" size={12} aria-hidden="true" />
-                    : session.pinned ? <Pin className="wb-session-pin" size={12} aria-hidden="true" /> : <i aria-hidden="true" />}
+                    : session.pinned ? <Pin className="wb-session-pin" size={12} aria-label={text.pin} /> : <i aria-hidden="true" />}
                 </span>
                 <span className="wb-session-title-text">{session.title}</span>
                 {parentTitle ? <small className="wb-visually-hidden">{controls.forkOf(parentTitle)}</small> : null}
                 {onBranch && !current ? <small className="wb-visually-hidden">{controls.currentBranch}</small> : null}
-                {session.pinned ? <span className="wb-visually-hidden">{text.pin}</span> : null}
+                {session.pinned && (status || session.parentSessionId) ? <Pin className="wb-session-pin wb-session-pin-after" size={12} aria-label={text.pin} /> : null}
                 {Number.isFinite(session.updatedAt) ? <time dateTime={new Date(session.updatedAt).toISOString()}>{relativeTime(session.updatedAt, locale, now)}</time> : null}
               </button>
               {menu.length ? <ShellMenuButton label={`${text.sessionOptions} · ${session.title}`} title={text.sessionOptions}

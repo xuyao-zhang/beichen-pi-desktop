@@ -59,3 +59,17 @@ test("split rows pair removals with additions and keep context on both sides", (
   assert.deepEqual(split.slice(1).map((row) => [row.left?.text, row.right?.text]), [["a", "a"], ["b", "B"], ["c", "C"], [undefined, "D"], ["e", "e"]]);
   assert.equal(new Set(split.map((row) => row.id)).size, split.length);
 });
+
+test("round B: the staged scope is Unstaged / Staged, never Worktree, and the Changes menu copy exists in both languages", () => {
+  const en = reviewText("en");
+  const zh = reviewText("zh");
+  assert.deepEqual([en.unstaged, en.staged], ["Unstaged", "Staged"]);
+  assert.deepEqual([zh.unstaged, zh.staged], ["未暂存", "已暂存"]);
+  for (const key of ["stageAll", "unstageAll", "wrapLines", "scrollLines", "longLines", "layoutHeading", "more", "sideLabel"]) {
+    assert.ok(en[key] && zh[key], key);
+    assert.doesNotMatch(en[key], /[\u4e00-\u9fff]/, key);
+  }
+  for (const value of Object.values(en)) assert.doesNotMatch(String(value), /Worktree/, "no Worktree label in the English copy: " + value);
+  assert.equal(en.stageAll, "Stage all");
+  assert.equal(zh.stageAll, "全部暂存");
+});

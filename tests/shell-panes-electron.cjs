@@ -38,7 +38,19 @@ async function seed(context) {
     native.appendThinkingLevelChange("off");
     const stamp = Date.now() - age;
     native.appendMessage({ role: "user", timestamp: stamp, content: [{ type: "text", text: title }] });
-    native.appendMessage(assistant(stamp + 1, [{ type: "text", text: "Done." }], 10));
+    if (title.startsWith("MCP gateway")) {
+      // A turn with failures: three searches (the second fails, so the group opens by itself) and a test run that fails.
+      const calls = [
+        ["grep", { pattern: "retry", path: "src" }, "src/gateway.ts:4: retry()", false], ["grep", { pattern: "timeout", path: "src" }, "grep: src/missing: No such file or directory", true],
+        ["grep", { pattern: "backoff", path: "src" }, "src/gateway.ts:9: backoff()", false],
+        ["bash", { command: "npm test -- --runInBand" }, "FAIL tests/gateway.test.ts\nTests: 2 failed, 5 passed", true],
+      ];
+      native.appendMessage(assistant(stamp + 1, [{ type: "text", text: "Checking the retry path." },
+        ...calls.map(([name, args], index) => ({ type: "toolCall", id: "fail-" + index, name, arguments: args }))], 10));
+      calls.forEach(([name, , output, isError], index) => native.appendMessage({ role: "toolResult", toolCallId: "fail-" + index, toolName: name,
+        content: [{ type: "text", text: output }], isError, timestamp: stamp + 100 + index * 40 }));
+      native.appendMessage(assistant(stamp + 500, [{ type: "text", text: "Two tests fail after the timeout; the missing folder is the cause." }], 10));
+    } else native.appendMessage(assistant(stamp + 1, [{ type: "text", text: "Done." }], 10));
     const file = native.getSessionFile();
     const when = new Date(stamp);
     for (let attempt = 0; attempt < 20 && !fs.existsSync(file); attempt++) await delay(50);
@@ -477,6 +489,131 @@ void (async () => {
   await setLocale("zh");
   await changes("zh", "charcoal");
   await sessionDetails("zh", "charcoal");
+  await setLocale("en");
+
+  // ---------- Sidebar hover states and the status glyph ----------
+  async function sidebarHover(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    await inspectorTab(L[locale].details).catch(() => undefined);
+    const centre = (selector) => js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height / 2) }; })()`);
+    for (const [selector, name] of [[".wb-session-search", "search"], [".shell-project", "project"], [".wb-new-session", "new"]]) {
+      const point = await centre(selector);
+      web.sendInputEvent({ type: "mouseMove", x: point.x - 6, y: point.y });
+      await delay(60);
+      web.sendInputEvent({ type: "mouseMove", x: point.x, y: point.y });
+      await delay(260);
+      const state = await js(`(() => { const host = document.querySelector(${JSON.stringify(selector)});
+        const caps = host.querySelector('.shell-row-hint'); const filter = host.querySelector('.wb-archive-toggle');
+        return { caps: caps ? { opacity: getComputedStyle(caps).opacity, text: [...caps.children].map((node) => node.textContent).join(' ') } : null,
+          filter: filter ? getComputedStyle(filter).opacity : null }; })()`);
+      report.measures[`sidebar.hover.${name}.${locale}`] = state;
+      if (name === "search") { assert.equal(state.caps.opacity, "1"); assert.equal(state.caps.text, "Ctrl K"); }
+      if (name === "new") { assert.equal(state.caps.opacity, "1"); assert.equal(state.caps.text, "Ctrl N"); }
+      if (name === "project") assert.equal(state.filter, "1", "the session menu shows on hover");
+      await capture(`sidebar-hover-${name}-${locale}`);
+    }
+    // The session menu carries Locate current session (the crosshair left the search row).
+    await js("document.querySelector('.shell-project .wb-archive-toggle').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"locate\"]'))"), Boolean, "the session menu offers locate");
+    await delay(260);
+    await capture(`sidebar-menu-${locale}`);
+    s.key("Escape");
+    await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "session menu closed");
+    web.sendInputEvent({ type: "mouseMove", x: 700, y: 400 });
+  }
+  await setTone("charcoal");
+  await sidebarHover("en");
+  await sidebarHover("zh");
+  await setLocale("en");
+  // The running, waiting, failed and unread glyphs come from real task states: tests/session-attention-electron.cjs asserts them and takes the shots.
+
+  // ---------- Failed and running tool states, the archived sidebar ----------
+  async function openSessionByTitle(title) {
+    await until(() => js(`(() => { const row = [...document.querySelectorAll('.wb-session-open')].find((node) => node.textContent.includes(${JSON.stringify(title)}));
+      if (!row || row.disabled) return false; row.click(); return true; })()`), Boolean, "open session " + title);
+    await until(() => js("document.querySelector('.wb-session-row.current .wb-session-title-text')?.textContent"), (value) => value?.includes(title), "session " + title + " is current");
+    await until(() => js("Boolean(document.querySelector('.wb-tool-group'))"), Boolean, "its tool activity");
+    await s.settle();
+  }
+  async function failedTools(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    await openSessionByTitle("MCP gateway");
+    await js("document.querySelector('.wb-tool-group:not([open]) > summary')?.click()");
+    await until(() => js("Boolean(document.querySelector('.wb-tool-group[open] .wb-tool-steps'))"), Boolean, "tool list open");
+    await scrollTo(".wb-tool-group", "start");
+    await s.settle();
+    const failed = await js(`(() => {
+      const group = document.querySelector('.wb-tool-group');
+      const squash = (node) => node && [...node.children].map((child) => child.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' ');
+      const style = (node) => getComputedStyle(node);
+      const outcome = group.querySelector('.wb-tool-outcome');
+      const other = group.querySelector('.wb-tool-failed');
+      const opened = group.querySelector('.wb-tool-substeps[open]');
+      const errorRows = [...group.querySelectorAll('summary[data-status="error"]')].filter((node) => node.closest('.wb-tool-step'));
+      return { summary: [...group.querySelectorAll('.wb-tool-counts > span')].map((node) => node.textContent), outcome: outcome?.textContent, outcomeColor: outcome ? style(outcome).color : null,
+        otherFailed: other?.textContent, failColor: style(document.querySelector('.app-shell')).getPropertyValue('--wb-fail'),
+        groupOpen: Boolean(opened), errorRows: errorRows.map(squash), resultColors: errorRows.map((node) => style(node.querySelector('.wb-tool-result')).color),
+        iconColors: errorRows.map((node) => style(node.querySelector('.wb-tool-icon')).color) };
+    })()`);
+    report.measures["tools.failed." + locale] = failed;
+    assert.equal(failed.outcome, locale === "zh" ? "测试失败" : "tests failed");
+    assert.equal(failed.otherFailed, locale === "zh" ? "1 项失败" : "1 failed");
+    assert.equal(failed.groupOpen, true, "a group holding a failed step opens by itself");
+    assert(failed.errorRows.length >= 2, "failed rows are marked: " + failed.errorRows.join(" | "));
+    assert(failed.resultColors.every((color) => color === failed.outcomeColor), "the failure colour is the one fail token");
+    await capture("tools-failed-" + locale);
+  }
+  async function runningTools(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    const stamp = Date.now();
+    const message = { role: "assistant", timestamp: stamp, content: [], api: "openai-completions", provider: "fixture", model: "visual",
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+    s.emit({ type: "agent_start" }, { type: "message_start", message },
+      { type: "tool_execution_start", toolCallId: "run-1", toolName: "read", args: { path: "src/live-one.ts" } },
+      { type: "tool_execution_end", toolCallId: "run-1", toolName: "read", result: { content: [{ type: "text", text: "ok" }] }, isError: false },
+      { type: "tool_execution_start", toolCallId: "run-2", toolName: "bash", args: { command: "npm test -- --watch=false" } });
+    await until(() => js("Boolean(document.querySelector('.wb-tool-group summary[data-status=running]'))"), Boolean, "a running tool group");
+    await js("(() => { const group = [...document.querySelectorAll('.wb-tool-group')].at(-1); if (!group.open) group.querySelector('summary').click(); })()");
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count >= 2, "live steps listed");
+    await js("[...document.querySelectorAll('.wb-tool-group')].at(-1).scrollIntoView({ block: 'center' })");
+    await s.settle();
+    const running = await js(`(() => {
+      const group = [...document.querySelectorAll('.wb-tool-group')].at(-1);
+      const rows = [...group.querySelectorAll('.wb-tool-step > summary')].map((node) => [...node.children].map((child) => child.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' '));
+      return { worked: group.querySelector('.wb-tool-worked').textContent, rows, status: group.querySelector(':scope > summary').dataset.status };
+    })()`);
+    report.measures["tools.running." + locale] = running;
+    assert.equal(running.worked, locale === "zh" ? "正在工作" : "Working");
+    assert.match(running.rows.at(-1), locale === "zh" ? /^运行命令 npm test -- --watch=false 运行中$/ : /^Running command npm test -- --watch=false Running$/);
+    await capture("tools-running-" + locale);
+    s.emit({ type: "tool_execution_end", toolCallId: "run-2", toolName: "bash", result: { content: [{ type: "text", text: "Tests: 3 passed" }] }, isError: false },
+      { type: "message_end", message }, { type: "agent_end", messages: [message] });
+    await delay(300);
+  }
+  async function archivedSidebar(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    await js("document.querySelector('.shell-project .wb-archive-toggle').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"archived\"]'))"), Boolean, "the archive menu");
+    await js("document.querySelector('.shell-menu [data-menu-item=\"archived\"]').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-archived-heading'))"), Boolean, "the archived heading");
+    await s.settle();
+    await capture("sidebar-archived-" + locale);
+    await js("document.querySelector('.shell-project .wb-archive-toggle').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"active\"]'))"), Boolean, "the archive menu again");
+    await js("document.querySelector('.shell-menu [data-menu-item=\"active\"]').click()");
+    await until(() => js("!document.querySelector('.shell-archived-heading')"), Boolean, "back to active sessions");
+  }
+  await setTone("charcoal");
+  await archivedSidebar("en");
+  await archivedSidebar("zh");
+  await failedTools("en");
+  await failedTools("zh");
+  await runningTools("en");
+  await runningTools("zh");
   await setLocale("en");
 
   failed = null;

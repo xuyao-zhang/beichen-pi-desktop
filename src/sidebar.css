@@ -44,7 +44,8 @@
 .app-shell.workbench-shell .shell-sidebar .shell-row:is(:hover, :focus-within) > .shell-row-hint { opacity: 1; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-search:focus-within > .shell-row-hint,
 .app-shell.workbench-shell .shell-sidebar .wb-session-search:has(input:not(:placeholder-shown)) > .shell-row-hint { opacity: 0; }
-.app-shell.workbench-shell .shell-sidebar .shell-split:hover .shell-row > .shell-row-hint { opacity: 0; }
+/* New session: the keycaps sit left of the 24 px split chevron that appears on hover. */
+.app-shell.workbench-shell .shell-sidebar .shell-split .wb-new-session > .shell-row-hint { margin-inline-end: 28px; }
 
 /* Project switcher: a quiet meta header, "beichen-pi ▾" in 12/600 muted; the session-list menu appears on hover. */
 .app-shell.workbench-shell .shell-sidebar .shell-project {
@@ -119,10 +120,10 @@
   font-weight: var(--wb-weight-strong);
   font-variant-numeric: tabular-nums;
 }
-.app-shell.workbench-shell .shell-sidebar .wb-attention-row { gap: 8px; padding: 0 12px; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention-row { gap: 10px; padding: 0 12px; }
 
 /* Session rows: a 16 px status slot, then the title, so titles share the label column at x = 46 and rows without a status stay aligned. */
-.app-shell.workbench-shell .shell-sidebar .wb-session-open { gap: 10px; padding: 0 52px 0 12px; }
+.app-shell.workbench-shell .shell-sidebar .wb-session-open { gap: 10px; padding: 0 64px 0 12px; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-slot { display: grid; width: 16px; height: 16px; flex: none; place-items: center; color: var(--wb-meta); }
 .app-shell.workbench-shell .shell-sidebar .wb-session-slot > i { width: 6px; height: 6px; margin: 0; background: transparent; border-radius: 50%; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-slot > svg { color: var(--wb-meta); }
@@ -156,3 +157,7 @@
   .app-shell.workbench-shell .shell-sidebar :is(.shell-row[aria-pressed="true"], .wb-session-row.current)::before { display: none; }
   .app-shell.workbench-shell .shell-sidebar .wb-session-status > i { forced-color-adjust: none; background: CanvasText; }
 }
+
+/* A pinned session that already shows a status or a fork marker carries its pin after the title. */
+.app-shell.workbench-shell .shell-sidebar .wb-session-pin-after { flex: none; margin-inline-start: -4px; color: var(--wb-meta); }
+.app-shell.workbench-shell .shell-sidebar .wb-session-slot .wb-session-pin { color: var(--wb-meta); }
