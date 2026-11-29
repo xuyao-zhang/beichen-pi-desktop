@@ -101,7 +101,12 @@ void (async () => {
   })()`);
   const keyCombo = (keyCode, modifiers = []) => s.key(keyCode, modifiers);
   const typeText = async (text) => { for (const character of text) { web.sendInputEvent({ type: "char", keyCode: character }); } await s.settle(); };
-  const view = async (pattern) => { assert(await clickText(".wb-view-switch button", pattern), "view " + pattern); await s.settle(); };
+  const view = async (pattern) => {
+    const clicked = await until(() => clickText(".wb-view-switch button", pattern), Boolean, "view " + pattern).catch(() => false);
+    if (!clicked) report.viewProbe = await js("(() => { const nav = document.querySelector('#wb-navigation'); return { hidden: nav?.hidden, html: (document.querySelector('.wb-view-switch')?.outerHTML || 'none').slice(0, 400), body: document.body.innerText.slice(0, 300) }; })()");
+    assert(clicked, "view " + pattern);
+    await s.settle();
+  };
   // The tab strip shows only open panes; the "+" launcher opens the rest (spec §4.5).
   const inspectorTab = async (pattern) => {
     if (await clickText(".wb-inspector-tabs [role=tab]", pattern)) { await s.settle(); return; }
@@ -275,7 +280,7 @@ void (async () => {
     const mission = await capture(toneName, "mission", { chroma: true });
     assert.deepEqual(mission.failures, [], toneName + " Agents contrast");
     assert(await clickText(".shell-sidebar-footer button", "^" + L.customize + "$"), "Customize");
-    await until(() => js("Boolean(document.querySelector('.customize-page [role=tab]'))"), Boolean, "Customize page");
+    await until(() => js("Boolean(document.querySelector('.cz-page [role=tab], .customize-page [role=tab]'))"), Boolean, "Customize page");
     await delay(200);
     const customize = await capture(toneName, "customize");
     assert.deepEqual(customize.failures, [], toneName + " Customize contrast");
@@ -368,6 +373,10 @@ void (async () => {
     }
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.wb-settings')"), Boolean, "Escape closes settings");
+    report.localeAfterSettings = await js("document.documentElement.lang");
+    // Keep the run in its capture language whatever the Settings pages wrote.
+    await setPreference("general.locale", locale);
+    await until(() => js("document.documentElement.lang"), (value) => value === (locale === "zh" ? "zh-CN" : "en"), "capture language");
     await s.settle();
     }
   }

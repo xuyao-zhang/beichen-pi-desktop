@@ -58,7 +58,7 @@ function openPanel(label) {
     document.querySelector(".wb-inspector-launcher").click();
     const entry = await waitFor(() => byText(".shell-launcher-menu [role^=menuitem]", re), "launcher entry " + re);
     entry.click();
-    await waitFor(() => tab() || document.querySelector(".customize-page") , "panel " + re);
+    await waitFor(() => tab() || document.querySelector(".cz-page, .customize-page") , "panel " + re);
     return true;
   })()`;
 }
