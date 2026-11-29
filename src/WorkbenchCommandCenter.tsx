@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { Search, X } from "lucide-react";
-import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
+import { useEffect, useState } from "react";
+import { FileText, Search, Settings2 } from "lucide-react";
+import { WorkbenchDialog } from "./WorkbenchControls";
+import { copyOf, PAGE_COPY, searchSettings } from "./settings/catalog.ts";
 import type { WorkbenchText } from "./workbenchCopy";
 import { matchesWorkbenchQuery } from "./workbenchState";
 import type { Locale } from "./types";
@@ -21,8 +22,13 @@ export interface WorkbenchCommand {
 }
 
 export function WorkbenchCommandCenter({
-  text, locale = "en", actions, results, query, busy, onQuery, close,
+  text, locale = "en", actions, results, query, busy, onQuery, close, onSetting, fileSearch, onFile,
 }: {
+  /** Opens Settings at a page (Settings scope; entries come from the Settings catalog search). */
+  onSetting?: (page: string, anchor?: string) => void;
+  /** Workspace file search (Files scope) and what choosing a file does. */
+  fileSearch?: (query: string) => Promise<string[]>;
+  onFile?: (path: string) => void;
   text: WorkbenchText;
   locale?: Locale;
   actions: WorkbenchCommand[];
@@ -46,8 +52,27 @@ export function WorkbenchCommandCenter({
   // Contributed groups (plugin commands) and Worktree checkouts follow the sessions: actions, sessions, the rest.
   const extras = matching.filter((action) => action.group);
   const matchingResults = inScope("sessions") ? results.map((result) => ({ ...result, group: result.group ?? text.navigation })) : [];
+  // Files: the workspace index, as you type. Settings: the Settings catalog's own search.
+  const [files, setFiles] = useState<{ query: string; paths: string[] }>({ query: "", paths: [] });
+  const fileQuery = inScope("files") && fileSearch && parsed.text.trim().length >= 2 ? parsed.text.trim() : "";
+  useEffect(() => {
+    if (!fileQuery || !fileSearch) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void fileSearch(fileQuery).then((paths) => { if (live) setFiles({ query: fileQuery, paths }); }, () => undefined);
+    }, 120);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [fileQuery, fileSearch]);
+  const keysCopy = keyboardCopy(locale);
+  const fileEntries: WorkbenchCommand[] = fileQuery && files.query === fileQuery && onFile ? files.paths.slice(0, 12).map((path) => ({
+    id: `file-${path}`, label: path.split(/[\\/]/).at(-1) ?? path, detail: path, group: keysCopy.scopes.files, scope: "files" as const,
+    action: () => onFile(path) })) : [];
+  const settingEntries: WorkbenchCommand[] = inScope("settings") && onSetting && parsed.text.trim()
+    ? searchSettings(parsed.text).slice(0, 8).map((entry) => ({ id: `setting-${entry.id}`, label: copyOf(entry.label, locale),
+      detail: copyOf(PAGE_COPY[entry.page].title, locale), group: keysCopy.scopes.settings, scope: "settings" as const,
+      action: () => onSetting(entry.page, entry.id) })) : [];
   const entries = [...matchingActions.filter((entry) => entry.scope !== "worktrees"), ...matchingResults,
-    ...extras.filter((entry) => entry.scope !== "worktrees"), ...matching.filter((entry) => entry.scope === "worktrees")
+    ...extras.filter((entry) => entry.scope !== "worktrees"), ...fileEntries, ...settingEntries, ...matching.filter((entry) => entry.scope === "worktrees")
       .map((entry) => ({ ...entry, group: entry.group ?? text.commandActions }))];
   const groups: { label: string; items: { entry: WorkbenchCommand; index: number }[] }[] = [];
   entries.forEach((entry, index) => {
@@ -113,7 +138,6 @@ export function WorkbenchCommandCenter({
             }
           }}
         />
-        <WorkbenchIconButton label={text.cancel} onClick={close}><X size={17} /></WorkbenchIconButton>
       </div>
       <div className="wb-command-scopes" role="radiogroup" aria-label={keys.scopeLabel}>
         {COMMAND_SCOPES.map((item) => (
@@ -134,8 +158,10 @@ export function WorkbenchCommandCenter({
                 className="wb-command-option" onPointerMove={() => setActiveId(entry.id)}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => choose(entry)}
               >
+                <span className="wb-command-icon" aria-hidden="true">{entry.scope === "files" ? <FileText size={16} />
+                  : entry.scope === "settings" ? <Settings2 size={16} /> : null}</span>
                 <span><strong>{entry.label}</strong>{entry.detail ? <small>{entry.detail}</small> : null}</span>
-                {entry.shortcut ? <kbd>{entry.shortcut}</kbd> : null}
+                {entry.shortcut ? <kbd>{entry.shortcut}</kbd> : <em className="wb-command-category">{entry.group}</em>}
               </div>
             ))}
           </div>

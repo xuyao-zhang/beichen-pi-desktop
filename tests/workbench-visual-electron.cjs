@@ -130,6 +130,9 @@ void (async () => {
     return audit;
   };
 
+  // The capture language is a preference now; pin it before the first screen.
+  await setPreference("general.locale", locale);
+  await until(() => js("document.documentElement.lang"), (value) => value === (locale === "zh" ? "zh-CN" : "en"), "capture language at start");
   for (const toneName of ["charcoal", "parchment"]) {
     await setTone(toneName);
     await view(L.code);
@@ -155,7 +158,8 @@ void (async () => {
     const accent = hsl(rgbOf(tokens.tokens.accent));
     report.tokens[toneName].accentHsl = accent;
     assert(accent.saturation <= 0.7 && accent.hue >= 5 && accent.hue <= 30, `${toneName} low-saturation clay accent ${JSON.stringify(accent)}`);
-    assert.match(tokens.scrollbarColor, /rgb/, "custom scrollbar colours");
+    // Round B: WebKit overlay scrollbars only; scrollbar-color would switch Chromium to classic bars with arrows.
+    assert.equal(tokens.scrollbarColor, "auto", "no standard scrollbar-color override");
     assert.notEqual(tokens.bodyBackground, "rgba(0, 0, 0, 0)", "body paints the palette behind the shell");
 
     // Workbench, with the 30 Read / 10 Grep / test / edit turn collapsed into one line (V07).
@@ -292,6 +296,7 @@ void (async () => {
     if (run("side")) {
     keyCombo("K", ["control"]);
     await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
+    await delay(320); // let the 180 ms layer and scrim fade finish before sampling
     const commandCenter = await capture(toneName, "command-center");
     assert.deepEqual(commandCenter.failures, [], toneName + " command center contrast");
     // P0-8: the palette is opaque (the pixel under a result row is the raised surface, not transcript text).
@@ -299,6 +304,13 @@ void (async () => {
     const under = await pixel(rowBox.x, rowBox.y);
     const raised = rgbOf(tokens.tokens.raised);
     report.tokens[toneName].paletteSample = { under, raised };
+    // The scrim covers the sidebar too: the sidebar pixel is darker or tinted relative to the sidebar token.
+    const sidebarPoint = await js("(() => { const r = document.querySelector('#wb-navigation').getBoundingClientRect(); return { x: r.left + r.width - 12, y: r.bottom - 120 }; })()");
+    const sidebarPixel = await pixel(sidebarPoint.x, sidebarPoint.y);
+    const sidebarToken = rgbOf(await js("(() => { const p = document.createElement('i'); document.querySelector('.app-shell').append(p); p.style.color = 'var(--wb-sidebar)'; const c = getComputedStyle(p).color; p.remove(); return c; })()"));
+    report.tokens[toneName].scrimSample = { sidebarPixel, sidebarToken };
+    assert(Math.abs(sidebarPixel.r - sidebarToken.r) + Math.abs(sidebarPixel.g - sidebarToken.g) + Math.abs(sidebarPixel.b - sidebarToken.b) >= 6,
+      toneName + " the scrim dims the sidebar " + JSON.stringify(report.tokens[toneName].scrimSample));
     assert(Math.abs(under.r - raised.r) + Math.abs(under.g - raised.g) + Math.abs(under.b - raised.b) <= 30, toneName + " opaque command center " + JSON.stringify(under));
     report.tokens[toneName].backdrop = await js("getComputedStyle(document.querySelector('dialog[open].wb-command-center'), '::backdrop').backgroundColor");
     assert(await clickText(".wb-command-option", "/btw"), "side chat command");
@@ -378,6 +390,48 @@ void (async () => {
     await setPreference("general.locale", locale);
     await until(() => js("document.documentElement.lang"), (value) => value === (locale === "zh" ? "zh-CN" : "en"), "capture language");
     await s.settle();
+    }
+  }
+
+  // Round B (P0-1): at 1242, 1280 and 1440 px the inspector is a column; Deny / Allow once and Send are the
+  // topmost element at their centre, and the transcript and composer never sit under the panel.
+  if (run("hit")) {
+    await setTone("charcoal");
+    await view(L.code);
+    report.hitTests = {};
+    const topmost = (selector, pattern) => js(`(() => {
+      const re = new RegExp(${JSON.stringify("PATTERN")}.replace("PATTERN", ${JSON.stringify(pattern || "")}));
+      const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.getClientRects().length && (!${JSON.stringify(pattern || "")} || re.test(item.textContent.trim())));
+      if (!node) return { found: false };
+      const r = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { found: true, top: Boolean(hit && (hit === node || node.contains(hit))), hit: hit?.className?.toString().slice(0, 60) ?? null };
+    })()`);
+    for (const width of [1242, 1280, 1440]) {
+      s.win.setContentSize(width, 860);
+      await until(() => js("innerWidth"), (value) => Math.abs(value - width) <= 2, "window width " + width);
+      if (await js("document.querySelector('#wb-inspector')?.hidden !== false")) await inspectorTab(L.details);
+      await delay(250);
+      const layout = await js(`(() => {
+        const rect = (selector) => { const node = document.querySelector(selector); if (!node || !node.getClientRects().length) return null; const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+        return { inspector: rect('#wb-inspector'), composer: rect('.wb-conversation .composer'), transcript: rect('.wb-conversation .transcript-inner, .wb-conversation .wb-transcript-rows') };
+      })()`);
+      assert(layout.inspector, width + " inspector shown");
+      assert(layout.composer.right <= layout.inspector.left + 1, width + " composer clear of the inspector " + JSON.stringify(layout));
+      s.emit({ type: "extension_ui_request", id: "hit-approval-" + width, method: "confirm", title: "Allow PowerShell command?",
+        message: "npm test\nWorking directory: project" });
+      await until(() => js("Boolean(document.querySelector('.wb-approval-dock button'))"), Boolean, "approval dock " + width);
+      await delay(200);
+      const allow = await topmost(".wb-approval-dock button", "^(Allow once|仅允许一次)$");
+      const deny = await topmost(".wb-approval-dock button", "^(Deny|拒绝)$");
+      await shot("hit-" + width);
+      assert(allow.found && allow.top, width + " Allow once is topmost " + JSON.stringify(allow));
+      assert(deny.found && deny.top, width + " Deny is topmost " + JSON.stringify(deny));
+      assert(await clickText(".wb-approval-dock button", "^" + L.deny + "$"), "deny " + width);
+      await until(() => js("!document.querySelector('.wb-approval-dock')"), Boolean, "approval answered " + width);
+      const send = await topmost(".wb-conversation .send-button");
+      assert(send.found && send.top, width + " Send is topmost " + JSON.stringify(send));
+      report.hitTests[width] = { layout, allow, deny, send };
     }
   }
 

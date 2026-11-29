@@ -69,6 +69,7 @@ import { useWorkbenchLayout, WorkbenchSeparator, type WorkbenchCommand } from ".
 import { switchThemeAtomically } from "./themeSwitch";
 import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
 import { TitleBar } from "./shell/TitleBar";
+import { BrandMark } from "./shell/BrandMark";
 import { ContextRing } from "./shell/ContextRing";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
@@ -2968,7 +2969,7 @@ export default function App() {
       <div className={`app-shell workbench-shell theme-${theme} locale-${locale}`} {...appearance}
         data-workbench-tone={DARK_THEMES.has(theme) ? "charcoal" : "parchment"}>
         <div className="shell-boot boot-screen" role="status" aria-live="polite">
-          <img src={logoUrl} alt="" />
+          <BrandMark size={40} />
           <h1>{failed ? bootCopy.failed : "北辰 Pi"}</h1>
           <p>{failed ? (backendStatus.message || bootCopy.failed) : bootSlow ? bootCopy.slow : bootCopy.starting}</p>
           {failed || bootSlow ? <div className="shell-boot-actions">
@@ -3178,6 +3179,11 @@ export default function App() {
   const chatSurface = !workbench;
   const runCtx = runContext.context;
   const envCopy = projectEnvironmentText(locale);
+  const runWarningLabel = runContextApi && runContext.failure ? (locale === "zh" ? "环境异常" : "Env error")
+    : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过审批" : "Bypass")
+    : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "网络已开放" : "Network on")
+    : permissionStatus && !permissionStatus.shell.available ? (locale === "zh" ? "无工作树" : "No worktree")
+    : runCtx && !runCtx.environment.verified ? (locale === "zh" ? "沙箱未验证" : "Unverified") : undefined;
   const runWarning = runContextApi && runContext.failure ? (locale === "zh" ? "运行环境读取失败" : "Run context could not be read")
     : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过权限审批" : "Bypass permissions is on")
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "本会话允许联网" : "Network access is allowed")
@@ -3188,6 +3194,7 @@ export default function App() {
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
     environment: runCtx ? (envCopy as unknown as Record<string, string>)[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
     warning: runWarning,
+    warningLabel: runWarningLabel,
   } : null;
   const currentSession = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId);
   const updateSession = window.beichen.updateWorkbenchSession;
@@ -3306,6 +3313,8 @@ export default function App() {
     <div className={`app-shell workbench-shell theme-${theme === "paper" ? "cream theme-paper" : theme} locale-${locale}`} {...appearance}
       style={{ ...appearance.style, "--wb-navigation-width": `${workbenchLayout.navigationWidth}px` } as CSSProperties}
       data-navigation={navigationVisible ? "open" : "closed"}
+      data-settings-open={settingsOpen ? "" : undefined}
+      data-docked={dockedApproval || planDialog ? "" : undefined}
       data-art={["ink", "wuxia", "nekomimi", "midnight", "cream", "cyber"].includes(theme) ? "" : undefined}
       data-surface={workbench ? "code" : "chat"}
       data-workbench-tone={workbenchTone}
@@ -3322,7 +3331,7 @@ export default function App() {
     >
       <TitleBar locale={locale} logoUrl={logoUrl} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
         starFlight={starFlight} onStar={clickStar}
-        title={secondaryViewVisible ? "" : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
+        title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : secondaryViewVisible ? "" : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
         editable={workbench && !secondaryViewVisible} onRename={renameSession}
         sessionMenu={workbench && !secondaryViewVisible ? sessionMenu : undefined}
         breadcrumb={!secondaryViewVisible ? breadcrumb : null} environmentOpen={environmentOpen}
@@ -3338,7 +3347,7 @@ export default function App() {
           onProject={runContextApi ? () => openInspectorTab("project") : undefined}
           onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
         onCommands={workbench ? openCommandCenter : undefined} commandShortcut={`${primaryKey} K`}
-        changes={workbench && reviewChangesAvailable ? changes : null} onChanges={() => openInspectorTab("changes")}
+        changes={workbench && reviewChangesAvailable && !secondaryViewVisible && !settingsOpen ? changes : null} onChanges={() => openInspectorTab("changes")}
         inspector={workbench && !secondaryViewVisible ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
         overflow={overflow} />
       <div className="app-body wb-body"
@@ -3448,7 +3457,7 @@ export default function App() {
           {(() => {
             const welcome = empty ? (
                 <div className="empty-state">
-                  <div className="empty-logo"><img src={logoUrl} alt="" /></div>
+                  <div className="empty-logo"><BrandMark size={32} /></div>
                   <h1>{workbench ? shell.emptyTitle : shell.chatEmptyTitle}</h1>
                   {workbench ? <div className="shell-empty-context">
                     {breadcrumb?.environment ? <button type="button" onClick={() => setEnvironmentOpen(true)}>{breadcrumb.environment}</button> : null}
@@ -3690,7 +3699,11 @@ export default function App() {
       {workbench && commandCenterOpen ? (
         <Suspense fallback={<CommandCenterLoading label={wb.commands} locale={locale} close={() => setCommandCenterOpen(false)} />}>
           <DeferredCommandCenter text={wb} locale={locale} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
-            query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+            query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)}
+            onSetting={(page) => openSettingsTab(page)}
+            fileSearch={workspaceIndex ? (text) => workspaceIndex.search({ query: text, kinds: ["file"], limit: 12 })
+              .then((result) => result.hits.flatMap((hit) => "path" in hit && hit.kind === "file" ? [hit.path] : [])) : undefined}
+            onFile={reviewFilesAvailable ? (path) => openIndexSource({ path }) : undefined} />
         </Suspense>
       ) : null}
       {workbench && shortcutSheetOpen ? (

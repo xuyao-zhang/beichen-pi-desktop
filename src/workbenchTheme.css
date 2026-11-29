@@ -47,7 +47,7 @@
   font-family: var(--wb-font-ui);
   font-size: var(--wb-font-size-ui);
   line-height: var(--wb-line-height-ui);
-  scrollbar-color: var(--wb-scroll-thumb) transparent;
+
 }
 
 /* Obsidian, default dark (id codex) */

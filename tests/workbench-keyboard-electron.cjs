@@ -306,12 +306,13 @@ void (async () => {
     for (let step = 0; step < 4; step++) { await press("Tab"); scopes.push(await scopeState()); }
     await press("Tab", ["shift"]);
     scopes.push(await scopeState());
-    assert.deepEqual(scopes.map((item) => item.checked), ["all", "actions", "sessions", "worktrees", "all", "worktrees"]);
+    // Round B scopes: All / Sessions / Commands / Files / Settings (Worktree checkouts list under All).
+    assert.deepEqual(scopes.map((item) => item.checked), ["all", "sessions", "actions", "files", "settings", "files"]);
     assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
     // Built-in plugin commands are actions too; they follow the host actions under their own heading.
-    assert.deepEqual(scopes[1].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
-    assert.deepEqual(scopes[2].headings, ["Sessions"]);
-    assert.equal(scopes[2].status, "Showing: Sessions", "the scope change is announced");
+    assert.deepEqual(scopes[2].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
+    assert.deepEqual(scopes[1].headings, ["Sessions"]);
+    assert.equal(scopes[1].status, "Showing: Sessions", "the scope change is announced");
     await press("Tab");
     await typeChars("> maxim");
     const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");
@@ -462,8 +463,8 @@ void (async () => {
     for (const [name, value] of [["comfortable", comfortable], ["compact", compact]]) {
       const panes = value.panes.sort((one, two) => one.left - two.left);
       assert(panes.length >= 3, name + " shows navigation, conversation and inspector");
-      // Round 4 (P1-8): below 1280 px the inspector overlays the conversation; the other panes never overlap.
-      const columns = value.width < 1280 ? panes.slice(0, 2) : panes;
+      // Round B: below 1024 px the inspector overlays the conversation; the other panes never overlap.
+      const columns = value.width < 1024 ? panes.slice(0, 2) : panes;
       for (let index = 1; index < columns.length; index++) assert(columns[index].left >= columns[index - 1].right - 1, name + " panes do not overlap");
     }
     // Operate the composer, slash menu, side chat and pane maximize in compact density.

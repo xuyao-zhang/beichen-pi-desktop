@@ -195,8 +195,6 @@
 .wb-command-results {
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--wb-strong-border) transparent;
 }
 .wb-pane-scroll { flex: 1; }
 .wb-workspace-link,

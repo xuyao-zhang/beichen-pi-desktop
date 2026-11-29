@@ -301,7 +301,6 @@
   overflow: auto;
   list-style: none;
   border-block: 1px solid var(--wb-border);
-  scrollbar-width: thin;
 }
 .wb-mission-run-log li {
   display: grid;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Command, MoreHorizontal, PanelLeft, PanelRight, TriangleAlert } from "lucide-react";
+import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAlert } from "lucide-react";
+import { BrandMark, StarGlyph } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
 import type { Locale } from "../types";
@@ -9,8 +10,10 @@ export interface Breadcrumb {
   path: string;
   branch?: string;
   environment?: string;
-  /** One short reason when the run context is unsafe or failed; shown as a single badge. */
+  /** One short reason when the run context is unsafe or failed (tooltip and popover). */
   warning?: string;
+  /** At most four Han characters / two words, shown inside the badge. */
+  warningLabel?: string;
 }
 
 /**
@@ -19,12 +22,13 @@ export interface Breadcrumb {
  * and the window controls. The whole row is a drag region; interactive children opt out.
  */
 export function TitleBar({
-  locale, logoUrl, navigation, onToggleNavigation, starFlight, onStar, title, editable, onRename, sessionMenu,
+  locale, navigation, onToggleNavigation, starFlight, onStar, title, editable, onRename, sessionMenu,
   breadcrumb, environmentOpen, onBreadcrumb, environment, onCommands, commandShortcut, changes, onChanges, inspector, onToggleInspector,
   overflow,
 }: {
   locale: Locale;
-  logoUrl: string;
+  /** Kept for callers; the mark is an SVG now (the swirl PNG read as a spinner). */
+  logoUrl?: string;
   navigation: boolean;
   onToggleNavigation: () => void;
   starFlight: boolean;
@@ -64,10 +68,10 @@ export function TitleBar({
         title={navigation ? text.hideSidebar : text.showSidebar} aria-pressed={navigation} onClick={onToggleNavigation}>
         <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
-      <span className="shell-brand-mark"><img src={logoUrl} alt="" /><span>北辰 Pi</span></span>
+      <span className="shell-brand-mark"><BrandMark size={18} /><span>北辰 Pi</span></span>
       <button type="button" className={`shell-star ${starFlight ? "flying" : ""}`} onDoubleClick={onStar} aria-label={text.meteor}
         title={text.meteorHint}>
-        <span className="star-core" aria-hidden="true">✦</span>
+        <span className="star-core" aria-hidden="true"><StarGlyph size={12} /></span>
         {starFlight ? <span className="meteor-promo"><i /><strong>关注 B 站的北辰捡垃圾</strong></span> : null}
       </button>
     </div>
@@ -97,7 +101,7 @@ export function TitleBar({
           {breadcrumb.branch ? <><span className="shell-breadcrumb-sep" aria-hidden="true">›</span><span>{breadcrumb.branch}</span></> : null}
           {breadcrumb.environment ? <><span className="shell-breadcrumb-sep" aria-hidden="true">·</span><span>{breadcrumb.environment}</span></> : null}
           {breadcrumb.warning ? <span className="shell-breadcrumb-warning" data-warning="true" title={breadcrumb.warning}>
-            <TriangleAlert size={12} strokeWidth={2} aria-hidden="true" /></span> : null}
+            <TriangleAlert size={12} strokeWidth={2} aria-hidden="true" /><span>{breadcrumb.warningLabel ?? breadcrumb.warning}</span></span> : null}
         </button>
         {environmentOpen ? environment : null}
       </div> : null}
@@ -105,7 +109,7 @@ export function TitleBar({
     <div className="shell-titlebar-actions">
       {onCommands ? <button type="button" className="shell-icon-button shell-command-button" aria-label={text.commandCenter}
         title={`${text.commandCenter} (${commandShortcut})`} aria-keyshortcuts="Control+K" onClick={onCommands}>
-        <Command size={15} strokeWidth={1.75} aria-hidden="true" /><kbd>{commandShortcut}</kbd>
+        <Search size={16} strokeWidth={1.75} aria-hidden="true" />{commandShortcut.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}
       </button> : null}
       {changes && changes.files > 0 ? <button type="button" className="shell-changes" onClick={onChanges}
         aria-label={text.changes(changes.files, changes.added, changes.removed)} title={text.changes(changes.files, changes.added, changes.removed)}>

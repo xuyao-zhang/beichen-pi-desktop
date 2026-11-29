@@ -10,9 +10,9 @@ const COPY = {
     or: "或",
     then: "然后",
     scopeLabel: "范围",
-    scopes: { all: "全部", actions: "操作", sessions: "会话", worktrees: "工作树" },
+    scopes: { all: "全部", actions: "命令", sessions: "会话", files: "文件", settings: "设置", worktrees: "工作树" },
     scopeShown: (scope: string) => `正在显示：${scope}`,
-    commandHint: "↑↓ 移动 · Tab 切换范围 · > 操作 · # 会话 · Enter 执行 · Esc 关闭",
+    commandHint: "↑↓ 选择 · ↵ 打开 · Tab 范围 · Esc 关闭",
   },
   en: {
     title: "Keyboard shortcuts",
@@ -22,9 +22,9 @@ const COPY = {
     or: "or",
     then: "then",
     scopeLabel: "Scope",
-    scopes: { all: "All", actions: "Actions", sessions: "Sessions", worktrees: "Worktrees" },
+    scopes: { all: "All", actions: "Commands", sessions: "Sessions", files: "Files", settings: "Settings", worktrees: "Worktrees" },
     scopeShown: (scope: string) => `Showing: ${scope}`,
-    commandHint: "↑↓ move · Tab scope · > actions · # sessions · Enter run · Esc close",
+    commandHint: "↑↓ Select · ↵ Open · Tab Scope · Esc Close",
   },
 } as const;
 

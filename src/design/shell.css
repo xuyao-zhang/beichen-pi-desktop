@@ -1241,7 +1241,11 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 @keyframes shell-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- Breakpoints (P1-8) ---------- */
-@media (max-width: 1280px) {
+/* The inspector is a real column at every width where one fits; below that it overlays, stops under the
+   composer (which stays on top) and steps aside while an approval or question is docked. */
+@media (max-width: 1023px) {
+  .app-shell.workbench-shell .composer-zone { position: relative; z-index: 45; }
+  .app-shell.workbench-shell[data-docked] .wb-body .wb-inspector:not([hidden]) { display: none; }
   .app-shell.workbench-shell .wb-body .wb-inspector:not([hidden]) {
     position: absolute;
     inset-block: 0;
@@ -1393,3 +1397,76 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   font-weight: var(--wb-weight-strong);
 }
 .shell-empty-primary:hover { background: var(--wb-accent-hover); }
+
+/* Scrollbars (round B): overlay-style WebKit bars, 8 px, no arrow buttons. scrollbar-width / scrollbar-color
+   would switch Chromium to classic bars with arrows, so they are not used. */
+.app-shell.workbench-shell ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+.app-shell.workbench-shell ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--wb-radius-xs);
+  background: var(--wb-scroll-thumb) padding-box;
+}
+.app-shell.workbench-shell ::-webkit-scrollbar-thumb:hover { background: var(--wb-scroll-thumb-hover, var(--wb-scroll-thumb)) padding-box; }
+.app-shell.workbench-shell ::-webkit-scrollbar-track,
+.app-shell.workbench-shell ::-webkit-scrollbar-corner { background: transparent; }
+.app-shell.workbench-shell ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+/* Reading column (round B): prose and composer share both edges at exactly the reading width. */
+.app-shell.workbench-shell :is(.transcript-inner, .composer-zone) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--wb-transcript-width) + 96px);
+  margin-inline: auto;
+  padding-inline: 48px;
+}
+
+/* Title bar round B: SVG mark, small accent star, keycaps, labelled warning badge. */
+.shell-brand-mark svg { flex: none; color: var(--wb-text); }
+.app-shell.workbench-shell .shell-star .star-core { display: grid; place-items: center; color: color-mix(in srgb, var(--wb-accent-fg, var(--wb-accent)) 60%, transparent); }
+.app-shell.workbench-shell .shell-command-button kbd + kbd { margin-inline-start: calc(-1 * var(--wb-space-2)); }
+.app-shell.workbench-shell .shell-breadcrumb { font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); color: var(--wb-meta); }
+.app-shell.workbench-shell .empty-logo svg,
+.app-shell.workbench-shell .shell-boot svg { color: var(--wb-text); }
+.wb-context-ring-track { opacity: .9; }
+
+/* Command center (round B P0-2): 640 px at 14 vh, opaque raised, full-window scrim, 40 px rows. */
+.app-shell.workbench-shell dialog.wb-command-center,
+.app-shell.workbench-shell dialog.wb-shortcut-sheet {
+  position: fixed;
+  inset: 14vh 0 auto;
+  margin: 0 auto;
+  background: var(--wb-raised);
+  backdrop-filter: none;
+  opacity: 1;
+}
+.app-shell.workbench-shell dialog.wb-command-center { width: min(640px, calc(100vw - 32px)); }
+.app-shell.workbench-shell :is(dialog.wb-command-center, dialog.wb-shortcut-sheet)::backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--wb-overlay);
+  backdrop-filter: none;
+}
+.app-shell.workbench-shell .wb-command-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  min-height: 40px;
+  align-items: center;
+  gap: var(--wb-space-5);
+  padding: 0 var(--wb-space-6) 0 var(--wb-space-5);
+  color: var(--wb-text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  box-shadow: none;
+  font-size: var(--wb-font-size-ui);
+  font-weight: var(--wb-weight-regular);
+}
+.app-shell.workbench-shell .wb-command-option[aria-selected="true"] { background: var(--wb-selected); box-shadow: none; }
+.app-shell.workbench-shell .wb-command-option::before { display: none; }
+.app-shell.workbench-shell .wb-command-option strong { color: var(--wb-text); font-weight: var(--wb-weight-regular); }
+.app-shell.workbench-shell .wb-command-option small { color: var(--wb-meta); font-size: var(--wb-text-xs); }
+.app-shell.workbench-shell .wb-command-icon { display: grid; place-items: center; color: var(--wb-muted); }
+.app-shell.workbench-shell .wb-command-category { color: var(--wb-meta); font-size: var(--wb-text-xs); font-style: normal; white-space: nowrap; }
+.app-shell.workbench-shell .wb-command-option kbd { justify-self: end; }
+.app-shell.workbench-shell .wb-command-results { scrollbar-gutter: stable; }
+.app-shell.workbench-shell .wb-command-hint { margin: 0; border-top: 1px solid var(--wb-border); font-size: var(--wb-text-xs); }
