@@ -1003,13 +1003,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 /* The title and description scroll away; only the tab strip stays (an Agents page keeps ~480 px of list at 1024 x 700).
    The header is transparent to layout, so the tab strip is sticky against the page's own scroller. */
 .shell-agents-tabs { display: contents; }
-<<<<<<< HEAD
 .shell-agents-tabs > :is(p, .wb-tabs) { width: min(100% - 2 * var(--wb-space-9), 1080px - 2 * var(--wb-space-9)); box-sizing: border-box; margin-inline: auto; }
-=======
-.shell-agents-tabs > :is(h1, p, .wb-tabs) { width: min(100% - 2 * var(--wb-space-9), 1080px - 2 * var(--wb-space-9)); box-sizing: border-box; margin-inline: auto; }
-/* The title bar carries the page name; the heading stays for screen readers. */
-.app-shell .shell-agents-tabs > h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
->>>>>>> refs/heads/claude/r4-settings
 .shell-agents-tabs > p { margin-block: var(--wb-space-9) var(--wb-space-6); color: var(--wb-meta); }
 .shell-agents-tabs .wb-tabs { position: sticky; top: 0; z-index: 3; margin-bottom: 0; background: var(--wb-canvas); }
 
