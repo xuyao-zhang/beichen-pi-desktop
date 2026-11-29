@@ -87,8 +87,12 @@ export function useWorkbenchTasks(enabled: boolean) {
     setLoading(true);
     const unsubscribe = window.beichen.onWorkbenchTasks?.(() => void fetchTasks());
     void fetchTasks();
+    // A closing window stops asking: the main process may already have closed its stores.
+    const stop = () => { disposed = true; };
+    window.addEventListener("pagehide", stop);
     return () => {
       disposed = true;
+      window.removeEventListener("pagehide", stop);
       unsubscribe?.();
     };
   }, [attempt, enabled]);

@@ -160,6 +160,7 @@ let modelRuntimePromise;
 let workbenchRuntime;
 let powerShellHost;
 let appShutdownStarted = false;
+require("./quiet-shutdown.cjs").installQuietShutdown(ipcMain, () => appShutdownStarted);
 let indexSessionMetadata;
 let workspaceIndex;
 const activeCustomApiEnvNames = new Set();
@@ -2883,6 +2884,8 @@ ipcMain.handle("workbench:update-session", async (event, id, patch) => {
 });
 ipcMain.handle("workbench:list-tasks", (event) => {
   recordForEvent(event);
+  // A list asked for after the stores closed (the window is going away) is an empty list, not an error.
+  if (appShutdownStarted) return [];
   // Mission rows carry display telemetry only; worker sessions stay private.
   const missions = missionIpc.listTasks().map(({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, missionTitle, kind,
     reason, startedAt, finishedAt, run }) => ({ id, title, cwd, updatedAt, state, missionState, activeTool, missionId, missionTitle, kind,

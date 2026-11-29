@@ -202,8 +202,17 @@ function createEscalationService({ stateDir, helperPath, resolveScope, protected
     return item.public;
   }
 
+  // A project root the app refuses to edit outside of (the home folder, a system folder) can never hold an
+  // outside-folder approval. That is a normal state at first start, so the view is empty rather than an error.
   async function list(actor) {
-    const scope = await getScope(actor);
+    let scope;
+    try { scope = await getScope(actor); }
+    catch (error) {
+      if (!disposed && actor != null && ["escalation_path_protected", "escalation_path_unavailable", "escalation_path_invalid"].includes(diagnostic(error))) {
+        return { pending: [], grants: [], audit: [], recovery: [], updateAvailable: false, stopping: false };
+      }
+      throw error;
+    }
     for (const item of requests.values()) if (item.actor === actor) expire(item);
     const updateAvailable = scope.mode !== "plan" && await native.available();
     if ((await getScope(actor)).stamp !== scope.stamp) throw issue("scope_changed");

@@ -341,3 +341,13 @@ test("Stop after actual Windows handoff restores the exact old bytes and clears 
   assert.deepEqual(state.recovery, []);
   assert.deepEqual(await fs.readdir(f.outside), ["approved file.txt", "other file.txt"]);
 });
+
+test("the view of a protected project root (the home folder) is empty instead of an error", async (t) => {
+  const f = await fixture(t);
+  const home = { scope: { ...f.actor.scope, projectRoot: os.homedir() } };
+  const core = f.service({ resolveScope: (record) => (record === home ? record.scope : null) });
+  const view = await core.list(home);
+  assert.deepEqual(view, { pending: [], grants: [], audit: [], recovery: [], updateAvailable: false, stopping: false });
+  // Anything that would act on a protected root still fails closed.
+  await assert.rejects(core.propose(home, read(f.file)), /escalation_path_protected/);
+});
