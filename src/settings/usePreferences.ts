@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
-  PREFERENCES_STORAGE_KEY, isValidPreference, readStoredPreferences, writeStoredPreferences,
-  type PreferenceKey, type Preferences,
+  DEFAULT_PREFERENCES, PREFERENCES_STORAGE_KEY, readStoredPreferences, writeStoredPreferences, type PreferenceKey, type Preferences,
 } from "./preferences.ts";
 
 /**
@@ -12,10 +11,28 @@ let current: Preferences = readStoredPreferences();
 const listeners = new Set<() => void>();
 const emit = () => { for (const listener of listeners) listener(); };
 
+// The full validators (preferenceSchema.ts) load right after start, outside the entry bundle. Until then the record
+// is read with a type check per key; once they arrive every stored value is validated and anything invalid falls back.
+type Schema = typeof import("./preferenceSchema.ts");
+let schema: Schema | undefined;
+const validated = (prefs: Preferences) => schema ? schema.sanitizePreferences(prefs) : prefs;
+export const preferencesValidated: Promise<void> = import("./preferenceSchema.ts").then((module) => {
+  schema = module;
+  const next = module.sanitizePreferences(current);
+  if (JSON.stringify(next) !== JSON.stringify(current)) { current = next; emit(); }
+}, () => undefined);
+
+/** Before the validators load, a write must at least keep the type of the default. */
+function valid(key: PreferenceKey, value: unknown) {
+  if (schema) return schema.isValidPreference(key, value);
+  const fallback = DEFAULT_PREFERENCES[key];
+  return Array.isArray(fallback) ? Array.isArray(value) : value !== null && typeof value === typeof fallback;
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== PREFERENCES_STORAGE_KEY && event.key !== null) return;
-    current = readStoredPreferences();
+    current = validated(readStoredPreferences());
     emit();
   });
 }
@@ -25,7 +42,7 @@ export function getPreferences(): Preferences {
 }
 
 export function setPreference<K extends PreferenceKey>(key: K, value: Preferences[K]) {
-  if (!isValidPreference(key, value)) throw new Error(`Invalid value for ${key}`);
+  if (!valid(key, value)) throw new Error(`Invalid value for ${key}`);
   if (JSON.stringify(current[key]) === JSON.stringify(value)) return;
   current = { ...current, [key]: value };
   writeStoredPreferences(current);
@@ -36,7 +53,7 @@ export function setPreference<K extends PreferenceKey>(key: K, value: Preference
 export function setPreferences(patch: Partial<Preferences>) {
   const next = { ...current };
   for (const [key, value] of Object.entries(patch) as [PreferenceKey, unknown][]) {
-    if (isValidPreference(key, value)) (next as unknown as Record<string, unknown>)[key] = value;
+    if (valid(key, value)) (next as unknown as Record<string, unknown>)[key] = value;
   }
   current = next;
   writeStoredPreferences(current);
@@ -72,7 +89,7 @@ export function useMediaQuery(query: string) {
 export function usePreferencesResync() {
   useEffect(() => {
     const resync = () => {
-      const stored = readStoredPreferences();
+      const stored = validated(readStoredPreferences());
       if (JSON.stringify(stored) !== JSON.stringify(current)) { current = stored; emit(); }
     };
     window.addEventListener("focus", resync);

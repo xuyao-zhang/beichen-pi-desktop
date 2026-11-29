@@ -1,5 +1,15 @@
 import { leavesTerminal, type ShortcutBinding } from "./keyboard/workbenchKeymap.ts";
-import { currentShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
+import { effectiveShortcuts, type ShortcutOverrides } from "./keyboard/keymapTable.ts";
+import { getPreferences } from "./settings/usePreferences.ts";
+
+let cached: { overrides: ShortcutOverrides; bindings: ShortcutBinding[] } | undefined;
+
+/** The effective keymap outside React (the terminal panel is lazy, so the table can load with it). */
+function currentShortcuts(): ShortcutBinding[] {
+  const overrides = getPreferences()["keyboard.overrides"];
+  if (cached?.overrides !== overrides) cached = { overrides, bindings: effectiveShortcuts(overrides) };
+  return cached.bindings;
+}
 
 /**
  * Where a key pressed inside the integrated terminal goes.

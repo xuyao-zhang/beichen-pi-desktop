@@ -106,12 +106,11 @@ import { blockedLocalCommand } from "./localCommandGuard";
 import { adjacentTurn, turnKey } from "./turnNavigation";
 // r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
 import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
-import { useEffectiveShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
+import { runLoadedShortcut, useEffectiveShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
 import type { SettingsPanelProps } from "./settings/pageTypes.ts";
 import { setShellLocale, setShellTheme, useShellPreferences } from "./settings/useShellPreferences.ts";
 import { getPreferences, setPreference } from "./settings/usePreferences.ts";
 import { withSendKeyHint } from "./settings/sendKey.ts";
-import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
 // r3-ux composer: prompt history, per-message queue edits and undo notices.
 import { usePromptHistory } from "./composer/usePromptHistory.ts";
 import { UndoNotice, useUndoNotice } from "./composer/UndoNotice";
@@ -219,6 +218,8 @@ function useVisitedInspector(visible: boolean, scope: string) {
 }
 const emptyIndexSearch = async () => ({ hits: [], generation: 0, truncated: false });
 const MAX_ATTACHMENTS = 4;
+// Same words as keyboardCopy(locale).title (that table loads with the cheat sheet).
+const SHORTCUTS_TITLE = { zh: "键盘快捷键", en: "Keyboard shortcuts" } as const;
 const MAX_TRANSCRIPT_QUOTES = 6;
 const MAX_TRANSCRIPT_QUOTE_BYTES = 16 * 1024;
 const NO_TRANSCRIPT_QUOTES: TranscriptQuote[] = [];
@@ -2999,7 +3000,7 @@ export default function App() {
     { id: "density", label: preferences["appearance.density"] === "compact" ? wb.comfortable : wb.compact,
       action: () => setPreference("appearance.density", preferences["appearance.density"] === "compact" ? "comfortable" : "compact") },
     ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys, shortcuts), action: () => void stopRun() }] : []),
-    { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys, shortcuts), action: () => setShortcutSheetOpen(true) },
+    { id: "shortcuts", label: SHORTCUTS_TITLE[locale], shortcut: shortcutText("shortcuts", macKeys, shortcuts), action: () => setShortcutSheetOpen(true) },
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
@@ -3100,50 +3101,8 @@ export default function App() {
         case "toggle-inspector": if (secondaryViewVisible) return false; toggleInspector(); return true;
         // The find bar listens for this event (it searches the virtualised transcript rows).
         case "find": if (!conversationVisible) return false; window.dispatchEvent(new CustomEvent("beichen:find")); return true;
-        case "close-pane": {
-          // Ctrl+W closes the focused inspector panel and does nothing anywhere else (it never closes the window).
-          const focused = document.activeElement;
-          if (!(focused instanceof HTMLElement) || !focused.closest("[data-workbench-pane=inspector]")) return false;
-          let node: HTMLElement | null = focused;
-          while (node && !node.querySelector(".wb-dock-tab[data-active=true] .wb-dock-tab-close")) node = node.parentElement;
-          const close = node?.querySelector<HTMLButtonElement>(".wb-dock-tab[data-active=true] .wb-dock-tab-close");
-          if (!close) return false;
-          close.click();
-          return true;
-        }
-        case "session-next":
-        case "session-previous": {
-          const list = navigationData.sessions;
-          if (busy || list.length < 2) return false;
-          const index = list.findIndex((session) => session.id === sessionStats?.sessionId);
-          const step = id === "session-next" ? 1 : -1;
-          void selectSession(list[(index + step + list.length) % list.length]);
-          return true;
-        }
-        case "go-to-session": {
-          const target = navigationData.sessions[Number(/^Digit([1-9])$/.exec(event.code)?.[1] ?? event.key) - 1];
-          if (busy || !target) return false;
-          if (target.id !== sessionStats?.sessionId) void selectSession(target);
-          return true;
-        }
         case "changes": if (!reviewChangesAvailable) return false; openInspectorTab("changes"); return true;
         case "browser": if (!browserAvailable) return false; openInspectorTab("browser"); return true;
-        case "model-menu": {
-          const pill = document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)");
-          if (!pill) return false;
-          pill.focus();
-          if (pill.getAttribute("aria-expanded") !== "true") pill.click();
-          return true;
-        }
-        case "rename-session": {
-          const current = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId);
-          if (!current || !window.beichen.updateWorkbenchSession) return false;
-          setWorkbenchSessionEditor(current);
-          return true;
-        }
-        case "zoom-in": setPreference("appearance.zoom", Math.min(4, preferences["appearance.zoom"] + 0.5)); return true;
-        case "zoom-out": setPreference("appearance.zoom", Math.max(-3, preferences["appearance.zoom"] - 0.5)); return true;
-        case "zoom-reset": setPreference("appearance.zoom", 0); return true;
         case "shortcuts": setShortcutSheetOpen(true); return true;
         case "terminal": if (!terminalApi) return false; focusTerminal(); return true;
         case "new-session": if (busy) return false; void newSession(); return true;
@@ -3170,6 +3129,10 @@ export default function App() {
             target.closest("input, textarea, select, .xterm")))) return false;
           return undoNotice.take();
         }
+        // close-pane, sessions, model-menu, rename-session and zoom load with the keymap (src/keyboard/shortcutActions.ts).
+        default: return runLoadedShortcut(id, { event, busy, sessions: navigationData.sessions, sessionId: sessionStats?.sessionId,
+          select: (session) => void selectSession(session), rename: window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined,
+          zoom: preferences["appearance.zoom"] });
       }
     };
     for (const id of matchShortcuts({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
@@ -3881,7 +3844,7 @@ export default function App() {
         </Suspense>
       ) : null}
       {workbench && shortcutSheetOpen ? (
-        <Suspense fallback={<CommandCenterLoading label={keyboardCopy(locale).title} locale={locale} close={() => setShortcutSheetOpen(false)} />}>
+        <Suspense fallback={<CommandCenterLoading label={SHORTCUTS_TITLE[locale]} locale={locale} close={() => setShortcutSheetOpen(false)} />}>
           <DeferredShortcutSheet locale={locale} mac={macKeys} close={() => setShortcutSheetOpen(false)} />
         </Suspense>
       ) : null}

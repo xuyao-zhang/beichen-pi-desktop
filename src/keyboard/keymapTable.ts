@@ -1,0 +1,108 @@
+import {
+  type Chord, type ShortcutBinding, type ShortcutKey,
+} from "./workbenchKeymap.ts";
+
+export { runContextShortcut } from "./shortcutActions.ts";
+
+/**
+ * The window shortcut table and the override layer (keyboard.overrides). Loaded lazily by useEffectiveShortcuts and
+ * statically by the lazy UI that edits or lists shortcuts, so the first frame does not carry it.
+ */
+
+const turnBracket = (bracket: "[" | "]") => (event: ShortcutKey) =>
+  event.key === bracket && (!(event.ctrlKey || event.metaKey || event.altKey) || Boolean(event.altGraph));
+
+/**
+ * Esc precedence (first that applies wins): an open popup or menu closes (it consumes the key before the window
+ * sees it); the shortcut recorder cancels; a maximized pane is restored; the running turn stops, only while the
+ * composer has focus and no popup is open. The two Esc bindings lead the table so that order holds.
+ */
+export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
+  { id: "restore-layout", group: "layout", chords: [{ key: "escape" }] },
+  { id: "stop", group: "run", chords: [{ key: "escape" }] },
+  { id: "command-center", group: "general", chords: [{ key: "k", mod: true }] },
+  { id: "shortcuts", group: "general", chords: [{ key: "/", code: "Slash", mod: true }] },
+  { id: "undo", group: "general", chords: [{ key: "z", code: "KeyZ", mod: true }] },
+  { id: "settings", group: "general", chords: [{ key: ",", code: "Comma", mod: true }] },
+  { id: "new-session", group: "general", chords: [{ key: "n", mod: true }] },
+  { id: "zoom-in", group: "general", chords: [{ key: "=", code: "Equal", mod: true }, { key: "+", code: "NumpadAdd", mod: true }] },
+  { id: "zoom-out", group: "general", chords: [{ key: "-", code: "Minus", mod: true }, { key: "-", code: "NumpadSubtract", mod: true }] },
+  { id: "zoom-reset", group: "general", chords: [{ key: "0", code: "Digit0", mod: true }] },
+  { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true },
+  { id: "side-chat", group: "run", chords: [{ key: ";", code: "Semicolon", mod: true }] },
+  { id: "model-menu", group: "run", chords: [{ key: "i", code: "KeyI", mod: true, shift: true }] },
+  { id: "terminal", group: "layout", chords: [{ key: "`", code: "Backquote", mod: true }] },
+  { id: "toggle-sidebar", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true }] },
+  { id: "toggle-inspector", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true, alt: true }] },
+  { id: "changes", group: "layout", chords: [{ key: "d", code: "KeyD", mod: true, shift: true }] },
+  { id: "browser", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true, shift: true }] },
+  { id: "close-pane", group: "layout", chords: [{ key: "w", code: "KeyW", mod: true }] },
+  { id: "maximize", group: "layout", chords: [{ key: "m", code: "KeyM", mod: true, alt: true }], leavesTerminal: true },
+  { id: "restore-pane", group: "layout", chords: [{ key: "t", mod: true, shift: true }], leavesTerminal: true },
+  { id: "toggle-view", group: "layout", chords: [{ key: "l", mod: true, shift: true }], leavesTerminal: true },
+  { id: "pane-next", group: "navigation", chords: [{ key: "f6" }], leavesTerminal: true },
+  { id: "pane-previous", group: "navigation", chords: [{ key: "f6", shift: true }], leavesTerminal: true },
+  { id: "find", group: "navigation", chords: [{ key: "f", code: "KeyF", mod: true }] },
+  { id: "session-next", group: "navigation", chords: [{ key: "tab", mod: true }] },
+  { id: "session-previous", group: "navigation", chords: [{ key: "tab", mod: true, shift: true }] },
+  { id: "go-to-session", group: "navigation", fixed: true,
+    chords: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((digit) => ({ key: String(digit), code: `Digit${digit}`, mod: true })) },
+  { id: "rename-session", group: "navigation", chords: [{ key: "f2" }] },
+  { id: "attention-next", group: "navigation", chords: [{ key: "a", code: "KeyA", mod: true, alt: true }] },
+  { id: "mark-all-read", group: "navigation", chords: [{ key: "escape", shift: true }] },
+  { id: "turn-previous", group: "navigation", chords: [{ key: "[" }], match: turnBracket("[") },
+  { id: "turn-next", group: "navigation", chords: [{ key: "]" }], match: turnBracket("]") },
+];
+
+// ---- Overrides: keyboard.overrides maps a shortcut id to a recorded chord, or null to unbind it. ----
+
+export type ShortcutOverrides = Readonly<Record<string, Chord | null>>;
+
+/** A stored override as a chord (a recorded chord object), or null when it is not one. */
+export function normalizeChord(value: unknown): Chord | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const key = typeof input.key === "string" && input.key.length <= 24 ? input.key.toLowerCase() : undefined;
+  const code = typeof input.code === "string" && /^[A-Za-z0-9]{1,24}$/.test(input.code) ? input.code : undefined;
+  if (!key && !code) return null;
+  const chord: Chord = {};
+  if (key) chord.key = key;
+  if (code) chord.code = code;
+  if (input.mod === true) chord.mod = true;
+  if (input.shift === true) chord.shift = true;
+  if (input.alt === true) chord.alt = true;
+  return chord;
+}
+
+/**
+ * Keys that can never be rebound or taken: Esc and Enter (stop, confirm, close), F6 (moving between areas), the
+ * text-editing keys every field needs (Ctrl+C/V/X/Z/Y/A, Ctrl+Shift+Z) and Alt+F4.
+ */
+export function isProtectedChord(chord: Chord) {
+  const key = chord.key ?? "";
+  if (key === "escape" || key === "enter" || key === "f6") return true;
+  if (chord.mod && !chord.alt && !chord.shift && ["c", "v", "x", "z", "a", "y"].includes(key)) return true;
+  if (chord.mod && chord.shift && !chord.alt && key === "z") return true;
+  return chord.alt && !chord.mod && (key === "f4" || key === "tab");
+}
+
+/** A shortcut whose chords are protected (Stop, pane cycling, Undo) or a fixed family (Ctrl+1–9) keeps its keys. */
+export function isFixedShortcut(id: string) {
+  const binding = WORKBENCH_SHORTCUTS.find((item) => item.id === id);
+  return Boolean(binding && (binding.fixed || binding.chords.some(isProtectedChord)));
+}
+
+/**
+ * The keymap in effect: each override replaces the binding's chords with the recorded chord, and null unbinds it
+ * (a custom match rule goes with the default chord). Unknown ids, fixed shortcuts, protected chords and values that
+ * are not chords are ignored, so a damaged or hostile record can never take Esc, Enter or the editing keys.
+ */
+export function effectiveShortcuts(overrides: ShortcutOverrides = {}): ShortcutBinding[] {
+  return WORKBENCH_SHORTCUTS.map((binding) => {
+    if (!Object.hasOwn(overrides, binding.id) || isFixedShortcut(binding.id)) return binding;
+    const value = overrides[binding.id];
+    if (value === null) return { ...binding, chords: [], match: undefined };
+    const chord = normalizeChord(value);
+    return chord && !isProtectedChord(chord) ? { ...binding, chords: [chord], match: undefined } : binding;
+  });
+}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { RotateCcw, TriangleAlert } from "lucide-react";
 import type { Locale } from "../../types.ts";
-import { isValidPreference } from "../preferences.ts";
+import { isValidPreference } from "../preferenceSchema.ts";
 import { useRowIds } from "./SettingRow.tsx";
 
 const COPY = {

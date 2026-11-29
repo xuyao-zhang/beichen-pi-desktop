@@ -1,4 +1,5 @@
-import { accentTokens, contrastRatio, isThemeColor, type CustomTheme } from "./preferences.ts";
+import { accentTokens, contrastRatio, type CustomTheme } from "./preferences.ts";
+import { isThemeColor } from "./preferenceSchema.ts";
 
 /**
  * The theme builder: a base colour, an accent and a contrast level become a full light or dark palette in OKLCH,

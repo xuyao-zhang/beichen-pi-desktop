@@ -1,6 +1,7 @@
 import type { Locale } from "../types.ts";
+import { isProtectedChord, WORKBENCH_SHORTCUTS } from "./keymapTable.ts";
 import {
-  chordKeys, chordText, isProtectedChord, WORKBENCH_SHORTCUTS, type Chord, type ShortcutBinding, type ShortcutGroup, type ShortcutId,
+  chordKeys, chordText, type Chord, type ShortcutBinding, type ShortcutGroup, type ShortcutId,
   type ShortcutKey, type ShortcutReference,
 } from "./workbenchKeymap.ts";
 

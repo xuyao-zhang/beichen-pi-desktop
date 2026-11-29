@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { Download, FolderOpen, Plus, Upload } from "lucide-react";
 import { WorkbenchNotificationSettings } from "../../WorkbenchNotificationSettings";
 import { getPreferences, setPreferences, usePreference } from "../usePreferences.ts";
-import { parsePreferences, serializePreferences, type PreferenceKey, type Preferences } from "../preferences.ts";
+import { serializePreferences, type PreferenceKey, type Preferences } from "../preferences.ts";
+import { parsePreferences } from "../preferenceSchema.ts";
 import { Segmented, SettingBlock, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
