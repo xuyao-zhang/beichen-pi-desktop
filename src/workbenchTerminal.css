@@ -34,7 +34,7 @@
 .wb-terminal-header :is(button, select):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-terminal-header .wb-terminal-toggle { border-color: transparent; background: transparent; }
 .wb-terminal-header select { max-width: min(240px, 100%); }
-.wb-terminal-status { justify-content: space-between; border-top: 1px solid var(--wb-border); color: var(--wb-meta); font-size: 11px; }
+.wb-terminal-status { justify-content: space-between; border-top: 1px solid var(--wb-border); color: var(--wb-meta); font-size: 12px; }
 .wb-terminal-status code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--wb-mono); }
 .wb-terminal-output {
   display: flex;
@@ -49,5 +49,5 @@
 .wb-terminal-emulator .xterm { height: 100%; }
 .wb-terminal-emulator .xterm-viewport { background-color: transparent; overscroll-behavior: contain; }
 .wb-terminal-message, .wb-terminal-clipped { margin: 0; padding: 5px 9px; color: var(--wb-meta); overflow-wrap: anywhere; }
-.wb-terminal-clipped { padding: 1px 5px 5px; font-size: 11px; }
+.wb-terminal-clipped { padding: 1px 5px 5px; font-size: 12px; }
 .wb-terminal-error { color: var(--wb-fail); }

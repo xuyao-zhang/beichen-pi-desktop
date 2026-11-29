@@ -200,6 +200,10 @@ declare global {
       firstRun?: { scratchFolder(): Promise<string>; complete(): Promise<boolean> };
       setPreventSleep?(active: boolean): Promise<boolean>;
       toggleMaximize(): Promise<boolean>;
+      /** Recolours the native caption-button overlay (Windows). */
+      setTitleBarOverlay?(overlay: { color: string; symbolColor: string; height: number }): Promise<boolean>;
+      /** True when the window uses native caption buttons over the renderer title bar. */
+      titleBarOverlay?: boolean;
       close(): Promise<void>;
       onPiEvent(callback: (payload: Record<string, unknown>) => void): () => void;
       onContextReport(callback: (payload: ContextReport | null) => void): () => void;

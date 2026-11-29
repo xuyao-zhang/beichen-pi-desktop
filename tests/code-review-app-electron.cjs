@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Production desktop verification for the Diff review surface and the
 // independent Code Review Reviewer. It loads the real main process, preload
 // and built renderer (dist/) against an isolated profile, a temporary Pi
@@ -212,7 +214,7 @@ function splitRows(diff) {
 }
 const unifiedRows = (diff) => diff.hunks.reduce((total, hunk) => total + 1 + hunk.lines.length, 0);
 async function openChanges() {
-  await clickText(".wb-inspector-tabs button", "Changes");
+  await js(shellUi.openPanel("Changes"));
   await wait(() => js("document.querySelectorAll('.wb-review-files button').length > 0"), "Changes list");
   if (await js("Boolean(document.querySelector('#wb-review-tab-changes'))")) await js("document.querySelector('#wb-review-tab-changes').click()");
 }
@@ -299,7 +301,7 @@ async function mainPhase() {
   await wait(async () => (await rowCount()) === splitRows(diff), "split rows equal the paired Git Diff");
   report.g10.split = { rows: await rowCount(), expected: splitRows(diff), screenshot: await shot("g10-split-charcoal") };
   report.g10.charcoal = await tokenColors();
-  await js("document.querySelector('.theme-toggle').click()");
+  await js(shellUi.toggleTone());
   await wait(async () => (await tokenColors()).tone === "parchment", "parchment tone");
   await delay(200);
   report.g10.parchment = await tokenColors();
@@ -311,7 +313,7 @@ async function mainPhase() {
   };
   report.g10.contrast = Object.fromEntries(["charcoal", "parchment"].map((tone) => [tone, Object.fromEntries(Object.entries(report.g10[tone].kinds)
     .map(([kind, { color }]) => [kind, contrast(rgb(color), rgb(report.g10[tone].background))]))]));
-  await js("document.querySelector('.theme-toggle').click()");
+  await js(shellUi.toggleTone());
   await wait(async () => (await tokenColors()).tone === "charcoal", "charcoal tone");
   await clickText(".wb-diff-segmented button", "Unified");
   const whitespace = await review.readWorkspaceDiff(cwd, { path: "src/calc.ts", ignoreWhitespace: true });
@@ -326,11 +328,11 @@ async function mainPhase() {
   report.g10.ignoreWhitespace = { rows: await rowCount(), hunks: ignoredHeaders.length, allHunks: diff.hunks.length };
   await js("document.querySelector('.wb-review-actions input[type=checkbox]').click()");
   await wait(async () => (await rowCount()) === unifiedRows(diff), "whitespace restored");
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   await wait(() => js("Array.from(document.querySelectorAll('.wb-diff-segmented button')).map((b) => b.textContent).join('|') === '合并显示|左右对比'"), "zh Diff copy");
   report.g10.zh = await js("({ layout: Array.from(document.querySelectorAll('.wb-diff-segmented button')).map((b) => b.textContent), ignore: document.querySelector('.wb-review-actions label')?.textContent, totals: document.querySelector('.wb-diff-totals')?.textContent })");
   report.g10.zhScreenshot = await shot("g10-unified-zh");
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   await wait(() => js("document.querySelector('.wb-diff-segmented button')?.textContent === 'Unified'"), "en Diff copy");
 
   // ---------- G17 several line comments with coordinates and one-to-one follow-up ----------

@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Frame-time verification for the workbench (V09).
 //
 // The production workbench renders offscreen into GPU shared textures on the
@@ -64,7 +66,7 @@ void (async () => {
           steps[toggled % steps.length]?.click();
         }
         // One palette switch half way through, as a user would flip it while reading.
-        if (!switched && now - start > 1600) { switched = true; document.querySelector('.theme-toggle')?.click(); }
+        if (!switched && now - start > 1600) { switched = true; (() => { const k = 'beichen-preferences-v2'; const v = JSON.parse(localStorage.getItem(k) || '{}'); v['appearance.theme'] = document.querySelector('.app-shell')?.dataset.workbenchTone === 'parchment' ? 'codex' : 'paper'; localStorage.setItem(k, JSON.stringify(v)); window.dispatchEvent(new StorageEvent('storage', { key: k })); })(); }
         if (now - start < 3200) requestAnimationFrame(step);
         else resolve({ deltas, toggled, switched, limit });
       };
@@ -82,7 +84,7 @@ void (async () => {
     assert(tier.compositor.p95 <= Number((budget + 0.04).toFixed(2)), `${rate} Hz compositor P95 ${tier.compositor.p95} ms`);
     // Page callbacks carry sub-millisecond scheduling jitter around the vsync tick; dropped frames are what a reader sees.
     assert(tier.droppedRatio < 0.01, `${rate} Hz dropped ${dropped} of ${callbacks.length} frames`);
-    await js("document.querySelector('.theme-toggle')?.click()");
+    await js(shellUi.toggleTone());
     await delay(300);
   }
   report.passed = true;

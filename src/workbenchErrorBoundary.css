@@ -27,7 +27,7 @@
   background: var(--wb-eb-raised);
   border: 1px solid var(--wb-eb-border);
   border-radius: 5px;
-  font: 11.5px/1.45 var(--wb-mono, "JetBrains Mono", "Cascadia Code", Consolas, monospace);
+  font: 12px/1.45 var(--wb-mono, "JetBrains Mono", "Cascadia Code", Consolas, monospace);
 }
 .wb-error-boundary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wb-error-boundary-actions button {
@@ -48,7 +48,7 @@
   border-color: transparent;
 }
 .wb-error-boundary-actions button:focus-visible { outline: 2px solid var(--wb-eb-accent); outline-offset: 2px; }
-.wb-error-boundary-status { color: var(--wb-eb-meta); font-size: 11.5px; }
+.wb-error-boundary-status { color: var(--wb-eb-meta); font-size: 12px; }
 
 .wb-error-boundary-row {
   display: flex;

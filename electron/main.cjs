@@ -1456,8 +1456,12 @@ function createWindow(overrides = {}) {
     height: bounds.height,
     minWidth: 980,
     minHeight: 660,
-    frame: false,
-    backgroundColor: "#050505",
+    // Round 4: native Windows caption buttons (Snap Layouts, high contrast) over the renderer's own title bar.
+    // The renderer recolours the overlay per theme through window:set-title-bar-overlay.
+    ...(process.platform === "win32"
+      ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#1c1c1b", symbolColor: "#bfbcb5", height: 44 } }
+      : { frame: false }),
+    backgroundColor: "#1c1c1b",
     title: "北辰 Pi",
     icon: ICON_PATH,
     show: false,
@@ -3790,6 +3794,17 @@ ipcMain.handle("window:toggle-maximize", (event) => {
   return win.isMaximized();
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
+const OVERLAY_COLOR = /^#[0-9a-f]{6}$/i;
+ipcMain.handle("window:set-title-bar-overlay", (event, input) => {
+  const win = recordForEvent(event).window;
+  if (process.platform !== "win32" || typeof win.setTitleBarOverlay !== "function") return false;
+  const color = typeof input?.color === "string" && OVERLAY_COLOR.test(input.color) ? input.color : undefined;
+  const symbolColor = typeof input?.symbolColor === "string" && OVERLAY_COLOR.test(input.symbolColor) ? input.symbolColor : undefined;
+  const height = Number.isInteger(input?.height) && input.height >= 32 && input.height <= 64 ? input.height : undefined;
+  if (!color || !symbolColor || !height) return false;
+  win.setTitleBarOverlay({ color, symbolColor, height });
+  return true;
+});
 
 // --- r2-safety: Settings → Safety (Bypass unlock, settings file health) ---
 require("./workbench/safety-ipc.cjs").registerSafetyIpc({

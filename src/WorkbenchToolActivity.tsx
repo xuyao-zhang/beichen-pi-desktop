@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, SquareTerminal } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { usePreference } from "./settings/usePreferences.ts";
 import { textFromContent } from "./messageUtils";
 import type { Locale, ToolRun } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
@@ -44,8 +45,9 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
   const input = open ? argumentsText(run) : "";
   const evidence = run.result ?? run.partial;
   const output = open && evidence !== undefined ? outputText(evidence) : "";
+  // Round 4: finished steps carry no "Completed" text; only a failure or a running step says so.
   const label = run.status === "unreported" ? text.requested : run.status === "error" ? text.failed
-    : run.status === "done" ? text.completed : text.running;
+    : run.status === "done" ? "" : text.running;
 
   return (
     <details className="wb-tool-step" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -53,7 +55,7 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
         <ChevronRight size={13} aria-hidden="true" />
         <code>{run.name}</code>
         {detail ? <span className="wb-tool-detail">{detail}</span> : null}
-        <span className="wb-tool-state">{label}</span>
+        {label ? <span className="wb-tool-state">{label}</span> : null}
       </summary>
       {open ? (
         <div className="wb-tool-evidence">
@@ -75,21 +77,26 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
 }
 
 export function WorkbenchToolActivity({ runs, text, locale = "en" }: { runs: ToolRun[]; text: WorkbenchText; locale?: Locale }) {
-  const [open, setOpen] = useTranscriptDisclosure("activity");
+  // interface.toolDetail: collapsed shows only "Worked for", summary adds the counts, detailed starts expanded.
+  const [detail] = usePreference("interface.toolDetail");
+  const [open, setOpen] = useTranscriptDisclosure("activity", detail === "detailed");
   const summary = useMemo(() => summarizeToolRuns(runs), [runs]);
   if (!runs.length) return null;
+  const running = summary.status === "running";
+  const worked = running ? (locale === "zh" ? "正在工作" : "Working")
+    : summary.durationMs !== null ? (locale === "zh" ? `已工作 ${formatToolDuration(locale, summary.durationMs)}` : `Worked for ${formatToolDuration(locale, summary.durationMs)}`)
+      : (locale === "zh" ? "已完成的步骤" : "Steps");
   return (
     <details className="wb-tool-group" data-tool-total={summary.total} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary aria-label={describeToolSummary(locale, text.toolWork, summary)} data-status={summary.status}>
-        <i aria-hidden="true" /><SquareTerminal size={15} aria-hidden="true" />
+        <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
+        <span className="wb-tool-worked">{worked}</span>
         <span className="wb-tool-counts">
           {summary.counts.map(({ kind, count }) => (
             <span key={kind} data-kind={kind}>{toolKindLabel(locale, kind)} <strong>{count}</strong></span>
           ))}
           {summary.failed ? <span className="wb-tool-failed">{text.failed} <strong>{summary.failed}</strong></span> : null}
         </span>
-        {summary.durationMs !== null ? <time>{formatToolDuration(locale, summary.durationMs)}</time> : null}
-        <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
       </summary>
       {open ? <div className="wb-tool-steps">{runs.map((run) => <ToolStep run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
     </details>

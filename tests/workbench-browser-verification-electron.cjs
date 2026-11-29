@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const fs = require("node:fs");
@@ -162,7 +164,7 @@ void (async () => {
   assert.equal(app.getGPUFeatureStatus().gpu_compositing, "enabled");
   report.gpu = gpu.auxAttributes.glRenderer;
 
-  await clickText(".wb-inspector-tabs button", "Browser verification");
+  await js(shellUi.openPanel("Browser verification"));
   await until(() => js("document.querySelector('.wb-browser-verification select')?.options.length"), (n) => n > 1,
     "lazy Browser preparation controls show a truly configured registry");
   const config = await status();

@@ -23,7 +23,7 @@
   background: var(--wb-panel);
   border: 1px solid var(--wb-border);
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-permission-control .wb-permission-trigger[data-mode] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-permission-control .wb-permission-trigger[data-mode] > svg { flex: none; color: var(--wb-meta); }
@@ -75,13 +75,13 @@
 .wb-permission-popover .wb-permission-option[data-mode="bypass"] .wb-permission-option-icon { color: var(--wb-wait); }
 .wb-permission-option-text { display: grid; min-width: 0; gap: 2px; }
 .wb-permission-option-name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.wb-permission-option-hint { color: var(--wb-meta); font-size: 11px; line-height: 1.4; }
+.wb-permission-option-hint { color: var(--wb-meta); font-size: 12px; line-height: 1.4; }
 .wb-permission-default {
   padding: 0 5px;
   color: var(--wb-meta);
   border: 1px solid var(--wb-strong-border);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 15px;
 }
@@ -95,7 +95,7 @@
 }
 .wb-permission-popover .wb-permission-rules-link[role] > span:first-of-type { flex: 1; }
 .wb-permission-popover .wb-permission-rules-link[role] > svg { color: var(--wb-meta); }
-.wb-permission-locked { margin: 4px 8px 4px; color: var(--wb-meta); font-size: 10px; line-height: 1.4; }
+.wb-permission-locked { margin: 4px 8px 4px; color: var(--wb-meta); font-size: 12px; line-height: 1.4; }
 .wb-rules-backdrop {
   position: fixed;
   z-index: 80;
@@ -119,7 +119,7 @@
 .wb-rules-dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 10px;
   border-bottom: 1px solid var(--wb-border); }
 .wb-rules-dialog h2 { margin: 0; font-size: 14px; }
-.wb-rules-dialog header p { margin: 3px 0 0; color: var(--wb-meta); font-size: 11px; }
+.wb-rules-dialog header p { margin: 3px 0 0; color: var(--wb-meta); font-size: 12px; }
 .wb-rules-close { display: grid; width: 28px; height: 28px; place-items: center; color: var(--wb-meta); background: transparent;
   border: 1px solid transparent; border-radius: 5px; }
 .wb-rules-close:hover { color: var(--wb-text); background: var(--wb-hover); }
@@ -132,7 +132,7 @@
 .wb-rules-row h3 svg { color: var(--wb-meta); }
 .wb-rules-row-body { display: grid; gap: 5px; font-size: 12px; line-height: 1.5; }
 .wb-rules-row-body p { margin: 0; }
-.wb-rules-source { color: var(--wb-meta); font-size: 10px; }
+.wb-rules-source { color: var(--wb-meta); font-size: 12px; }
 .wb-rules-actions,
 .wb-rules-sandbox { display: grid; gap: 3px; margin: 0; }
 .wb-rules-actions > div,
@@ -148,8 +148,8 @@
 .wb-rules-protected { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wb-rules-protected li { display: grid; gap: 1px; }
 .wb-rules-protected code,
-.wb-rules-sandbox code { color: var(--wb-meta); font: 11px/1.45 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.wb-rules-protected small { color: var(--wb-meta); font-size: 10px; }
+.wb-rules-sandbox code { color: var(--wb-meta); font: 12px/1.45 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-rules-protected small { color: var(--wb-meta); font-size: 12px; }
 .wb-rules-status { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--wb-meta); font-size: 12px; }
 .wb-rules-status[role="alert"] { color: var(--wb-fail); }
 .wb-rules-status button { padding: 3px 9px; color: var(--wb-text); background: var(--wb-raised); border: 1px solid var(--wb-strong-border); border-radius: 5px; }
@@ -159,7 +159,7 @@
   gap: 5px;
   margin: 6px 4px 0;
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .wb-shell-restriction svg { flex: none; color: var(--wb-wait); }
@@ -185,7 +185,7 @@
   overflow: auto;
   margin: 3px 0 0;
   color: var(--wb-meta);
-  font: 11px/1.5 var(--wb-mono);
+  font: 12px/1.5 var(--wb-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -200,7 +200,7 @@
   color: var(--wb-meta);
   background: transparent;
   border: 0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-new-managed:hover { color: var(--wb-text); background: var(--wb-hover); }
 .wb-visually-hidden,
@@ -225,7 +225,7 @@
 .wb-approval-body > p { flex: 1 0 100%; }
 .wb-approval-mode {
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.02em;
 }
 .wb-approval-sensitive {
@@ -234,7 +234,7 @@
   margin: 5px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-approval-sensitive li {
   display: flex;
@@ -247,7 +247,7 @@
 .wb-approval-sensitive code {
   min-width: 0;
   overflow: hidden;
-  font: 11px/1.4 var(--wb-mono);
+  font: 12px/1.4 var(--wb-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -255,7 +255,7 @@
 .wb-approval-error {
   margin: 4px 0 0;
   color: var(--wb-fail);
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-approval-dock[data-sensitive="true"] { border-inline-start-color: var(--wb-fail); }
 .wb-approval-dock .wb-approval-allow,
@@ -277,10 +277,10 @@
   gap: 5px 8px;
   margin: 6px 4px 0;
   color: var(--wb-meta);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
 }
-.wb-plan-gate > svg { flex: none; color: var(--wb-accent); }
+.wb-plan-gate > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-plan-gate > span { flex: 1 1 220px; min-width: 0; }
 .wb-plan-gate-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .wb-plan-gate button {
@@ -290,7 +290,7 @@
   background: var(--wb-panel);
   border: 1px solid var(--wb-border);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-plan-gate button:disabled { opacity: 0.55; }
 /* r2-safety: Bypass keeps a persistent warm-amber warning while it is on. */
@@ -306,7 +306,7 @@
   color: var(--wb-text);
   border: 1px solid var(--wb-wait);
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
 }
 .wb-bypass-banner > svg { flex: none; color: var(--wb-wait); }
@@ -318,17 +318,17 @@
   background: var(--wb-panel);
   border: 1px solid var(--wb-border);
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-bypass-banner button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 /* r2-safety: the exact change on Manual approval cards. */
 .wb-approval-dock .wb-approval-network,
-.wb-approval-dock .wb-approval-note { display: flex; align-items: flex-start; gap: 5px; margin: 4px 0 0; color: var(--wb-meta); font-size: 11px; line-height: 1.45; }
+.wb-approval-dock .wb-approval-note { display: flex; align-items: flex-start; gap: 5px; margin: 4px 0 0; color: var(--wb-meta); font-size: 12px; line-height: 1.45; }
 .wb-approval-dock .wb-approval-note > svg { flex: none; margin-top: 2px; color: var(--wb-wait); }
-.wb-approval-dock .wb-approval-keys { display: block; margin-top: 4px; color: var(--wb-meta); font-size: 10px; }
+.wb-approval-dock .wb-approval-keys { display: block; margin-top: 4px; color: var(--wb-meta); font-size: 12px; }
 .wb-approval-diff { flex: 1 1 100%; width: 100%; margin-top: 6px; min-width: 0; }
 .wb-approval-diff pre { box-sizing: border-box; width: 100%; }
-.wb-approval-diff-head { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
+.wb-approval-diff-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
 .wb-approval-diff-stat ins { color: var(--wb-good); text-decoration: none; }
 .wb-approval-diff-stat del { color: var(--wb-fail); text-decoration: none; }
 .wb-approval-diff pre {
@@ -341,7 +341,7 @@
   background: var(--wb-code-bg);
   border: 1px solid var(--wb-code-border);
   border-radius: 6px;
-  font: 11px/1.5 var(--wb-mono);
+  font: 12px/1.5 var(--wb-mono);
   white-space: pre;
 }
 .wb-approval-diff pre:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
@@ -350,7 +350,7 @@
 .wb-approval-diff-line[data-kind="del"] { color: var(--wb-fail); background: color-mix(in srgb, var(--wb-fail) 12%, transparent); }
 .wb-approval-diff-line[data-kind="hunk"] { color: var(--wb-info); }
 .wb-approval-diff-line[data-kind="meta"] { color: var(--wb-meta); }
-.wb-approval-diff small { color: var(--wb-meta); font-size: 10px; }
+.wb-approval-diff small { color: var(--wb-meta); font-size: 12px; }
 .wb-approval-body > .wb-approval-keys, .wb-approval-body > .wb-approval-network, .wb-approval-body > .wb-approval-note { flex: 1 0 100%; }
 /* r3-safety: the beichen_submit_plan card. */
 .wb-plan-card {
@@ -367,9 +367,9 @@
   border-radius: 5px;
 }
 .wb-plan-card header { display: flex; min-width: 0; align-items: center; gap: 7px; }
-.wb-plan-card header > svg { flex: none; color: var(--wb-accent); }
+.wb-plan-card header > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-plan-card header strong { font-size: 12px; }
-.wb-plan-card-revision { color: var(--wb-meta); font-size: 10px; letter-spacing: 0.02em; }
+.wb-plan-card-revision { color: var(--wb-meta); font-size: 12px; letter-spacing: 0.02em; }
 .wb-plan-card-body {
   max-height: min(42vh, 360px);
   overflow: auto;
@@ -387,7 +387,7 @@
 .wb-plan-card-body:focus-visible,
 .wb-plan-card textarea:focus-visible,
 .wb-plan-card button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.wb-plan-card-feedback { display: grid; gap: 3px; color: var(--wb-meta); font-size: 11px; }
+.wb-plan-card-feedback { display: grid; gap: 3px; color: var(--wb-meta); font-size: 12px; }
 .wb-plan-card-feedback textarea {
   min-height: 40px;
   resize: vertical;
@@ -400,7 +400,7 @@
   font-size: 12px;
 }
 .wb-plan-card-feedback textarea::placeholder { color: var(--wb-meta); opacity: 1; }
-.wb-plan-card-feedback small { color: var(--wb-meta); font-size: 10px; }
+.wb-plan-card-feedback small { color: var(--wb-meta); font-size: 12px; }
 .wb-plan-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .wb-plan-card-actions button {
   min-height: 28px;
@@ -409,14 +409,14 @@
   background: var(--wb-raised);
   border: 1px solid var(--wb-strong-border);
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-plan-card-actions button:hover:not(:disabled) { background: var(--wb-hover); }
 .wb-plan-card-actions .wb-plan-approve { color: var(--wb-accent-ink); background: var(--wb-accent); border-color: var(--wb-accent); }
 .wb-plan-card-actions .wb-plan-approve:hover:not(:disabled) { color: var(--wb-accent-ink); background: var(--wb-accent); filter: brightness(1.06); }
 .wb-plan-card-actions button:disabled { opacity: 0.6; }
 /* r3-safety: deny an approval with a note for the agent. */
-.wb-approval-note-field { display: grid; flex: 1 0 100%; gap: 3px; margin-top: 6px; color: var(--wb-meta); font-size: 11px; }
+.wb-approval-note-field { display: grid; flex: 1 0 100%; gap: 3px; margin-top: 6px; color: var(--wb-meta); font-size: 12px; }
 .wb-approval-note-field textarea {
   min-height: 36px;
   resize: vertical;
@@ -430,12 +430,12 @@
 }
 .wb-approval-note-field textarea::placeholder { color: var(--wb-meta); opacity: 1; }
 .wb-approval-note-field textarea:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.wb-approval-note-field small { font-size: 10px; }
+.wb-approval-note-field small { font-size: 12px; }
 .wb-rules-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .wb-rules-list li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.wb-rules-list strong { flex: none; min-width: 48px; font-size: 11px; }
+.wb-rules-list strong { flex: none; min-width: 48px; font-size: 12px; }
 .wb-rules-list [data-effect="deny"] strong { color: var(--wb-fail); }
 .wb-rules-list [data-effect="ask"] strong { color: var(--wb-wait); }
 .wb-rules-list [data-effect="allow"] strong { color: var(--wb-good); }
-.wb-rules-list code { min-width: 0; overflow-wrap: anywhere; font: 11px/1.45 var(--wb-mono); }
-.wb-approval-rule { margin: 4px 0 0; color: var(--wb-text); font-size: 11px; }
+.wb-rules-list code { min-width: 0; overflow-wrap: anywhere; font: 12px/1.45 var(--wb-mono); }
+.wb-approval-rule { margin: 4px 0 0; color: var(--wb-text); font-size: 12px; }

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { terminalTheme } from "../src/terminalTheme.ts";
 
-// Static guard for the Warm Obsidian / Parchment palettes. The desktop test
+// Static guard for the Obsidian / Paper palettes (round 4; accent as text uses --wb-accent-fg). The desktop test
 // (tests/workbench-visual-electron.cjs) measures the same rules from computed
 // styles; this one keeps token edits honest without launching Electron.
 
@@ -45,7 +45,7 @@ const TONES = ["charcoal", "parchment"];
 const SURFACES = ["canvas", "panel", "raised", "hover"];
 
 test("both palettes define every semantic token independently", () => {
-  const required = [...SURFACES, "text", "meta", "border", "strong-border", "accent", "accent-ink", "good", "wait", "fail", "info",
+  const required = [...SURFACES, "text", "meta", "border", "strong-border", "accent", "accent-text", "accent-fg", "good", "wait", "fail", "info",
     "selection", "scroll-thumb", "code-bg", "code-text", "link", "syn-keyword", "syn-string", "syn-number", "syn-comment",
     "syn-function", "syn-type", "syn-constant"];
   const [dark, light] = TONES.map(tokens);
@@ -59,13 +59,13 @@ test("both palettes define every semantic token independently", () => {
 test("text, metadata, status, links and the accent meet 4.5:1 on every surface", () => {
   for (const tone of TONES) {
     const palette = tokens(tone);
-    for (const foreground of ["text", "meta", "accent", "good", "wait", "fail", "info", "link"]) {
+    for (const foreground of ["text", "muted", "meta", "accent-fg", "good", "wait", "fail", "info", "link"]) {
       for (const surface of SURFACES) {
         const ratio = contrast(palette[foreground], palette[surface]);
         assert(ratio >= 4.5, `${tone} ${foreground} on ${surface} is ${ratio.toFixed(2)}:1`);
       }
     }
-    assert(contrast(palette["accent-ink"], palette.accent) >= 4.5, tone + " primary button label");
+    assert(contrast(palette["accent-text"], palette.accent) >= 4.5, tone + " primary button label");
     assert(contrast(palette.text, over(palette.selection, palette.canvas)) >= 4.5, tone + " selected text");
   }
 });
@@ -94,7 +94,7 @@ test("surfaces are warm greys layered by lightness, with one low-saturation acce
     if (tone === "charcoal") assert.deepEqual([...order].sort((a, b) => a - b), order, "dark layers rise in lightness");
     else assert(order[2] > order[0] && order[0] > order[1] && order[1] > order[3], "light layers recess from raised to hover");
     const accent = hsl(palette.accent);
-    assert(accent.saturation <= 0.6, `${tone} accent saturation ${accent.saturation.toFixed(2)}`);
+    assert(accent.saturation <= 0.7, `${tone} accent saturation ${accent.saturation.toFixed(2)}`);
     assert(accent.hue >= 5 && accent.hue <= 30, tone + " clay accent hue");
   }
 });

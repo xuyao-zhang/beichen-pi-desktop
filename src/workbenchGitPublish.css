@@ -78,7 +78,7 @@
 .wb-git-publish-record { padding: 9px; border: 1px solid var(--wb-border); border-radius: 6px; }
 .wb-git-publish-record dl > div { display: grid; grid-template-columns: minmax(73px, 1fr) minmax(0, 2.5fr); gap: 4px; min-width: 0; padding: 2px 0; }
 .wb-git-publish-record summary { cursor: pointer; }
-.wb-git-publish-record :is(pre,code) { font: 11px var(--wb-mono); }
+.wb-git-publish-record :is(pre,code) { font: 12px var(--wb-mono); }
 .wb-git-publish-record pre { margin: 0; padding: 6px; border-radius: 4px; background: var(--wb-canvas); white-space: pre-wrap; }
 .wb-git-publish-record dd { user-select: all; }
 .wb-git-publish :is([data-state="uncertain"], [data-state="applying"], [data-check-state="waiting"], [data-check-state="pending"]) { color: var(--wb-wait); }
@@ -98,7 +98,7 @@
 .wb-ci-repair ul { list-style: none; display: grid; gap: 5px; margin: 0; padding: 0; }
 .wb-ci-repair li { display: grid; gap: 4px; min-width: 0; padding: 6px 0; border-bottom: 1px solid var(--wb-border); }
 .wb-ci-source pre span { display: block; }
-.wb-ci-source pre [data-anchor="true"] { color: var(--wb-accent); }
+.wb-ci-source pre [data-anchor="true"] { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-ci-workflow :is([data-workflow-state="failed"],[data-native-state="failed"]) { color: var(--wb-fail); }
 .wb-ci-workflow :is([data-workflow-state="approved"],[data-workflow-state="succeeded"],[data-native-state="completed"]) { color: var(--wb-good); }
 .wb-ci-workflow [data-native-state="queued"] { color: var(--wb-wait); }
@@ -122,7 +122,7 @@
 .wb-git-publish-link-confirm header, .wb-git-publish-link-confirm .wb-git-publish-actions {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
 }
-.wb-git-publish-link-confirm code { font: 11px var(--wb-mono); overflow-wrap: anywhere; user-select: all; }
+.wb-git-publish-link-confirm code { font: 12px var(--wb-mono); overflow-wrap: anywhere; user-select: all; }
 .wb-git-publish-link-confirm small { color: var(--wb-meta); }
 .wb-git-publish-link-confirm :is(a, button) {
   display: inline-flex; align-items: center; gap: 5px; min-height: 27px; padding: 4px 8px;

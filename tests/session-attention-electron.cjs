@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Desktop evidence for per-session status in the sidebar (O05/O06): running,
 // waiting for you, failed and finished-unread glyphs, the pinned "Needs
 // attention" list, Ctrl+Alt+A (next session needing attention) and Shift+Esc
@@ -279,7 +281,7 @@ async function reopenPhase(w1) {
     assert(!(stored[carry.a] >= finishedA), "A's last run was never looked at, so it is still unread");
     const frame = await w1.web.capturePage(undefined, { stayHidden: true });
     fs.writeFileSync(path.join(root, "attention-charcoal.png"), frame.toPNG());
-    await w1.js("document.querySelector('.theme-toggle')?.click()");
+    await w1.js(shellUi.toggleTone());
     await until(() => w1.js("document.querySelector('.app-shell')?.dataset.workbenchTone"), (value) => value === "parchment", "parchment");
     await w1.js("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     const contrast = await w1.onPage(() => {
@@ -289,7 +291,7 @@ async function reopenPhase(w1) {
     });
     const parchment = await w1.web.capturePage(undefined, { stayHidden: true });
     fs.writeFileSync(path.join(root, "attention-parchment.png"), parchment.toPNG());
-    await w1.js("document.querySelector('.theme-toggle')?.click()");
+    await w1.js(shellUi.toggleTone());
     return { count: listed.count, rows: listed.rows, more: listed.more, parchment: contrast };
   });
 

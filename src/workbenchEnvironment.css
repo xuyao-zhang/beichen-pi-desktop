@@ -21,7 +21,7 @@
 }
 
 .wb-environment-panel p, .wb-environment-panel dl, .wb-environment-panel dd { margin: 0; }
-.wb-environment-panel small, .wb-environment-panel dd, .wb-environment-host, .wb-environment-panel summary span { color: var(--wb-meta); font-size: 11px; }
+.wb-environment-panel small, .wb-environment-panel dd, .wb-environment-host, .wb-environment-panel summary span { color: var(--wb-meta); font-size: 12px; }
 .wb-environment-host { flex-wrap: wrap; }
 .wb-environment-panel code { font-family: var(--wb-mono); overflow-wrap: anywhere; }
 .wb-environment-capabilities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
@@ -37,7 +37,7 @@
 .wb-environment-panel dt { display: flex; align-items: center; gap: 5px; }
 .wb-environment-panel dt svg { flex-shrink: 0; }
 .wb-environment-panel .wb-environment-good { color: var(--wb-good, var(--wb-text)); }
-.wb-environment-boundary { display: grid; gap: 2px; margin-top: 3px; font-size: 10px; color: var(--wb-meta); }
+.wb-environment-boundary { display: grid; gap: 2px; margin-top: 3px; font-size: 12px; color: var(--wb-meta); }
 .wb-environment-profiles, .wb-environment-card > div, .wb-environment-confirm, .wb-environment-form { display: grid; gap: 5px; }
 .wb-environment-card summary { cursor: pointer; }
 .wb-environment-card[open] > summary { margin-bottom: 5px; }

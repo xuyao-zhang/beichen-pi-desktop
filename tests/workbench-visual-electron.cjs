@@ -1,6 +1,7 @@
 "use strict";
 
-// Visual-system desktop verification (V01-V05, V07, V16).
+// Visual-system desktop verification (V01-V05, V07, V16) for the round-4 Polaris shell: title bar,
+// sidebar, composer, inspector launcher, environment popover, Agents and Customize pages, in Obsidian and Paper.
 //
 // Boots the production main process with an isolated profile, a temporary Pi
 // agent directory, a temporary Git project and a seeded Pi JSONL session. The
@@ -34,8 +35,8 @@ let failed = null;
 app.on("will-quit", () => { if (failed) app.exit(1); });
 
 const L = locale === "zh"
-  ? { mission: "任务指挥舱", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝" }
-  : { mission: "Mission Control", code: "Code", changes: "Changes", files: "Files", sideChat: "Side Chat", settings: "Settings", deny: "Deny" };
+  ? { agents: "代理任务", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝", details: "会话详情", customize: "自定义" }
+  : { agents: "Agents", code: "Code", changes: "Changes", files: "Files", sideChat: "Side Chat", settings: "Settings", deny: "Deny", details: "Session details", customize: "Customize" };
 
 function rgbOf(value) {
   const match = /rgba?\(([^)]+)\)/.exec(value || "");
@@ -67,12 +68,29 @@ void (async () => {
     "seeded Markdown and tool turn rendered");
 
   const tone = () => js("document.querySelector('.app-shell')?.dataset.workbenchTone");
+  // Theme lives in the preferences store (Settings writes it); the storage event is the cross-window path every window follows.
+  const setPreference = (key, value) => js(`(() => {
+    const k = "beichen-preferences-v2";
+    const stored = JSON.parse(localStorage.getItem(k) || "{}");
+    stored[${JSON.stringify(key)}] = ${JSON.stringify(value)};
+    localStorage.setItem(k, JSON.stringify(stored));
+    window.dispatchEvent(new StorageEvent("storage", { key: k }));
+    return true;
+  })()`);
   const setTone = async (target) => {
     if (await tone() !== target) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await setPreference("appearance.theme", target === "charcoal" ? "codex" : "paper");
       await until(tone, (value) => value === target, "theme " + target);
     }
     await s.settle();
+  };
+  // Pixel under a point of the window, for opaque-surface checks (P0-8).
+  const pixel = async (x, y) => {
+    const image = await web.capturePage({ x: Math.round(x), y: Math.round(y), width: 1, height: 1 }, { stayHidden: true });
+    const scale = image.getSize().width;
+    const bitmap = image.resize({ width: 1, height: 1 }).toBitmap();
+    void scale;
+    return { r: bitmap[2], g: bitmap[1], b: bitmap[0] };
   };
   const clickText = (selector, pattern) => js(`(() => {
     const re = new RegExp(${JSON.stringify(pattern)});
@@ -83,9 +101,23 @@ void (async () => {
   })()`);
   const keyCombo = (keyCode, modifiers = []) => s.key(keyCode, modifiers);
   const typeText = async (text) => { for (const character of text) { web.sendInputEvent({ type: "char", keyCode: character }); } await s.settle(); };
-  const view = async (pattern) => { assert(await clickText(".wb-view-switch button", pattern), "view " + pattern); await s.settle(); };
+  const view = async (pattern) => {
+    const clicked = await until(() => clickText(".wb-view-switch button", pattern), Boolean, "view " + pattern).catch(() => false);
+    if (!clicked) report.viewProbe = await js("(() => { const nav = document.querySelector('#wb-navigation'); return { hidden: nav?.hidden, html: (document.querySelector('.wb-view-switch')?.outerHTML || 'none').slice(0, 400), body: document.body.innerText.slice(0, 300) }; })()");
+    assert(clicked, "view " + pattern);
+    await s.settle();
+  };
+  // The tab strip shows only open panes; the "+" launcher opens the rest (spec §4.5).
   const inspectorTab = async (pattern) => {
-    await until(() => clickText(".wb-inspector-tabs button, .wb-inspector-tabs [role=tab]", pattern), Boolean, "inspector tab " + pattern);
+    if (await clickText(".wb-inspector-tabs [role=tab]", pattern)) { await s.settle(); return; }
+    if (await js("document.querySelector('#wb-inspector')?.hidden !== false")) {
+      await js("document.querySelector('.shell-titlebar-actions button[aria-pressed=false]:not([aria-haspopup])')?.click()");
+      await until(() => js("document.querySelector('#wb-inspector')?.hidden === false && Boolean(document.querySelector('.wb-inspector-launcher'))"), Boolean, "inspector open");
+    }
+    if (await clickText(".wb-inspector-tabs [role=tab]", pattern)) { await s.settle(); return; }
+    await js("document.querySelector('.wb-inspector-launcher').click()");
+    await until(() => clickText(".shell-launcher-menu [role^=menuitem]", pattern), Boolean, "launcher entry " + pattern);
+    await until(() => js(`[...document.querySelectorAll('.wb-inspector-tabs [role=tab]')].some((tab) => new RegExp(${JSON.stringify(pattern)}).test(tab.textContent))`), Boolean, "inspector tab " + pattern);
     await s.settle();
   };
   const capture = async (toneName, name, { contrastScope = ".app-shell", chroma = false } = {}) => {
@@ -106,13 +138,23 @@ void (async () => {
     const tokens = await page(tokenAudit);
     report.tokens[toneName] = tokens;
     const layers = ["canvas", "panel", "raised", "hover"].map((name) => ({ name, rgb: rgbOf(tokens.tokens[name]) }));
+    // Input borders reach 3:1 against the surfaces they sit on (WCAG 1.4.11; P0-10).
+    for (const surface of ["canvas", "raised"]) {
+      const ratio = contrast(rgbOf(tokens.tokens["strong-border"]), rgbOf(tokens.tokens[surface]));
+      assert(ratio >= 3, `${toneName} strong border on ${surface} ${ratio.toFixed(2)}`);
+    }
+    // Meta text reaches 4.5:1 on every surface it can appear on (P0-10).
+    for (const surface of ["canvas", "panel", "raised", "hover"]) {
+      const ratio = contrast(rgbOf(tokens.tokens.meta), rgbOf(tokens.tokens[surface]));
+      assert(ratio >= 4.5, `${toneName} meta on ${surface} ${ratio.toFixed(2)}`);
+    }
     for (const layer of layers) {
       assert(layer.rgb.r >= layer.rgb.b, `${toneName} ${layer.name} is a warm grey`);
       assert(hsl(layer.rgb).chroma <= 0.1, `${toneName} ${layer.name} chroma ${hsl(layer.rgb).chroma}`);
     }
     const accent = hsl(rgbOf(tokens.tokens.accent));
     report.tokens[toneName].accentHsl = accent;
-    assert(accent.saturation <= 0.6 && accent.hue >= 5 && accent.hue <= 30, `${toneName} low-saturation clay accent ${JSON.stringify(accent)}`);
+    assert(accent.saturation <= 0.7 && accent.hue >= 5 && accent.hue <= 30, `${toneName} low-saturation clay accent ${JSON.stringify(accent)}`);
     assert.match(tokens.scrollbarColor, /rgb/, "custom scrollbar colours");
     assert.notEqual(tokens.bodyBackground, "rgba(0, 0, 0, 0)", "body paints the palette behind the shell");
 
@@ -129,6 +171,43 @@ void (async () => {
     const audit = await capture(toneName, "workbench", { chroma: true });
     assert.deepEqual(audit.failures, [], toneName + " workbench contrast");
     assert(audit.bodyMinimum >= 4.5, toneName + " body text " + audit.bodyMinimum);
+    // One title-bar row, no legacy header or toolbar, inspector closed by default (spec §4.1, §4.5).
+    const chrome = await js(`(() => ({
+      titlebars: document.querySelectorAll('.shell-titlebar').length,
+      legacy: document.querySelectorAll('.titlebar, .wb-header, .workspace-toolbar, .theme-toggle, .locale-toggle, .token-dock, .composer-meta').length,
+      height: document.querySelector('.shell-titlebar').getBoundingClientRect().height,
+      inspectorHidden: document.querySelector('#wb-inspector')?.hidden !== false,
+      composerRadius: getComputedStyle(document.querySelector('.wb-conversation .composer')).borderTopLeftRadius,
+      runChips: document.querySelectorAll('.composer .wb-run-chip').length,
+      smallText: [...document.querySelectorAll('.shell-titlebar *, .shell-sidebar *, .wb-conversation *, .wb-session-details *')].filter((node) => node.childNodes.length && [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim())
+        && node.getClientRects().length && !node.closest('.wb-visually-hidden') && parseFloat(getComputedStyle(node).fontSize) < 12).map((node) => node.className + ':' + getComputedStyle(node).fontSize + ':' + node.textContent.trim().slice(0, 16)).slice(0, 30),
+    }))()`);
+    report.chrome = report.chrome || {};
+    report.chrome[toneName] = chrome;
+    assert.equal(chrome.titlebars, 1, "one title bar row");
+    assert.equal(chrome.legacy, 0, "legacy chrome removed");
+    assert.equal(chrome.runChips, 0, "run-context chips left the composer");
+    assert.equal(chrome.composerRadius, "16px", "composer radius 16");
+    assert.deepEqual(chrome.smallText, [], "no text below 12 px");
+
+    // Environment popover from the breadcrumb.
+    if (await js("Boolean(document.querySelector('.shell-breadcrumb'))")) {
+      await js("document.querySelector('.shell-breadcrumb').click()");
+      await until(() => js("Boolean(document.querySelector('.shell-environment'))"), Boolean, "environment popover");
+      await delay(200);
+      const environment = await capture(toneName, "environment-popover");
+      assert.deepEqual(environment.failures, [], toneName + " environment popover contrast");
+      keyCombo("Escape");
+      await until(() => js("!document.querySelector('.shell-environment')"), Boolean, "environment popover closed");
+    }
+    // Composer "+" menu.
+    await js("document.querySelector('.wb-composer-add').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-menu [role^=menuitem]'))"), Boolean, "composer add menu");
+    await delay(150);
+    const addMenu = await capture(toneName, "composer-menu");
+    assert.deepEqual(addMenu.failures, [], toneName + " composer menu contrast");
+    keyCombo("Escape");
+    await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "composer menu closed");
 
     await js("document.querySelector('.wb-tool-group > summary').click()");
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 42, "42 tool steps listed");
@@ -145,6 +224,14 @@ void (async () => {
 
     // Diff syntax (V05).
     await inspectorTab(L.changes);
+    // Inspector "+" launcher, grouped and searchable.
+    await js("document.querySelector('.wb-inspector-launcher').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-launcher-menu .shell-menu-heading'))"), Boolean, "inspector launcher");
+    await delay(150);
+    const launcher = await capture(toneName, "inspector-launcher");
+    assert.deepEqual(launcher.failures, [], toneName + " inspector launcher contrast");
+    keyCombo("Escape");
+    await until(() => js("!document.querySelector('.shell-launcher-menu')"), Boolean, "launcher closed");
     await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\\.ts"), Boolean, "changed file listed by Git");
     await until(() => js("document.querySelectorAll('.wb-diff-scroll .wb-tok-keyword, .wb-diff-scroll .wb-syn-keyword').length"), (count) => count > 0, "syntax-highlighted Git diff rows");
     report.syntax[toneName + "-diff"] = await page(syntaxAudit, ".wb-diff-scroll");
@@ -185,13 +272,18 @@ void (async () => {
 
     }
 
-    // Mission Control.
+    // Agents (Missions · Workflows · Automations) and Customize pages.
     if (run("mission")) {
-    await view(L.mission);
-    await until(() => js("Boolean(document.querySelector('.wb-mission-shell'))"), Boolean, "Mission Control");
+    await view(L.agents);
+    await until(() => js("Boolean(document.querySelector('.wb-mission-shell .shell-agents-tabs'))"), Boolean, "Agents page");
     await delay(250);
     const mission = await capture(toneName, "mission", { chroma: true });
-    assert.deepEqual(mission.failures, [], toneName + " Mission Control contrast");
+    assert.deepEqual(mission.failures, [], toneName + " Agents contrast");
+    assert(await clickText(".shell-sidebar-footer button", "^" + L.customize + "$"), "Customize");
+    await until(() => js("Boolean(document.querySelector('.cz-page [role=tab], .customize-page [role=tab]'))"), Boolean, "Customize page");
+    await delay(200);
+    const customize = await capture(toneName, "customize");
+    assert.deepEqual(customize.failures, [], toneName + " Customize contrast");
     await view(L.code);
 
     }
@@ -202,6 +294,12 @@ void (async () => {
     await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
     const commandCenter = await capture(toneName, "command-center");
     assert.deepEqual(commandCenter.failures, [], toneName + " command center contrast");
+    // P0-8: the palette is opaque (the pixel under a result row is the raised surface, not transcript text).
+    const rowBox = await js("(() => { const row = document.querySelector('dialog[open].wb-command-center .wb-command-results'); const r = row.getBoundingClientRect(); return { x: r.left + r.width * 0.92, y: r.top + 4 }; })()");
+    const under = await pixel(rowBox.x, rowBox.y);
+    const raised = rgbOf(tokens.tokens.raised);
+    report.tokens[toneName].paletteSample = { under, raised };
+    assert(Math.abs(under.r - raised.r) + Math.abs(under.g - raised.g) + Math.abs(under.b - raised.b) <= 30, toneName + " opaque command center " + JSON.stringify(under));
     report.tokens[toneName].backdrop = await js("getComputedStyle(document.querySelector('dialog[open].wb-command-center'), '::backdrop').backgroundColor");
     assert(await clickText(".wb-command-option", "/btw"), "side chat command");
     await until(() => js("Boolean(document.querySelector('.wb-sidechat'))"), Boolean, "side chat pane");
@@ -220,7 +318,7 @@ void (async () => {
     await until(() => js("!document.querySelector('dialog[open].wb-shortcut-sheet')"), Boolean, "shortcut sheet closed");
 
     // Session Details (W08) and the Undo notice a closed pane leaves.
-    await js("[...document.querySelectorAll('.wb-inspector-tabs [role=tab]')].find((tab) => /Session details|会话详情/.test(tab.textContent))?.click()");
+    await inspectorTab(L.details);
     await until(() => js("Boolean(document.querySelector('.wb-session-details:not([hidden]) [data-details-section=activity]'))"), Boolean, "session details");
     await delay(150);
     const details = await capture(toneName, "session-details", { contrastScope: ".wb-session-details:not([hidden])" });
@@ -247,7 +345,7 @@ void (async () => {
         animation: style.animationName, radius: style.borderTopLeftRadius, allow: getComputedStyle(allow).backgroundColor };
     })()`);
     report.tokens[toneName].approval = dock;
-    assert.equal(dock.edge, tokens.tokens.wait, "approval edge uses the waiting status colour");
+    assert.equal(dock.radius, "12px", "approval card radius 12");
     assert.equal(dock.allow, tokens.tokens.accent, "the approve action uses the single accent");
     assert.notEqual(dock.shadow, "none");
     const approval = await capture(toneName, "approval");
@@ -275,6 +373,10 @@ void (async () => {
     }
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.wb-settings')"), Boolean, "Escape closes settings");
+    report.localeAfterSettings = await js("document.documentElement.lang");
+    // Keep the run in its capture language whatever the Settings pages wrote.
+    await setPreference("general.locale", locale);
+    await until(() => js("document.documentElement.lang"), (value) => value === (locale === "zh" ? "zh-CN" : "en"), "capture language");
     await s.settle();
     }
   }

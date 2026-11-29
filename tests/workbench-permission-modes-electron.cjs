@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Desktop evidence for the five permission modes and the native tools.
 //
 // The production main process and renderer run against an isolated profile,
@@ -509,8 +511,8 @@ void (async () => {
       /wb-permission-trigger/);
     assert.equal(await evaluate(() => Boolean(document.querySelector(".wb-rules-dialog"))), false);
     // The same surfaces in Parchment.
-    await evaluate(() => { document.querySelector(".theme-toggle")?.click(); return true; });
-    await until(() => evaluate(() => document.querySelector(".theme-toggle")?.dataset.themeTarget), (value) => value === "charcoal", "Parchment active");
+    await js(shellUi.setTone("parchment"));
+    await until(() => js(shellUi.tone()), (value) => value === "parchment", "Paper active");
     await evaluate(() => { document.querySelector(".wb-permission-trigger").click(); return true; });
     await until(() => evaluate(() => Boolean(document.querySelector(".wb-permission-popover"))), Boolean, "menu in Parchment");
     const menuParchment = await contrast(".wb-permission-popover");
@@ -522,8 +524,8 @@ void (async () => {
     assert.ok(rulesParchment.ratio >= 4.5, JSON.stringify(rulesParchment));
     await shot("effective-rules-parchment");
     await evaluate(() => { document.querySelector(".wb-rules-close").click(); return true; });
-    await evaluate(() => { document.querySelector(".theme-toggle")?.click(); return true; });
-    await until(() => evaluate(() => document.querySelector(".theme-toggle")?.dataset.themeTarget), (value) => value === "parchment", "Warm Obsidian again");
+    await js(shellUi.setTone("charcoal"));
+    await until(() => js(shellUi.tone()), (value) => value === "charcoal", "Obsidian again");
     // Enter on a focused option picks it; the folder default follows the remembered choice.
     await evaluate(() => { document.querySelector(".wb-permission-trigger").focus(); return true; });
     await key("Down");

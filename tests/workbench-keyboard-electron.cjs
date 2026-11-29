@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Keyboard, IME, density, theme-switch and attachment desktop verification
 // (V03, V06, V12, W17, W18, W20).
 //
@@ -325,7 +327,7 @@ void (async () => {
 
   // ---------------------------------------------------------------- W17 slash menu
   if (run("slash")) {
-    await js(`document.querySelector('.wb-inspector-tabs button')?.click()`);
+    await js(`document.querySelector('.wb-inspector-tabs [role=tab]')?.click()`);
     await setDraft("");
     await typeChars("/");
     const menu = await until(() => js(`(() => {
@@ -347,7 +349,8 @@ void (async () => {
     await typeChars("us");
     assert.match(await js("document.querySelector('.wb-slash-option[aria-selected=true] code').textContent"), /^\/usage/);
     await press("Return");
-    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value === '' && document.activeElement?.classList.contains('token-dock-bar')`), Boolean, "/usage ran by keyboard");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value === '' && document.activeElement?.classList.contains('wb-context-ring') && Boolean(document.querySelector('.wb-context-popover[data-expanded=true]'))`), Boolean, "/usage ran by keyboard");
+    await press("Escape");
 
     await setDraft("");
     await typeChars("/");
@@ -444,10 +447,12 @@ void (async () => {
       const shell = document.querySelector('.workbench-shell');
       const panes = [...document.querySelectorAll('[data-workbench-pane]')].filter((pane) => !pane.hidden && pane.getClientRects().length)
         .map((pane) => { const r = pane.getBoundingClientRect(); return { pane: pane.dataset.workbenchPane, left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width) }; });
-      return { density: shell.dataset.workbenchDensity, row: getComputedStyle(shell).getPropertyValue('--wb-row').trim(),
+      return { width: innerWidth, density: shell.dataset.workbenchDensity, row: getComputedStyle(shell).getPropertyValue('--wb-row').trim(),
         size: getComputedStyle(shell).getPropertyValue('--wb-size').trim(), panes,
         sessionRow: Math.round(document.querySelector('.wb-session-row')?.getBoundingClientRect().height || 0) };
     })()`);
+    // The inspector starts closed in round 4; open a pane so all three columns are measured.
+    await js(shellUi.openPanel("Session details"));
     const comfortable = await layout();
     assert.equal(comfortable.density, "comfortable");
     await command("Compact density", "Compact density");
@@ -457,7 +462,9 @@ void (async () => {
     for (const [name, value] of [["comfortable", comfortable], ["compact", compact]]) {
       const panes = value.panes.sort((one, two) => one.left - two.left);
       assert(panes.length >= 3, name + " shows navigation, conversation and inspector");
-      for (let index = 1; index < panes.length; index++) assert(panes[index].left >= panes[index - 1].right - 1, name + " panes do not overlap");
+      // Round 4 (P1-8): below 1280 px the inspector overlays the conversation; the other panes never overlap.
+      const columns = value.width < 1280 ? panes.slice(0, 2) : panes;
+      for (let index = 1; index < columns.length; index++) assert(columns[index].left >= columns[index - 1].right - 1, name + " panes do not overlap");
     }
     // Operate the composer, slash menu, side chat and pane maximize in compact density.
     await setDraft("");
@@ -480,8 +487,11 @@ void (async () => {
     web.reload();
     await until(() => js("Boolean(document.querySelector('.wb-view-switch'))").catch(() => false), Boolean, "renderer reloaded");
     const reloaded = await until(layout, (value) => value.density === "compact", "compact density persisted across reload");
-    // Back to comfortable with the header toggle, keyboard only.
-    await js("[...document.querySelectorAll('button[aria-pressed]')].find((node) => node.getAttribute('aria-label') === 'Comfortable density').focus()");
+    // Back to comfortable from the title bar's More menu, keyboard only (round 4: density left the chrome).
+    await js("[...document.querySelectorAll('.shell-titlebar-actions [aria-haspopup=menu]')].at(-1).focus()");
+    await press("Return");
+    await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=density]'))"), Boolean, "More menu by keyboard");
+    await js("document.querySelector('.shell-menu [data-menu-item=density]').focus()");
     await press("Return");
     const back = await until(layout, (value) => value.density === "comfortable", "comfortable density by keyboard");
     report.steps.density = { comfortable, compact, reloaded: reloaded.density, back: back.density };
@@ -516,7 +526,7 @@ void (async () => {
       const node = document.activeElement;
       return { tone: document.querySelector('.workbench-shell').dataset.workbenchTone, scrollTop: viewport ? Math.round(viewport.scrollTop) : null,
         viewport: viewport ? [viewport.clientHeight, viewport.scrollHeight] : null, zone: rect(document.querySelector('main.wb-conversation .composer-zone')),
-        dock: document.querySelector('.token-dock-bar') ? rect(document.querySelector('.token-dock-bar')) : null,
+        dock: document.querySelector('.wb-context-ring') ? rect(document.querySelector('.wb-context-ring')) : null,
         panes: [...document.querySelectorAll('[data-workbench-pane]')].filter((pane) => !pane.hidden).map(rect),
         composer: rect(document.querySelector(${JSON.stringify(composer)})), toolOpen: document.querySelector('.wb-tool-group')?.open,
         focus: node === document.body ? 'body' : (node.getAttribute('aria-label') || node.className || node.tagName).toString().slice(0, 50),
@@ -555,15 +565,13 @@ void (async () => {
     await delay(250);
     const results = [];
     for (const target of ["parchment", "charcoal"]) {
-      const rect = await js("(() => { const r = document.querySelector('.theme-toggle').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()");
-      web.sendInputEvent({ type: "mouseMove", x: rect.x, y: rect.y });
+      // Round 4: the theme is a preference (Settings, command center, another window); the switch must still be atomic.
       await delay(200);
       const before = await snapshot();
       capture.frames = [];
       capture.on = true;
       await startSampler();
-      web.sendInputEvent({ type: "mouseDown", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
-      web.sendInputEvent({ type: "mouseUp", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
+      await js(shellUi.setTone(target));
       await until(snapshot, (value) => value.tone === target, "theme switched to " + target);
       await delay(450);
       capture.on = false;
@@ -599,7 +607,9 @@ void (async () => {
       assert.equal(between, 0, "no intermediate palette frame");
       assert(maxInBetween < 0.003, "no frame paints in-between colours " + maxInBetween);
       assert.equal(regressions, 0, "no flash back to the old palette");
-      assert(whitest < 0.002, "no white frame " + whitest);
+      // Paper's raised surfaces (composer, bubbles) are white by design; a flash is a frame whiter than both ends.
+      const settledWhite = Math.max(frames[0].white, frames[frames.length - 1].white);
+      assert(whitest <= settledWhite + 0.002, "no white frame " + whitest + " (settled " + settledWhite + ")");
       const changedRows = after.rows.filter((row) => !before.rows.includes(row));
       assert.deepEqual(changedRows, [], "row heights unchanged");
       assert(after.visible.length > 0, "rows visible in the viewport");
@@ -610,21 +620,21 @@ void (async () => {
       assert.deepEqual(after.zone, before.zone, "composer zone geometry kept");
       assert.deepEqual(after.viewport, before.viewport, "transcript viewport size kept");
       assert.equal(after.toolOpen, before.toolOpen, "expanded tool steps kept");
-      assert(after.focusOnToggle, "the clicked toggle keeps focus through the re-render");
+      assert.equal(after.focus, before.focus, "focus stays where it was through the theme re-render");
     }
     // Keyboard path: the composer keeps its draft, caret and focus across a switch from the command center.
     await setDraft("caret survives the theme switch", 5);
     await delay(300);
     const keyboardBefore = await snapshot();
     await startSampler();
-    await command("Parchment", "Switch to Parchment");
+    await command("Switch to Paper", "Switch to Paper");
     const keyboardAfter = await until(snapshot, (value) => value.tone === "parchment", "keyboard switch to Parchment");
     const keyboardFrames = await stopSampler();
     assert.deepEqual(keyboardFrames.moved, [], "no frame moves the reading position during the keyboard switch");
     assert.deepEqual(keyboardAfter.selection, [5, 5]);
     assert.equal(keyboardAfter.draft, keyboardBefore.draft);
     assert.deepEqual(keyboardAfter.visible, keyboardBefore.visible, "keyboard switch keeps the reading position");
-    await command("Warm Obsidian", "Switch to Warm Obsidian");
+    await command("Switch to Obsidian", "Switch to Obsidian");
     await until(snapshot, (value) => value.tone === "charcoal", "keyboard switch back");
     report.steps.themeSwitch = { mouse: results, keyboard: { before: keyboardBefore, after: keyboardAfter, sampledFrames: keyboardFrames.frames } };
   }

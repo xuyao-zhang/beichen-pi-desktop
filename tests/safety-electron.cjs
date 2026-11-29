@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Production desktop acceptance for permission-mode persistence, the Bypass
 // unlock in Settings → Safety and crash-safe settings recovery.
 //
@@ -130,7 +132,7 @@ void (async () => {
   const setMode = (target, mode) => evaluate(target, pickMode, mode);
   // Settings open from the command center in the Code workbench.
   const runCommand = async (label) => {
-    await click(window, ".wb-command-trigger", null, "command center");
+    await click(window, ".shell-command-button", null, "command center");
     await until(() => evaluate(window, (value) => {
       const options = [...document.querySelectorAll(".wb-command-option")];
       const option = options.find((item) => item.querySelector("strong")?.textContent.trim() === value);
@@ -275,6 +277,8 @@ void (async () => {
   const skillArg = (args) => args.some((value, index) => value === "--skill" && args[index + 1]?.toLowerCase() === path.join(project, ".pi", "skills").toLowerCase());
   assert.equal(report.piArgs.some(skillArg), false, "an undecided folder loads nothing");
   assert.ok(report.piArgs.every((args) => args.includes("--no-approve") && !args.includes("--approve")));
+  // Round 4: the run-context strip above the composer is the interface.runContext preference.
+  await js(window, shellUi.setPreference("interface.runContext", true));
   const chip = () => evaluate(window, () => [...document.querySelectorAll(".wb-run-context .wb-run-chip")]
     .map((item) => [item.querySelector(".wb-run-chip-label")?.textContent, item.querySelector(".wb-run-chip-value")?.textContent])
     .find(([label]) => label === "Trust")?.[1] ?? null);
@@ -384,11 +388,11 @@ void (async () => {
   // --- Chinese copy and the Parchment palette for the same surfaces. ---
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");
   await until(() => picker(window), (value) => value?.value === "bypass" && value.banner, "Bypass for copy checks");
-  await click(window, ".locale-toggle", null, "switch to Chinese");
+  await js(window, shellUi.setLocale("zh"));
   const zh = await until(() => picker(window), (value) => value?.banner?.includes("北辰重启后自动结束"), "Chinese banner");
   report.bannerZh = zh.banner;
-  await click(window, ".theme-toggle", null, "Parchment");
-  await until(() => evaluate(window, () => document.querySelector(".theme-toggle")?.dataset.themeTarget), (value) => value === "charcoal", "Parchment active");
+  await js(window, shellUi.setTone("parchment"));
+  await until(() => js(window, shellUi.tone()), (value) => value === "parchment", "Paper active");
   await capture(window, "bypass-banner-parchment-zh.png", ".composer");
   await click(window, ".wb-bypass-banner button", "恢复手动审批", "leave Bypass in Chinese");
   await until(() => picker(window), (value) => value?.value === "manual" && !value.disabled, "Manual in Chinese");

@@ -51,7 +51,7 @@
   gap: 4px 8px;
 }
 .wb-mission-plan-tasks li span { color: var(--wb-meta); }
-.wb-mission-plan-tasks li code { display: flex; align-items: center; gap: 4px; color: var(--wb-meta); font: 11px var(--wb-mono); }
+.wb-mission-plan-tasks li code { display: flex; align-items: center; gap: 4px; color: var(--wb-meta); font: 12px var(--wb-mono); }
 .wb-mission-plan-tasks li[data-state="awaiting_input"] .wb-mission-observed > span:first-child { color: var(--wb-wait); }
 .wb-mission-plan-tasks li[data-state="failed"] .wb-mission-observed > span:first-child { color: var(--wb-fail); }
 .wb-mission-observed button:not(.wb-icon-button) {
@@ -60,7 +60,7 @@
   background: transparent;
   border: 1px solid var(--wb-border);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .wb-mission-approval-inbox {
@@ -96,7 +96,7 @@
   border: 1px solid var(--wb-border);
   border-radius: 5px;
 }
-.wb-mission-task-draft legend { padding-inline: 4px; color: var(--wb-accent); }
+.wb-mission-task-draft legend { padding-inline: 4px; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-form-row label { flex: 1 1 125px; min-width: 0; }
 .wb-mission-form-row .wb-icon-button { align-self: end; }
 .wb-mission-dependencies summary { cursor: pointer; color: var(--wb-meta); }
@@ -144,7 +144,7 @@
   border-radius: 5px;
   font-size: 12px;
 }
-.wb-mission-scheduler-button span { color: var(--wb-text); font: 11px var(--wb-mono); }
+.wb-mission-scheduler-button span { color: var(--wb-text); font: 12px var(--wb-mono); }
 .wb-mission-scheduler-button:hover { background: var(--wb-hover); }
 
 /* The inbox stays pinned while the deck scrolls. */
@@ -175,13 +175,13 @@
   border-top: 1px solid var(--wb-border);
   font-size: var(--wb-size);
 }
-.wb-mission-inbox-kind { color: var(--wb-wait); font-size: 11px; white-space: nowrap; }
+.wb-mission-inbox-kind { color: var(--wb-wait); font-size: 12px; white-space: nowrap; }
 .wb-mission-inbox li[data-kind="automation"] .wb-mission-inbox-kind,
 .wb-mission-inbox li[data-kind="review"] .wb-mission-inbox-kind { color: var(--wb-meta); }
 .wb-mission-inbox-title { display: grid; min-width: 0; }
 .wb-mission-inbox-title strong, .wb-mission-inbox-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-mission-inbox-title strong { color: var(--wb-text); font-weight: 560; }
-.wb-mission-inbox-title small, .wb-mission-inbox time { color: var(--wb-meta); font-size: 11px; }
+.wb-mission-inbox-title small, .wb-mission-inbox time { color: var(--wb-meta); font-size: 12px; }
 .wb-mission-inbox button {
   min-height: 27px;
   padding: 3px 8px;
@@ -204,7 +204,7 @@
   align-items: center;
   gap: 3px 9px;
   color: var(--wb-meta);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .wb-mission-assignment, .wb-mission-assigned {
@@ -214,14 +214,14 @@
   align-items: center;
   gap: 4px;
   overflow: hidden;
-  font: 11px var(--wb-mono);
+  font: 12px var(--wb-mono);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .wb-mission-assignment b { color: var(--wb-text); font-weight: 600; }
 .wb-mission-assignment em, .wb-mission-assigned em {
   padding: 0 4px;
-  color: var(--wb-accent);
+  color: var(--wb-accent-fg, var(--wb-accent));
   border: 1px solid color-mix(in srgb, var(--wb-accent) 45%, var(--wb-border));
   border-radius: 3px;
   font-style: normal;
@@ -231,7 +231,7 @@
   align-items: center;
   gap: 4px;
   color: var(--wb-text);
-  font: 11px var(--wb-mono);
+  font: 12px var(--wb-mono);
 }
 .wb-mission-active-tool i {
   width: 6px;
@@ -240,9 +240,9 @@
   background: var(--wb-accent);
   animation: wb-mission-pulse 1.2s ease-in-out infinite;
 }
-.wb-mission-last-tool { font: 11px var(--wb-mono); }
+.wb-mission-last-tool { font: 12px var(--wb-mono); }
 .wb-mission-counters { white-space: nowrap; }
-.wb-mission-elapsed { font: 11px var(--wb-mono); }
+.wb-mission-elapsed { font: 12px var(--wb-mono); }
 @keyframes wb-mission-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .wb-mission-active-tool i { animation: none; } }
 .wb-mission-task { flex-wrap: wrap; row-gap: 3px; }
@@ -251,7 +251,7 @@
   color: var(--wb-meta);
   border: 1px solid var(--wb-border);
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 12px;
 }
 .wb-mission-artifacts-button {
   display: grid;
@@ -270,12 +270,12 @@
   outline: 2px solid var(--wb-accent);
   outline-offset: 2px;
 }
-.wb-mission-plan-tasks li .wb-mission-role { color: var(--wb-text); font-size: 11px; }
-.wb-mission-plan-tasks li .wb-mission-role[data-role="executor"] { color: var(--wb-accent); }
+.wb-mission-plan-tasks li .wb-mission-role { color: var(--wb-text); font-size: 12px; }
+.wb-mission-plan-tasks li .wb-mission-role[data-role="executor"] { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-observed { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; }
 .wb-mission-observed-state { font-size: 12px; }
-.wb-mission-reason { font: 11px var(--wb-mono); }
-.wb-mission-plan-tasks li[data-state="running"] .wb-mission-observed-state { color: var(--wb-accent); }
+.wb-mission-reason { font: 12px var(--wb-mono); }
+.wb-mission-plan-tasks li[data-state="running"] .wb-mission-observed-state { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-plan-tasks li[data-state="completed"] .wb-mission-observed-state { color: var(--wb-good); }
 .wb-mission-plan-tasks li:is([data-state="blocked"], [data-state="interrupted"]) .wb-mission-observed-state { color: var(--wb-fail); }
 
@@ -308,13 +308,13 @@
   grid-template-columns: 76px minmax(60px, 120px) minmax(90px, auto) minmax(0, 1fr);
   gap: 8px;
   padding: 3px 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-mission-run-log li + li { border-top: 1px solid var(--wb-border); }
 .wb-mission-run-log time, .wb-mission-run-log small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
-.wb-mission-run-log code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--wb-mono); }
+.wb-mission-run-log code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--wb-mono); }
 .wb-mission-run-log small { overflow-wrap: anywhere; font-family: var(--wb-mono); }
-.wb-mission-run-log li[data-kind="started"] span { color: var(--wb-accent); }
+.wb-mission-run-log li[data-kind="started"] span { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mission-run-log li:is([data-kind="failed"], [data-kind="blocked"], [data-kind="interrupted"]) span { color: var(--wb-fail); }
 .wb-mission-run-log li[data-kind="awaiting_input"] span { color: var(--wb-wait); }
 
@@ -333,7 +333,7 @@
   text-align: start;
 }
 .wb-mission-artifact-tabs button[aria-selected="true"] { background: var(--wb-raised); border-color: var(--wb-strong-border); }
-.wb-mission-artifact-tabs small { color: var(--wb-meta); font-size: 11px; }
+.wb-mission-artifact-tabs small { color: var(--wb-meta); font-size: 12px; }
 .wb-mission-artifact-body { max-height: min(62vh, 620px); overflow: auto; padding: 4px 2px; }
 .wb-mission-choices { display: grid; gap: 4px; margin: 0; padding: 7px; border: 1px solid var(--wb-border); border-radius: 5px; }
 .wb-mission-choices legend { padding-inline: 4px; color: var(--wb-meta); }
@@ -347,14 +347,14 @@
 }
 
 /* Why a queued task has not started yet. */
-.wb-mission-wait { color: var(--wb-wait); font-size: 11px; }
+.wb-mission-wait { color: var(--wb-wait); font-size: 12px; }
 
 /* r3-missions: a running worker's live output tail and the owner's message box. */
 .wb-mission-live { margin-top: 4px; font-size: 12px; }
 .wb-mission-live summary { display: flex; gap: 6px; align-items: center; color: var(--wb-text); cursor: pointer; }
-.wb-mission-live summary code { color: var(--wb-meta); font: 11px var(--wb-mono); }
+.wb-mission-live summary code { color: var(--wb-meta); font: 12px var(--wb-mono); }
 .wb-mission-live-tail { max-height: 180px; margin: 4px 0; padding: 6px 8px; overflow: auto; border: 1px solid var(--wb-border); border-radius: 4px;
-  background: var(--wb-canvas); color: var(--wb-text); font: 11px/1.5 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  background: var(--wb-canvas); color: var(--wb-text); font: 12px/1.5 var(--wb-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wb-mission-live-message { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .wb-mission-live-message label { color: var(--wb-meta); }
 .wb-mission-live-message input { flex: 1 1 160px; min-width: 0; padding: 4px 6px; color: var(--wb-text); background: var(--wb-raised);

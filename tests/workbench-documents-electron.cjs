@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -17,8 +19,8 @@ f.start(async () => {
   if (process.env.BEICHEN_EXPECT_DOCUMENT_GPU) assert.match(gpu.canvas, /^enabled/);
   const commands = () => f.js("window.beichen.command({type:'get_commands'}).then((result)=>result.commands)");
   assert((await commands()).some(({ name, sourceInfo }) => name === "beichen-document-status" && sourceInfo.path.endsWith("document-tools.ts")));
-  await f.wait(() => f.js("Array.from(document.querySelectorAll('.wb-inspector-tabs button')).some((node)=>node.textContent==='Document preview')"), "Document inspector availability");
-  await f.click(".wb-inspector-tabs button", "Files");
+  await f.wait(() => f.js("window.beichen.documents.available()"), "Document inspector availability");
+  await f.js(shellUi.openPanel("Files"));
   await f.wait(() => f.js("Array.from(document.querySelectorAll('.wb-review-files button')).some((node)=>node.textContent==='fixture.pdf')"), "Workspace file catalog");
   await f.click(".wb-review-files button", "fixture.pdf");
   await f.wait(() => f.js("document.querySelector('.wb-document-evidence')?.textContent.includes('Café')"), "Native PDF evidence from workspace Files");
@@ -72,7 +74,7 @@ f.start(async () => {
   assert.deepEqual(fs.readFileSync(location), pdf);
   assert.deepEqual((await f.js("window.beichen.command({type:'get_messages'})")).messages, []);
 
-  await f.click(".wb-inspector-tabs button", "Overview");
+  await f.js(shellUi.openPanel("Session details"));
   await f.wait(() => f.js("!document.querySelector('.wb-document-preview')"), "Closed document surface");
   await f.js("window.beichen.restartBackend({routeTier:'light'})");
   assert(!(await commands()).some(({ name }) => name === "beichen-document-status"));

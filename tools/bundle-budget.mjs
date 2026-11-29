@@ -6,7 +6,7 @@
 // tests/entry-bundle-budget.test.mjs proves the check and the real build.
 
 /** Bytes, as Vite reports kB (1 kB = 1000 bytes). */
-export const ENTRY_BUDGET_BYTES = 512_000;
+export const ENTRY_BUDGET_BYTES = 500_000;
 
 // The trailing source-map comment is not code the window evaluates.
 const byteLength = (text) => Buffer.byteLength(text.replace(/\n\/\/# sourceMappingURL=\S+\s*$/, ""), "utf8");

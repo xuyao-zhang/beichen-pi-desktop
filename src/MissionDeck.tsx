@@ -382,7 +382,7 @@ export function MissionSchedulerControl({ locale }: { locale: Locale }) {
       <button type="button" className="wb-mission-scheduler-button" aria-haspopup="dialog"
         onClick={() => { setNotice(""); setError(""); setLoading(true); setOpen(true); }}>
         <Gauge size={14} aria-hidden="true" />{text.scheduler}
-        {limits ? <span>{limits.concurrency} · {limits.localModelConcurrency}</span> : null}
+        {limits ? <span>{locale === "zh" ? `${limits.concurrency} 并行 · ${limits.localModelConcurrency} 本地` : `${limits.concurrency} parallel · ${limits.localModelConcurrency} local`}</span> : null}
       </button>
       {open ? <WorkbenchDialog label={text.scheduler} close={() => { if (!busy) setOpen(false); }}>
         <form className="wb-session-editor wb-mission-scheduler" onSubmit={async (event) => {

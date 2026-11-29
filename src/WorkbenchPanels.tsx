@@ -1,5 +1,7 @@
-import { lazy, memo, Suspense, useMemo, useState, type ReactNode } from "react";
-import { ArrowDownRight, PanelLeft, PanelRight, X } from "lucide-react";
+import { lazy, memo, Suspense, useState, type ReactNode } from "react";
+import { PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
+import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
+import { shellCopy } from "./shell/shellCopy";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import type { DockPaneDefinition } from "./workbench-dock/DockSurface";
 import { eagerLazy } from "./app/eagerLazy.ts";
@@ -9,7 +11,7 @@ import { workspaceLabel } from "./uiUtils";
 import type { Locale, SessionStats } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import type { SessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
-import { WORKBENCH_PANE_DRAG, type InspectorTab } from "./workbenchState";
+import type { InspectorTab } from "./workbenchState";
 
 // The dock surface is its own chunk, off the entry bundle (tests/entry-bundle-budget.test.mjs). It starts
 // loading with this module, in parallel with the shell's first render, so the inspector rarely waits for it.
@@ -39,8 +41,49 @@ const WorkbenchTurns = memo(function WorkbenchTurns({ turns, locale, onJump }: {
   </ol>;
 });
 
+export type LauncherGroup = "review" | "run" | "session" | "agent" | "configure";
+export interface LauncherEntry {
+  id: string;
+  label: string;
+  group: LauncherGroup;
+  /** Shown with a check: the pane is open in the tab strip. */
+  open?: boolean;
+  onSelect: () => void;
+}
+const LAUNCHER_ORDER: LauncherGroup[] = ["review", "run", "session", "agent", "configure"];
+
+/** The grouped, searchable "+" menu that opens inspector panes (spec §4.5). */
+function InspectorLauncher({ locale, entries, side, onDock }: {
+  locale: Locale; entries: LauncherEntry[]; side: "start" | "end"; onDock: () => void;
+}) {
+  const copy = shellCopy(locale);
+  const [query, setQuery] = useState("");
+  const terms = query.trim().toLocaleLowerCase();
+  const items = (): ShellMenuItem[] => {
+    const shown = entries.filter((entry) => !terms || entry.label.toLocaleLowerCase().includes(terms));
+    const result: ShellMenuItem[] = [];
+    for (const group of LAUNCHER_ORDER) {
+      shown.filter((entry) => entry.group === group).forEach((entry, index) => result.push({
+        id: entry.id, label: entry.label, heading: index === 0 ? copy.groups[group] : undefined,
+        icon: entry.open ? <span className="shell-open-dot" /> : undefined, onSelect: entry.onSelect,
+      }));
+    }
+    if (!terms) result.push({ id: "dock-side", label: side === "end" ? copy.dockLeft : copy.dockRight, separatorBefore: true,
+      icon: side === "end" ? <PanelLeft size={14} /> : <PanelRight size={14} />, onSelect: onDock });
+    return result;
+  };
+  return <ShellMenuButton label={copy.openPanel} className="wb-icon-button wb-inspector-launcher" align="end" menuClassName="shell-launcher-menu"
+    onOpenChange={(open) => { if (!open) setQuery(""); }}
+    header={<label className="shell-menu-search"><Search size={14} aria-hidden="true" />
+      <input autoFocus aria-label={copy.searchPanels} placeholder={copy.searchPanels} value={query}
+        onChange={(event) => setQuery(event.currentTarget.value)} /></label>}
+    items={items}>
+    <Plus size={15} strokeWidth={1.75} aria-hidden="true" />
+  </ShellMenuButton>;
+}
+
 export function WorkbenchInspector({
-  text, locale, turns, stats, telemetry, cwd, title, model, thinking, status, visible, side, worktrees, review, dock,
+  text, locale, turns, stats, telemetry, cwd, title, model, thinking, status, visible, side, worktrees, review, dock, launcher = [],
   onTab, onDock, onClose, onJump, onUsage,
 }: {
   text: WorkbenchText;
@@ -59,6 +102,8 @@ export function WorkbenchInspector({
   worktrees?: ReactNode;
   review: Array<{ tab: Exclude<InspectorTab, "overview" | "details" | "worktrees">; label: string; panel: ReactNode; offered?: boolean; minWidth?: number }>;
   dock: InspectorDockControls;
+  /** Entries of the "+" launcher, including the Configure links that open Customize or Settings. */
+  launcher?: LauncherEntry[];
   onTab: (tab: InspectorTab) => void;
   onDock: () => void;
   onClose: () => void;
@@ -66,28 +111,24 @@ export function WorkbenchInspector({
   onUsage: () => void;
 }) {
   const panes: DockPaneDefinition[] = [
-    { id: "overview", title: text.overview, className: "wb-pane-scroll wb-overview", content: <>
-      <h3 title={title}>{title}</h3>
-      {turns.length ? <WorkbenchTurns turns={turns} locale={locale} onJump={onJump} /> : <p className="wb-empty">{text.noTurns}</p>}
+    // Session details holds the prompt list that the Overview tab used to show (spec §4.5).
+    { id: "details", title: text.details, className: "wb-pane-scroll wb-session-details", content: <>
+      <Suspense fallback={null}>
+        <SessionDetails locale={locale} title={title} status={status} workspace={workspaceLabel(cwd)} cwd={cwd} model={model} thinking={thinking}
+          sessionId={stats?.sessionId} telemetry={telemetry} onUsage={onUsage}
+          labels={{ status: text.status, workspace: text.workspace, model: text.model, thinking: text.thinking, sessionId: text.sessionId, openUsage: text.openUsage }} />
+      </Suspense>
+      <section className="wb-overview" aria-label={text.overview}>
+        <h3>{text.overview}</h3>
+        {turns.length ? <WorkbenchTurns turns={turns} locale={locale} onJump={onJump} /> : <p className="wb-empty">{text.noTurns}</p>}
+      </section>
     </> },
-    { id: "details", title: text.details, className: "wb-pane-scroll wb-session-details", content: <Suspense fallback={null}>
-      <SessionDetails locale={locale} title={title} status={status} workspace={workspaceLabel(cwd)} cwd={cwd} model={model} thinking={thinking}
-        sessionId={stats?.sessionId} telemetry={telemetry} onUsage={onUsage}
-        labels={{ status: text.status, workspace: text.workspace, model: text.model, thinking: text.thinking, sessionId: text.sessionId, openUsage: text.openUsage }} />
-    </Suspense> },
     ...(worktrees ? [{ id: "worktrees", title: text.worktrees, className: "wb-pane-scroll", content: worktrees }] : []),
     ...review.map((entry) => ({ id: entry.tab, title: entry.label, className: "wb-pane-scroll wb-review-surface",
       content: entry.panel, offered: entry.offered, minWidth: entry.minWidth ?? 236 })),
   ];
   const corner = <div className="wb-pane-controls">
-    <button type="button" className="wb-icon-button" draggable aria-label={side === "end" ? text.dockLeft : text.dockRight}
-      title={side === "end" ? text.dockLeft : text.dockRight} onClick={onDock}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData(WORKBENCH_PANE_DRAG, "inspector");
-      }}>
-      {side === "end" ? <PanelLeft size={14} /> : <PanelRight size={14} />}
-    </button>
+    <InspectorLauncher locale={locale} entries={launcher} side={side} onDock={onDock} />
     <WorkbenchIconButton label={text.hideInspector} onClick={onClose}><X size={15} /></WorkbenchIconButton>
   </div>;
   return (
