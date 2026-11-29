@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   BookOpen, Check, ChevronRight, CircleAlert, Copy, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, Plug, Puzzle, RefreshCw,
@@ -42,6 +42,13 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   const [notice, setNotice] = useState<{ tone: "info" | "fail"; text: string } | null>(null);
   // The toast keeps what happened, not its words, so it is written in the language the window has when it renders.
   const [toast, setToast] = useState<{ installed: string } | null>(null);
+  // The toast is centered on the page it refers to (the canvas), not on the window: the sidebar takes the left 248 px or more.
+  const managerRef = useRef<HTMLElement>(null);
+  const [toastBox, setToastBox] = useState<{ left: number; right: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = toast ? managerRef.current?.getBoundingClientRect() : undefined;
+    setToastBox(box ? { left: Math.max(0, box.left), right: Math.max(0, window.innerWidth - box.right) } : null);
+  }, [toast]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4000);
@@ -117,7 +124,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   );
 
   return (
-    <section className="pl-manager" aria-label={copy.title}>
+    <section className="pl-manager" aria-label={copy.title} ref={managerRef}>
       {/* In Customize the actions sit in the page header; elsewhere the manager carries its own header. */}
       {props.actionsSlot ? createPortal(actions, props.actionsSlot) : (
         <header className="pl-header">
@@ -176,7 +183,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
 
       {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
-      <div className="pl-toast-region" role="status" aria-live="polite">{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(toast.installed)}</div> : null}</div>
+      <div className="pl-toast-region" role="status" aria-live="polite" style={toastBox ? { left: toastBox.left, right: toastBox.right } : undefined}>{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(toast.installed)}</div> : null}</div>
       {disclosure ? (
         <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}
           onCancel={() => setDisclosure(null)}

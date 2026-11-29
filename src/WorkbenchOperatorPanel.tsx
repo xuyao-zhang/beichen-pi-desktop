@@ -16,7 +16,7 @@ const copy = {
   en: {
     title: "Questions and tasks", checklist: "Task checklist", requested: "Your answer is needed", interview: "Decision interview", other: "Other answer", answer: "Submit answers", cancel: "Cancel question",
     typing: "Your answer", remaining: "Time left", inputState: "Reading the current session…", empty: "This session has no questions or checklist yet.", history: "Question history",
-    pending: "Pending", in_progress: "In progress", completed: "Complete", answered: "Answered", cancelled: "Cancelled", timed_out: "Timed out", interrupted: "Interrupted",
+    pending: "Pending", in_progress: "In progress", completed: "Complete", answered: "Answered", cancelled: "Canceled", timed_out: "Timed out", interrupted: "Interrupted",
     failed: "The action could not finish. Try reloading this session.", closed: "This question closed or the session changed.", invalid: "Check the selected options and text.",
     choose: (min: number, max: number) => min === max ? `Choose ${min}` : `Choose ${min}–${max}`,
     progress: (done: number, total: number) => `${done} of ${total} complete`,

@@ -248,6 +248,12 @@ void (async () => {
   await until(() => pluginRow("qa-exec"), (row) => row?.checked === "false", "qa-exec installed and off");
   assert.ok(!latestSpawn().extensions.some((entry) => entry.includes("qa-exec")), "nothing runs before approval");
   await until(() => js("document.querySelector('.pl-toast')?.textContent ?? ''"), (text) => text === "Installed QA extension", "install toast");
+  // A4-P2-7: the toast is centered on the page it refers to, not on the window.
+  const toastCentre = await js(`(() => { const toast = document.querySelector('.pl-toast'), page = document.querySelector('.pl-manager');
+    if (!toast || !page) return null; const a = toast.getBoundingClientRect(), b = page.getBoundingClientRect();
+    return { toast: Math.round((a.left + a.right) / 2), page: Math.round((b.left + b.right) / 2), window: Math.round(innerWidth / 2) }; })()`);
+  report.toastCentre = toastCentre;
+  assert(toastCentre && Math.abs(toastCentre.toast - toastCentre.page) <= 2, "the install toast is centered on the plugin page " + JSON.stringify(toastCentre));
 
   // Evidence in both languages: the list, a built-in's details and the disclosure show one language each.
   const setLocale = (value) => js(`(() => { const key = "beichen-preferences-v2"; const current = JSON.parse(localStorage.getItem(key) || "{}");

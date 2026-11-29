@@ -18,7 +18,7 @@ export function pluginCommandActions(commands: readonly PluginCommandContributio
   insert: (command: PluginCommandContribution) => void, openCustomize: () => void) {
   const zh = locale === "zh";
   return [
-    { id: "customize", label: zh ? "自定义：插件、技能、MCP、指令、命令" : "Customize: plugins, skills, MCP, instructions, commands", action: openCustomize },
+    { id: "customize", label: zh ? "自定义：插件、技能、MCP、规则、命令" : "Customize: plugins, skills, MCP, instructions, commands", action: openCustomize },
     ...commands.map((command) => ({ id: "plugin-command-" + command.name, group: zh ? "插件命令" : "Plugin commands",
       label: command.title, detail: "/" + command.name, action: () => insert(command) })),
   ];

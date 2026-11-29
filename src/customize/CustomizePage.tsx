@@ -15,8 +15,8 @@ type PanelKey = "skills" | "mcp" | "rules" | "instructions" | "commands";
 const TABS: CanonicalTab[] = ["plugins", "skills", "mcp", "instructions", "commands"];
 const COPY = {
   zh: {
-    title: "自定义", description: "插件、技能、MCP 服务器、指令和命令。",
-    tabs: { plugins: "插件", skills: "技能", mcp: "MCP", instructions: "指令", commands: "命令" } satisfies Record<CanonicalTab, string>,
+    title: "自定义", description: "插件、技能、MCP 服务器、规则和命令。",
+    tabs: { plugins: "插件", skills: "技能", mcp: "MCP", instructions: "规则", commands: "命令" } satisfies Record<CanonicalTab, string>,
     unavailable: "这一项在当前窗口中不可用。", loading: "正在加载…",
     commandsTitle: "斜杠命令", commandsDescription: "在输入框中输入 / 使用。插件命令只会插入输入框，不会自动发送。",
     search: "搜索命令", insert: "插入", noCommands: "没有符合条件的命令。", noCommandsHelp: "换个关键词试试。", diagnostics: "诊断命令",

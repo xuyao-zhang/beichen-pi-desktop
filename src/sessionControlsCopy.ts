@@ -52,7 +52,7 @@ const en = {
   selectionBusy: "Change the model or reasoning level after the current turn finishes.",
   compactNothing: "There is not enough history to compact yet.",
   compactAlready: "The context was just compacted.",
-  compactCancelled: "Compaction was cancelled. The conversation is unchanged.",
+  compactCancelled: "Compaction was canceled. The conversation is unchanged.",
   compactedTitle: "Context compacted",
   compactedBefore: (tokens: string) => `${tokens} tokens before`,
   compactedNote: "Earlier turns stay in the session file. Use the Rewind timeline or Fork from an earlier node to reopen them.",

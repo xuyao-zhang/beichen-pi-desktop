@@ -133,6 +133,6 @@ export function describeRunError(error: unknown, locale: Locale) {
   if (raw.includes("请在当前回合结束后再切换模型或思考强度")) return text.selectionBusy;
   if (/^Nothing to compact/i.test(raw)) return text.compactNothing;
   if (/^Already compacted/i.test(raw)) return text.compactAlready;
-  if (/^Compaction cancelled/i.test(raw)) return text.compactCancelled;
+  if (/^Compaction cancel/i.test(raw)) return text.compactCancelled;
   return raw || (locale === "zh" ? "操作失败" : "The action failed.");
 }

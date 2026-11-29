@@ -4,7 +4,7 @@ const en = {
   title: "Git publication", history: "Publication history", chooseHistory: "Reopen a preview or receipt", refresh: "Refresh history",
   kinds: { commit: "Commit", push: "Push", "pull-request": "Pull request", checks: "Checks", message: "Message draft" } satisfies Record<PublicationKind, string>,
   states: { preview: "Awaiting confirmation", applying: "In progress", applied: "Recorded", failed: "Failed",
-    uncertain: "Outcome uncertain", cancelled: "Cancelled" } satisfies Record<PublicationStatus, string>,
+    uncertain: "Outcome uncertain", cancelled: "Canceled" } satisfies Record<PublicationStatus, string>,
   message: "Commit message", messageHint: "Subject and optional body", previewMessage: "Preview message draft",
   generateMessage: "Generate with selected model", cancelMessage: "Cancel generation", useMessage: "Use editable draft",
   previewCommit: "Review staged commit", confirmCommit: "Create commit", stagedFiles: "Staged files",

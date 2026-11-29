@@ -134,6 +134,8 @@
   border-radius: var(--wb-radius-xs);
 }
 .wb-keycap-group { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+/* On a hovered or focused row the fill is as light as the keycap border, so the caps take the stronger border to stay outlined. */
+:is(:hover, :focus-visible) > .wb-keycap-group .wb-keycap { border-color: var(--wb-strong-border); }
 .wb-keycap-sep { color: var(--wb-meta); font-size: 12px; }
 @media (forced-colors: active) { .wb-keycap { border: 1px solid CanvasText; } }
 

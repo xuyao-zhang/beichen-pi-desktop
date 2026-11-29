@@ -12,11 +12,11 @@ const en = {
   role: { executor: "Executor", reviewer: "Reviewer", planner: "Planner" },
   workflow: {
     draft: "Draft", approved: "Approved", starting: "Preparing", active: "Dispatched", awaiting_input: "Waiting for input",
-    cancelling: "Cancelling", cancelled: "Cancelled", failed: "Failed", succeeded: "Succeeded", paused_for_decision: "Paused for a decision",
+    cancelling: "Canceling", cancelled: "Canceled", failed: "Failed", succeeded: "Succeeded", paused_for_decision: "Paused for a decision",
   },
   native: {
     queued: "Queued", starting: "Starting", running: "Running", awaiting_input: "Waiting for input",
-    cancelling: "Cancelling", completed: "Completed", failed: "Failed", cancelled: "Cancelled", blocked: "Blocked", interrupted: "Interrupted",
+    cancelling: "Canceling", completed: "Completed", failed: "Failed", cancelled: "Canceled", blocked: "Blocked", interrupted: "Interrupted",
   },
 };
 
