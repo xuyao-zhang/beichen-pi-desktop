@@ -46,10 +46,11 @@ void (async () => {
     const budget = 1000 / rate;
     harness.frames.log.length = 0;
     const started = performance.now();
-    // Continuous reading motion: one wheel notch per frame, reversing every few frames. A user scrolls with input events, which the
+    // Continuous reading motion: one wheel notch per frame, reversing every few frames, over the transcript's own left margin so an
+    // expanded tool output that scrolls by itself never takes the wheel. A user scrolls with input events, which the
     // compositor handles itself. Assigning scrollTop from a rAF callback is not a user path: on a page with no other animation the
     // offscreen compositor then presents only some of the frames (the page's own callbacks stay at the full rate).
-    const point = await js(`(() => { const rect = document.querySelector('.wb-virtual-transcript, .transcript').getBoundingClientRect(); return { x: Math.round(rect.left + 200), y: Math.round(rect.top + 200) }; })()`);
+    const point = await js(`(() => { const rect = document.querySelector('.wb-virtual-transcript, .transcript').getBoundingClientRect(); return { x: Math.round(rect.left + 12), y: Math.round(rect.top + 200) }; })()`);
     let notch = 0;
     const wheel = setInterval(() => web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: (Math.floor(notch++ / 3) % 2 ? -1 : 1) * 40, canScroll: true }), budget);
     const page = await js(`new Promise((resolve) => {
