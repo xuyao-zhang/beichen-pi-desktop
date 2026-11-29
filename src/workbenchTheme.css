@@ -340,10 +340,9 @@
 /* Selection, caret and scrollbars follow the palette. */
 .workbench-shell ::selection { color: inherit; background: var(--wb-selection); }
 .workbench-shell :is(textarea, input) { caret-color: var(--wb-accent); }
-.workbench-shell :is(input, textarea, select):focus {
-  border-color: var(--wb-accent);
-  box-shadow: 0 0 0 3px var(--wb-focus-halo);
-}
+/* Inputs use the token focus ring (no halo). */
+.workbench-shell :is(input, textarea, select):focus { border-color: var(--wb-accent); box-shadow: none; }
+.workbench-shell :is(input, textarea, select):focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
 .workbench-shell .composer textarea:focus,
 .workbench-shell .wb-session-search input:focus,
 .workbench-shell .wb-command-input input:focus { box-shadow: none; }
