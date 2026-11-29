@@ -40,13 +40,15 @@ export function WorkbenchCommandCenter({
   const parsed = parseCommandQuery(raw);
   const scope = parsed.scope ?? chosenScope;
   const inScope = (entryScope: Exclude<CommandScope, "all">) => scope === "all" || scope === entryScope;
-  const matchingActions = actions.filter((action) => inScope(action.scope ?? "actions") &&
-    matchesWorkbenchQuery(parsed.text, action.label, action.detail ?? ""))
-    .map((action) => ({ ...action, group: action.group ?? text.commandActions }));
+  const matching = actions.filter((action) => inScope(action.scope ?? "actions") &&
+    matchesWorkbenchQuery(parsed.text, action.label, action.detail ?? ""));
+  const matchingActions = matching.filter((action) => !action.group).map((action) => ({ ...action, group: text.commandActions }));
+  // Contributed groups (plugin commands) and Worktree checkouts follow the sessions: actions, sessions, the rest.
+  const extras = matching.filter((action) => action.group);
   const matchingResults = inScope("sessions") ? results.map((result) => ({ ...result, group: result.group ?? text.navigation })) : [];
-  // Worktree checkouts follow the actions so the list reads actions, sessions, Worktrees.
   const entries = [...matchingActions.filter((entry) => entry.scope !== "worktrees"), ...matchingResults,
-    ...matchingActions.filter((entry) => entry.scope === "worktrees")];
+    ...extras.filter((entry) => entry.scope !== "worktrees"), ...matching.filter((entry) => entry.scope === "worktrees")
+      .map((entry) => ({ ...entry, group: entry.group ?? text.commandActions }))];
   const groups: { label: string; items: { entry: WorkbenchCommand; index: number }[] }[] = [];
   entries.forEach((entry, index) => {
     const label = entry.group ?? "";
