@@ -3699,7 +3699,11 @@ export default function App() {
       {workbench && commandCenterOpen ? (
         <Suspense fallback={<CommandCenterLoading label={wb.commands} locale={locale} close={() => setCommandCenterOpen(false)} />}>
           <DeferredCommandCenter text={wb} locale={locale} actions={[...commandActions, ...worktreeCommands]} results={commandResults}
-            query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)} />
+            query={commandQuery} busy={commandSessions.loading} onQuery={setCommandQuery} close={() => setCommandCenterOpen(false)}
+            onSetting={(page) => openSettingsTab(page)}
+            fileSearch={workspaceIndex ? (text) => workspaceIndex.search({ query: text, kinds: ["file"], limit: 12 })
+              .then((result) => result.hits.flatMap((hit) => "path" in hit && hit.kind === "file" ? [hit.path] : [])) : undefined}
+            onFile={reviewFilesAvailable ? (path) => openIndexSource({ path }) : undefined} />
         </Suspense>
       ) : null}
       {workbench && shortcutSheetOpen ? (

@@ -306,12 +306,13 @@ void (async () => {
     for (let step = 0; step < 4; step++) { await press("Tab"); scopes.push(await scopeState()); }
     await press("Tab", ["shift"]);
     scopes.push(await scopeState());
-    assert.deepEqual(scopes.map((item) => item.checked), ["all", "actions", "sessions", "worktrees", "all", "worktrees"]);
+    // Round B scopes: All / Sessions / Commands / Files / Settings (Worktree checkouts list under All).
+    assert.deepEqual(scopes.map((item) => item.checked), ["all", "sessions", "actions", "files", "settings", "files"]);
     assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
     // Built-in plugin commands are actions too; they follow the host actions under their own heading.
-    assert.deepEqual(scopes[1].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
-    assert.deepEqual(scopes[2].headings, ["Sessions"]);
-    assert.equal(scopes[2].status, "Showing: Sessions", "the scope change is announced");
+    assert.deepEqual(scopes[2].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
+    assert.deepEqual(scopes[1].headings, ["Sessions"]);
+    assert.equal(scopes[1].status, "Showing: Sessions", "the scope change is announced");
     await press("Tab");
     await typeChars("> maxim");
     const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");

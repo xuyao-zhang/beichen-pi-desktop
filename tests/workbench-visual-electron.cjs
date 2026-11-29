@@ -296,6 +296,7 @@ void (async () => {
     if (run("side")) {
     keyCombo("K", ["control"]);
     await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
+    await delay(320); // let the 180 ms layer and scrim fade finish before sampling
     const commandCenter = await capture(toneName, "command-center");
     assert.deepEqual(commandCenter.failures, [], toneName + " command center contrast");
     // P0-8: the palette is opaque (the pixel under a result row is the raised surface, not transcript text).
@@ -303,6 +304,13 @@ void (async () => {
     const under = await pixel(rowBox.x, rowBox.y);
     const raised = rgbOf(tokens.tokens.raised);
     report.tokens[toneName].paletteSample = { under, raised };
+    // The scrim covers the sidebar too: the sidebar pixel is darker or tinted relative to the sidebar token.
+    const sidebarPoint = await js("(() => { const r = document.querySelector('#wb-navigation').getBoundingClientRect(); return { x: r.left + r.width - 12, y: r.bottom - 120 }; })()");
+    const sidebarPixel = await pixel(sidebarPoint.x, sidebarPoint.y);
+    const sidebarToken = rgbOf(await js("(() => { const p = document.createElement('i'); document.querySelector('.app-shell').append(p); p.style.color = 'var(--wb-sidebar)'; const c = getComputedStyle(p).color; p.remove(); return c; })()"));
+    report.tokens[toneName].scrimSample = { sidebarPixel, sidebarToken };
+    assert(Math.abs(sidebarPixel.r - sidebarToken.r) + Math.abs(sidebarPixel.g - sidebarToken.g) + Math.abs(sidebarPixel.b - sidebarToken.b) >= 6,
+      toneName + " the scrim dims the sidebar " + JSON.stringify(report.tokens[toneName].scrimSample));
     assert(Math.abs(under.r - raised.r) + Math.abs(under.g - raised.g) + Math.abs(under.b - raised.b) <= 30, toneName + " opaque command center " + JSON.stringify(under));
     report.tokens[toneName].backdrop = await js("getComputedStyle(document.querySelector('dialog[open].wb-command-center'), '::backdrop').backgroundColor");
     assert(await clickText(".wb-command-option", "/btw"), "side chat command");

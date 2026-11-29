@@ -2,9 +2,10 @@
  * Command center scopes. Tab / Shift+Tab cycles them; a leading ">" limits the list to actions and a
  * leading "#" to sessions, the prefixes other command palettes use.
  */
-export type CommandScope = "all" | "actions" | "sessions" | "worktrees";
+export type CommandScope = "all" | "actions" | "sessions" | "files" | "settings" | "worktrees";
 
-export const COMMAND_SCOPES: readonly CommandScope[] = ["all", "actions", "sessions", "worktrees"];
+/** The scope chips, in Tab order (round B: All / Sessions / Commands / Files / Settings). Worktree checkouts list under All. */
+export const COMMAND_SCOPES: readonly CommandScope[] = ["all", "sessions", "actions", "files", "settings"];
 
 const PREFIXES: Record<string, CommandScope> = { ">": "actions", "#": "sessions" };
 
