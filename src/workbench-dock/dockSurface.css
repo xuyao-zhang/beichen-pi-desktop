@@ -75,7 +75,8 @@
 .wb-dock-tab {
   position: relative;
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 40px;
   align-items: center;
   max-width: 188px;
   padding: 0;
@@ -119,9 +120,9 @@
   opacity: 0;
   transition: opacity var(--wb-dock-motion), background var(--wb-dock-motion), color var(--wb-dock-motion);
 }
-.wb-dock-tab[data-active="true"] .wb-dock-tab-close,
+/* The close mark shows on hover or its own keyboard focus only; an active tab keeps focus after a click (A-P1-5). */
 .wb-dock-tab:hover .wb-dock-tab-close,
-.wb-dock-tab:focus-within .wb-dock-tab-close { opacity: .85; }
+.wb-dock-tab-close:focus-visible { opacity: .85; }
 .wb-dock-tab-close:hover { color: var(--wb-text); background: var(--wb-raised); opacity: 1; }
 .wb-dock-actions {
   display: flex;

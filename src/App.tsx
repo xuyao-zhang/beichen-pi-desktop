@@ -71,7 +71,7 @@ import { TranscriptReasoningViewport } from "./transcript/TranscriptReasoningVie
 import type { TranscriptPosition, TranscriptRow, TranscriptViewportHandle } from "./transcript/WorkbenchTranscriptViewport";
 import type { LifecycleCreateResult, SnapshotSelection } from "./workspaceLifecycleTypes";
 import type { WorkspaceSourceRequest } from "./WorkbenchFileEditor";
-import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
+import { useWorkbenchMentions } from "./WorkbenchMentions";
 import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
 import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
 import type { PluginCommandContribution } from "./plugins/pluginTypes";
@@ -216,7 +216,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent } from "./app/appFormat";
 import { DARK_THEMES } from "./settings/preferences.ts";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
@@ -301,11 +301,11 @@ function friendlyModelError(raw: unknown, locale: Locale) {
   const code = status?.[1] ?? status?.[2];
   const zh = locale === "zh";
   if (code === "429") return /quota|RESOURCE_EXHAUSTED/i.test(value)
-    ? (zh ? "模型配额已用尽（429）。请在“设置 → 模型”中切换 API、订阅或模型后重试。" : "The model quota is used up (429). Switch the API, subscription or model in Settings > Models, then retry.")
-    : (zh ? "服务商限流了这次请求（429）。稍后重试或换个模型。" : "The provider rate-limited this request (429). Retry later or use another model.");
-  if (code === "401") return zh ? "模型认证失败（401）。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
-  if (code === "403") return zh ? "服务商拒绝了这个 API 项目（403）。请换用有权限的项目、订阅或服务商。" : "The provider denied this API project (403). Use an authorized project, subscription or provider.";
-  if (code === "404") return zh ? "所选模型已不可用（404）。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
+    ? (zh ? "模型配额已用尽，错误码 429。请在“设置 → 模型”中切换 API、订阅或模型后重试。" : "The model quota is used up (429). Switch the API, subscription or model in Settings > Models, then retry.")
+    : (zh ? "服务商限流了这次请求，错误码 429。稍后重试或换个模型。" : "The provider rate-limited this request (429). Retry later or use another model.");
+  if (code === "401") return zh ? "模型认证失败，错误码 401。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
+  if (code === "403") return zh ? "服务商拒绝了这个 API 项目，错误码 403。请换用有权限的项目、订阅或服务商。" : "The provider denied this API project (403). Use an authorized project, subscription or provider.";
+  if (code === "404") return zh ? "所选模型已不可用，错误码 404。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
   return value.length > 500 ? `${value.slice(0, 500)}…` : value;
 }
 
@@ -620,8 +620,8 @@ const MessageCard = memo(function MessageCard({
         {!thinkingOnly && sentQuotes ? <Suspense fallback={null}><WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /></Suspense> : null}
         {isError && !live ? <div className="wb-failed-turn" role="group" aria-label={locale === "zh" ? "这一轮没有完成" : "This turn did not finish"}>
           {failedActions?.retry ? <button type="button" className="wb-btn" onClick={failedActions.retry}>{locale === "zh" ? "重试" : "Retry"}</button> : null}
-          {failedActions?.changeModel ? <button type="button" className="wb-btn wb-btn--ghost" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
-          {message.errorMessage ? <details><summary>{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
+          {failedActions?.changeModel ? <button type="button" className="wb-btn" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
+          {message.errorMessage ? <details><summary className="wb-btn">{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
         </div> : null}
         {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
       </div>
@@ -982,6 +982,8 @@ export default function App() {
   const [customizeTab, setCustomizeTab] = useState<CustomizeTab>("plugins");
   const lastAgentsTab = useRef<"mission" | "workflow" | "automation">("mission");
   const secondaryViewVisible = missionVisible || automationVisible || workflowVisible || customizeVisible;
+  // Settings, Agents and Customize are pages, not sessions: the title bar shows the page name and no session chrome.
+  const pageChrome = secondaryViewVisible || settingsOpen;
   // Tasks feed Mission Control and the sidebar's per-session status, so they load whenever the workbench shows.
   const taskData = useWorkbenchTasks(workbench);
   // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
@@ -1886,15 +1888,17 @@ export default function App() {
         setRunElapsed(0);
         setRateHistory([0]);
         setSessions(await window.beichen.listSessions());
+        setWorkbenchRevision((value) => value + 1);
       }
     } catch (error) {
-      setToast(error instanceof Error ? error.message : "新建任务失败");
+      setToast(error instanceof Error ? error.message : locale === "zh" ? "新建会话失败" : "Could not start a new session");
     } finally {
       setSwitching(false);
     }
   };
 
   const selectSession = async (session: SessionInfo) => {
+    if (!session.path && session.id === sessionStats?.sessionId) return; // the unsaved current session
     try {
       setSwitching(true);
       const switchWorkbenchSession = configRef.current?.surface === "codex" ? window.beichen.switchWorkbenchSession : undefined;
@@ -2240,7 +2244,10 @@ export default function App() {
   const planDialog = fullCode && window.beichen.decideWorkbenchPlan && extensionDialog?.method === "editor" &&
     parsePlanCard(extensionDialog.title) ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
-  const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
+  // An empty session stays calm: the inspector opens with the first message, or when the user asks for it (A-P1-4).
+  const [emptyInspectorPin, setEmptyInspectorPin] = useState(false);
+  useEffect(() => { if (!empty) setEmptyInspectorPin(false); }, [empty]);
+  const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!empty || emptyInspectorPin) && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "details";
   const inspectorPaneAvailable = (tab: InspectorTab) => !((tab === "worktrees" && !worktreesAvailable && !lifecycleApi) ||
     (tab === "files" && !reviewFilesAvailable) || (tab === "changes" && !reviewChangesAvailable) ||
@@ -2282,6 +2289,11 @@ export default function App() {
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? workbenchTurns[0]?.label ?? wb.newSession;
+  // A new session is listed in the sidebar as soon as it exists, before Pi has saved it (R5-P1-11).
+  const liveSessionRow = workbench && !workbenchArchived && !sessionSearch.trim() && sessionStats?.sessionId
+    && !navigationData.sessions.some((session) => session.id === sessionStats.sessionId)
+    ? { id: sessionStats.sessionId, path: "", title: sessionTitle, cwd: config?.cwd ?? "", updatedAt: Date.now(), pinned: false, archived: false } : undefined;
+  const sidebarSessions = liveSessionRow && !navigationData.loading ? [liveSessionRow, ...navigationData.sessions] : navigationData.sessions;
   const workbenchTone = (pluginTheme ? pluginTheme.mode === "dark" : DARK_THEMES.has(theme)) ? "charcoal" : "parchment";
 
   const toggleMaxPane = (pane: WorkbenchPane) => {
@@ -2320,6 +2332,11 @@ export default function App() {
   };
   const toggleInspector = () => {
     setMaxPane(null);
+    if (empty && !emptyInspectorPin) {
+      setEmptyInspectorPin(true);
+      if (!workbenchLayout.inspector) updateWorkbenchLayout(openWorkbenchInspector);
+      return;
+    }
     if (maxPane && maxPane !== "inspector" && workbenchLayout.inspector) return;
     updateWorkbenchLayout((layout) => layout.inspector ? setWorkbenchInspector(layout, null) : openWorkbenchInspector(layout));
   };
@@ -2358,6 +2375,7 @@ export default function App() {
       return;
     }
     setView("code");
+    if (empty) setEmptyInspectorPin(true);
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
   };
   const openIndexSource = (location: { path: string; line?: number; column?: number; length?: number; directory?: boolean; expectedText?: string }) => {
@@ -2862,6 +2880,13 @@ export default function App() {
     },
     changeModel: () => document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)")?.click(),
   }), [messages]);
+  // A turn that ends in an error pins the transcript to its end, so the recovery row is in view (R5-P0-3).
+  const lastMessage = messages[messages.length - 1];
+  const failedTurnKey = lastMessage?.role === "assistant" && (lastMessage.stopReason === "error" || lastMessage.errorMessage)
+    ? `${lastMessage.timestamp ?? messages.length}` : "";
+  useEffect(() => {
+    if (failedTurnKey) transcriptViewport.current?.setFollowing(true);
+  }, [failedTurnKey]);
   sendRef.current = () => { void sendPrompt(); };
   useEffect(() => {
     if (config && bootstrap) return;
@@ -2872,15 +2897,17 @@ export default function App() {
   if (!config || !bootstrap || !ui) {
     const failed = isTerminalBackendStatus(backendStatus.state);
     const bootCopy = locale === "zh"
-      ? { starting: "正在启动…", slow: "仍在启动，比平时慢一些。", failed: "启动失败", retry: "重试", logs: "打开日志", models: "设置 › 模型", copy: "复制诊断信息" }
-      : { starting: "Starting…", slow: "Still starting. This is taking longer than usual.", failed: "Could not start", retry: "Retry", logs: "Open logs", models: "Settings › Models", copy: "Copy diagnostics" };
+      ? { starting: "正在启动…", slow: "仍在启动，比平时慢一些。", failed: "启动失败", failedHint: "北辰 Pi 没能启动。请重试；如果问题还在，复制诊断信息再反馈。", details: "详细信息", retry: "重试", logs: "打开日志", models: "设置 › 模型", copy: "复制诊断信息" }
+      : { starting: "Starting…", slow: "Still starting. This is taking longer than usual.", failed: "Could not start", failedHint: "北辰 Pi could not start. Try again, and copy the diagnostics if it keeps happening.", details: "Details", retry: "Retry", logs: "Open logs", models: "Settings › Models", copy: "Copy diagnostics" };
     return (
       <div className={`app-shell workbench-shell theme-${theme} locale-${locale}`} {...appearance}
         data-workbench-tone={DARK_THEMES.has(theme) ? "charcoal" : "parchment"}>
         <div className="shell-boot boot-screen" role="status" aria-live="polite">
+          <div className="shell-boot-drag" aria-hidden="true" />
           <BrandMark size={40} />
           <h1>{failed ? bootCopy.failed : "北辰 Pi"}</h1>
-          <p>{failed ? (backendStatus.message || bootCopy.failed) : bootSlow ? bootCopy.slow : bootCopy.starting}</p>
+          <p>{failed ? bootCopy.failedHint : bootSlow ? bootCopy.slow : bootCopy.starting}</p>
+          {failed && backendStatus.message ? <details className="shell-boot-details"><summary>{bootCopy.details}</summary><pre>{backendStatus.message}</pre></details> : null}
           {failed || bootSlow ? <div className="shell-boot-actions">
             <button type="button" className="wb-btn wb-btn--primary" onClick={() => window.location.reload()}>{bootCopy.retry}</button>
             <button type="button" className="wb-btn" onClick={() => void navigator.clipboard.writeText(`北辰 Pi\n${navigator.userAgent}\n${backendStatus.state}: ${backendStatus.message ?? ""}`)}>{bootCopy.copy}</button>
@@ -3090,15 +3117,16 @@ export default function App() {
   const runWarningLabel = runContextApi && runContext.failure ? (locale === "zh" ? "环境异常" : "Env error")
     : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过审批" : "Bypass")
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "网络已开放" : "Network on")
-    : permissionStatus && !permissionStatus.shell.available ? (locale === "zh" ? "无工作树" : "No worktree")
-    : runCtx && !runCtx.environment.verified ? (locale === "zh" ? "沙箱未验证" : "Unverified") : undefined;
+    : undefined;
   const runWarning = runContextApi && runContext.failure ? (locale === "zh" ? "运行环境读取失败" : "Run context could not be read")
     : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过权限审批" : "Bypass permissions is on")
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "本会话允许联网" : "Network access is allowed")
-    : permissionStatus && !permissionStatus.shell.available ? (shellReasonText(permissionStatus.shell.reason, locale) || (locale === "zh" ? "原生命令不可用" : "Native shell unavailable"))
-    : runCtx && !runCtx.environment.verified ? (locale === "zh" ? "沙箱尚未验证" : "Sandbox not verified") : undefined;
+    : undefined;
   // The missing-worktree sentence is replaced inside the popover by its Worktree row and its action.
+  // Not being in a worktree is the normal case: no badge. Any other reason commands cannot run is a quiet note in the popover.
   const noWorktreeReason = Boolean(permissionStatus && !permissionStatus.shell.available && !runCtx?.worktree && permissionStatus.shell.reason?.startsWith("当前会话尚未绑定"));
+  const shellNote = permissionStatus && !permissionStatus.shell.available && !noWorktreeReason
+    ? (shellReasonText(permissionStatus.shell.reason, locale) || (locale === "zh" ? "暂时无法运行命令" : "Commands cannot run right now")) : undefined;
   const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
     project: workspaceLabel(config.cwd), path: config.cwd,
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
@@ -3241,12 +3269,13 @@ export default function App() {
     >
       <TitleBar locale={locale} logoUrl={logoUrl} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
         starFlight={starFlight} onStar={clickStar}
-        title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : secondaryViewVisible ? "" : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
-        editable={workbench && !secondaryViewVisible} onRename={renameSession}
-        sessionMenu={workbench && !secondaryViewVisible ? sessionMenu : undefined}
-        breadcrumb={!secondaryViewVisible ? breadcrumb : null} environmentOpen={environmentOpen}
+        title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : customizeVisible ? shell.customizeTitle : secondaryViewVisible ? shell.agents
+          : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
+        editable={workbench && !pageChrome} onRename={renameSession}
+        sessionMenu={workbench && !pageChrome ? sessionMenu : undefined}
+        breadcrumb={!pageChrome ? breadcrumb : null} environmentOpen={environmentOpen && !pageChrome}
         onBreadcrumb={() => setEnvironmentOpen((open) => !open)}
-        environment={<Suspense fallback={null}><DeferredEnvironmentPopover locale={locale} path={config.cwd} warning={noWorktreeReason ? undefined : runWarning}
+        environment={<Suspense fallback={null}><DeferredEnvironmentPopover locale={locale} path={config.cwd} warning={runWarning ?? shellNote}
           context={runCtx} failure={runContext.failure} onRetry={runContext.refresh}
           onClose={(refocus) => {
             setEnvironmentOpen(false);
@@ -3257,8 +3286,8 @@ export default function App() {
           onProject={runContextApi ? () => openInspectorTab("project") : undefined}
           onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
         onCommands={workbench ? openCommandCenter : undefined} commandShortcut={`${primaryKey} K`}
-        changes={workbench && reviewChangesAvailable && !secondaryViewVisible && !settingsOpen ? changes : null} onChanges={() => openInspectorTab("changes")}
-        inspector={workbench && !secondaryViewVisible ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
+        changes={workbench && reviewChangesAvailable && !pageChrome ? changes : null} onChanges={() => openInspectorTab("changes")}
+        inspector={workbench && !pageChrome ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
         overflow={overflow} />
       <div className="app-body wb-body"
         data-max-pane={maxPane ?? undefined}
@@ -3281,7 +3310,7 @@ export default function App() {
         }}
       >
         <WorkbenchNavigation text={wb} locale={locale} cwd={config.cwd} visible={navigationVisible}
-          sessions={workbench ? navigationData.sessions : chatSessions} sessionId={sessionStats?.sessionId} query={sessionSearch}
+          sessions={workbench ? sidebarSessions : chatSessions} sessionId={sessionStats?.sessionId} query={sessionSearch}
           loading={workbench ? navigationData.loading : false} error={workbench ? navigationData.error : ""}
           archived={workbench && workbenchArchived} canArchive={workbench && Boolean(window.beichen.listWorkbenchSessions && updateSession)}
           busy={busy} onQuery={setSessionSearch}
@@ -3396,7 +3425,7 @@ export default function App() {
               onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
             {isTerminalBackendStatus(backendStatus.state) && !switching ? <div className="shell-connection-card" role="alert">
               <p><strong>{locale === "zh" ? "代理已停止，你的草稿还在。" : "The agent stopped. Your draft is kept."}</strong>
-                {backendStatus.message ? <small>{backendStatus.message}</small> : null}</p>
+                {backendStatus.message ? <details className="shell-connection-details"><summary>{locale === "zh" ? "详细信息" : "Details"}</summary><small>{backendStatus.message}</small></details> : null}</p>
               <button type="button" className="wb-btn wb-btn--primary" onClick={() => void restartWith({})}>{locale === "zh" ? "重新启动" : "Restart"}</button>
             </div> : null}
             {dockedApproval ? <Suspense fallback={null}><WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
@@ -3480,10 +3509,10 @@ export default function App() {
               />
               <WorkbenchSlashMenu controller={slash} locale={locale} />
               <WorkbenchComposerSuggestion value={composerGhost} locale={locale} anchor={composerRef} />
-              {workspaceIndex ? <>
-                <WorkbenchMentions controller={mentions} locale={locale} />
-                <WorkbenchReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
-              </> : null}
+              {workspaceIndex ? <Suspense fallback={null}>
+                <DeferredMentions controller={mentions} locale={locale} />
+                <DeferredReferenceChips draft={composerDraft} scopeKey={indexScope} locale={locale} onOpen={openIndexTarget} />
+              </Suspense> : null}
               <div className="composer-actions">
                 <div className="composer-left">
                   <input
@@ -3532,7 +3561,7 @@ export default function App() {
                   /> : null}
                   {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
                   {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : `${formatPercent(contextPercent)}%`} used={contextTokens} limit={contextWindow}
-                    rate={tokenRate} meter={contextMeter} pinRequest={usagePin}
+                    rate={tokenRate} meter={contextMeter} pinRequest={usagePin} alwaysShow={isCompacting}
                     onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}
                     details={<Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
                       <DeferredTokenDrawer stats={sessionStats} contextReport={contextReport} latestUsage={latestUsage} model={activeModel} locale={locale}

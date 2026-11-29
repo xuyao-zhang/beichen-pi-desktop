@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Keycaps } from "./design/Keycaps.tsx";
 import { KeyHints } from "./design/KeyHints.tsx";
-import { FileText, Search, Settings2 } from "lucide-react";
+import { AppWindow, Archive, Bell, Boxes, CheckCheck, Clock, Cpu, FileText, Gauge, GitBranch, GitCompare, GitFork, GitPullRequest, Globe, Keyboard,
+  Languages, Maximize2, MessageCircleQuestion, MessageSquare, MessagesSquare, PanelLeft, PanelRight, PenLine, Puzzle, Radar, RotateCcw, ScanSearch,
+  ScrollText, Search, Settings, Settings2, Shapes, ShieldCheck, Shrink, SlidersHorizontal, Slash, Sparkles, Square, SquarePen, SquareTerminal, SunMoon,
+  Rows3, Undo2, Workflow, type LucideIcon } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { copyOf, PAGE_COPY, searchSettings } from "./settings/catalog.ts";
 import type { WorkbenchText } from "./workbenchCopy";
@@ -21,6 +24,25 @@ export interface WorkbenchCommand {
   /** The command center scope the entry belongs to (actions by default; results are sessions). */
   scope?: Exclude<CommandScope, "all">;
   action: () => void;
+}
+
+/** One 16 px icon per entry, by kind: the action's own icon, a chat bubble for sessions, a file or gear for results, a slash for commands. */
+const ACTION_ICONS: Record<string, LucideIcon> = {
+  composer: PenLine, "new-session": SquarePen, "new-managed": GitFork, "new-window": AppWindow, settings: Settings, "settings-appearance": SunMoon,
+  "settings-keyboard": Keyboard, language: Languages, locale: Languages, model: Cpu, plugins: Puzzle, customize: Puzzle, navigation: PanelLeft,
+  inspector: PanelRight, worktrees: GitFork, files: FileText, documents: FileText, changes: GitCompare, "code-review": ScanSearch, index: Search,
+  rules: ScrollText, skills: Sparkles, ecosystem: Boxes, archives: Archive, rewind: Undo2, browser: Globe, "browser-verification": ShieldCheck, web: Globe,
+  operator: MessageCircleQuestion, artifacts: Shapes, publish: GitPullRequest, "side-chat": MessagesSquare, terminal: SquareTerminal, maximize: Maximize2,
+  "restore-pane": RotateCcw, view: Radar, automation: Clock, workflows: Workflow, fork: GitBranch, compact: Shrink, "attention-next": Bell,
+  "attention-read": CheckCheck, usage: Gauge, theme: SunMoon, density: Rows3, stop: Square, shortcuts: Keyboard,
+};
+function entryIcon(entry: WorkbenchCommand): LucideIcon {
+  if (entry.scope === "files") return FileText;
+  if (entry.scope === "settings") return Settings2;
+  if (entry.scope === "worktrees") return GitFork;
+  if (entry.id.startsWith("session-")) return MessageSquare;
+  if (entry.id.startsWith("profile-")) return SlidersHorizontal;
+  return ACTION_ICONS[entry.id] ?? Slash;
 }
 
 export function WorkbenchCommandCenter({
@@ -152,18 +174,18 @@ export function WorkbenchCommandCenter({
       </div>
       <div className="wb-command-results" id="wb-command-results" role="listbox" aria-label={text.commands}>
         {groups.map((group, groupIndex) => (
-          <div key={group.label + groupIndex} role="group" aria-labelledby={`wb-command-group-${groupIndex}`} className="wb-command-group">
-            <div className="wb-command-heading" id={`wb-command-group-${groupIndex}`} role="presentation">{group.label}</div>
+          <div key={group.label + groupIndex} role="group" className="wb-command-group"
+            {...(scope === "all" ? { "aria-labelledby": `wb-command-group-${groupIndex}` } : { "aria-label": group.label })}>
+            {scope === "all" ? <div className="wb-command-heading" id={`wb-command-group-${groupIndex}`} role="presentation">{group.label}</div> : null}
             {group.items.map(({ entry, index }) => (
               <div
                 key={entry.id} id={`wb-command-${index}`} role="option" aria-selected={selectedIndex === index}
                 className="wb-command-option wb-selectable" onPointerMove={() => setActiveId(entry.id)}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => choose(entry)}
               >
-                <span className="wb-command-icon" aria-hidden="true">{entry.scope === "files" ? <FileText size={16} />
-                  : entry.scope === "settings" ? <Settings2 size={16} /> : null}</span>
+                <span className="wb-command-icon" aria-hidden="true">{(() => { const Icon = entryIcon(entry); return <Icon size={16} strokeWidth={1.75} />; })()}</span>
                 <span><strong>{entry.label}</strong>{entry.detail ? <small>{entry.detail}</small> : null}</span>
-                {entry.shortcut ? <Keycaps chord={entry.shortcut} /> : <em className="wb-command-category">{entry.group}</em>}
+                {entry.shortcut ? <Keycaps chord={entry.shortcut} /> : null}
               </div>
             ))}
           </div>

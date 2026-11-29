@@ -188,7 +188,7 @@
   --wb-accent: #a8382a;
   --wb-accent-text: #ffffff;
   --wb-accent-fg: #9a3326;
-  --wb-art: url("./assets/ink-wash-bg.png");
+  --wb-art: url("./assets/ink-wash-bg.webp");
   --wb-art-pos: right bottom;
   --wb-art-sidebar: 0.1;
   --wb-art-canvas: 0.22;
@@ -210,7 +210,7 @@
   --wb-accent: #c9a46a;
   --wb-accent-text: #131414;
   --wb-accent-fg: #d4b47f;
-  --wb-art: url("./assets/theme-wuxia.png");
+  --wb-art: url("./assets/theme-wuxia.webp");
   --wb-art-pos: right center;
   --wb-art-sidebar: 0.08;
   --wb-art-canvas: 0.2;
@@ -232,7 +232,7 @@
   --wb-accent: #b4466c;
   --wb-accent-text: #ffffff;
   --wb-accent-fg: #9f3a5e;
-  --wb-art: url("./assets/theme-nekomimi.png");
+  --wb-art: url("./assets/theme-nekomimi.webp");
   --wb-art-pos: right bottom;
   --wb-art-sidebar: 0.08;
   --wb-art-canvas: 0.18;
@@ -254,7 +254,7 @@
   --wb-accent: #8fb4ff;
   --wb-accent-text: #0b1526;
   --wb-accent-fg: #a3c1ff;
-  --wb-art: url("./assets/theme-midnight-glass.png");
+  --wb-art: url("./assets/theme-midnight-glass.webp");
   --wb-art-pos: center;
   --wb-art-sidebar: 0.12;
   --wb-art-canvas: 0.3;
@@ -276,7 +276,7 @@
   --wb-accent: #9a5a2e;
   --wb-accent-text: #ffffff;
   --wb-accent-fg: #8e5229;
-  --wb-art: url("./assets/theme-cream.png");
+  --wb-art: url("./assets/theme-cream.webp");
   --wb-art-pos: right bottom;
   --wb-art-sidebar: 0.08;
   --wb-art-canvas: 0.2;

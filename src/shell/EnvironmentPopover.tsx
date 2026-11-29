@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { GitFork } from "lucide-react";
 import { friendlyIssue, permissionModeLabel } from "../projectEnvironmentCopy";
 import { projectEnvironmentText } from "../projectEnvironmentDictionary.ts";
 import { projectTrustChipCopy } from "../projectTrustChipCopy";
@@ -7,39 +8,38 @@ import type { Locale } from "../types";
 
 const COPY = {
   zh: {
-    title: "运行环境", switchWorkspace: "切换项目…", worktree: "在工作树中新建会话…", project: "项目与环境详情", agent: "代理设置",
-    notVerified: "未核验", noWorktree: "未使用工作树——改动直接写入项目",
+    title: "运行环境", switchWorkspace: "切换项目…", worktree: "在工作树中新建会话…", project: "项目与环境详情", agent: "权限与安全",
+    sandboxNotChecked: "沙箱未检查", noWorktree: "未使用工作树，改动直接写入项目", networkOn: "已开启", networkOff: "已关闭",
   },
   en: {
-    title: "Environment", switchWorkspace: "Switch project…", worktree: "New session in a worktree…", project: "Project and environment details", agent: "Agent settings",
-    notVerified: "not verified", noWorktree: "Not in a worktree — changes go straight to the project",
+    title: "Environment", switchWorkspace: "Switch project…", worktree: "New session in a worktree…", project: "Project and environment details", agent: "Permissions & safety",
+    sandboxNotChecked: "sandbox not checked", noWorktree: "Not in a worktree. Changes go straight to the project.", networkOn: "On", networkOff: "Off",
   },
 };
 
 /** The label / value rows of the run context: an 88 px label column and a value column that wraps. */
-function EnvironmentRows({ context, locale, onWorktree }: { context: WorkbenchRunContext; locale: Locale; onWorktree?: () => void }) {
+function EnvironmentRows({ context, locale }: { context: WorkbenchRunContext; locale: Locale }) {
   const text = projectEnvironmentText(locale);
   const copy = COPY[locale];
   const env = context.environment;
   const internet = context.network.policy === "internet-client";
-  const rows: Array<{ id: string; label: string; value: string; tone?: "wait"; action?: boolean }> = [
+  const rows: Array<{ id: string; label: string; value: string; tone?: "wait" }> = [
     { id: "environment", label: text.environment, tone: env.verified ? undefined : "wait",
-      value: `${text[env.kind] ?? env.kind}${env.backend === "windows-appcontainer" ? " · AppContainer" : ""}${env.verified ? "" : ` · ${copy.notVerified}`}` },
+      value: `${text[env.kind] ?? env.kind}${env.verified ? "" : ` · ${copy.sandboxNotChecked}`}` },
     { id: "project", label: text.project,
       value: context.project.references ? `${context.project.title} ${text.references(context.project.references)}` : context.project.title },
     context.worktree
       ? { id: "worktree", label: text.worktree, value: context.worktree.branch || context.worktree.id.slice(0, 8) }
-      : { id: "worktree", label: text.worktree, value: copy.noWorktree, action: Boolean(onWorktree) },
+      : { id: "worktree", label: text.worktree, value: copy.noWorktree },
     { id: "permission", label: text.permission, value: permissionModeLabel(locale, context.permission.mode) },
-    { id: "network", label: text.network, value: internet ? text.internetClient : text.blocked, tone: internet ? "wait" : undefined },
-    ...(context.role ? [{ id: "role", label: text.role, value: text[context.role.id] }] : []),
+    { id: "network", label: text.network, value: internet ? copy.networkOn : copy.networkOff, tone: internet ? "wait" : undefined },
     ...(context.trust && context.trust.state !== "none"
       ? [{ id: "trust", label: projectTrustChipCopy[locale].chip, value: projectTrustChipCopy[locale].states[context.trust.state] }] : []),
   ];
   return <dl className="shell-environment-rows" aria-label={text.runContext}>
     {rows.map((row) => <div key={row.id} data-row={row.id} data-tone={row.tone}>
       <dt>{row.label}</dt>
-      <dd>{row.value}{row.action ? <button type="button" className="shell-environment-link" onClick={onWorktree}>{copy.worktree}</button> : null}</dd>
+      <dd>{row.value}</dd>
     </div>)}
   </dl>;
 }
@@ -84,14 +84,16 @@ export function EnvironmentPopover({ locale, warning, context, failure, onRetry,
       if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); close.current(true); }
     }}>
     {warning ? <p className="shell-environment-warning" role="note">{warning}</p> : null}
-    {context ? <EnvironmentRows context={context} locale={locale} onWorktree={act(onWorktree)} />
+    {context ? <EnvironmentRows context={context} locale={locale} />
       : issue ? <p className="shell-environment-pending" role="status">{issue.message}
         <button type="button" className="shell-environment-link" onClick={onRetry}>{text.retry}</button></p>
         : <p className="shell-environment-pending" role="status" aria-live="polite">{text.loading}</p>}
     <div className="shell-environment-actions">
-      {onSwitchWorkspace ? <button type="button" onClick={act(onSwitchWorkspace)}>{copy.switchWorkspace}</button> : null}
-      {onProject ? <button type="button" onClick={act(onProject)}>{copy.project}</button> : null}
-      {onAgentSettings ? <button type="button" onClick={act(onAgentSettings)}>{copy.agent}</button> : null}
+      {onWorktree && !context?.worktree ? <button type="button" className="wb-menu-item" onClick={act(onWorktree)}>
+        <span className="wb-menu-icon"><GitFork size={16} strokeWidth={1.75} aria-hidden="true" /></span><span className="wb-menu-label">{copy.worktree}</span></button> : null}
+      {onSwitchWorkspace ? <button type="button" className="wb-menu-item" onClick={act(onSwitchWorkspace)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.switchWorkspace}</span></button> : null}
+      {onProject ? <button type="button" className="wb-menu-item" onClick={act(onProject)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.project}</span></button> : null}
+      {onAgentSettings ? <button type="button" className="wb-menu-item" onClick={act(onAgentSettings)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.agent}</span></button> : null}
     </div>
   </div>;
 }

@@ -447,46 +447,12 @@
   padding: var(--wb-space) 0 22px;
 }
 .wb-message { position: relative; scroll-margin-top: 8px; }
-.wb-message-fork-slot { padding-inline-end: 32px; }
+/* The fork button lives in the gutter beside the column, so bubble, prose and composer share one right edge. */
 .wb-message .message-card { margin-bottom: var(--wb-space); }
 .wb-message .message-content { color: var(--wb-text); font-size: var(--wb-size); line-height: 1.65; }
 .wb-message .message-content :is(code, pre), .wb-tool-step pre { font-family: var(--wb-mono); }
 .wb-message .user-message .message-content { background: var(--wb-raised); border-radius: var(--wb-radius-md); }
 .wb-message .assistant-message .message-content { background: transparent; }
-.wb-fork-message {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  display: grid;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  color: var(--wb-meta);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-  opacity: .35;
-  transition: opacity var(--wb-motion);
-}
-.wb-message:hover .wb-fork-message,
-.wb-fork-message:focus-visible { opacity: 1; }
-.wb-conversation .composer-zone {
-  position: relative;
-  inset: auto;
-  flex: none;
-  padding: 8px 12px 7px;
-  background: var(--wb-canvas);
-  border-top: 1px solid var(--wb-border);
-}
-.wb-conversation .composer {
-  width: min(100%, 820px);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-md);
-  box-shadow: none;
-}
-.wb-conversation .composer:focus-within { border-color: var(--wb-accent); box-shadow: none; }
 .wb-conversation .composer textarea { color: var(--wb-text); font-size: var(--wb-size); }
 .wb-conversation .composer textarea::placeholder { color: var(--wb-meta); }
 .wb-conversation .composer-left { min-width: 0; }

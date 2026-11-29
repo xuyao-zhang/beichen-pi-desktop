@@ -225,14 +225,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   animation: shell-pop-in var(--wb-motion-base) var(--wb-ease-enter);
   cursor: default;
 }
-.shell-environment-warning {
-  margin: 0;
-  padding: var(--wb-space-3) var(--wb-space-4);
-  color: var(--wb-wait);
-  background: color-mix(in srgb, var(--wb-wait) 12%, transparent);
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-text-sm);
-}
+.shell-environment-warning { margin: 0; color: var(--wb-meta); font-size: var(--wb-text-sm); }
 .shell-environment-rows { display: grid; gap: var(--wb-space-3); margin: 0; }
 .shell-environment-rows > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: baseline; gap: var(--wb-space-4); }
 .shell-environment-rows dt { color: var(--wb-meta); font-size: var(--wb-text-sm); }
@@ -251,21 +244,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .shell-environment-link:hover { text-decoration: underline; }
 .shell-environment-link:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); border-radius: var(--wb-radius-xs); }
-.shell-environment-actions { display: grid; gap: var(--wb-space-1); margin-inline: calc(-1 * var(--wb-space-3)); }
-.shell-environment-actions button {
-  display: flex;
-  min-height: var(--wb-h-menu-row);
-  align-items: center;
-  padding: 0 var(--wb-space-3);
-  color: var(--wb-text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-font-size-ui);
-  text-align: start;
-}
-.shell-environment-actions button:hover { background: var(--wb-hover); }
-.shell-environment-actions button:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
+.shell-environment-actions { display: grid; gap: 0; margin-inline: calc(-1 * var(--wb-space-3)); }
+/* Action rows are kit menu rows (.wb-menu-item); this file only places them. */
 
 /* ---------- Layout ---------- */
 .app-shell.workbench-shell .wb-body { display: flex; background: var(--wb-canvas); }
@@ -708,7 +688,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
    composer card, then three suggestion rows. */
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] { justify-content: center; padding-bottom: 12vh; }
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] .transcript { flex: 0 0 auto; overflow: visible; }
-.app-shell.workbench-shell .wb-conversation[data-empty="true"] .composer-zone { max-width: calc(640px + 2 * var(--wb-space-11)); }
+/* the empty session narrows the column through --wb-col (see the reading-column rules at the end of this file) */
 .app-shell.workbench-shell .wb-conversation[data-empty="true"] .composer { min-height: 120px; }
 .app-shell.workbench-shell .empty-state {
   display: grid;
@@ -751,6 +731,10 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 
 /* ---------- Composer (§4.4) ---------- */
 .app-shell.workbench-shell .composer-zone {
+  position: relative;
+  inset: auto;
+  z-index: 20;
+  flex: none;
   display: grid;
   width: 100%;
   max-width: calc(var(--wb-transcript-width) + 96px);
@@ -775,6 +759,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   backdrop-filter: none;
   transition: border-color var(--wb-motion-fast) var(--wb-ease-enter);
 }
+.app-shell.workbench-shell .wb-conversation .composer { width: 100%; box-sizing: border-box; }
 .app-shell.workbench-shell .wb-conversation .composer:hover,
 .app-shell.workbench-shell .wb-conversation .composer:focus-within { border-color: var(--wb-border-hover, var(--wb-strong-border)); box-shadow: var(--wb-elevation-1); }
 .app-shell.workbench-shell .composer textarea {
@@ -980,7 +965,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-lg);
 }
 .shell-connection-card p { flex: 1; margin: 0; }
-.shell-connection-card small { display: block; color: var(--wb-meta); font-size: var(--wb-text-xs); }
+.shell-connection-details { margin-top: var(--wb-space-2); color: var(--wb-meta); font-size: var(--wb-text-sm); }
+.shell-connection-details summary { width: fit-content; cursor: pointer; }
+.shell-connection-details small { display: block; margin-top: var(--wb-space-2); overflow-wrap: anywhere; }
 
 /* ---------- Inspector (§4.5) ---------- */
 .app-shell.workbench-shell .wb-inspector { background: var(--wb-panel); border: 0; }
@@ -1002,7 +989,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"] { color: var(--wb-text); }
 .app-shell.workbench-shell .wb-dock-tab button[role="tab"]:hover { color: var(--wb-text); }
 .app-shell.workbench-shell .wb-dock-tab-close { color: var(--wb-meta); border-radius: var(--wb-radius-xs); opacity: 0; }
-.app-shell.workbench-shell .wb-dock-tab:is(:hover, :focus-within) .wb-dock-tab-close { opacity: 1; }
+.app-shell.workbench-shell .wb-dock-tab:hover .wb-dock-tab-close,
+.app-shell.workbench-shell .wb-dock-tab-close:focus-visible { opacity: 1; }
 .app-shell.workbench-shell .wb-dock-action { color: var(--wb-muted); border-radius: var(--wb-radius-sm); }
 .app-shell.workbench-shell .wb-session-details,
 .app-shell.workbench-shell .wb-overview { padding: var(--wb-space-6); }
@@ -1031,8 +1019,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-bottom: 1px solid var(--wb-border);
 }
 .app-shell.workbench-shell .shell-menu-search input { min-width: 0; flex: 1; padding: 0; color: var(--wb-text); background: transparent; border: 0; box-shadow: none; }
-.shell-launcher-menu { width: 260px; }
-.shell-open-dot { display: block; width: 6px; height: 6px; border-radius: var(--wb-radius-pill); background: var(--wb-accent); }
+.shell-launcher-menu { width: 240px; max-height: 320px; }
 
 /* ---------- Command center, dialogs, toasts (§4.8, P0-8) ---------- */
 .app-shell.workbench-shell .wb-modal {
@@ -1106,7 +1093,11 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .shell-boot { display: grid; height: 100%; place-content: center; justify-items: center; gap: var(--wb-space-5); padding: var(--wb-space-9); text-align: center; }
 .shell-boot img { width: 40px; height: 40px; }
 .shell-boot h1 { margin: 0; font-size: var(--wb-text-xl); font-weight: var(--wb-weight-strong); }
-.shell-boot p { max-width: 520px; margin: 0; color: var(--wb-muted); }
+.shell-boot p { max-width: 520px; margin: 0; color: var(--wb-muted); font-size: 13px; line-height: 1.5; }
+.shell-boot-drag { position: absolute; inset: 0 0 auto 0; height: var(--wb-h-titlebar); -webkit-app-region: drag; }
+.shell-boot { position: relative; }
+.shell-boot-details { max-width: 640px; color: var(--wb-meta); font-size: var(--wb-text-sm); }
+.shell-boot-details summary { cursor: pointer; }
 .shell-boot pre { max-width: 640px; max-height: 200px; overflow: auto; padding: var(--wb-space-5); color: var(--wb-code-text); background: var(--wb-code-bg); border-radius: var(--wb-radius-md); font: var(--wb-text-sm) var(--wb-font-mono); text-align: start; white-space: pre-wrap; }
 .shell-boot-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--wb-space-4); }
 
@@ -1173,24 +1164,15 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .shell-star .star-core { font-size: var(--wb-text-sm); }
 
 /* Failed turn: one row, no box (P0-15). */
-.app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-2); margin-top: var(--wb-space-3); }
-.app-shell.workbench-shell .wb-failed-turn summary {
-  min-height: 28px;
-  padding: 0 var(--wb-space-4);
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-sm);
-  font-size: var(--wb-font-size-ui);
-  line-height: 28px;
-  cursor: pointer;
-}
-.app-shell.workbench-shell .wb-failed-turn summary:hover { color: var(--wb-text); background: var(--wb-hover); }
+/* Failed turn (R5-P2-5): three kit buttons on one row (Retry, Retry with another model, Details). Only an open
+   Details disclosure takes the full row for its text, so "Details" never wraps onto a line of its own. */
+.app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-3); margin-top: var(--wb-space-5); }
+.app-shell.workbench-shell .wb-failed-turn .wb-btn { white-space: nowrap; }
 .app-shell.workbench-shell .wb-failed-turn summary { list-style: none; }
 .app-shell.workbench-shell .wb-failed-turn summary::-webkit-details-marker { display: none; }
-.app-shell.workbench-shell .wb-failed-turn details { width: 100%; }
-.app-shell.workbench-shell .wb-failed-turn details[open] summary { color: var(--wb-text); }
-.app-shell.workbench-shell .wb-failed-turn pre { max-height: 200px; overflow: auto; font-size: var(--wb-text-sm); white-space: pre-wrap; }
+.app-shell.workbench-shell .wb-failed-turn details[open] { flex-basis: 100%; }
+.app-shell.workbench-shell .wb-failed-turn details[open] > summary { margin-bottom: var(--wb-space-3); }
+.app-shell.workbench-shell .wb-failed-turn pre { max-height: 200px; margin: 0; overflow: auto; font-size: var(--wb-text-sm); white-space: pre-wrap; }
 .app-shell.workbench-shell .error-message .message-content > :first-child { color: var(--wb-fail); }
 
 /* Customize commands list */
@@ -1335,7 +1317,6 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-command-option strong { color: var(--wb-text); font-weight: var(--wb-weight-regular); }
 .app-shell.workbench-shell .wb-command-option small { color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .wb-command-icon { display: grid; place-items: center; color: var(--wb-muted); }
-.app-shell.workbench-shell .wb-command-category { color: var(--wb-meta); font-size: var(--wb-text-xs); font-style: normal; white-space: nowrap; }
 .app-shell.workbench-shell .wb-command-option .wb-keycap-group { justify-self: end; }
 .app-shell.workbench-shell .wb-command-results { scrollbar-gutter: stable; }
 .app-shell.workbench-shell .wb-command-hint { margin: 0; border-top: 1px solid var(--wb-border); font-size: var(--wb-text-xs); }
@@ -1391,3 +1372,27 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   ::highlight(wb-find-current) { background-color: Highlight; color: HighlightText; }
 }
 .app-shell.workbench-shell .wb-approval-command [data-line="rest"] { color: var(--wb-meta); }
+
+/* Modal scrim over the title bar (A-P1-2). Native dialogs (command center, shortcut sheet, .wb-modal) cover the whole
+   window through ::backdrop; layers that live inside the page (plugin dialogs, first run, rules) sit below the title
+   bar's stacking level, so the bar takes the same overlay token as one more layer. */
+.app-shell:has(.pl-scrim, .wb-rules-backdrop, .wb-first-run-layer) .shell-titlebar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--wb-overlay);
+  pointer-events: none;
+}
+
+/* One right edge (A-P1-3): the transcript reserves its 8 px scrollbar, so the composer zone reserves the same 8 px on the
+   right and centres in what is left. Bubbles, prose and the composer then end on the same x at every width. */
+.app-shell.workbench-shell .wb-conversation { --wb-sb: 8px; --wb-col: var(--wb-transcript-width); }
+.app-shell.workbench-shell .wb-conversation[data-empty="true"] { --wb-col: 640px; }
+.app-shell.workbench-shell .wb-conversation .transcript { scrollbar-gutter: stable; }
+.app-shell.workbench-shell .wb-conversation .composer-zone {
+  --wb-edge: max(48px, calc((100% - var(--wb-sb) - var(--wb-col)) / 2));
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: var(--wb-edge) calc(var(--wb-edge) + var(--wb-sb));
+}

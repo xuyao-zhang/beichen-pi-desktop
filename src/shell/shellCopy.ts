@@ -88,7 +88,7 @@ const zh = {
   // Inspector launcher
   openPanel: "打开面板",
   searchPanels: "搜索面板",
-  groups: { review: "审阅", run: "运行", session: "会话", agent: "代理", configure: "配置" },
+  morePanels: "更多面板…",
   webTools: "网页工具",
   dockLeft: "把检视器移到左侧",
   dockRight: "把检视器移到右侧",
@@ -186,7 +186,7 @@ const en: typeof zh = {
   openDetails: "Open session details",
   openPanel: "Open a panel",
   searchPanels: "Search panels",
-  groups: { review: "Review", run: "Run", session: "Session", agent: "Agent", configure: "Configure" },
+  morePanels: "More panels…",
   webTools: "Web tools",
   dockLeft: "Move inspector to the left",
   dockRight: "Move inspector to the right",

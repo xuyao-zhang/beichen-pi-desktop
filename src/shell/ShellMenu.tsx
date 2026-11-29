@@ -24,6 +24,9 @@ export interface ShellMenuItem {
   /** A group heading shown above this item. */
   heading?: string;
   separatorBefore?: boolean;
+  /** Leave the menu open after choosing (a disclosure row such as "More panels"); reports aria-expanded when set to a boolean. */
+  keepOpen?: boolean;
+  expanded?: boolean;
   onSelect: () => void;
 }
 

@@ -232,7 +232,7 @@ void (async () => {
   const header = await until(chips, (value) => value.Environment && value.Worktree && value.Network && value.Model && value.Role &&
     value.Thinking && value.Permission && value.Project, "composer run context");
   report.timings.runContextVisibleMs = Date.now() - started;
-  assert.match(header.Environment.value, /Local · AppContainer/);
+  assert.match(header.Environment.value, /Local · sandboxed/);
   assert.match(header.Environment.title, /Verified/);
   assert.equal(header.Project.value, "project");
   assert.match(header.Worktree.title, new RegExp(path.basename(worktree).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));

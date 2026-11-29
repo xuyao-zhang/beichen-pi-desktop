@@ -710,17 +710,12 @@ export function DockSurface({
               })}
             </div>
             <div className="wb-dock-actions">
+              {corner === group.id ? cornerControls : null}
               <button type="button" className="wb-dock-action" aria-label={text.more(activeTitle)} title={text.more(activeTitle)}
                 aria-haspopup="menu" aria-expanded={menu?.groupId === group.id}
                 onClick={() => setMenu((current) => current?.groupId === group.id ? null : { groupId: group.id, pane: group.active })}>
                 <MoreHorizontal size={14} aria-hidden="true" />
               </button>
-              {filled ? <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
-                title={`${filled ? text.restore(activeTitle) : text.maximize(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
-                onClick={() => onMaximize(group.active)}>
-                <Minimize2 size={13} aria-hidden="true" />
-              </button> : null}
-              {corner === group.id ? cornerControls : null}
             </div>
           </div>
           {menu?.groupId === group.id ? <DockMenu text={text} title={title(menu.pane)} canSplit={group.panes.length > 1 && !filled}

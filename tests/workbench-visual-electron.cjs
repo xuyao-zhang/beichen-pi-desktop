@@ -239,10 +239,19 @@ void (async () => {
     await inspectorTab(L.changes);
     // Inspector "+" launcher, grouped and searchable.
     await js("document.querySelector('.wb-inspector-launcher').click()");
-    await until(() => js("Boolean(document.querySelector('.shell-launcher-menu .shell-menu-heading'))"), Boolean, "inspector launcher");
+    await until(() => js("Boolean(document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]'))"), Boolean, "inspector launcher");
     await delay(150);
+    // A-P1-6: seven rows at most at the top level, the rest behind "More panels…".
+    const top = await js("[...document.querySelectorAll('.shell-launcher-menu [data-menu-item]')].map((row) => row.dataset.menuItem)");
+    report.launcher = { top };
+    assert(top.length <= 7 && top.includes("more-panels"), toneName + " launcher lists at most seven rows " + JSON.stringify(top));
     const launcher = await capture(toneName, "inspector-launcher");
     assert.deepEqual(launcher.failures, [], toneName + " inspector launcher contrast");
+    await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]').click()");
+    await until(() => js("document.querySelectorAll('.shell-launcher-menu [data-menu-item]').length"), (count) => count > top.length, "more panels revealed");
+    assert.equal(await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]').getAttribute('aria-expanded')"), "true", "the disclosure row reports aria-expanded");
+    const moreShot = await capture(toneName, "inspector-launcher-more");
+    assert.deepEqual(moreShot.failures, [], toneName + " launcher (more) contrast");
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.shell-launcher-menu')"), Boolean, "launcher closed");
     await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\\.ts"), Boolean, "changed file listed by Git");
@@ -308,6 +317,18 @@ void (async () => {
     await delay(320); // let the 180 ms layer and scrim fade finish before sampling
     const commandCenter = await capture(toneName, "command-center");
     assert.deepEqual(commandCenter.failures, [], toneName + " command center contrast");
+    // R5-P1-4: every row has a 16 px icon, no row repeats its category, and the footer hints are keycaps.
+    const rows = await js(`(() => {
+      const rows = [...document.querySelectorAll('dialog[open].wb-command-center .wb-command-option')];
+      return { count: rows.length, withoutIcon: rows.filter((row) => { const svg = row.querySelector('.wb-command-icon svg'); return !svg || Math.round(svg.getBoundingClientRect().width) !== 16; }).length,
+        categories: document.querySelectorAll('dialog[open].wb-command-center .wb-command-category').length,
+        headings: document.querySelectorAll('dialog[open].wb-command-center .wb-command-heading').length,
+        hintCaps: document.querySelectorAll('dialog[open].wb-command-center .wb-command-hint .wb-keycap').length };
+    })()`);
+    report.tokens[toneName].commandRows = rows;
+    assert(rows.count > 0 && rows.withoutIcon === 0, toneName + " every command row has a 16 px icon " + JSON.stringify(rows));
+    assert.equal(rows.categories, 0, toneName + " rows do not repeat the category");
+    assert(rows.headings >= 1 && rows.hintCaps >= 4, toneName + " group headers and keycap hints " + JSON.stringify(rows));
     // P0-8: the palette is opaque (the pixel under a result row is the raised surface, not transcript text).
     const rowBox = await js("(() => { const row = document.querySelector('dialog[open].wb-command-center .wb-command-results'); const r = row.getBoundingClientRect(); return { x: r.left + r.width * 0.92, y: r.top + 4 }; })()");
     const under = await pixel(rowBox.x, rowBox.y);
@@ -320,6 +341,13 @@ void (async () => {
     report.tokens[toneName].scrimSample = { sidebarPixel, sidebarToken };
     assert(Math.abs(sidebarPixel.r - sidebarToken.r) + Math.abs(sidebarPixel.g - sidebarToken.g) + Math.abs(sidebarPixel.b - sidebarToken.b) >= 6,
       toneName + " the scrim dims the sidebar " + JSON.stringify(report.tokens[toneName].scrimSample));
+    // A-P1-2: the scrim dims the title bar with the same token (an undimmed bar is exactly the canvas colour).
+    const barPoint = await js("(() => { const r = document.querySelector('.shell-titlebar').getBoundingClientRect(); return { x: r.left + r.width * 0.55, y: r.top + 5 }; })()");
+    const barPixel = await pixel(barPoint.x, barPoint.y);
+    const canvasToken = rgbOf(await js("(() => { const p = document.createElement('i'); document.querySelector('.app-shell').append(p); p.style.color = 'var(--wb-canvas)'; const c = getComputedStyle(p).color; p.remove(); return c; })()"));
+    report.tokens[toneName].titleBarScrim = { barPixel, canvasToken };
+    assert(Math.abs(barPixel.r - canvasToken.r) + Math.abs(barPixel.g - canvasToken.g) + Math.abs(barPixel.b - canvasToken.b) >= 6,
+      toneName + " the scrim dims the title bar " + JSON.stringify(report.tokens[toneName].titleBarScrim));
     assert(Math.abs(under.r - raised.r) + Math.abs(under.g - raised.g) + Math.abs(under.b - raised.b) <= 30, toneName + " opaque command center " + JSON.stringify(under));
     report.tokens[toneName].backdrop = await js("getComputedStyle(document.querySelector('dialog[open].wb-command-center'), '::backdrop').backgroundColor");
     assert(await clickText(".wb-command-option", "/btw"), "side chat command");
@@ -327,6 +355,11 @@ void (async () => {
     await delay(300);
     const side = await capture(toneName, "side-chat");
     assert.deepEqual(side.failures, [], toneName + " side chat contrast");
+    // R5-P2-4: the side-chat composer spans the pane with equal padding on both sides.
+    const sideBox = await js(`(() => { const pane = document.querySelector('.wb-sidechat').getBoundingClientRect(), box = document.querySelector('.wb-sidechat-composer').getBoundingClientRect();
+      return { left: box.left - pane.left, right: pane.right - box.right, width: box.width, pane: pane.width }; })()`);
+    report.tokens[toneName].sideChatBox = sideBox;
+    assert(Math.abs(sideBox.left - sideBox.right) <= 1 && sideBox.left <= 24, toneName + " side-chat composer is full width " + JSON.stringify(sideBox));
 
     // Ctrl+/ cheat sheet: rows, key caps, conditions and group headings.
     keyCombo("/", ["control"]);
@@ -514,11 +547,54 @@ void (async () => {
       await until(() => js("innerWidth"), (value) => Math.abs(value - width) <= 2, `window ${width}`);
       await delay(250);
     };
+    // Geometry of the recovery row (Retry) against the transcript viewport, the composer and the connection card.
+    const recoveryState = () => js(`(() => {
+      const rect = (node) => { if (!node) return null; const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      const row = document.querySelector('.wb-failed-turn');
+      const buttons = row ? [...row.querySelectorAll(':scope > button')] : [];
+      const retry = buttons[0];
+      const r = rect(row), v = rect(document.querySelector('.wb-conversation .transcript')), z = rect(document.querySelector('.composer-zone'));
+      const card = document.querySelector('.shell-connection-card');
+      const c = rect(card), b = rect(retry);
+      let retryHit = false;
+      if (retry) {
+        const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        retryHit = Boolean(hit && hit.closest('button') === retry);
+      }
+      const actions = row ? [...buttons, ...row.querySelectorAll(':scope > details > summary')] : [];
+      const tops = new Set(actions.map((node) => Math.round(node.getBoundingClientRect().top)));
+      return { win: innerHeight, conv: rect(document.querySelector('.wb-conversation')), cardText: card ? card.innerText : "", buttons: buttons.length, row: r, viewport: v, zone: z, card: Boolean(card),
+        insideTranscript: Boolean(r && v && r.top >= v.top - 1 && r.bottom <= v.bottom + 1),
+        clearOfComposer: Boolean(r && z && r.bottom <= z.top + 1),
+        retryHit, wrapped: tops.size > 1,
+        cardClearOfRow: Boolean(!c || (r && r.bottom <= c.top + 1)),
+        cardInsideZone: Boolean(!c || (z && c.top >= z.top - 1 && c.bottom <= z.bottom + 1)) };
+    })()`);
     await resize(1280, 800);
 
     for (const localeName of ["en", "zh"]) {
       await useLocale(localeName);
       await view(L_BY[localeName].code);
+
+      // A-P1-3: user bubbles, reply prose and the composer end on the same right edge (within 1 px).
+      const edges = await js(`(() => {
+        const right = (node) => node ? Math.round(node.getBoundingClientRect().right * 10) / 10 : null;
+        return { bubble: right(document.querySelector('.wb-conversation .user-message .message-content')),
+          prose: right(document.querySelector('.wb-conversation .assistant-message .message-content')),
+          composer: right(document.querySelector('.wb-conversation .composer')) };
+      })()`);
+      report.evidence[`edges-${localeName}`] = edges;
+      assert(edges.bubble && edges.prose && edges.composer, 'edges measured ' + JSON.stringify(edges));
+      assert(Math.abs(edges.bubble - edges.composer) <= 1 && Math.abs(edges.prose - edges.composer) <= 1, 'bubble, prose and composer share the right edge ' + JSON.stringify(edges));
+
+      // R5-P2-1: the star sits on the brand text's centre line (it was 4.5 px low before).
+      const star = await js(`(() => {
+        const mid = (node) => { const r = node.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        const text = document.querySelector('.shell-brand-mark span'), glyph = document.querySelector('.shell-star .star-core');
+        return text && glyph ? { text: mid(text), star: mid(glyph) } : null;
+      })()`);
+      report.evidence[`star-${localeName}`] = star;
+      assert(star && Math.abs(star.text - star.star) <= 1.5, 'the star is centered on the brand text ' + JSON.stringify(star));
 
       // Ctrl+F over the seeded transcript.
       await js("document.querySelector('.wb-conversation textarea')?.focus()");
@@ -558,11 +634,25 @@ void (async () => {
       await delay(900);
       s.emit({ type: "message_start", message: { ...failedMessage, stopReason: undefined, errorMessage: undefined } }, { type: "message_end", message: failedMessage });
       await until(() => js("Boolean(document.querySelector('.wb-failed-turn button'))"), Boolean, "failed turn actions " + localeName);
-      await js("document.querySelector('.wb-failed-turn')?.scrollIntoView({ block: 'center' })");
-      await delay(250);
+      await delay(400);
       report.evidence[`failed-${localeName}`] = await js("document.querySelector('.wb-failed-turn')?.innerText");
       assert.match(report.evidence[`failed-${localeName}`], localeName === "zh" ? /重试/ : /Retry/, "Retry is offered");
       await shotOf("failed-turn", localeName);
+      // R5-P0-3 / A-P1-1: the recovery row is reachable without scrolling at every width, in this language.
+      report.recovery = report.recovery || {};
+      for (const width of [1024, 1242, 1440]) {
+        await resize(width, 860);
+        await delay(350);
+        const state = await recoveryState();
+        report.recovery[`${localeName}-${width}`] = state;
+        assert(state.buttons >= 1, `${localeName} ${width}: failed-turn buttons exist`);
+        assert(state.insideTranscript, `${localeName} ${width}: the failed-turn row is inside the transcript viewport ` + JSON.stringify(state));
+        assert(state.clearOfComposer, `${localeName} ${width}: the failed-turn row ends above the composer ` + JSON.stringify(state));
+        assert(state.retryHit, `${localeName} ${width}: Retry is the button at its own centre ` + JSON.stringify(state));
+        assert.equal(state.wrapped, false, `${localeName} ${width}: the failed-turn actions stay on one row ` + JSON.stringify(state));
+      }
+      await resize(1280, 800);
+      await delay(250);
 
       // Connection card: the agent stopped, the draft is kept, Restart.
       await js("(() => { const area = document.querySelector('.wb-conversation textarea'); area.focus(); return true; })()");
@@ -570,6 +660,19 @@ void (async () => {
       await until(() => js("Boolean(document.querySelector('.shell-connection-card'))"), Boolean, "connection card " + localeName);
       await delay(250);
       await shotOf("connection-card", localeName);
+      for (const width of [1024, 1242, 1440]) {
+        await resize(width, 860);
+        await delay(350);
+        const state = await recoveryState();
+        report.recovery[`${localeName}-card-${width}`] = state;
+        assert(state.card, `${localeName} ${width}: the connection card is shown`);
+        assert(!/exited|code 1|退出|代码/.test(state.cardText), `${localeName} ${width}: the card shows no process exit text outside Details ` + JSON.stringify(state.cardText));
+        assert(state.cardClearOfRow, `${localeName} ${width}: the connection card does not cover the failed-turn row ` + JSON.stringify(state));
+        assert(state.insideTranscript && state.retryHit, `${localeName} ${width}: Retry stays reachable beside the card ` + JSON.stringify(state));
+        assert(state.cardInsideZone, `${localeName} ${width}: the card sits in the composer zone ` + JSON.stringify(state));
+      }
+      await resize(1280, 800);
+      await delay(250);
       s.web.send("backend:status", { state: "ready" });
       await until(() => js("!document.querySelector('.shell-connection-card')"), Boolean, "connection card cleared");
     }
@@ -627,6 +730,10 @@ void (async () => {
         await until(() => js("Boolean(document.querySelector('.shell-boot-actions'))"), Boolean, "boot timeout actions", 20_000);
         await delay(250);
         report.evidence.boot = { en: await js("document.querySelector('.shell-boot').innerText") };
+        // R5-P2-2: the boot message is 13 px and the window can still be dragged.
+        const bootLook = await js("(() => ({ size: getComputedStyle(document.querySelector('.shell-boot p')).fontSize, drag: getComputedStyle(document.querySelector('.shell-boot-drag')).webkitAppRegion }))()");
+        assert.equal(bootLook.size, '13px', 'boot text is 13 px ' + JSON.stringify(bootLook));
+        assert.equal(bootLook.drag, 'drag', 'boot screen keeps a drag region ' + JSON.stringify(bootLook));
         await shotOf("boot-timeout", "en");
         await useLocale("zh");
         await delay(250);

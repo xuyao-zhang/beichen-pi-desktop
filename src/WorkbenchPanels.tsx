@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useState, type ReactNode } from "react";
-import { PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelLeft, PanelRight, Plus, Search } from "lucide-react";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
 import { WorkbenchIconButton } from "./WorkbenchControls";
@@ -50,7 +50,8 @@ export interface LauncherEntry {
   open?: boolean;
   onSelect: () => void;
 }
-const LAUNCHER_ORDER: LauncherGroup[] = ["review", "run", "session", "agent", "configure"];
+// The launcher lists these six, then one "More panels…" row that discloses the rest (A-P1-6: at most seven rows).
+const LAUNCHER_PRIMARY = ["changes", "files", "terminal", "browser", "details", "side-chat"];
 
 /** The grouped, searchable "+" menu that opens inspector panes (spec §4.5). */
 function InspectorLauncher({ locale, entries, side, onDock }: {
@@ -58,22 +59,26 @@ function InspectorLauncher({ locale, entries, side, onDock }: {
 }) {
   const copy = shellCopy(locale);
   const [query, setQuery] = useState("");
+  const [more, setMore] = useState(false);
   const terms = query.trim().toLocaleLowerCase();
   const items = (): ShellMenuItem[] => {
-    const shown = entries.filter((entry) => !terms || entry.label.toLocaleLowerCase().includes(terms));
-    const result: ShellMenuItem[] = [];
-    for (const group of LAUNCHER_ORDER) {
-      shown.filter((entry) => entry.group === group).forEach((entry, index) => result.push({
-        id: entry.id, label: entry.label, heading: index === 0 ? copy.groups[group] : undefined,
-        icon: entry.open ? <span className="shell-open-dot" /> : undefined, onSelect: entry.onSelect,
-      }));
+    const toItem = (entry: LauncherEntry): ShellMenuItem => ({ id: entry.id, label: entry.label, checked: entry.open ? true : undefined, onSelect: entry.onSelect });
+    // Searching looks through every panel; otherwise the primary six, then the disclosure row and what it reveals.
+    if (terms) return entries.filter((entry) => entry.label.toLocaleLowerCase().includes(terms)).map(toItem);
+    const primary = entries.filter((entry) => LAUNCHER_PRIMARY.includes(entry.id)).sort((a, b) => LAUNCHER_PRIMARY.indexOf(a.id) - LAUNCHER_PRIMARY.indexOf(b.id));
+    const rest = entries.filter((entry) => !LAUNCHER_PRIMARY.includes(entry.id));
+    const result: ShellMenuItem[] = primary.map(toItem);
+    result.push({ id: "more-panels", label: copy.morePanels, keepOpen: true, expanded: more, separatorBefore: primary.length > 0,
+      icon: more ? <ChevronDown size={16} strokeWidth={1.75} /> : <ChevronRight size={16} strokeWidth={1.75} />, onSelect: () => setMore((value) => !value) });
+    if (more) {
+      result.push(...rest.map(toItem));
+      result.push({ id: "dock-side", label: side === "end" ? copy.dockLeft : copy.dockRight, separatorBefore: true,
+        icon: side === "end" ? <PanelLeft size={16} strokeWidth={1.75} /> : <PanelRight size={16} strokeWidth={1.75} />, onSelect: onDock });
     }
-    if (!terms) result.push({ id: "dock-side", label: side === "end" ? copy.dockLeft : copy.dockRight, separatorBefore: true,
-      icon: side === "end" ? <PanelLeft size={14} /> : <PanelRight size={14} />, onSelect: onDock });
     return result;
   };
   return <ShellMenuButton label={copy.openPanel} className="wb-icon-btn wb-inspector-launcher" align="end" menuClassName="shell-launcher-menu"
-    onOpenChange={(open) => { if (!open) setQuery(""); }}
+    onOpenChange={(open) => { if (!open) { setQuery(""); setMore(false); } }}
     header={<label className="shell-menu-search"><Search size={14} aria-hidden="true" />
       <input autoFocus aria-label={copy.searchPanels} placeholder={copy.searchPanels} value={query}
         onChange={(event) => setQuery(event.currentTarget.value)} /></label>}
@@ -129,7 +134,6 @@ export function WorkbenchInspector({
   ];
   const corner = <div className="wb-pane-controls">
     <InspectorLauncher locale={locale} entries={launcher} side={side} onDock={onDock} />
-    <WorkbenchIconButton label={text.hideInspector} onClick={onClose}><X size={15} /></WorkbenchIconButton>
   </div>;
   return (
     <aside id="wb-inspector" className="wb-inspector wb-pane" data-workbench-pane="inspector" aria-label={text.inspector} hidden={!visible}>

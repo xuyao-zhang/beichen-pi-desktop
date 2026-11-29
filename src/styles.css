@@ -915,17 +915,6 @@ select:focus {
 .silent-orbit i:nth-child(2) { transform: rotate(120deg) translateX(23px); }
 .silent-orbit i:nth-child(3) { transform: rotate(240deg) translateX(23px); }
 
-.composer-zone {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 20;
-  padding: 36px 24px 14px;
-  pointer-events: none;
-  background: var(--wb-canvas);
-}
-
 .composer {
   width: min(800px, calc(100% - 54px));
   margin: 0 auto;
@@ -2091,7 +2080,6 @@ select:focus {
 .boot-screen p {
   margin: 0;
   color: var(--wb-meta);
-  font-size: 12px;
 }
 
 .spin {
@@ -2261,12 +2249,6 @@ select:focus {
 .theme-preview-cyber > span { background: var(--wb-canvas); }
 .theme-preview-cyber i { background: var(--wb-selected); box-shadow: none; }
 
-/* Minimal Codex theme — default */
-
-/* Ink wash theme */
-
-/* Original theme is intentionally retained as the Cyber Tech edition. */
-
 /* Theme gallery */
 .theme-gallery {
   display: grid;
@@ -2337,11 +2319,11 @@ select:focus {
 .theme-card-copy small { color: var(--muted-2); font-size: 12px; line-height: 1.45; }
 .theme-card-check { display: grid; width: 20px; height: 20px; place-items: center; color: var(--wb-muted); }
 .theme-card-codex .theme-card-art { background: var(--wb-raised); }
-.theme-card-ink .theme-card-art { background-image: linear-gradient(var(--wb-hover), var(--wb-hover)), url("./assets/ink-wash-bg.png"); }
-.theme-card-wuxia .theme-card-art { background-image: url("./assets/theme-wuxia.png"); }
-.theme-card-nekomimi .theme-card-art { background-image: url("./assets/theme-nekomimi.png"); }
-.theme-card-cream .theme-card-art { background-image: url("./assets/theme-cream.png"); }
-.theme-card-midnight .theme-card-art { background-image: url("./assets/theme-midnight-glass.png"); }
+.theme-card-ink .theme-card-art { background-image: linear-gradient(var(--wb-hover), var(--wb-hover)), url("./assets/ink-wash-bg.webp"); }
+.theme-card-wuxia .theme-card-art { background-image: url("./assets/theme-wuxia.webp"); }
+.theme-card-nekomimi .theme-card-art { background-image: url("./assets/theme-nekomimi.webp"); }
+.theme-card-cream .theme-card-art { background-image: url("./assets/theme-cream.webp"); }
+.theme-card-midnight .theme-card-art { background-image: url("./assets/theme-midnight-glass.webp"); }
 .theme-card-cyber .theme-card-art { background: var(--wb-canvas); }
 .theme-card-ink .theme-card-art i,
 .theme-card-nekomimi .theme-card-art i,
@@ -2904,11 +2886,6 @@ select:focus {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
-}
-
-.workspace .composer-zone {
-  bottom: 38px;
-  transition: bottom 220ms cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
 /* Apple-like restraint for settings and resource lists */
