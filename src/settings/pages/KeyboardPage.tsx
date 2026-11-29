@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
-import { isFixedShortcut, WORKBENCH_SHORTCUTS, type Chord } from "../../keyboard/workbenchKeymap.ts";
+import type { Chord } from "../../keyboard/workbenchKeymap.ts";
+import { isFixedShortcut, WORKBENCH_SHORTCUTS } from "../../keyboard/keymapTable.ts";
 import {
   composerKeyReferences, findShortcutConflicts, formatChord, groupLabel, REFERENCE_SHORTCUTS, SHORTCUT_GROUPS, shortcutLabel, shortcutWhen,
 } from "../../keyboard/keymapTools.ts";

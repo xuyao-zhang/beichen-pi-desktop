@@ -4,7 +4,7 @@ import type { Locale } from "./types";
 import type { SafetyApi, SandboxToolsStatus } from "./safetyTypes";
 import { sandboxToolsCopy } from "./sandboxToolsCopy";
 
-// Settings → Safety → Sandbox tools and environment. Every rule is enforced in
+// Settings → Permissions & safety → Sandbox tools and environment. Every rule is enforced in
 // the main process and the native helper; this card lists, explains and asks.
 
 type ToolsCopy = (typeof sandboxToolsCopy)[Locale];

@@ -5,7 +5,8 @@
  * small in the entry bundle and testable under plain Node.
  */
 import type { SlashCommand } from "../slashCommands.ts";
-import { WORKBENCH_SHORTCUTS, chordMatches, effectiveShortcuts, normalizeChord, type Chord, type ShortcutKey } from "../keyboard/workbenchKeymap.ts";
+import { chordMatches, type Chord, type ShortcutKey } from "../keyboard/workbenchKeymap.ts";
+import { WORKBENCH_SHORTCUTS, effectiveShortcuts, normalizeChord } from "../keyboard/keymapTable.ts";
 import type { PluginCommandContribution, PluginKeybindingContribution } from "./pluginTypes.ts";
 
 /** The prompt a command inserts: $ARGUMENTS becomes the text typed after the command. */

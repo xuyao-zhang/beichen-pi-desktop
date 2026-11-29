@@ -3,15 +3,20 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  chordText, effectiveShortcuts, isFixedShortcut, isProtectedChord, leavesTerminal, matchShortcuts, shortcutText, WORKBENCH_SHORTCUTS,
-} from "../src/keyboard/workbenchKeymap.ts";
+import * as core from "../src/keyboard/workbenchKeymap.ts";
+import { effectiveShortcuts, isFixedShortcut, isProtectedChord, WORKBENCH_SHORTCUTS } from "../src/keyboard/keymapTable.ts";
 import {
   allowedPluginChord, chordFromEvent, conflictsFor, findShortcutConflicts, formatChord, parseChordText, REFERENCE_SHORTCUTS, reservedChord,
   SHORTCUT_COPY, SHORTCUT_GROUPS, shortcutRows,
 } from "../src/keyboard/keymapTools.ts";
 import { keyboardCopy } from "../src/keyboard/keyboardCopy.ts";
 import { COMMAND_SCOPES, nextCommandScope, parseCommandQuery } from "../src/keyboard/commandScopes.ts";
+
+// The core takes the effective bindings from its caller (useEffectiveShortcuts); the tests default to the shipped table.
+const { chordText } = core;
+const matchShortcuts = (event, bindings = WORKBENCH_SHORTCUTS) => core.matchShortcuts(event, bindings);
+const leavesTerminal = (event, bindings = WORKBENCH_SHORTCUTS) => core.leavesTerminal(event, bindings);
+const shortcutText = (id, mac = false, bindings = WORKBENCH_SHORTCUTS) => core.shortcutText(id, mac, bindings);
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const key = (value, modifiers = {}) => ({ type: "keydown", key: value, code: modifiers.code, ctrlKey: false, metaKey: false, shiftKey: false,
@@ -21,7 +26,10 @@ test("every window shortcut in the keymap is dispatched by the shell and nothing
   const app = fs.readFileSync(path.join(root, "src", "App.tsx"), "utf8");
   const block = app.slice(app.indexOf("const runShortcut = (id: ShortcutId): boolean => {"), app.indexOf("// ---- end window shortcuts ----"));
   assert.ok(block.length > 100, "the dispatch block exists");
-  const handled = [...block.matchAll(/case "([a-z-]+)":/g)].map((match) => match[1]).sort();
+  // Shortcuts that only need the shell's state are dispatched by src/keyboard/shortcutActions.ts (default branch).
+  const actions = fs.readFileSync(path.join(root, "src", "keyboard", "shortcutActions.ts"), "utf8");
+  assert.match(block, /default: return runLoadedShortcut\(id,/);
+  const handled = [...block.matchAll(/case "([a-z-]+)":/g), ...actions.matchAll(/case "([a-z-]+)":/g)].map((match) => match[1]).sort();
   assert.deepEqual(handled, WORKBENCH_SHORTCUTS.map((binding) => binding.id).sort());
   // The old hard-coded chords and hints are gone: the command center reads its hints from the keymap.
   assert.doesNotMatch(app, /Shift M`|Shift T`|Shift L`|Alt A`|"Shift Esc"/);

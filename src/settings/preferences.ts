@@ -136,84 +136,19 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "keyboard.overrides": {},
 } satisfies Preferences);
 
-const BUILTIN_THEMES: readonly VisualTheme[] = ["codex", "paper", "cream", "ink", "cyber", "wuxia", "nekomimi", "midnight"];
 /** Built-in themes whose base is dark. Plugin themes declare their own mode. */
 export const DARK_THEMES: ReadonlySet<string> = new Set(["codex", "cyber", "wuxia", "midnight"]);
-
-const enumOf = <T extends string>(...values: T[]) => (value: unknown): value is T => typeof value === "string" && (values as string[]).includes(value);
-const isTheme = (value: unknown): value is ThemeId => typeof value === "string"
-  && ((BUILTIN_THEMES as readonly string[]).includes(value) || /^plugin:[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,63}$/.test(value)
-    || /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(value));
-const isBool = (value: unknown): value is boolean => typeof value === "boolean";
-const isHex = (value: unknown): value is string => value === "" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
-const isFont = (value: unknown): value is string => typeof value === "string" && value.length <= 80 && !/[;{}<>\\"]/.test(value);
-const inRange = (min: number, max: number) => (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
-const isStoredChord = (value: unknown): value is StoredChord => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const chord = value as Record<string, unknown>;
-  return Object.keys(chord).every((key) => ["key", "code", "mod", "shift", "alt"].includes(key))
-    && (chord.key === undefined || (typeof chord.key === "string" && chord.key.length >= 1 && chord.key.length <= 24))
-    && (chord.code === undefined || (typeof chord.code === "string" && /^[A-Za-z0-9]{1,24}$/.test(chord.code)))
-    && (chord.key !== undefined || chord.code !== undefined)
-    && ["mod", "shift", "alt"].every((key) => chord[key] === undefined || typeof chord[key] === "boolean");
-};
-const isOverrides = (value: unknown): value is Record<string, StoredChord | null> => !!value && typeof value === "object" && !Array.isArray(value)
-  && Object.keys(value).length <= 200
-  && Object.entries(value).every(([key, chord]) => /^[a-z0-9:.-]{1,80}$/.test(key) && (chord === null || isStoredChord(chord)));
-/** A colour a theme token may hold: hex or a colour function, never url(), var() or anything longer than 64 characters. */
-export const isThemeColor = (value: unknown) => typeof value === "string" && value.length <= 64
-  && /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%\s/+-]+\))$/i.test(value.trim());
-const isCustomThemes = (value: unknown): value is CustomTheme[] => Array.isArray(value) && value.length <= 24 && value.every((theme) =>
-  !!theme && typeof theme === "object" && typeof theme.id === "string" && /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(theme.id)
-  && typeof theme.label === "string" && theme.label.length >= 1 && theme.label.length <= 60 && (theme.mode === "light" || theme.mode === "dark")
-  && !!theme.tokens && typeof theme.tokens === "object" && !Array.isArray(theme.tokens) && Object.keys(theme.tokens).length <= 80
-  && Object.entries(theme.tokens).every(([token, colour]) => /^--wb-[a-z0-9-]{1,40}$/.test(token) && isThemeColor(colour)));
-
-const VALIDATORS: { [K in PreferenceKey]: (value: unknown) => value is Preferences[K] } = {
-  "general.locale": enumOf("zh", "en"),
-  "general.sendKey": enumOf("enter", "mod-enter"),
-  "general.followUp": enumOf("steer", "queue"),
-  "general.preventSleep": isBool,
-  "appearance.theme": isTheme,
-  "appearance.followSystem": isBool,
-  "appearance.lightTheme": isTheme,
-  "appearance.darkTheme": isTheme,
-  "appearance.accent": isHex,
-  "appearance.uiFont": isFont,
-  "appearance.codeFont": isFont,
-  "appearance.uiFontSize": inRange(12, 16),
-  "appearance.codeFontSize": inRange(11, 16),
-  "appearance.density": enumOf("compact", "comfortable", "spacious"),
-  "appearance.transcriptWidth": enumOf("narrow", "medium", "wide", "full"),
-  "appearance.lineHeight": enumOf("compact", "normal", "relaxed"),
-  "appearance.motion": enumOf("system", "reduce", "full"),
-  "appearance.contrast": inRange(0, 100),
-  "appearance.zoom": inRange(-3, 4),
-  "appearance.customThemes": isCustomThemes,
-  "interface.inspectorAutoOpen": isBool,
-  "interface.inspectorSide": enumOf("start", "end"),
-  "interface.composer.permission": isBool,
-  "interface.composer.model": isBool,
-  "interface.composer.context": isBool,
-  "interface.composer.tokenRate": isBool,
-  "interface.breadcrumb": isBool,
-  "interface.runContext": isBool,
-  "interface.toolDetail": enumOf("collapsed", "summary", "detailed"),
-  "interface.timestamps": enumOf("hover", "always", "never"),
-  "interface.welcomeSuggestions": isBool,
-  "keyboard.overrides": isOverrides,
-};
 
 export const PREFERENCES_STORAGE_KEY = "beichen-preferences-v2";
 const LEGACY_THEME_KEY = "beichen-theme-v1.1";
 const LEGACY_LOCALE_KEY = "beichen-locale-v1.1";
 
-export function isValidPreference<K extends PreferenceKey>(key: K, value: unknown): value is Preferences[K] {
-  return VALIDATORS[key]?.(value) ?? false;
-}
-
-/** Parses stored preferences; unknown keys and invalid values fall back to their defaults one by one. */
-export function parsePreferences(serialized: string | null,
+/**
+ * Parses stored preferences cheaply for the first frame: each value is kept when it has the type of its default
+ * (string, number, boolean, list, record), otherwise the default applies. preferenceSchema.ts, loaded right after
+ * start, validates every value fully (ranges, enums, colours, chords) and replaces anything that fails.
+ */
+export function parseStoredPreferences(serialized: string | null,
   legacy: { theme?: string | null; locale?: string | null; systemLocale?: string | null } = {}): Preferences {
   const result: Preferences = { ...DEFAULT_PREFERENCES, "keyboard.overrides": {}, "appearance.customThemes": [] };
   let stored: Record<string, unknown> = {};
@@ -224,13 +159,15 @@ export function parsePreferences(serialized: string | null,
   if (!serialized) {
     // The workbench light tone of older builds was "cream"; it is "paper" now ("cream" is the Creamy Cozy art theme).
     const theme = legacy.theme === "cream" ? "paper" : legacy.theme;
-    if (theme && isTheme(theme)) stored["appearance.theme"] = theme;
+    if (typeof theme === "string" && /^[a-z]{3,10}$/.test(theme)) stored["appearance.theme"] = theme;
     if (legacy.locale === "zh" || legacy.locale === "en") stored["general.locale"] = legacy.locale;
     // First run: the interface language follows the system's preferred language.
     else if (legacy.systemLocale) stored["general.locale"] = /^zh(\b|-|_)/i.test(legacy.systemLocale) ? "zh" : "en";
   }
-  for (const key of Object.keys(VALIDATORS) as PreferenceKey[]) {
-    if (key in stored && VALIDATORS[key](stored[key])) (result as unknown as Record<string, unknown>)[key] = stored[key];
+  const shape = (value: unknown) => Array.isArray(value) ? "list" : value === null ? "null" : typeof value;
+  for (const key of Object.keys(DEFAULT_PREFERENCES) as PreferenceKey[]) {
+    if (key in stored && shape(stored[key]) === shape(DEFAULT_PREFERENCES[key])
+      && (typeof stored[key] !== "number" || Number.isFinite(stored[key]))) (result as unknown as Record<string, unknown>)[key] = stored[key];
   }
   return result;
 }
@@ -245,15 +182,15 @@ export function serializePreferences(prefs: Preferences) {
 }
 
 export function readStoredPreferences(storage: Pick<Storage, "getItem"> | null = safeStorage()): Preferences {
-  if (!storage) return parsePreferences(null);
+  if (!storage) return parseStoredPreferences(null);
   try {
-    return parsePreferences(storage.getItem(PREFERENCES_STORAGE_KEY), {
+    return parseStoredPreferences(storage.getItem(PREFERENCES_STORAGE_KEY), {
       theme: storage.getItem(LEGACY_THEME_KEY),
       locale: storage.getItem(LEGACY_LOCALE_KEY),
       systemLocale: typeof navigator === "undefined" ? null : navigator.languages?.[0] ?? navigator.language,
     });
   } catch {
-    return parsePreferences(null);
+    return parseStoredPreferences(null);
   }
 }
 
@@ -272,7 +209,9 @@ function safeStorage(): Storage | null {
 
 /** The builder theme an id names, if it exists. */
 export function customThemeOf(prefs: Preferences, id: string) {
-  return id.startsWith("custom:") ? prefs["appearance.customThemes"].find((theme) => theme.id === id) : undefined;
+  // Before the full validators load the list is only known to be a list, so each entry is checked here too.
+  const theme = id.startsWith("custom:") ? prefs["appearance.customThemes"].find((entry) => entry?.id === id) : undefined;
+  return theme && theme.tokens && typeof theme.tokens === "object" && !Array.isArray(theme.tokens) ? theme : undefined;
 }
 
 /** The theme that applies now. */

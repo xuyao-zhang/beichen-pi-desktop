@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DEFAULT_PREFERENCES, accentTokens, appearanceAttributes, contrastRatio, isValidPreference, parsePreferences,
-  resolveTheme, serializePreferences,
+  DEFAULT_PREFERENCES, accentTokens, appearanceAttributes, contrastRatio, parseStoredPreferences, resolveTheme, serializePreferences,
 } from "../src/settings/preferences.ts";
+import { isValidPreference, parsePreferences } from "../src/settings/preferenceSchema.ts";
 
 test("missing or damaged preferences fall back to the defaults", () => {
   assert.deepEqual(parsePreferences(null), { ...DEFAULT_PREFERENCES, "keyboard.overrides": {} });

@@ -12,8 +12,11 @@ export type CustomThinkingFormat = "auto" | "openai" | "openrouter" | "deepseek"
 
 export interface PerformanceProfile {
   id: ProfileId;
+  /** English name (Balanced, Thorough, Quiet…); `labels` has both languages. */
   label: string;
+  labels?: { zh: string; en: string };
   subtitle: string;
+  subtitles?: { zh: string; en: string };
   recommendedThinking: string;
   silent: boolean;
   contextMode: string;

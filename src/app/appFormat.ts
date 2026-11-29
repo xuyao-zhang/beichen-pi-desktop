@@ -1,18 +1,6 @@
 import type { Locale, ProfileId } from "../types";
 
 // Formatting helpers shared by the first-paint shell (App.tsx) and the lazily loaded Settings panel.
-export function profileSubtitle(id: ProfileId, locale: Locale) {
-  const subtitles: Record<ProfileId, [string, string]> = {
-    codex: ["精简 Pi Codex", "Compact Pi Codex"],
-    benchmark: ["极致跑分与严苛验证", "Maximum benchmark performance"],
-    efficiency: ["低延迟高吞吐", "Low latency and high throughput"],
-    ultra: ["精简静默执行", "Compact silent execution"],
-    quantum: ["回合后思考压缩", "Post-turn reasoning compression"],
-    ghost: ["回合后思考剔除", "Post-turn reasoning removal"],
-  };
-  return subtitles[id][locale === "zh" ? 0 : 1];
-}
-
 export function formatTokenCount(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "—";
   return new Intl.NumberFormat("en-US").format(Math.max(0, Math.round(value)));

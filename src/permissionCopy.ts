@@ -8,13 +8,13 @@ export type PreviewNote = "encoding" | "inexact" | "large" | "replacement-charac
 
 export const permissionCopy = {
   en: {
-    permissions: "Permissions", manual: "Manual", "accept-edits": "Accept Edits", plan: "Plan", auto: "Auto", bypass: "Bypass Permissions",
+    permissions: "Permissions", manual: "Manual", "accept-edits": "Accept edits", plan: "Plan", auto: "Auto", bypass: "Bypass permissions",
     modeHint: {
       manual: "Every file change, search and command asks first.",
       "accept-edits": "Workspace edits apply at once. Commands and sensitive files still ask.",
       plan: "Read-only planning. Edits and commands are blocked until you approve the plan.",
       auto: "Safe in-scope actions run. Risky commands and sensitive files still ask.",
-      bypass: "No per-item approval. The Windows sandbox still blocks writes outside the Worktree.",
+      bypass: "No approval prompts. Your deny and ask rules, the workspace limits and the command sandbox still apply.",
     } as Record<WorkbenchPermissionMode, string>,
     shell: "Native PowerShell", unavailable: "Native PowerShell unavailable", managed: "Managed checkout",
     approve: "Allow once", deny: "Deny", request: "Approval requested", announce: "Approval requested:",
@@ -38,9 +38,9 @@ export const permissionCopy = {
     } as Record<string, string>,
     planNotice: "Plan mode is read-only. Review the plan, then approve it to let the agent edit.",
     approvePlan: "Approve plan and accept edits", approveStepwise: "Approve, ask for each step",
-    bypassBanner: "Bypass Permissions is on: actions in the Worktree run without asking. It ends when Beichen restarts.",
+    bypassBanner: "Bypass permissions is on: actions in the worktree run without asking. It ends when Beichen restarts.",
     bypassLeave: "Return to Manual",
-    bypassLocked: "Bypass Permissions is locked. Unlock it in Settings → Safety first.",
+    bypassLocked: "Bypass permissions is locked. Unlock it in Settings → Permissions & safety first.",
     settled: {
       allow: (mode: string) => `The pending action now runs under ${mode}.`,
       deny: (mode: string) => `The pending action was refused: ${mode} does not allow it.`,
@@ -49,7 +49,7 @@ export const permissionCopy = {
       permission_mode_stopping: "The run is stopping. Change the mode once it has stopped.",
       permission_mode_switching: "The session is switching. Try again in a moment.",
       permission_mode_scope_changed: "The session changed while switching modes. Pick the mode again.",
-      permission_bypass_locked: "Bypass Permissions is locked. Unlock it in Settings → Safety first.",
+      permission_bypass_locked: "Bypass permissions is locked. Unlock it in Settings → Permissions & safety first.",
       permission_mode_invalid: "That permission mode is not available.",
       plan_decision_stopped: "The run is stopping, so this plan can no longer be approved.",
       plan_decision_unknown: "This plan card is no longer open.",
@@ -66,7 +66,7 @@ export const permissionCopy = {
     denyNoteHint: "Enter sends · Esc closes the note", denyNotePlaceholder: "For example: edit the test instead of the snapshot",
     picker: {
       open: "Permission mode", defaultBadge: "Default", defaultHint: "This folder's default mode",
-      viewRules: "View effective rules", bypassLocked: "Bypass Permissions is hidden until you unlock it in Settings → Safety.",
+      viewRules: "View effective rules", bypassLocked: "Bypass permissions is hidden until you unlock it in Settings → Permissions & safety.",
       current: "Current mode",
     },
   },
@@ -77,7 +77,7 @@ export const permissionCopy = {
       "accept-edits": "工作区编辑直接生效，命令和敏感文件仍需审批。",
       plan: "只读规划。批准计划前，编辑和命令都会被拦截。",
       auto: "范围内的安全操作直接执行，风险命令和敏感文件仍需审批。",
-      bypass: "不再逐项审批，Windows 沙箱仍会拦截工作树外的写入。",
+      bypass: "不再逐项询问。拒绝和询问规则、工作区限制和命令沙箱仍然有效。",
     } as Record<WorkbenchPermissionMode, string>,
     shell: "原生 PowerShell", unavailable: "原生 PowerShell 不可用", managed: "受管理的工作树",
     approve: "仅允许一次", deny: "拒绝", request: "等待审批", announce: "等待审批：",
@@ -103,7 +103,7 @@ export const permissionCopy = {
     approvePlan: "批准计划并接受编辑", approveStepwise: "批准，逐步审批",
     bypassBanner: "已开启跳过逐项审批：工作树内的操作不再询问。北辰重启后自动结束。",
     bypassLeave: "恢复手动审批",
-    bypassLocked: "跳过逐项审批已锁定，请先在 设置 → 安全 中解锁。",
+    bypassLocked: "跳过逐项审批已锁定，请先在 设置 → 权限与安全 中解锁。",
     settled: {
       allow: (mode: string) => `待审批的操作已按“${mode}”执行。`,
       deny: (mode: string) => `待审批的操作已被拒绝：“${mode}”不允许它。`,
@@ -112,7 +112,7 @@ export const permissionCopy = {
       permission_mode_stopping: "正在停止当前运行，停止后再切换权限模式。",
       permission_mode_switching: "会话正在切换，请稍后再试。",
       permission_mode_scope_changed: "切换期间会话已变化，请重新选择权限模式。",
-      permission_bypass_locked: "跳过逐项审批已锁定，请先在 设置 → 安全 中解锁。",
+      permission_bypass_locked: "跳过逐项审批已锁定，请先在 设置 → 权限与安全 中解锁。",
       permission_mode_invalid: "该权限模式不可用。",
       plan_decision_stopped: "正在停止当前运行，这份计划已无法批准。",
       plan_decision_unknown: "这张计划卡片已关闭。",
@@ -129,7 +129,7 @@ export const permissionCopy = {
     denyNoteHint: "Enter 发送 · Esc 收起说明", denyNotePlaceholder: "例如：改测试，不要改快照",
     picker: {
       open: "权限模式", defaultBadge: "默认", defaultHint: "此文件夹的默认模式",
-      viewRules: "查看生效规则", bypassLocked: "跳过逐项审批已隐藏，需先在 设置 → 安全 中解锁。",
+      viewRules: "查看生效规则", bypassLocked: "跳过逐项审批已隐藏，需先在 设置 → 权限与安全 中解锁。",
       current: "当前模式",
     },
   },

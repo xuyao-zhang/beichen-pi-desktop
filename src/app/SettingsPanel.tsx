@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, use
 import { ArrowUpRight, Bot, Cpu, Info, Keyboard, LayoutPanelLeft, Palette, Puzzle, Search, SlidersHorizontal, X } from "lucide-react";
 import { withDeferredCopy } from "./deferredCopy";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
-import { WORKBENCH_SHORTCUTS } from "../keyboard/workbenchKeymap.ts";
+import { WORKBENCH_SHORTCUTS } from "../keyboard/keymapTable.ts";
 import { SHORTCUT_COPY } from "../keyboard/keymapTools.ts";
 import {
   copyOf, PAGE_COPY, resolveSettingsTab, searchSettings, SETTINGS_CATALOG, SETTINGS_PAGES, type SearchableEntry, type SettingsPageId,

@@ -30,7 +30,7 @@ export const permissionRulesCopy = {
   },
 };
 
-/** Settings → Safety → Permission rules. */
+/** Settings → Permissions & safety → Permission rules. */
 export function WorkbenchPermissionRules({ api, locale, status, onStatus }: {
   api: SafetyApi;
   locale: Locale;

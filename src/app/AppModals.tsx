@@ -5,6 +5,7 @@ import { withDeferredCopy } from "./deferredCopy";
 import { ModalCard } from "../WorkbenchModal";
 import { extensionDialogInitialValue } from "../uiUtils";
 import type { AuthPromptRequest, ExtensionDialog, Locale } from "../types";
+import { safetyStatement } from "../safetyCopy";
 
 // Sign-in, extension and first-run security dialogs open on demand (P0 entry budget); ModalCard keeps their semantics.
 export function AuthPromptModal({
@@ -134,9 +135,7 @@ export function SecurityNoticeModal({ locale, onAccept }: { locale: Locale; onAc
   return (
     <ModalCard className="security-notice-modal" backdropClassName="security-notice-backdrop" icon={<EyeOff size={20} />}
       title={zh ? "使用前请确认安全边界" : "Understand the security boundary"} describedBy={bodyId}>
-        <p id={bodyId}>{zh
-          ? "北辰 Pi 的 Agent 模式不是安全沙箱。确认后，它可以在你选择的工作目录中读取和修改文件、执行 PowerShell，并加载 Pi 技能与扩展。"
-          : "Beichen Pi Agent mode is not a security sandbox. It can read and modify files, execute PowerShell, and load Pi skills and extensions in the workspace you select."}</p>
+        <p id={bodyId}>{safetyStatement(locale).slice(0, 2).join(" ")}</p>
         <ul>
           <li>{zh ? "只打开可信项目，不安装来源不明的技能或扩展。" : "Open only trusted projects and extensions."}</li>
           <li>{zh ? "重要文件先使用 Git 或离线备份保护。" : "Protect important work with Git or offline backups."}</li>
