@@ -18,10 +18,15 @@ export function workspaceLabel(cwd: string) {
 export function shouldSubmitComposer(input: {
   key: string;
   shiftKey: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
   isComposing?: boolean;
   keyCode?: number;
+  /** general.sendKey: "mod-enter" sends on Ctrl/⌘+Enter only, and a plain Enter adds a line. */
+  sendKey?: "enter" | "mod-enter";
 }) {
-  return input.key === "Enter" && !input.shiftKey && !input.isComposing && input.keyCode !== 229;
+  if (input.key !== "Enter" || input.shiftKey || input.isComposing || input.keyCode === 229) return false;
+  return input.sendKey === "mod-enter" ? Boolean(input.ctrlKey || input.metaKey) : true;
 }
 
 export function shouldResetBackendBeforeNewSession(input: {

@@ -4,12 +4,15 @@ import type { Locale } from "../types.ts";
 import { WorkbenchDialog, WorkbenchIconButton } from "../WorkbenchControls";
 import { matchesWorkbenchQuery } from "../workbenchState";
 import { keyboardCopy } from "./keyboardCopy.ts";
-import { groupLabel, SHORTCUT_GROUPS, shortcutRows } from "./workbenchKeymap.ts";
+import { groupLabel, SHORTCUT_GROUPS, shortcutRows } from "./keymapTools.ts";
+import { useEffectiveShortcuts } from "./useEffectiveShortcuts.ts";
+import { usePreference } from "../settings/usePreferences.ts";
 import "./keyboard.css";
 
 /**
  * The Ctrl+/ cheat sheet. Every row comes from the keymap the window handler dispatches
- * (src/keyboard/workbenchKeymap.ts), so it lists exactly the keys that work, on this platform.
+ * (src/keyboard/workbenchKeymap.ts) with the person's remapped chords and send key, so it lists exactly the keys that work,
+ * on this platform.
  */
 export function ShortcutSheet({ locale, mac, close }: { locale: Locale; mac: boolean; close: () => void }) {
   const text = keyboardCopy(locale);
@@ -18,7 +21,9 @@ export function ShortcutSheet({ locale, mac, close }: { locale: Locale; mac: boo
   const filter = useRef<HTMLInputElement>(null);
   // After the dialog opens (showModal focuses its first control, the close button), the filter takes focus.
   useEffect(() => filter.current?.focus({ preventScroll: true }), []);
-  const rows = useMemo(() => shortcutRows(locale, mac), [locale, mac]);
+  const bindings = useEffectiveShortcuts();
+  const [sendKey] = usePreference("general.sendKey");
+  const rows = useMemo(() => shortcutRows(locale, mac, { bindings, sendKey }), [bindings, locale, mac, sendKey]);
   const shown = rows.filter((row) => matchesWorkbenchQuery(query, row.label, row.when ?? "",
     row.keys.map((sequence) => sequence.map((chord) => chord.join("+")).join(" ")).join(" ")));
   return (

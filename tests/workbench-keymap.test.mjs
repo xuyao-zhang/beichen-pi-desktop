@@ -4,8 +4,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  chordText, leavesTerminal, matchShortcuts, REFERENCE_SHORTCUTS, SHORTCUT_GROUPS, shortcutRows, shortcutText, WORKBENCH_SHORTCUTS,
+  chordText, effectiveShortcuts, isFixedShortcut, isProtectedChord, leavesTerminal, matchShortcuts, shortcutText, WORKBENCH_SHORTCUTS,
 } from "../src/keyboard/workbenchKeymap.ts";
+import {
+  allowedPluginChord, chordFromEvent, conflictsFor, findShortcutConflicts, formatChord, parseChordText, REFERENCE_SHORTCUTS, reservedChord,
+  SHORTCUT_COPY, SHORTCUT_GROUPS, shortcutRows,
+} from "../src/keyboard/keymapTools.ts";
 import { keyboardCopy } from "../src/keyboard/keyboardCopy.ts";
 import { COMMAND_SCOPES, nextCommandScope, parseCommandQuery } from "../src/keyboard/commandScopes.ts";
 
@@ -41,7 +45,7 @@ test("chords match exact modifiers, layout-independent codes and the documented 
   assert.deepEqual(matchShortcuts(key(";", { ctrlKey: true, code: "Semicolon" })), ["side-chat"]);
   assert.deepEqual(matchShortcuts(key("ö", { ctrlKey: true, code: "Semicolon" })), ["side-chat"], "the same physical key on a German layout");
   assert.deepEqual(matchShortcuts(key("`", { ctrlKey: true, code: "Backquote" })), ["terminal"]);
-  assert.deepEqual(matchShortcuts(key("Escape")), ["stop", "restore-layout"], "Stop wins while running; otherwise Esc restores a maximized pane");
+  assert.deepEqual(matchShortcuts(key("Escape")), ["restore-layout", "stop"], "Esc restores a maximized pane first; otherwise it stops a run from the composer");
   assert.deepEqual(matchShortcuts(key("Escape", { shiftKey: true })), ["mark-all-read"]);
   assert.deepEqual(matchShortcuts(key("F6")), ["pane-next"]);
   assert.deepEqual(matchShortcuts(key("F6", { shiftKey: true })), ["pane-previous"]);
@@ -55,7 +59,7 @@ test("chords match exact modifiers, layout-independent codes and the documented 
   for (const binding of WORKBENCH_SHORTCUTS) {
     for (const chord of binding.chords) {
       const id = chordText(chord);
-      if (seen.has(id)) assert.deepEqual([seen.get(id), binding.id], ["stop", "restore-layout"], `${id} is bound twice`);
+      if (seen.has(id) && seen.get(id) !== binding.id) assert.deepEqual([seen.get(id), binding.id], ["restore-layout", "stop"], `${id} is bound twice`);
       seen.set(id, binding.id);
     }
   }
@@ -82,7 +86,7 @@ test("the cheat sheet lists every binding and reference in both languages, group
     const groups = rows.map((row) => row.group);
     assert.deepEqual(groups, [...groups].sort((a, b) => SHORTCUT_GROUPS.indexOf(a) - SHORTCUT_GROUPS.indexOf(b)), "rows are in group order");
   }
-  for (const binding of [...WORKBENCH_SHORTCUTS, ...REFERENCE_SHORTCUTS]) {
+  for (const binding of [...WORKBENCH_SHORTCUTS.map((item) => ({ id: item.id, ...SHORTCUT_COPY[item.id] })), ...REFERENCE_SHORTCUTS]) {
     assert.equal(Boolean(binding.when?.zh), Boolean(binding.when?.en), `${binding.id} condition in both languages`);
     if (/[一-鿿]/.test(binding.label.en)) assert.fail(`${binding.id} English label has Chinese text`);
   }
@@ -103,4 +107,113 @@ test("keyboard copy is in parity and the command center scopes cycle and parse p
   assert.deepEqual(parseCommandQuery("> maxim"), { scope: "actions", text: "maxim" });
   assert.deepEqual(parseCommandQuery("#review"), { scope: "sessions", text: "review" });
   assert.deepEqual(parseCommandQuery("fix #12"), { text: "fix #12" });
+});
+
+
+test("Settings, the sidebar, the inspector and the reference apps' common chords are bound", () => {
+  const cases = [
+    [key(",", { ctrlKey: true, code: "Comma" }), "settings"],
+    [key("b", { ctrlKey: true, code: "KeyB" }), "toggle-sidebar"],
+    [key("b", { ctrlKey: true, altKey: true, code: "KeyB" }), "toggle-inspector"],
+    [key("B", { ctrlKey: true, shiftKey: true, code: "KeyB" }), "browser"],
+    [key("D", { ctrlKey: true, shiftKey: true, code: "KeyD" }), "changes"],
+    [key("I", { ctrlKey: true, shiftKey: true, code: "KeyI" }), "model-menu"],
+    [key("f", { ctrlKey: true, code: "KeyF" }), "find"],
+    [key("w", { ctrlKey: true, code: "KeyW" }), "close-pane"],
+    [key("Tab", { ctrlKey: true }), "session-next"],
+    [key("Tab", { ctrlKey: true, shiftKey: true }), "session-previous"],
+    [key("3", { ctrlKey: true, code: "Digit3" }), "go-to-session"],
+    [key("F2"), "rename-session"],
+    [key("=", { ctrlKey: true, code: "Equal" }), "zoom-in"],
+    [key("+", { ctrlKey: true, code: "NumpadAdd" }), "zoom-in"],
+    [key("-", { ctrlKey: true, code: "Minus" }), "zoom-out"],
+    [key("0", { ctrlKey: true, code: "Digit0" }), "zoom-reset"],
+  ];
+  for (const [event, id] of cases) assert.deepEqual(matchShortcuts(event), [id], id);
+  assert.deepEqual(matchShortcuts(key("b", { ctrlKey: true, altKey: true, code: "KeyB", altGraph: true })), [], "AltGr+B types a character");
+  assert.equal(shortcutText("settings"), "Ctrl+,");
+  assert.equal(shortcutText("toggle-inspector", true), "⌘⌥B");
+});
+
+test("chord text parses into chords and the recorder names the physical key", () => {
+  assert.deepEqual(parseChordText("Ctrl+Shift+K"), { mod: true, shift: true, key: "k", code: "KeyK" });
+  assert.deepEqual(parseChordText(" ctrl + alt + m "), { mod: true, alt: true, key: "m", code: "KeyM" });
+  assert.deepEqual(parseChordText("Cmd+,"), { mod: true, key: ",", code: "Comma" });
+  assert.deepEqual(parseChordText("Shift+Esc"), { shift: true, key: "escape" });
+  assert.deepEqual(parseChordText("Ctrl++"), { mod: true, key: "+" });
+  for (const bad of ["", "Ctrl", "Ctrl+Shift", "Ctrl+K+L", "Ctrl+Ctrl+K", "Hyper+K", "Ctrl+Banana", "F25"]) {
+    assert.equal(parseChordText(bad), null, `${JSON.stringify(bad)} is not a chord`);
+  }
+  for (const text of ["Ctrl+Shift+K", "Ctrl+Alt+B", "Ctrl+,", "Shift+Esc", "F6", "Ctrl+`", "Alt+Space", "Ctrl+Shift+/"]) {
+    assert.equal(formatChord(parseChordText(text)), text, `${text} round-trips`);
+  }
+  const record = (event) => chordFromEvent({ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...event });
+  assert.deepEqual(record({ key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }), { key: "k", code: "KeyK", mod: true, shift: true });
+  assert.equal(formatChord(record({ key: "?", code: "Slash", ctrlKey: true, shiftKey: true })), "Ctrl+Shift+/");
+  assert.deepEqual(record({ key: "ö", code: "Semicolon", ctrlKey: true }), { key: ";", code: "Semicolon", mod: true }, "a German layout records the same key");
+  assert.deepEqual(record({ key: "a", code: "KeyQ", ctrlKey: true }), { key: "q", code: "KeyQ", mod: true }, "AZERTY: the physical key, by code");
+  assert.equal(record({ key: "Control", code: "ControlLeft", ctrlKey: true }), null);
+  assert.equal(record({ key: "Dead", code: "Quote" }), null);
+  assert.equal(record({ key: "Process", code: "KeyA" }), null, "IME composition keys are ignored");
+});
+
+test("structured overrides remap and unbind shortcuts; the old chord stops working and every reader sees the new one", () => {
+  const bindings = effectiveShortcuts({
+    "command-center": { key: "k", code: "KeyK", mod: true, shift: true }, "side-chat": null, "turn-previous": { key: "[", code: "BracketLeft", alt: true },
+    nonsense: { key: "j", mod: true }, terminal: { mod: true },
+  });
+  assert.deepEqual(matchShortcuts(key("K", { ctrlKey: true, shiftKey: true, code: "KeyK" }), bindings), ["command-center"]);
+  assert.deepEqual(matchShortcuts(key("k", { ctrlKey: true, code: "KeyK" }), bindings), [], "the old chord no longer opens it");
+  assert.deepEqual(matchShortcuts(key(";", { ctrlKey: true, code: "Semicolon" }), bindings), [], "an unbound shortcut matches nothing");
+  assert.deepEqual(matchShortcuts(key("[", { code: "BracketLeft" }), bindings), [], "a remap replaces the custom bracket rule");
+  assert.deepEqual(matchShortcuts(key("[", { altKey: true, code: "BracketLeft" }), bindings), ["turn-previous"]);
+  assert.deepEqual(matchShortcuts(key("`", { ctrlKey: true, code: "Backquote" }), bindings), ["terminal"], "a malformed override keeps the default");
+  assert.equal(bindings.length, WORKBENCH_SHORTCUTS.length, "unknown ids are ignored");
+  assert.equal(shortcutText("command-center", false, bindings), "Ctrl+Shift+K");
+  assert.equal(shortcutText("side-chat", false, bindings), "");
+  const rows = shortcutRows("en", false, { bindings });
+  assert.deepEqual(rows.find((row) => row.id === "command-center").keys, [[["Ctrl", "Shift", "K"]]]);
+  assert.equal(rows.some((row) => row.id === "side-chat"), false, "the cheat sheet leaves unbound shortcuts out");
+  // A remapped chord that leaves the terminal keeps doing so; the default chord returns to the shell.
+  const moved = effectiveShortcuts({ maximize: { key: "j", code: "KeyJ", mod: true, alt: true } });
+  assert.equal(leavesTerminal(key("j", { ctrlKey: true, altKey: true, code: "KeyJ" }), moved), true);
+  assert.equal(leavesTerminal(key("m", { ctrlKey: true, altKey: true, code: "KeyM" }), moved), false);
+});
+
+test("protected keys can never be rebound or taken, and fixed shortcuts keep their keys", () => {
+  for (const id of ["stop", "restore-layout", "pane-next", "pane-previous", "undo", "mark-all-read", "go-to-session"]) assert.equal(isFixedShortcut(id), true, id);
+  assert.equal(isFixedShortcut("command-center"), false);
+  const hostile = effectiveShortcuts({ stop: { key: "s", mod: true }, "pane-next": null, terminal: { key: "escape" }, settings: { key: "c", code: "KeyC", mod: true } });
+  assert.deepEqual(matchShortcuts(key("Escape"), hostile), ["restore-layout", "stop"], "Stop keeps Esc");
+  assert.deepEqual(matchShortcuts(key("F6"), hostile), ["pane-next"], "F6 cannot be unbound");
+  assert.deepEqual(matchShortcuts(key("`", { ctrlKey: true, code: "Backquote" }), hostile), ["terminal"], "nothing can take Esc");
+  assert.deepEqual(matchShortcuts(key("c", { ctrlKey: true, code: "KeyC" }), hostile), [], "nothing can take Ctrl+C");
+  for (const text of ["Esc", "Enter", "Shift+Enter", "F6", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "Ctrl+A", "Ctrl+Shift+Z", "Alt+F4"]) {
+    assert.equal(isProtectedChord(parseChordText(text)), true, text);
+    assert.equal(reservedChord(parseChordText(text)), "protected", text);
+  }
+  assert.equal(reservedChord(parseChordText("K")), "plain");
+  assert.equal(reservedChord(parseChordText("Shift+K")), "plain");
+  for (const text of ["Ctrl+Shift+C", "Ctrl+Alt+C", "F2", "Alt+K", "Ctrl+J"]) assert.equal(reservedChord(parseChordText(text)), null, text);
+  // Plugins bind only their own commands, never to a protected chord or one a host shortcut uses.
+  assert.equal(allowedPluginChord(parseChordText("Ctrl+K"), WORKBENCH_SHORTCUTS), false);
+  assert.equal(allowedPluginChord(parseChordText("Esc"), WORKBENCH_SHORTCUTS), false);
+  assert.equal(allowedPluginChord(parseChordText("Ctrl+Alt+J"), WORKBENCH_SHORTCUTS), true);
+});
+
+test("the composer send key changes the cheat sheet's send and new-line rows", () => {
+  const rows = shortcutRows("en", false, { sendKey: "mod-enter" });
+  assert.deepEqual(rows.find((row) => row.id === "send").keys, [[["Ctrl", "Enter"]]]);
+  assert.deepEqual(rows.find((row) => row.id === "newline").keys, [[["Enter"]], [["Shift", "Enter"]]]);
+  assert.deepEqual(shortcutRows("en").find((row) => row.id === "send").keys, [[["Enter"]]]);
+});
+
+test("conflicts are found across window shortcuts and the keys focused controls handle", () => {
+  assert.deepEqual(findShortcutConflicts(WORKBENCH_SHORTCUTS), [], "the shipped keymap has no conflicts");
+  const clash = effectiveShortcuts({ terminal: { key: "k", mod: true } });
+  assert.deepEqual(findShortcutConflicts(clash), [{ chord: "Ctrl+K", ids: ["command-center", "terminal"], references: [] }]);
+  assert.deepEqual(conflictsFor("terminal", parseChordText("Ctrl+K"), WORKBENCH_SHORTCUTS), { ids: ["command-center"], references: [] });
+  assert.deepEqual(conflictsFor("terminal", parseChordText("Ctrl+Home"), WORKBENCH_SHORTCUTS), { ids: [], references: ["list-page"] });
+  const ontoTab = effectiveShortcuts({ "toggle-view": { key: "tab", shift: true } });
+  assert.deepEqual(findShortcutConflicts(ontoTab), [{ chord: "Shift+Tab", ids: ["toggle-view"], references: ["list-scope"] }]);
 });
