@@ -70,7 +70,8 @@ export function toolGroupLabel(locale: Locale, kind: ToolKind, count: number) {
 /** The "Worked for 1m 12s" lead of the collapsed row. */
 export function toolWorkedLabel(locale: Locale, summary: Pick<ToolActivitySummary, "running" | "durationMs">) {
   if (summary.running) return locale === "zh" ? "正在工作" : "Working";
-  if (summary.durationMs !== null) return locale === "zh" ? `用时 ${formatToolDuration(locale, summary.durationMs)}` : `Worked for ${formatToolDuration(locale, summary.durationMs)}`;
+  // Under a second there is nothing worth saying about the time, so the row does not claim "Worked for 42 ms".
+  if (summary.durationMs !== null && summary.durationMs >= 1000) return locale === "zh" ? `用时 ${formatToolDuration(locale, summary.durationMs)}` : `Worked for ${formatToolDuration(locale, summary.durationMs)}`;
   return locale === "zh" ? "已完成" : "Worked";
 }
 

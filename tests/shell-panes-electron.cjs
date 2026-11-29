@@ -226,13 +226,12 @@ void (async () => {
       const totals = panel.querySelector('.wb-diff-totals');
       const panelTop = (panel.closest('.wb-review-surface') ?? panel).getBoundingClientRect().top;
       const scroller = panel.querySelector('.wb-diff-scroll');
-      const chain = []; for (let node = panel; node && chain.length < 8; node = node.parentElement) chain.push(node.className.toString().slice(0, 30) + '@' + Math.round(node.getBoundingClientRect().top));
       return {
         summary: box(summary), summaryNowrap: new Set(kids).size === 1, totals: [...totals.children].map((node) => node.textContent.trim()).filter(Boolean).join(' '),
         ghost: panel.querySelector('.wb-diff-ghost')?.textContent, more: Boolean(panel.querySelector('.wb-diff-more')),
         side: box(side), sideLabels: [...side.querySelectorAll('button')].map((node) => node.textContent.trim()),
         stackedRows: document.querySelectorAll('.wb-diff-scope, .wb-review-tabs, .wb-diff-filebar').length,
-        toggle: panel.querySelector('.wb-diff-files-toggle')?.outerHTML.slice(0, 260), chain, firstRowTop: Math.round(rows[0].getBoundingClientRect().top - panelTop), firstLineTop: Math.round(lineRows[0].getBoundingClientRect().top - panelTop),
+        firstRowTop: Math.round(rows[0].getBoundingClientRect().top - panelTop), firstLineTop: Math.round(lineRows[0].getBoundingClientRect().top - panelTop),
         listHidden: panel.querySelector('.wb-review-files').hidden, overflowX: scroller.scrollWidth - scroller.clientWidth,
         rowHeights: [...new Set(lineRows.map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100))],
         lineFont: [style(lineRows[0]).fontSize, style(lineRows[0]).lineHeight, style(lineRows[0]).fontFamily.slice(0, 20)],
@@ -247,7 +246,7 @@ void (async () => {
     assert(!measured.error, JSON.stringify(measured));
     assert.equal(measured.summary.h, 32, "the one header row is 32 px");
     assert.equal(measured.stackedRows, 0, "no scope row, tab pair or file bar above the diff");
-    assert(measured.firstRowTop <= 56, "the first diff row starts within 56 px of the pane top: " + measured.firstRowTop + JSON.stringify([measured.toggle, measured.listHidden, measured.summary]));
+    assert(measured.firstRowTop <= 56, "the first diff row starts within 56 px of the pane top: " + measured.firstRowTop );
     assert(measured.firstLineTop <= 56, "the first diff line starts within 56 px of the pane top: " + measured.firstLineTop);
     assert.equal(measured.listHidden, true, "the file list folds away once a file is open");
     assert(measured.overflowX <= 1, "long lines wrap by default, nothing is clipped at the right edge");
