@@ -2936,10 +2936,7 @@ export default function App() {
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
     { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
-    { id: "customize", label: locale === "zh" ? "自定义：插件、技能、MCP、指令、命令" : "Customize: plugins, skills, MCP, instructions, commands",
-      action: () => setCustomizeTab("plugins") },
-    ...pluginSnapshot.commands.map((command) => ({ id: "plugin-command-" + command.name, group: locale === "zh" ? "插件命令" : "Plugin commands",
-      label: command.title, detail: "/" + command.name, action: () => insertPluginCommand(command) })),
+    ...(pluginRuntime?.pluginCommandActions(pluginSnapshot.commands, locale, insertPluginCommand, () => setCustomizeTab("plugins")) ?? []),
     { id: "navigation", label: workbenchLayout.navigation ? wb.hideNavigation : wb.showNavigation, action: toggleNavigation },
     { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
     ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
@@ -3867,16 +3864,8 @@ export default function App() {
       {customizeTab ? (
         <Suspense fallback={<DialogLoading locale={locale} />}><DeferredCustomize locale={locale} tab={customizeTab} onTab={setCustomizeTab}
           onClose={() => { setCustomizeTab(null); focusComposer(); }} commands={commands} onInsert={(text) => { setCustomizeTab(null); setInput(text); focusComposer(); }}
-          panels={{
-            skills: skillLibraryApi ? <Suspense fallback={null}><DeferredSkillLibraryPanel key={indexScope} api={skillLibraryApi} locale={locale} scopeKey={indexScope} active /></Suspense> : undefined,
-            mcp: ecosystemApi ? <Suspense fallback={null}><DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
-              onOpenProject={async (selected) => {
-                if (busy) throw new Error("ecosystem_unavailable");
-                const { projectRoot } = await ecosystemApi.resolveProject(selected);
-                if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
-              }} /></Suspense> : undefined,
-            instructions: workbenchRules ? <Suspense fallback={null}><DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} /></Suspense> : undefined,
-          }} /></Suspense>
+          sources={{ skills: skillLibraryApi && { api: skillLibraryApi, scopeKey: indexScope }, mcp: ecosystemApi && { api: ecosystemApi, projectRoot: config.cwd },
+            instructions: workbenchRules && { api: workbenchRules, scopeKey: rulesScope } }} /></Suspense>
       ) : null}
 
       {switching ? (

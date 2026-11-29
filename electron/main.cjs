@@ -3789,6 +3789,10 @@ function pluginPiContributions(config) {
   try { return pluginHost?.forBackend(config) ?? EMPTY_PLUGIN_CONTRIBUTIONS; }
   catch { process.stderr.write("Plugin contributions unavailable.\n"); return EMPTY_PLUGIN_CONTRIBUTIONS; }
 }
+// The app version plugins declare hostVersion against: package.json (app.getVersion() is Electron's own version when tests load main.cjs).
+function pluginHostVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")).version || app.getVersion(); } catch { return app.getVersion(); }
+}
 function pluginRecordIdle(record) {
   if (record.closed || record.window?.isDestroyed?.() || !record.backend || record.backendRestartPromise) return false;
   const life = workbenchRuntime?.life(record);
@@ -3797,7 +3801,7 @@ function pluginRecordIdle(record) {
 try {
   const { installPluginHost } = require("./plugins/desktop.cjs");
   pluginHost = installPluginHost({
-    ipcMain, dialog, shell, safeStorage, userData: app.getPath("userData"), appVersion: app.getVersion(),
+    ipcMain, dialog, shell, safeStorage, userData: app.getPath("userData"), appVersion: pluginHostVersion(),
     builtinRoot: app.isPackaged ? path.join(process.resourcesPath, "plugins") : path.join(ROOT_DIR, "resources", "plugins"),
     windows: () => windows.values(), recordForEvent,
     trusted: (cwd) => projectEnvironment.trust.view(cwd)?.state === "trusted",

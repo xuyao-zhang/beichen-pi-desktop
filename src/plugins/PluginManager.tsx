@@ -307,7 +307,7 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
                   <Icon size={14} aria-hidden="true" className="pl-kind-icon" />
                   <span className="pl-inventory-label">{item.label}</span>
                   <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
-                  <code className="pl-path">{item.path}</code>
+                  <code className="pl-path" title={item.path}>{item.path}</code>
                 </>
               );
               return (
@@ -463,8 +463,10 @@ function Dialog({ title, children, onCancel, primary, copy, wide }: { title: str
   const titleId = useMemo(() => "pl-dialog-" + Math.random().toString(36).slice(2), []);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    // Cancel is the default: focused at once and again after the frame, in case the opener moved focus.
     cancelRef.current?.focus();
-    return () => previous?.focus?.();
+    const frame = requestAnimationFrame(() => { if (!dialogRef.current?.contains(document.activeElement)) cancelRef.current?.focus(); });
+    return () => { cancelAnimationFrame(frame); previous?.focus?.(); };
   }, []);
   return (
     <div className="pl-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
