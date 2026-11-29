@@ -21,13 +21,13 @@ const COPY = {
     imported: "已导入并使用。",
   },
   en: {
-    create: "New theme…", close: "Close", name: "Name", defaultName: "My theme", base: "Base colour", accent: "Accent", mode: "Mode",
+    create: "New theme…", close: "Close", name: "Name", defaultName: "My theme", base: "Base color", accent: "Accent", mode: "Mode",
     auto: "From base", light: "Light", dark: "Dark", contrast: "Contrast", save: "Save and use", saved: "Saved custom themes",
     use: "Use", remove: "Delete", export: "Copy as plugin theme JSON", copied: "Copied", importLabel: "Paste theme JSON", importButton: "Import",
-    passes: "Every text colour reads at 4.5:1 or more, input borders at 3:1 or more.",
+    passes: "Every text color reads at 4.5:1 or more, input borders at 3:1 or more.",
     adjusted: (from: string, to: string) => `The accent ${from} is hard to see on this base, so it was adjusted to ${to}.`,
     errors: { json: "This is not valid JSON.", shape: "Paste a theme with mode and tokens, or the contributes.themes part of a beichen-plugin.json.",
-      token: (name?: string) => `Unsupported colour or token: ${name ?? ""}`, contrast: (detail?: string) => `Not enough contrast: ${detail ?? ""}` },
+      token: (name?: string) => `Unsupported color or token: ${name ?? ""}`, contrast: (detail?: string) => `Not enough contrast: ${detail ?? ""}` },
     imported: "Imported and applied.",
   },
 } as const;

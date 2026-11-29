@@ -169,7 +169,7 @@
   content: "";
   background: var(--wb-border);
 }
-.wb-setting-description { max-width: 440px; }
+.wb-setting-description { max-width: 520px; }
 .wb-setting-aside { margin-top: 4px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); line-height: 1.5; }
 .wb-setting-control { min-width: 0; }
 .wb-setting-row.is-stacked > .wb-setting-control { display: block; }
@@ -261,7 +261,9 @@
 /* ---- Theme gallery: 4 columns of live miniatures ---- */
 .wb-theme-gallery { display: flex; flex-direction: column; gap: 16px; }
 .wb-setting-row:has(.wb-theme-gallery) { padding: 16px; }
-.wb-theme-group-title { margin-bottom: 8px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
+.wb-theme-group-title { margin: 0 0 8px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
+.wb-theme-preview-split { position: relative; display: block; }
+.wb-theme-preview-split-light { position: absolute; inset: 0; display: block; clip-path: polygon(52% 0, 100% 0, 100% 100%, 42% 100%); }
 .wb-theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 12px; }
 .wb-theme-tile { display: flex; min-width: 0; flex-direction: column; padding: 0; color: var(--wb-text); font: inherit; text-align: left; background: none; border: 0; }
 .wb-theme-preview-frame { position: relative; display: block; }
@@ -438,7 +440,7 @@
   border-radius: var(--wb-st-radius-sm);
 }
 .wb-provider:hover, .wb-profile-choice:hover { background: var(--wb-hover); }
-.wb-provider.is-checked { background: var(--wb-st-selected); }
+.wb-provider.is-checked { background: var(--wb-hover); }
 .wb-provider-text, .wb-profile-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
 .wb-provider-text strong, .wb-profile-text strong { font-weight: 600; }
 .wb-provider-text small, .wb-profile-text small { color: var(--wb-meta); font-size: var(--wb-st-text-sm); line-height: 1.5; }
@@ -462,7 +464,9 @@
 .wb-community-preset { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
 
 /* ---- Permissions & safety ---- */
-.wb-safety-statement { display: flex; max-width: 600px; flex-direction: column; gap: 8px; }
+.wb-safety-disclosure { padding: 8px 0; }
+.wb-safety-disclosure > summary { color: var(--wb-text); font-size: var(--wb-st-text-ui); font-weight: 600; }
+.wb-safety-statement { display: flex; max-width: 600px; flex-direction: column; gap: 8px; padding: 4px 0 0 22px; }
 .wb-safety-statement p { margin: 0; color: var(--wb-muted); font-size: var(--wb-st-text-ui); line-height: 1.6; }
 
 /* ---- Keyboard ---- */
@@ -580,3 +584,6 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
 .wb-first-run-actions { display: flex; align-items: center; gap: 8px; }
 .wb-first-run-spacer { flex: 1; }
 
+
+/* A stacked row (the theme gallery) gives its control the full width instead of pushing it to the right. */
+.wb-setting-row.is-stacked > .wb-setting-control { width: 100%; margin-inline-start: 0; justify-content: stretch; }

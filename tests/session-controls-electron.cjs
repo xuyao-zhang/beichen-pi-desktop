@@ -875,7 +875,7 @@ async function runPhase() {
     const codex = await modeTurn("[CODEX]");
     await chooseProfile("drop old reasoning", "GHOST");
     const ghost = await modeTurn("[GHOST]");
-    await chooseProfile("summarised reasoning", "QUANTUM");
+    await chooseProfile("summarized reasoning", "QUANTUM");
     const quantum = await modeTurn("[QUANTUM]");
     await chooseProfile("balanced", "CODEX");
     assert(codex.reasoningFields > 0, "CODEX sends completed reasoning back");

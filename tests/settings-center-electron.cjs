@@ -167,6 +167,12 @@ void (async () => {
   assert.deepEqual(gallery.filter((tile) => tile.art).map((tile) => tile.id).sort(), ["cream", "ink", "midnight", "nekomimi", "wuxia"], "art themes show artwork");
   assert.deepEqual(["Obsidian", "Paper", "Creamy Cozy", "Ink Wash", "Wuxia", "Gentle Nekomimi", "Midnight Glass", "Cyber Tech"].filter((name) => !gallery.some((tile) => tile.name === name)), [], "one name per theme");
   assert.equal(await js("getComputedStyle(document.querySelector('.wb-theme-preview[data-art]'), '::before').opacity"), "0.38", "artwork at 0.38 opacity");
+  // The gallery has no orphan row: the built-in themes fill rows of four, and plugin themes sit under their own label.
+  const groups = await js(`(() => [...document.querySelectorAll('.wb-theme-gallery > div')].map((group) => ({ title: group.querySelector('.wb-theme-group-title')?.textContent ?? null, tiles: group.querySelectorAll('.wb-theme-tile').length,
+    columns: getComputedStyle(group.querySelector('.wb-theme-grid')).gridTemplateColumns.split(' ').length })))()`);
+  report.galleryGroups = groups;
+  assert.deepEqual(groups.map((group) => group.title), ["Built in", "Plugins and custom"], "themes are grouped by where they come from");
+  assert.equal(groups[0].tiles % groups[0].columns, 0, "the built-in themes fill their rows (" + groups[0].tiles + " in " + groups[0].columns + " columns)");
   await shot("paper-gallery");
 
   await goPage("general");
@@ -190,7 +196,21 @@ void (async () => {
   assert.equal(agent.icons, 0, "no shield icon on the safety cards");
   assert.deepEqual(agent.modes, ["Manual", "Accept edits", "Auto"]);
   assert(!/Worktree|Accept Edits|Bypass Permissions/.test(agent.text), "sentence case, lowercase worktree");
-  assert.equal(await js("document.querySelectorAll('[data-setting=\"agent.suggestions\"] [role=switch]').length"), 0, "next-step suggestions have one home, the + menu");
+  // Next-step suggestions are a real switch on the same preference as the composer + menu, not a pointer to it.
+  const suggestions = await js("(() => { const row = document.querySelector('[data-setting=\"agent.suggestions\"]'); return row ? { switches: row.querySelectorAll('[role=switch]').length, buttons: row.querySelectorAll('button:not([role=switch])').length } : null; })()");
+  if (suggestions) assert.deepEqual(suggestions, { switches: 1, buttons: 0 }, "next-step suggestions are one switch");
+  // Settings integrates instead of explaining: every row description is one meta line, and the long safety statement sits under a disclosure.
+  const prose = await js("[...document.querySelectorAll('.wb-settings-column .wb-setting-description')].map((node) => ({ text: node.textContent.slice(0, 50), lines: Math.round(node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)), size: getComputedStyle(node).fontSize, weight: getComputedStyle(node).fontWeight }))");
+  report.agentProse = prose;
+  assert(prose.every((row) => row.lines <= 1 && row.size === '12px' && row.weight === '400'), "one 12/400 meta line per row: " + JSON.stringify(prose.filter((row) => row.lines > 1)));
+  const disclosure = await js("(() => { const node = document.querySelector('.wb-safety-disclosure'); return { open: node?.open, summary: node?.querySelector('summary')?.textContent }; })()");
+  assert.deepEqual(disclosure, { open: true, summary: "How protection works" }, "the safety statement is open on first view");
+  await js("(() => { const node = document.querySelector('.wb-safety-disclosure'); node.open = false; node.dispatchEvent(new Event('toggle')); })()");
+  await delay(100);
+  await goPage("general");
+  await goPage("agent");
+  assert.equal(await js("document.querySelector('.wb-safety-disclosure').open"), false, "the disclosure remembers that it was closed");
+  await js("(() => { const node = document.querySelector('.wb-safety-disclosure'); node.open = true; node.dispatchEvent(new Event('toggle')); })()");
   await shot("paper-permissions-safety");
 
   await goPage("models");
@@ -209,7 +229,8 @@ void (async () => {
   assert(about.rows.indexOf("about.diagnostics") > -1 && about.rows.indexOf("about.diagnostics") < about.rows.indexOf("about.guide"), "Copy diagnostics and Open logs come before the guide");
   assert.match(about.text, /Copy diagnostics/);
   assert.match(about.text, /Open logs/);
-  assert.match(about.text, /Manual: there is no update feed/);
+  assert.match(about.text, /Updates are manual\. Download new versions from the release page\./);
+  assert.doesNotMatch(about.text, /update feed|Licence|telemetry|AppContainer/i);
   assert.doesNotMatch(about.text, /Check for updates|Beichen Pi/);
   report.about = { version: about.version, rows: about.rows };
   await shot("paper-about");
@@ -255,12 +276,18 @@ void (async () => {
     if (stepNumber === 2) {
       const status = await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''");
       assert.doesNotMatch(status, /A model is ready/, "never claims a model is ready from the fixture alone");
-      assert.match(status, /^(Connected: |No model connected yet|A custom API is saved)/);
+      // The status line and the provider rows never contradict: a connected model is a row with a tick (and no status line),
+      // otherwise the status says that nothing is connected.
+      const ticks = await js("document.querySelectorAll('.wb-first-run .wb-provider .wb-setting-status.is-good').length");
+      if (ticks > 0) assert.equal(status, "", "a connected row carries the tick, so there is no status line");
+      else assert.match(status, /^(No model connected yet|A custom API is saved)/);
+      assert.doesNotMatch(await js("document.querySelector('.wb-first-run').innerText"), /Not connected|Local credential|Codex/, "no repeated 'Not connected', no engineering or product words");
+      report.firstRunTicks = ticks;
       assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-provider-mark')].length > 1"), true, "provider marks");
       assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-btn')?.classList.contains('wb-btn--primary')"), false, "Sign in is secondary");
       report.firstRunStatus = status;
     }
-    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^The agent edits files only in this folder \(the workspace\), and commands can write only to the session's worktree\./);
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi asks before it reads or changes a file outside this folder \(the workspace\), and commands can write only to the session's worktree\./);
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   assert.match(await js("document.querySelector('.wb-first-run-folder .wb-setting-path')?.textContent || ''"), /project$/, "the current folder is shown");
@@ -292,10 +319,10 @@ void (async () => {
   await goPage("agent");
   const zhAgent = await js("({ title: document.querySelector('.wb-settings-header h2').textContent, statement: [...document.querySelectorAll('.wb-safety-statement p')].map((node) => node.textContent) })");
   assert.equal(zhAgent.title, "权限与安全");
-  assert.match(zhAgent.statement[0], /^命令（代理运行的 PowerShell 和集成终端）在 Windows 沙箱中运行/);
+  assert.match(zhAgent.statement[0], /^命令（智能体运行的 PowerShell 和集成终端）在 Windows 沙箱中运行/);
   assert.doesNotMatch(zhAgent.statement.join(""), /sandbox|worktree|Worktree/);
   await goPage("about");
-  assert.match(await js("document.querySelector('.wb-settings-column').innerText"), /复制诊断信息[\s\S]*打开日志[\s\S]*手动更新：没有自动更新源/);
+  assert.match(await js("document.querySelector('.wb-settings-column').innerText"), /复制诊断信息[\s\S]*打开日志[\s\S]*更新需要手动进行/);
   await goPage("general");
   assert(await js("(() => { const button = document.querySelector('[data-setting=\"general.setup\"] button'); button?.click(); return Boolean(button); })()"), "Run setup again (zh)");
   for (const stepNumber of [1, 2, 3]) {
@@ -304,8 +331,8 @@ void (async () => {
     const name = "paper-first-run-" + stepNumber + "-zh";
     report.screens[name] = path.basename(await shot(name));
     assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, `zh step ${stepNumber} has one primary button`);
-    if (stepNumber === 2) assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), /^(已连接：|尚未连接模型|已保存自定义 API)/);
-    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^代理只在这个文件夹（工作区）里编辑文件，命令只能写入会话的工作树/);
+    if (stepNumber === 2) assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), /^(尚未连接模型|已保存自定义 API|$)/);
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi 读取或修改这个文件夹（工作区）之外的文件前会先询问；命令只能写入会话的工作树/);
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");

@@ -6,7 +6,7 @@ export const PROFILE_NAMES: Readonly<Record<ProfileId, Readonly<Record<Locale, s
   benchmark: { zh: "深入", en: "Thorough" },
   efficiency: { zh: "快速", en: "Fast" },
   ultra: { zh: "安静执行", en: "Quiet" },
-  quantum: { zh: "安静 + 压缩思考", en: "Quiet + summarised reasoning" },
+  quantum: { zh: "安静 + 压缩思考", en: "Quiet + summarized reasoning" },
   ghost: { zh: "安静 + 舍弃旧思考", en: "Quiet + drop old reasoning" },
 };
 

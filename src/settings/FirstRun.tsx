@@ -49,11 +49,14 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
     ? { "appearance.followSystem": true }
     : { "appearance.followSystem": false, "appearance.theme": choice as "codex" | "paper" }));
   const connected = props.providers.filter((provider) => provider.ready).map((provider) => provider.name);
-  const modelStatus = connected.length ? text.connected(connected.join(", ")) : props.customApis.length ? text.customOnly : text.notReady;
+  // A connected model is a row with a tick in the list itself; the status line speaks only when nothing is connected.
+  const modelStatus = props.customApis.length ? text.customOnly : text.notReady;
   const finish = () => { void window.beichen.firstRun?.complete(); props.onDone(); };
+  const darkLook = BUILTIN_THEMES.find((theme) => theme.id === "codex")!.preview;
+  const lightLook = BUILTIN_THEMES.find((theme) => theme.id === "paper")!.preview;
   const looks = [
     ...BUILTIN_THEMES.filter((theme) => !theme.art).map((theme) => ({ id: theme.id as string, label: theme.label[props.locale], preview: theme.preview })),
-    { id: "system", label: text.system, preview: BUILTIN_THEMES.find((theme) => theme.id === (systemDark ? "codex" : "paper"))!.preview },
+    { id: "system", label: text.system, preview: systemDark ? darkLook : lightLook },
   ];
   return (
     <div className="settings-layer wb-settings-layer wb-first-run-layer" onKeyDown={(event) => { trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".wb-first-run")); }}>
@@ -75,7 +78,10 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
               {looks.map((look) => (
                 <button key={look.id} type="button" role="radio" aria-checked={lookChoice === look.id} data-theme-id={look.id}
                   className={`wb-theme-tile${lookChoice === look.id ? " is-checked" : ""}`} onClick={() => pickLook(look.id)}>
-                  <span className="wb-theme-preview-frame"><ThemeMiniature preview={look.preview} />
+                  <span className="wb-theme-preview-frame">{look.id === "system"
+                    ? <span className="wb-theme-preview-split"><ThemeMiniature preview={darkLook} />
+                      <span className="wb-theme-preview-split-light"><ThemeMiniature preview={lightLook} /></span></span>
+                    : <ThemeMiniature preview={look.preview} />}
                     {lookChoice === look.id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}</span>
                   <span className="wb-theme-name"><span>{look.label}</span></span>
                 </button>
@@ -85,9 +91,8 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
         ) : step === 2 ? (
           <div className="wb-first-run-body wb-first-run-models">
             <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} firstRun />
-            <p className={`wb-first-run-status${connected.length ? " is-good" : ""}`} role="status">
-              {connected.length ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : null}
-              <strong>{modelStatus}</strong>{connected.length || props.customApis.length ? null : <span>{text.notReadyHint}</span>}</p>
+            {connected.length ? null : <p className="wb-first-run-status" role="status">
+              <strong>{modelStatus}</strong>{props.customApis.length ? null : <span>{text.notReadyHint}</span>}</p>}
           </div>
         ) : (
           <div className="wb-first-run-body">

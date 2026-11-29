@@ -25,7 +25,7 @@ const PROFILES: Record<ProfileId, { zh: ProfileText; en: ProfileText }> = {
   },
   quantum: {
     zh: { effect: "同“安静执行”，回合结束后把思考压缩成摘要。", advanced: "已完成回合的思考变成本地摘要后再发给模型，减少后续上下文。", suits: "长会话、思考很长的任务" },
-    en: { effect: "Like Quiet, and finished reasoning is summarised after each turn.", advanced: "Reasoning from finished turns is replaced by a short local summary in later requests, so the context stays smaller.", suits: "Long sessions with long reasoning" },
+    en: { effect: "Like Quiet, and finished reasoning is summarized after each turn.", advanced: "Reasoning from finished turns is replaced by a short local summary in later requests, so the context stays smaller.", suits: "Long sessions with long reasoning" },
   },
   ghost: {
     zh: { effect: "同“安静执行”，回合结束后不再发送旧的思考。", advanced: "已完成回合的思考不再进入后续请求；最终结论、证据和当前推理保留。", suits: "决策已经稳定的长会话" },

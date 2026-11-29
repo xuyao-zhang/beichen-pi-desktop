@@ -94,7 +94,7 @@ test("Mode 4: ULTRA MAX profile configuration, prompt, and context behavior", ()
 test("Mode 5: QUANTUM COLLAPSE profile, prompt, and completed-turn reasoning compression", () => {
   const profile = getProfile("quantum");
   assert.equal(profile.id, "quantum");
-  assert.equal(profile.label, "Quiet + summarised reasoning");
+  assert.equal(profile.label, "Quiet + summarized reasoning");
   assert.equal(profile.subtitle, "同“安静执行”，回合后压缩思考");
   assert.equal(profile.silent, true);
   assert.equal(profile.contextMode, "quantum");

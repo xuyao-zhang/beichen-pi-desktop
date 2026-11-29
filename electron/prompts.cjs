@@ -44,10 +44,10 @@ const PROFILES = Object.freeze({
   },
   quantum: {
     id: "quantum",
-    label: "Quiet + summarised reasoning",
-    labels: { en: "Quiet + summarised reasoning", zh: "安静 + 压缩思考" },
+    label: "Quiet + summarized reasoning",
+    labels: { en: "Quiet + summarized reasoning", zh: "安静 + 压缩思考" },
     subtitle: "同“安静执行”，回合后压缩思考",
-    subtitles: { en: "Like Quiet; finished reasoning is summarised", zh: "同“安静执行”，回合后压缩思考" },
+    subtitles: { en: "Like Quiet; finished reasoning is summarized", zh: "同“安静执行”，回合后压缩思考" },
     recommendedThinking: "max",
     silent: true,
     contextMode: "quantum",
