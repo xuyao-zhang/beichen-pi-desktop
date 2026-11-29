@@ -133,7 +133,6 @@ function TokenDrawerBody({
   const cacheHitRate = cacheBase > 0 ? (sessionTokens.cacheRead / cacheBase) * 100 : null;
   const latestCacheBase = (latestUsage?.input || 0) + (latestUsage?.cacheRead || 0);
   const latestCacheHitRate = latestCacheBase > 0 ? ((latestUsage?.cacheRead || 0) / latestCacheBase) * 100 : null;
-  const formattedRate = `${tokenRate.toFixed(1)} tok/s`;
   const sessionSegments = [
     { value: sessionTokens.input, color: "#7da7ff", label: t("inputTokens") },
     { value: sessionTokens.output, color: "#b17cff", label: t("outputTokens") },

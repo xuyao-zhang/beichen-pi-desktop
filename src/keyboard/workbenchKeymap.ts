@@ -1,4 +1,3 @@
-import type { Locale } from "../types.ts";
 
 /**
  * The workbench keymap core: the types, chord matching and key-cap text the window key handler and the command

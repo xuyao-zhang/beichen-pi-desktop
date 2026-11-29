@@ -1,8 +1,8 @@
-import { useId, useMemo, useRef, useState } from "react";
-import { ClipboardCheck, FileWarning, ShieldAlert } from "lucide-react";
-import type { ExtensionDialog, Locale } from "./types";
+import { useId } from "react";
+import { ClipboardCheck, ShieldAlert } from "lucide-react";
+import type { Locale } from "./types";
 import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { describePermissionError, parseApprovalRequest, permissionCopy } from "./permissionCopy";
+import { permissionCopy } from "./permissionCopy";
 import { shellReasonText } from "./shellReasons";
 import { WorkbenchPermissionPicker } from "./WorkbenchPermissionPicker";
 

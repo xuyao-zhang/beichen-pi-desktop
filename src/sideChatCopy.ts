@@ -1,9 +1,10 @@
 import type { Locale } from "./types";
+import { paneTitles } from "./shell/paneTitles.ts";
 
 const strings = {
   en: {
-    title: "Side chat",
-    open: "Open side chat",
+    title: paneTitles.en.sideChat,
+    open: paneTitles.en.sideChatOpen,
     close: "Close side chat",
     ready: "Ready",
     opening: "Opening side chat…",
@@ -33,8 +34,8 @@ const strings = {
     } as Record<string, string>,
   },
   zh: {
-    title: "侧边问答",
-    open: "打开侧边问答",
+    title: paneTitles.zh.sideChat,
+    open: paneTitles.zh.sideChatOpen,
     close: "关闭侧边问答",
     ready: "可提问",
     opening: "正在打开侧边问答…",

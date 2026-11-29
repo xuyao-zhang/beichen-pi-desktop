@@ -1,4 +1,5 @@
 import type { Locale } from "./types";
+import { paneTitles } from "./shell/paneTitles.ts";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
 
 const text = {
@@ -8,7 +9,7 @@ const text = {
     wsl: "WSL 2", container: "容器", ssh: "SSH", verified: "已核验", unverified: "未核验", references: (count: number) => `+${count} 个引用目录`,
     folders: (count: number) => count === 1 ? "1 个目录" : `${count} 个目录`,
     blocked: "已阻止", internetClient: "Internet 客户端", unavailable: "运行上下文暂不可读", retry: "重试", loading: "正在读取运行上下文…",
-    open: "打开项目与环境", panelTitle: "项目与环境", executionTitle: "执行与权限", effective: "实际生效",
+    open: "打开项目与环境", panelTitle: paneTitles.zh.projectEnvironment, executionTitle: "执行与权限", effective: "实际生效",
     nativePolicy: "受控权限扩展", nativeShell: "原生隔离 PowerShell", available: "可用", notAvailable: "不可用",
     networkTitle: "网络访问", networkScope: "仅作用于此会话与此工作树中的隔离 PowerShell。回环地址与局域网仍被阻止，系统防火墙不会改动。",
     allowNetwork: "允许 Internet 客户端访问…", blockNetwork: "阻止网络", confirmNetworkTitle: "允许此会话访问 Internet？",
@@ -32,7 +33,7 @@ const text = {
     wsl: "WSL 2", container: "Container", ssh: "SSH", verified: "Verified", unverified: "Not verified", references: (count: number) => `+${count} reference${count === 1 ? "" : "s"}`,
     folders: (count: number) => count === 1 ? "1 folder" : `${count} folders`,
     blocked: "Blocked", internetClient: "Internet client", unavailable: "Run context is unavailable", retry: "Retry", loading: "Reading run context…",
-    open: "Open project and environment", panelTitle: "Project and environment", executionTitle: "Execution and permissions", effective: "In effect",
+    open: "Open project and environment", panelTitle: paneTitles.en.projectEnvironment, executionTitle: "Execution and permissions", effective: "In effect",
     nativePolicy: "Managed permission extension", nativeShell: "Isolated native PowerShell", available: "Available", notAvailable: "Unavailable",
     networkTitle: "Network access", networkScope: "Applies only to isolated PowerShell in this session and Worktree. Loopback and private networks stay blocked, and the system firewall is unchanged.",
     allowNetwork: "Allow Internet client access…", blockNetwork: "Block network", confirmNetworkTitle: "Allow Internet access for this session?",
@@ -104,10 +105,8 @@ const issues: Record<string, { zh: string; en: string }> = {
   busy: { zh: "另一项核验正在进行。", en: "Another verification is in progress." },
 };
 
-export function issueCode(reason: unknown) {
-  const raw = reason instanceof Error ? reason.message : String(reason ?? "");
-  return /(?:project_environment|network_policy|escalation|environment|project_set)_[a-z_]+/.exec(raw)?.[0] ?? "";
-}
+export { issueCode } from "./issueCode.ts";
+import { issueCode } from "./issueCode.ts";
 
 export function friendlyIssue(locale: Locale, reason: unknown, fallback: { zh: string; en: string } | string) {
   const code = issueCode(reason);

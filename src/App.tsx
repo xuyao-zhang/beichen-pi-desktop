@@ -23,36 +23,19 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CircleStop,
   Command,
   CornerDownLeft,
   FileCode2,
-  FlaskConical,
-  Folder,
   GitFork,
-  Ghost,
   MessageSquare,
-  Mic,
-  Minimize2,
-  Moon,
-  Palette,
-  PanelLeft,
   Paperclip,
   Plus,
-  Puzzle,
-  Search,
   Settings,
   Sparkles,
   Square,
-  Sun,
-  SquarePen,
   SquareTerminal,
-  User,
   X,
-  Zap,
   Radar,
-  Workflow,
-  Repeat,
   FileText,
   AtSign,
   SquareSlash,
@@ -99,24 +82,21 @@ import type { CodeReviewPanelIntent } from "./workbenchCodeReviewTypes";
 import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
-import { sideChatText } from "./sideChatCopy";
-import { WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+import { paneTitles } from "./shell/paneTitles";
 const loadApprovalDock = () => import("./WorkbenchApprovalDock");
 const WorkbenchApprovalDock = lazy(() => loadApprovalDock().then((module) => ({ default: module.WorkbenchApprovalDock })));
 if (typeof window !== "undefined") window.setTimeout(() => { void loadApprovalDock().catch(() => undefined); }, 600);
 // r3-safety: the in-session Plan loop card and live permission-mode messages.
 import type { PlanDecision } from "./WorkbenchPlanApproval";
-import { describePermissionError, parsePlanCard, parseSettledApproval, permissionCopy } from "./permissionCopy";
+import { parsePlanCard, parseSettledApproval } from "./permissionParse";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
-import { ProjectReferenceChips, useProjectReferences, useRunContext } from "./WorkbenchRunContext";
+import { useProjectReferences, useRunContext } from "./WorkbenchRunContext";
+const ProjectReferenceChips = lazy(() => import("./ProjectReferenceChips").then((module) => ({ default: module.ProjectReferenceChips })));
 const WorkbenchRunContextBar = lazy(() => import("./WorkbenchRunContextBar").then((module) => ({ default: module.WorkbenchRunContextBar })));
-import { friendlyIssue, projectEnvironmentText } from "./projectEnvironmentCopy";
 import { shellReasonText } from "./shellReasons";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
-import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
-import { rewindText } from "./rewindCopy";
 import { reviewLabels } from "./reviewLabels.ts";
 import { workbenchText } from "./workbenchCopy";
 import { useWorkbenchSessions, useWorkbenchTasks } from "./workbenchData";
@@ -159,15 +139,14 @@ import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./se
 import { useInspectorDock } from "./workbench-dock/useInspectorDock";
 import { DEFAULT_WORKBENCH_LAYOUT, isConfigureTab, matchWorkbenchSessionNodes, openWorkbenchInspector, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type ConfigureTab, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 // Skill library and composer assist (E22/E23/W16/W19).
-import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggestion, WorkbenchComposerSuggestionToggle } from "./WorkbenchComposerSuggestion";
-import { quoteComposerHint, transcriptQuoteError } from "./transcriptQuoteCopy";
+import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggestion } from "./WorkbenchComposerSuggestion";
 // Quote UI loads in parallel with the shell (entry budget); a quoteable message renders plain until it arrives.
 const WorkbenchTranscriptQuote = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchTranscriptQuote));
 const WorkbenchQuoteChips = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchQuoteChips));
 const WorkbenchSentQuotes = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchSentQuotes));
 import { projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
 import type { ComposerAssistApi, TranscriptQuote } from "./composerAssistTypes";
-import { accumulateReportedTokens, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, workspaceLabel } from "./uiUtils";
+import { accumulateReportedTokens, isSilentProfileActive, isTerminalBackendStatus, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, workspaceLabel } from "./uiUtils";
 import type {
   AgentMessage,
   Attachment,
@@ -235,8 +214,8 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
-import { formatPercent, formatTokenCount } from "./app/appFormat";
+  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+import { formatPercent } from "./app/appFormat";
 import { DARK_THEMES } from "./settings/preferences.ts";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 // ---- end r3-ux entry budget ----
@@ -281,11 +260,6 @@ function thinkingFromContent(content: AgentMessage["content"]): string {
   return thinkingBlocksFromContent(content).join("\n\n");
 }
 
-function toolCallsFromContent(content: AgentMessage["content"]): ContentBlock[] {
-  if (!Array.isArray(content)) return [];
-  return content.filter((block) => block.type === "toolCall");
-}
-
 
 function sortThinkingLevels(levels: string[]) {
   return [...new Set(levels)].sort((left, right) => {
@@ -312,15 +286,6 @@ function modelOptionValue(model: Pick<ModelInfo, "provider" | "id">) {
   return `${encodeURIComponent(model.provider)}::${encodeURIComponent(model.id)}`;
 }
 
-function stringifyCompact(value: unknown) {
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value ?? "");
-  }
-}
-
 function estimateTokenCount(text: string) {
   const cjk = (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g) || []).length;
   const remaining = Math.max(0, text.length - cjk);
@@ -344,16 +309,6 @@ function friendlyModelError(raw: unknown, locale: Locale) {
 
 /** Actions a failed turn offers inline (Retry, change model). */
 const FailedTurnActions = createContext<{ retry?: () => void; changeModel?: () => void } | null>(null);
-
-function compactProfileLabel(profile: PerformanceProfile | undefined) {
-  if (!profile) return "—";
-  if (profile.id === "codex") return "Codex";
-  if (profile.id === "benchmark") return "Benchmark";
-  if (profile.id === "ultra") return "Ultra";
-  if (profile.id === "quantum") return "Quantum";
-  if (profile.id === "ghost") return "Ghost";
-  return profile.label;
-}
 
 function ModelReasoningControl({
   models,
@@ -570,7 +525,6 @@ const MessageCard = memo(function MessageCard({
   profile,
   thinkingOnly = false,
   contextSettled = true,
-  workbench = true,
   projectionTag,
   quoteApi,
   quoteEntryId,
@@ -583,7 +537,6 @@ const MessageCard = memo(function MessageCard({
   profile?: ProfileId;
   thinkingOnly?: boolean;
   contextSettled?: boolean;
-  workbench?: boolean;
   projectionTag?: string;
   quoteApi?: Pick<ComposerAssistApi, "quote">;
   quoteEntryId?: string;
@@ -593,14 +546,13 @@ const MessageCard = memo(function MessageCard({
   const stopped = isStoppedMessage(message);
   const showStopped = stopped && !thinkingOnly;
   const isError = !stopped && (message.stopReason === "error" || Boolean(message.errorMessage));
-  const projected = workbench ? projectedMessageText(message, projectionTag, live) : textFromContent(message.content);
-  const sentQuotes = workbench && message.role === "user" ? splitQuotedPrompt(projected) : undefined;
+  const projected = projectedMessageText(message, projectionTag, live);
+  const sentQuotes = message.role === "user" ? splitQuotedPrompt(projected) : undefined;
   const failedActions = useContext(FailedTurnActions);
   const text = (sentQuotes ? sentQuotes.body : projected) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
-  const quoteable = Boolean(workbench && !live && !isError && (message.role === "user" || message.role === "assistant") &&
+  const quoteable = Boolean(!live && !isError && (message.role === "user" || message.role === "assistant") &&
     quoteApi && quoteEntryId && quoteScope && onQuote);
   const thinking = thinkingFromContent(message.content);
-  const toolCalls = toolCallsFromContent(message.content);
   const isUser = message.role === "user";
   const [thinkingOpen, setThinkingOpen] = useTranscriptDisclosure("reasoning", true);
   const reasoningLabel = locale === "zh" ? "完整思考过程" : "Full reasoning";
@@ -608,7 +560,7 @@ const MessageCard = memo(function MessageCard({
     ? reasoningDispositionForMessage(message.content, profile, !live && contextSettled)
     : null;
 
-  if (!showStopped && ((!text && !sentQuotes) || thinkingOnly) && !thinking && (thinkingOnly || workbench || toolCalls.length === 0)) return null;
+  if (!showStopped && ((!text && !sentQuotes) || thinkingOnly) && !thinking) return null;
   const controls = sessionControlsCopy(locale);
 
   return (
@@ -795,8 +747,6 @@ export default function App() {
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting" });
   const [toast, setToast] = useState<string | null>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [sessionSearch, setSessionSearch] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [firstRunOpen, setFirstRunOpen] = useState(false);
@@ -810,11 +760,8 @@ export default function App() {
   const [extensionDialog, setExtensionDialog] = useState<ExtensionDialog | null>(null);
   const [starSeen, setStarSeen] = useState(false);
   const [starFlight, setStarFlight] = useState(false);
-  const [forceTokenPanel, setForceTokenPanel] = useState(false);
-  const [tokenPanelOpen, setTokenPanelOpen] = useState(false);
   const [securityNoticeAccepted, setSecurityNoticeAccepted] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const transcriptRef = useRef<HTMLDivElement>(null);
   const transcriptViewport = useRef<TranscriptViewportHandle>(null);
   const transcriptScopeRef = useRef("");
   const transcriptJumpFrame = useRef(0);
@@ -823,7 +770,6 @@ export default function App() {
   const focusedPaneRef = useRef<WorkbenchPane>("conversation");
   const workbenchKeyHandler = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
   const lastRewindEscape = useRef<number | null>(null);
-  const autoScrollRef = useRef(true);
   const configRef = useRef<WindowConfig | null>(null);
   const settleRef = useRef<() => void>(() => undefined);
   const restoreFullAfterLightRef = useRef(false);
@@ -944,11 +890,11 @@ export default function App() {
     workbenchRevision, isStreaming, toolRuns.length, backendStatus.state]);
   const runContext = useRunContext(runContextApi, indexScope, projectEnvRevision);
   const projectRefs = useProjectReferences(indexScope);
-  const projectEnvLabel = projectEnvironmentText(locale).panelTitle;
+  const projectEnvLabel = paneTitles[locale].projectEnvironment;
   // --- end project-env ---
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
-  const side = sideChatText(locale);
+  const side = { title: paneTitles[locale].sideChat, open: paneTitles[locale].sideChatOpen };
   useEffect(() => setSideChatContext((current) => current?.scope === sideScope ? current : undefined), [sideScope]);
   // ---- Skill library and composer assist (E22/E23/W16/W19) ----
   const skillLibraryApi = fullCode && sessionStats?.sessionId ? window.beichen.skills : undefined;
@@ -1001,15 +947,15 @@ export default function App() {
   });
   // ---- End skill library and composer assist ----
   const review = reviewLabels(locale);
-  const rewind = rewindText(locale);
+  const rewind = { title: paneTitles[locale].rewind, summaryLabel: paneTitles[locale].branchSummary };
   const controls = sessionControlsCopy(locale);
   useEffect(() => {
     setSteeringQueue(EMPTY_STEERING_QUEUE);
     setCompactionEstimate(null);
     setMessageMenu(null);
   }, [sessionStats?.sessionId]);
-  const browser = browserText(locale);
-  const artifacts = { title: locale === "zh" ? "交付物" : "Artifacts" };
+  const browser = { title: paneTitles[locale].browser, verificationTitle: paneTitles[locale].browserVerification };
+  const artifacts = { title: paneTitles[locale].artifacts };
   const codeReviewTitle = locale === "zh" ? "代码审查" : "Code Review";
   const showRewind = useCallback(() => {
     setWorkbenchView("code");
@@ -1216,7 +1162,6 @@ export default function App() {
       const event = payload as any;
       switch (event.type) {
         case "agent_start":
-          autoScrollRef.current = true;
           runMetricsRef.current = { startedAt: performance.now(), estimatedTokens: 0, actualTokens: 0 };
           setTokenRate(0);
           setRunTokens(0);
@@ -1322,9 +1267,12 @@ export default function App() {
           else if (event.method === "setStatus" && event.statusKey === "beichen.approval") {
             const settled = parseSettledApproval(event.statusText);
             if (settled) {
-              const copy = permissionCopy[localeRef.current];
               setExtensionDialog((current) => current?.method === "confirm" && current.message?.includes(`审批 · Approval: ${settled.approvalId}`) ? null : current);
-              setToast(copy.settled[settled.decision](copy[settled.mode] ?? settled.mode));
+              // The approval dictionaries load on demand (they are not needed before the first card).
+              void import("./permissionCopy").then(({ permissionCopy }) => {
+                const copy = permissionCopy[localeRef.current];
+                setToast(copy.settled[settled.decision](copy[settled.mode] ?? settled.mode));
+              });
             }
           }
           else if (event.method === "set_editor_text") setInput(event.text || "");
@@ -1377,10 +1325,6 @@ export default function App() {
           setSettingsTab(data.settingsTabOverride);
           setSettingsOpen(true);
         }
-        if (data.sidebarCollapsedOverride) setSidebarCollapsed(true);
-        if (data.searchOpenOverride) setSearchOpen(true);
-        setForceTokenPanel(Boolean(data.tokenPanelOverride));
-        if (data.tokenPanelOverride) setTokenPanelOpen(true);
         setBootstrap(data);
         setConfig(data.config);
         configRef.current = data.config;
@@ -1429,16 +1373,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast, toastHeld]);
 
-  useEffect(() => {
-    const transcript = transcriptRef.current;
-    if (!transcript || !autoScrollRef.current) return;
-    transcript.scrollTo({ top: transcript.scrollHeight, behavior: isStreaming ? "auto" : "smooth" });
-  }, [messages, liveShape, toolRuns, isStreaming]);
-  // The legacy transcript follows streamed text as each frame is published.
-  useEffect(() => workbench ? undefined : liveStore.subscribe(() => {
-    const transcript = transcriptRef.current;
-    if (transcript && autoScrollRef.current) transcript.scrollTo({ top: transcript.scrollHeight, behavior: "auto" });
-  }), [liveStore, workbench]);
 
   useEffect(() => {
     if (!settingsOpen) return;
@@ -1568,7 +1502,6 @@ export default function App() {
         configRef.current = next;
         setConfig(next);
       }
-      autoScrollRef.current = true;
       setWorkbenchView("code");
       setMaxPane(null);
       await loadEngineState();
@@ -1793,7 +1726,6 @@ export default function App() {
     };
     // general.followUp: "queue" holds the message until the running turn ends instead of steering it.
     const steering = isStreaming && codeSurface && getPreferences()["general.followUp"] !== "queue";
-    autoScrollRef.current = true;
     if (!steering) transcriptViewport.current?.setFollowing(true);
     if (!steering) setMessages((current) => [...current, localMessage]);
     setInput("");
@@ -1823,9 +1755,9 @@ export default function App() {
         ...(isStreaming ? { streamingBehavior: steering ? "steer" : "followUp" } : {}),
       });
     } catch (error) {
-      const quoteFailure = outgoingQuotes.length ? transcriptQuoteError(locale, error) : undefined;
+      const quoteFailure = outgoingQuotes.length ? (await import("./transcriptQuoteCopy")).transcriptQuoteError(locale, error) : undefined;
       setToast(quoteFailure?.message ?? (selectedRefs.length ? workspaceReferenceError(locale, error) :
-        projectExcerpts.length ? friendlyIssue(locale, error, locale === "zh" ? "引用片段未能发送。" : "The reference excerpts could not be sent.").message :
+        projectExcerpts.length ? (await import("./projectEnvironmentCopy")).friendlyIssue(locale, error, locale === "zh" ? "引用片段未能发送。" : "The reference excerpts could not be sent.").message :
           describeRunError(error, locale)));
       if (codeSurface) {
         setMessages((current) => current.filter((entry) => entry !== localMessage));
@@ -1944,7 +1876,6 @@ export default function App() {
       }
       const result = await command<any>({ type: "new_session" });
       if (!result?.cancelled) {
-        autoScrollRef.current = true;
         await loadEngineState();
         liveStore.clear();
         setIsStreaming(false);
@@ -1974,7 +1905,6 @@ export default function App() {
         configRef.current = next;
         setConfig(next);
       }
-      autoScrollRef.current = true;
       setWorkbenchView("code");
       setMaxPane(null);
       await loadEngineState();
@@ -2212,10 +2142,6 @@ export default function App() {
     }, 5200);
   };
 
-  const cycleTheme = () => {
-    const order: VisualTheme[] = ["codex", "paper", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
-    setTheme(order[(order.indexOf(theme) + 1) % order.length]);
-  };
   const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => DARK_THEMES.has(current) ? "paper" : "codex"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
@@ -2300,7 +2226,7 @@ export default function App() {
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <TranscriptMessage store={live ? liveStore : undefined} message={message} locale={locale} profile={contextProfile} live={live}
-        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench
+        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled}
         projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <Suspense fallback={null}><WorkbenchToolActivity runs={runs} text={wb} locale={locale} /></Suspense> : null}
@@ -2482,7 +2408,6 @@ export default function App() {
       const next = { ...configRef.current, cwd: session.cwd };
       configRef.current = next;
       setConfig(next);
-      autoScrollRef.current = true;
     }
     await loadEngineState();
     setSessions(await window.beichen.listSessions());
@@ -2499,7 +2424,7 @@ export default function App() {
       // A new config object resets the session view; read the engine state again (the Pi process is the same).
       await loadEngineState();
     } catch (error) {
-      setToast(describePermissionError(error, locale));
+      setToast((await import("./permissionCopy")).describePermissionError(error, locale));
     }
   };
   const decidePlan = async (decision: PlanDecision, feedback: string) => {
@@ -3160,7 +3085,6 @@ export default function App() {
   // ---- Round 4 shell: title bar, sidebar, environment popover, composer controls, inspector launcher ----
   const chatSurface = !workbench;
   const runCtx = runContext.context;
-  const envCopy = projectEnvironmentText(locale);
   const runWarningLabel = runContextApi && runContext.failure ? (locale === "zh" ? "环境异常" : "Env error")
     : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过审批" : "Bypass")
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "网络已开放" : "Network on")
@@ -3176,7 +3100,7 @@ export default function App() {
   const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
     project: workspaceLabel(config.cwd), path: config.cwd,
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
-    environment: runCtx ? (envCopy as unknown as Record<string, string>)[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
+    environment: runCtx ? paneTitles[locale].environment[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
     warning: runWarning,
     warningLabel: runWarningLabel,
   } : null;
@@ -3513,7 +3437,7 @@ export default function App() {
                 onEdit={() => void editQueuedMessages()} /> : null}
               {showRunStrip ? <Suspense fallback={null}><WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
                 onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /></Suspense> : null}
-              <ProjectReferenceChips references={projectRefs.references} locale={locale} onRemove={projectRefs.remove} />
+              {projectRefs.references.length ? <Suspense fallback={null}><ProjectReferenceChips references={projectRefs.references} locale={locale} onRemove={projectRefs.remove} /></Suspense> : null}
               {attachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (
@@ -3557,7 +3481,7 @@ export default function App() {
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={withSendKeyHint(composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : chatSurface ? shell.chatPlaceholder
+                placeholder={withSendKeyHint(composerGhost ? undefined : pendingQuotes.length ? paneTitles[locale].quoteHint : chatSurface ? shell.chatPlaceholder
                   : isStreaming ? controls.steerPlaceholder : shell.placeholder,
                   locale, preferences["general.sendKey"], bootstrap.platform === "darwin")}
                 rows={1}
@@ -3596,8 +3520,8 @@ export default function App() {
                     <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
                   </ShellMenuButton>
                   {permissionStatus && window.beichen.setWorkbenchPermissionMode && prefs["interface.composer.permission"] ? (
-                    <WorkbenchPermissions status={permissionStatus} locale={locale} busy={switching || Boolean(planDialog)}
-                      onMode={(mode) => void changePermissionMode(mode)} loadRules={window.beichen.getWorkbenchEffectiveRules} />
+                    <Suspense fallback={null}><DeferredPermissions status={permissionStatus} locale={locale} busy={switching || Boolean(planDialog)}
+                      onMode={(mode) => void changePermissionMode(mode)} loadRules={window.beichen.getWorkbenchEffectiveRules} /></Suspense>
                   ) : null}
                 </div>
                 <div className="composer-right">
@@ -3645,8 +3569,8 @@ export default function App() {
                   )}
                 </div>
               </div>
-              {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
-                busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} quietShell /> : null}
+              {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <Suspense fallback={null}><DeferredShellRestriction status={permissionStatus} locale={locale}
+                busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} quietShell /></Suspense> : null}
             </div>
           </div>
         </main>

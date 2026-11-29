@@ -1,10 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, ShieldQuestion, WifiOff, X } from "lucide-react";
 import type { Locale } from "./types";
 import type { ProjectReference } from "./projectSetTypes";
 import type { WorkbenchRunContext, WorkbenchRunContextApi } from "./runContextTypes";
-import { friendlyIssue, issueCode, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel } from "./projectEnvironmentCopy";
-import { projectTrustChipCopy } from "./projectTrustChipCopy";
+import { issueCode } from "./issueCode";
 import "./workbenchRunContext.css";
 
 type Scoped<T> = { scope: string; value: T };
@@ -78,16 +76,3 @@ export function useProjectReferences(scopeKey: string) {
   return { references: current, attach, remove, replace, scopeKey };
 }
 
-export function ProjectReferenceChips({ references, locale, onRemove }: {
-  references: ProjectReference[]; locale: Locale; onRemove: (index: number) => void;
-}) {
-  const text = projectEnvironmentText(locale);
-  if (!references.length) return null;
-  return <ul className="wb-project-ref-chips" aria-label={text.attachedRefs} title={text.sendRefs}>
-    {references.map((reference, index) => <li key={`${reference.rootId}:${reference.path}:${reference.startLine}`}>
-      <FolderTree size={12} aria-hidden="true" />
-      <code>{reference.path}:{reference.startLine}</code>
-      <button type="button" aria-label={`${text.removeRef} · ${reference.path}`} title={text.removeRef} onClick={() => onRemove(index)}><X size={11} /></button>
-    </li>)}
-  </ul>;
-}

@@ -129,23 +129,6 @@ export function SideChatPane({ api, open, visible, scope, locale, initialQuestio
     finally { if (context.current === owner) setStopping(false); }
   };
 
-  const close = async () => {
-    const owner = context.current;
-    if (closing) return;
-    if (!owner?.status) { dismiss(); return; }
-    setClosing(true);
-    setFailure("");
-    try {
-      await api.close({ id: owner.status.id });
-      owner.closed = true;
-      if (context.current === owner) dismiss();
-    } catch (error) {
-      if (context.current === owner) setFailure(message(error));
-    } finally {
-      if (context.current === owner) setClosing(false);
-    }
-  };
-
   if (!open) return null;
   const issue = failure || status?.issue;
   const issueKey = issue?.match(/side_chat_[a-z_]+/)?.[0];
