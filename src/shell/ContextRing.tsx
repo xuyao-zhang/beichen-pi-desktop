@@ -67,8 +67,8 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
       aria-label={`${meter}${onOpenDetails ? ` · ${text.openDetails}` : ""}`} onClick={onOpenDetails}>
       <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
         <circle className="wb-context-ring-track" cx="9" cy="9" r={radius} />
-        <circle className="wb-context-ring-value" cx="9" cy="9" r={radius} strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - value / 100)} transform="rotate(-90 9 9)" />
+        {value >= 1 ? <circle className="wb-context-ring-value" cx="9" cy="9" r={radius} strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - value / 100)} transform="rotate(-90 9 9)" /> : null}
       </svg>
       <span className="wb-visually-hidden" data-context-meter="composer">{meter}</span>
     </button>

@@ -462,8 +462,8 @@ void (async () => {
     for (const [name, value] of [["comfortable", comfortable], ["compact", compact]]) {
       const panes = value.panes.sort((one, two) => one.left - two.left);
       assert(panes.length >= 3, name + " shows navigation, conversation and inspector");
-      // Round 4 (P1-8): below 1280 px the inspector overlays the conversation; the other panes never overlap.
-      const columns = value.width < 1280 ? panes.slice(0, 2) : panes;
+      // Round B: below 1024 px the inspector overlays the conversation; the other panes never overlap.
+      const columns = value.width < 1024 ? panes.slice(0, 2) : panes;
       for (let index = 1; index < columns.length; index++) assert(columns[index].left >= columns[index - 1].right - 1, name + " panes do not overlap");
     }
     // Operate the composer, slash menu, side chat and pane maximize in compact density.

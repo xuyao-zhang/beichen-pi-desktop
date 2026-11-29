@@ -62,7 +62,6 @@
   min-height: 60px;
   overflow: auto;
   border-block: 1px solid var(--wb-border);
-  scrollbar-width: thin;
 }
 
 .wb-review-files button {
@@ -113,7 +112,6 @@
   overflow: auto;
   border: 1px solid var(--wb-border);
   background: var(--wb-canvas);
-  scrollbar-width: thin;
 }
 
 .wb-diff-row {

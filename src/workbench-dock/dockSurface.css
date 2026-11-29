@@ -38,8 +38,6 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--wb-strong-border) transparent;
   transition: left var(--wb-dock-motion), top var(--wb-dock-motion), width var(--wb-dock-motion), height var(--wb-dock-motion);
   animation: wb-dock-reveal var(--wb-dock-motion) both;
 }
