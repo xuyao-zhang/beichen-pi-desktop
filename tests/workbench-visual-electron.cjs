@@ -220,7 +220,8 @@ void (async () => {
     await js("document.querySelector('.wb-tool-group > summary').click()");
     // Round B: three or more steps of one kind fold into one row, so 30 reads, 10 greps, a test run and an edit are four rows.
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four tool rows listed");
-    await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps > summary').click()");
+    // The transcript remembers which folds are open, so open the read group only when the previous tone left it closed.
+    await js("(() => { const group = document.querySelector('.wb-tool-steps > .wb-tool-substeps'); if (!group.open) group.querySelector(':scope > summary').click(); })()");
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads inside the group");
     await js("document.querySelector('.wb-tool-nested > .wb-tool-step > summary').click()");
     const evidence = await until(() => js(`(() => {
@@ -231,7 +232,7 @@ void (async () => {
     assert.match(evidence.output, /module 0/, "first Read expands to its original output");
     const tools = await capture(toneName, "tools");
     assert.deepEqual(tools.failures, [], toneName + " expanded tools contrast");
-    await js("document.querySelector('.wb-tool-nested > .wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
+    await js("document.querySelector('.wb-tool-nested > .wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-steps > .wb-tool-substeps[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
 
     // Diff syntax (V05).
     await inspectorTab(L.changes);

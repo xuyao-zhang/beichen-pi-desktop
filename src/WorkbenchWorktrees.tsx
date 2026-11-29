@@ -93,7 +93,7 @@ export function WorkbenchManagedSessionDialog({ text, locale, close, snapshotPre
       {snapshot.error ? <p className="wb-error" role="alert">{snapshot.error}</p> : null}
       <div className="wb-modal-actions">
         <button type="button" disabled={pending} onClick={close}>{text.cancel}</button>
-        <button type="submit" disabled={pending}>{text.newManagedSession}</button>
+        <button type="submit" disabled={pending}>{text.createManagedSession}</button>
       </div>
     </form>
   </WorkbenchDialog>;
