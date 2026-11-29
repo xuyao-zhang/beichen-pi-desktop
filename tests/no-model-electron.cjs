@@ -1,0 +1,130 @@
+"use strict";
+
+// Round 7 coverage: a profile with no model connected, in English and Chinese, Obsidian and Paper.
+// Screens: the Code view's composer ("Choose model", never "unknown"), its model picker, Settings > Models, and
+// first-run step 2 with the Subscription / API key choice cards (and the two paths behind them). The fixture
+// connects no provider at all; the loopback canary proves no inference or provider request is made.
+//
+//   BEICHEN_NO_MODEL_QA=<new empty temp folder named beichen-no-model-qa-*> electron tests/no-model-electron.cjs [--require-RTX5080]
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { app } = require("electron");
+const { launchVisualWorkbench, until, delay } = require("./fixtures/visual-workbench.cjs");
+const shellUi = require("./fixtures/shell-ui.cjs");
+const { screenAudit, clickText, hits } = require("./fixtures/coverage.cjs");
+
+const requireRtx = process.argv.includes("--require-RTX5080");
+const harness = launchVisualWorkbench({ prefix: "beichen-no-model-qa-", envName: "BEICHEN_NO_MODEL_QA", locale: "en", noModel: true, seed: async () => ({}) });
+const { report } = harness;
+report.screens = {};
+report.audits = {};
+let failed = null;
+app.on("will-quit", () => { if (failed) app.exit(1); });
+
+const T = {
+  en: { choose: "Choose model", connect: "Connect a model", none: "No available models", subscription: "Subscription", apiKey: "API key", step2: "Step 2 of 3", status: /No model connected yet/ },
+  zh: { choose: "选择模型", connect: "连接模型", none: "没有可用模型", subscription: "会员订阅", apiKey: "API 密钥", step2: "第 2 步，共 3 步", status: /尚未连接模型/ },
+};
+
+void (async () => {
+  const s = await harness.boot();
+  const { js, page, shot } = s;
+  if (requireRtx) { assert.match(s.gpu.renderer, /NVIDIA GeForce RTX 5080/i); assert.match(s.gpu.compositing, /^enabled/); }
+  const screen = async (name, scope, locale) => {
+    await delay(450); // overlays and menus fade in; shoot the settled state
+    report.screens[name] = path.basename(await shot(name));
+    const audit = await page(screenAudit, scope, locale);
+    report.audits[name] = audit;
+    assert.deepEqual(audit.words, [], name + ": no engineering words");
+    assert.deepEqual(audit.leaked, [], name + ": no other-language text");
+    assert.deepEqual(audit.outside, [], name + ": nothing leaves the window");
+    assert.deepEqual(audit.clipped, [], name + ": no clipped text");
+    assert.equal(audit.pageScroll, false, name + ": no horizontal page scroll");
+  };
+  const closeOverlays = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!await js("Boolean(document.querySelector('.wb-settings-layer, .wb-first-run-layer, .model-reasoning-popover'))")) break;
+      s.key("Escape");
+      await s.settle();
+    }
+  };
+
+  for (const locale of ["en", "zh"]) {
+    const t = T[locale];
+    await js(shellUi.setLanguage(locale));
+    for (const tone of ["charcoal", "parchment"]) {
+      await js(shellUi.setTone(tone));
+      await until(() => js("document.querySelector('.app-shell')?.dataset.workbenchTone"), (value) => value === tone, "tone " + tone);
+      await s.settle();
+      const suffix = `${locale}-${tone === "charcoal" ? "dark" : "light"}`;
+
+      // 1. The Code view: the model chip reads "Choose model" (never "unknown"), with no reasoning level beside it.
+      await js(clickText('.shell-view[data-view="code"] button', "."));
+      const chip = await until(() => js(`(() => { const pill = document.querySelector('.composer .model-summary-pill'); return pill ? { text: pill.innerText.trim().replace(/\\s+/g, " ") } : null; })()`), Boolean, "model chip");
+      assert.equal(chip.text, t.choose, suffix + ": the model chip says " + t.choose + ", got " + JSON.stringify(chip));
+      assert.doesNotMatch(await js("document.querySelector('.composer').innerText"), /unknown|undefined/i, suffix + ": the composer never says unknown");
+      assert.equal(await js("document.querySelectorAll('.shell-empty-primary').length"), 1, "one primary action in the empty state");
+      assert.match(await js("document.querySelector('.shell-empty-primary').textContent"), new RegExp(t.connect));
+      assert.equal(await js(hits(".composer .model-summary-pill")), true, suffix + ": the chip is hit-testable");
+      await screen("code-no-model-" + suffix, null, locale);
+
+      // 2. The chip opens the picker at once; with nothing connected it offers "Connect a model".
+      await js("document.querySelector('.composer .model-summary-pill').click()");
+      await until(() => js("Boolean(document.querySelector('.model-list-submenu'))"), Boolean, suffix + ": the picker opens");
+      assert.equal(await js("document.querySelector('.model-list-submenu').getAttribute('aria-label')"), t.choose);
+      assert.match(await js("document.querySelector('.model-list-submenu').innerText"), new RegExp(t.none));
+      assert.equal(await js("document.querySelector('.model-list-submenu [data-action=connect-model]')?.textContent"), t.connect);
+      await screen("model-picker-no-model-" + suffix, null, locale);
+
+      // 3. Its button opens Settings > Models.
+      await js("document.querySelector('.model-list-submenu [data-action=connect-model]').click()");
+      await until(() => js("document.querySelector('.wb-settings')?.dataset.page"), (value) => value === "models", suffix + ": Settings opens on Models");
+      await s.settle();
+      await screen("settings-models-no-model-" + suffix, ".wb-settings", locale);
+      await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
+
+      // 4. First-run step 2 (Settings > General > Run setup again): two choice cards, then the path behind each.
+      const openStep2 = async () => {
+        if (!await js("Boolean(document.querySelector('.wb-settings[role=dialog]'))")) { s.key(",", ["control"]); await until(() => js("Boolean(document.querySelector('.wb-settings[role=dialog]'))"), Boolean, "settings"); }
+        await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
+        await until(() => js("Boolean(document.querySelector('[data-setting=\"general.setup\"] button'))"), Boolean, "run setup row");
+        await js("document.querySelector('[data-setting=\"general.setup\"] button').click()");
+        await until(() => js("document.querySelector('.wb-first-run')?.dataset.step"), (value) => value === "1", "first run opens");
+        await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
+        await until(() => js("document.querySelector('.wb-first-run')?.dataset.step"), (value) => value === "2", "step 2");
+      };
+      await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
+      await openStep2();
+      await until(() => js("document.querySelectorAll('.wb-first-run-choice').length"), (value) => value === 2, suffix + ": two choice cards");
+      const cards = await js("[...document.querySelectorAll('.wb-first-run-choice')].map((card) => ({ id: card.dataset.choice, title: card.querySelector('strong').textContent, hint: card.querySelector('small').textContent, w: Math.round(card.getBoundingClientRect().width), h: Math.round(card.getBoundingClientRect().height) }))");
+      assert.deepEqual(cards.map((card) => card.id), ["subscription", "api"]);
+      assert.equal(cards[0].title, t.subscription);
+      assert.equal(cards[1].title, t.apiKey);
+      assert(cards.every((card) => card.w > 200 && card.h >= 44 && card.hint.length > 3), "cards are real, tall enough and carry a hint " + JSON.stringify(cards));
+      assert.match(await js("document.querySelector('.wb-first-run-step').textContent"), new RegExp(t.step2));
+      assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, "Continue is the one primary button, never two");
+      assert.equal(await js(hits(".wb-first-run-choice[data-choice=subscription]")), true);
+      assert.equal(await js(hits(".wb-first-run-choice[data-choice=api]")), true);
+      await screen("first-run-2-choices-" + suffix, ".wb-first-run", locale);
+
+      if (tone === "charcoal") {
+        for (const choice of ["subscription", "api"]) {
+          if (choice === "api") { await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()"); await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "setup closes"); await openStep2(); }
+          await js(`document.querySelector('.wb-first-run-choice[data-choice=${choice}]').click()`);
+          await until(() => js("!document.querySelector('.wb-first-run-choice') && Boolean(document.querySelector('.wb-first-run-models'))"), Boolean, choice + " path opens");
+          assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), t.status);
+          assert.equal(await js("document.querySelector('.wb-setting-segmented [aria-checked=true], .wb-first-run [role=radio][aria-checked=true]')?.textContent.trim()"), choice === "api" ? t.apiKey : t.subscription, choice + ": the chosen way is selected");
+          await screen(`first-run-2-${choice}-${suffix}`, ".wb-first-run", locale);
+        }
+      }
+      await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");
+      await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "setup closes");
+      await closeOverlays();
+      await delay(100);
+    }
+  }
+  assert.equal(report.providerRequests, 0, "no provider request");
+  assert.deepEqual(report.forbiddenNativeWrites, []);
+})().catch((error) => { failed = error; report.failure = String(error?.stack || error); console.error(error); })
+  .finally(() => harness.finish(() => console.log(JSON.stringify({ ok: !failed, root: harness.root, screens: Object.keys(report.screens).length }))));

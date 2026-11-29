@@ -604,6 +604,26 @@ void (async () => {
     // The picker waits while the plan card is open.
     assert.equal((await control("plan")).disabled, true);
     await shot("plan-card");
+    // Round 7: the same card in the other language, shot after the language really switched (the preference store,
+    // as another window writes it), then switched back. Every string on the card must be in that one language.
+    {
+      const shellUi = require("./fixtures/shell-ui.cjs");
+      const other = locale === "zh" ? "en" : "zh";
+      const otherLabels = { en: { title: "Plan ready for review", keep: "Keep planning", approve: "Approve and accept edits" },
+        zh: { title: "计划待审阅", keep: "继续规划", approve: "批准并接受编辑" } }[other];
+      await js(shellUi.setLanguage(other));
+      const card = await until(() => evaluate(() => {
+        const node = document.querySelector(".wb-plan-card");
+        return node ? { title: node.querySelector("header strong")?.textContent, buttons: [...node.querySelectorAll("button")].map((button) => button.textContent.trim()),
+          text: node.innerText, rect: node.getBoundingClientRect().toJSON(), view: { w: innerWidth, h: innerHeight } } : null;
+      }), (value) => value && value.title === otherLabels.title, "plan card in " + other);
+      assert(card.buttons.includes(otherLabels.keep) && card.buttons.includes(otherLabels.approve), "the plan card buttons are in " + other + ": " + card.buttons.join(" | "));
+      assert(card.rect.left >= 0 && card.rect.right <= card.view.w && card.rect.bottom <= card.view.h, "the plan card stays inside the window in " + other);
+      if (other === "zh") assert.doesNotMatch(card.text.replace(/Rename the export|Change|Rename app to main in src/app.ts.|Verify|Grep for the new name.|Ctrl|Enter|Esc|Shift/g, ""), /[a-z]{3,}(?: [a-z]{2,}){2,}/, "no English sentence on the Chinese plan card: " + card.text);
+      await shot("plan-card-" + other + "-switched");
+      await js(shellUi.setLanguage(locale));
+      await until(() => evaluate(() => document.querySelector(".wb-plan-card header strong")?.textContent), (value) => value === labels.planCard, "plan card back in " + locale);
+    }
     await evaluate((value) => {
       const area = document.querySelector(".wb-plan-card textarea");
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, value);

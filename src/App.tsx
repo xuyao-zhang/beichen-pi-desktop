@@ -306,13 +306,15 @@ function friendlyModelError(raw: unknown, locale: Locale) {
     ? (zh ? "模型配额已用尽，错误码 429。请在“设置 → 模型”中切换 API、订阅或模型后重试。" : "The model quota is used up (429). Switch the API, subscription or model in Settings > Models, then retry.")
     : (zh ? "服务商限流了这次请求，错误码 429。稍后重试或换个模型。" : "The provider rate-limited this request (429). Retry later or use another model.");
   if (code === "401") return zh ? "模型认证失败，错误码 401。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
-  if (code === "403") return zh ? "服务商拒绝了这个 API 项目，错误码 403。请换用有权限的项目、订阅或服务商。" : "The provider denied this API project (403). Use an authorized project, subscription or provider.";
+  if (code === "403") return zh ? "服务商拒绝了这次请求，错误码 403。请换用有权限的项目或服务商。" : "The provider denied the request (403). Use an authorized project or provider.";
   if (code === "404") return zh ? "所选模型已不可用，错误码 404。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
   return value.length > 500 ? `${value.slice(0, 500)}…` : value;
 }
 
 /** Actions a failed turn offers inline (Retry, change model). */
 const FailedTurnActions = createContext<{ retry?: () => void; changeModel?: () => void } | null>(null);
+
+const CONNECT_MODEL = { zh: "连接模型", en: "Connect a model" } as const;
 
 function ModelReasoningControl({
   models,
@@ -326,6 +328,7 @@ function ModelReasoningControl({
   onThinking,
   initialOpen = false,
   initialSubmenu,
+  onConnect,
 }: {
   models: ModelInfo[];
   activeModel?: ModelInfo;
@@ -338,13 +341,18 @@ function ModelReasoningControl({
   onThinking: (level: string) => void;
   initialOpen?: boolean;
   initialSubmenu?: "model" | "thinking";
+  /** Opens Settings > Models; offered in the empty list when no model is connected. */
+  onConnect?: () => void;
 }) {
+  // Pi names the model it falls back to when none is connected "unknown"; a person never sees that word.
+  const namedModelId = configuredModelId && configuredModelId.toLowerCase() !== "unknown" ? configuredModelId : undefined;
+  const unset = !activeModel && !namedModelId;
   const [open, setOpen] = useState(initialOpen);
   const [submenu, setSubmenu] = useState<"model" | "thinking" | null>(initialSubmenu || null);
   const hostRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const keyboardOpen = useRef(false);
-  const modelName = activeModel?.name || configuredModelId || (locale === "zh" ? "选择模型" : "Choose model");
+  const modelName = activeModel?.name || namedModelId || (locale === "zh" ? "选择模型" : "Choose model");
   // Keyboard: the menu takes focus when opened by keyboard, arrows move within a column,
   // Right/Left enter and leave a submenu, and Escape steps back out to the pill.
   const focusIn = (selector: string) => requestAnimationFrame(() => {
@@ -355,6 +363,8 @@ function ModelReasoningControl({
     if (open && keyboardOpen.current) focusIn(".model-config-row");
     keyboardOpen.current = false;
   }, [open]);
+  // The submenu opens to the left of the menu (the pill sits at the window's right), so Left and Right both
+  // step into and out of it: the test below is "one of the two horizontal arrows".
   const menuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     const inSubmenu = Boolean(target.closest(".model-submenu"));
@@ -364,12 +374,12 @@ function ModelReasoningControl({
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && column.length) {
       event.preventDefault();
       column[(index + column.length + (event.key === "ArrowDown" ? 1 : -1)) % column.length]?.focus();
-    } else if (event.key === "ArrowRight" && !inSubmenu && target.classList.contains("model-config-row")) {
+    } else if (event.key.startsWith("ArrowL") !== event.key.startsWith("ArrowR") && !inSubmenu && target.classList.contains("model-config-row")) {
       event.preventDefault();
       const next = index === 0 ? "model" : "thinking";
       setSubmenu(next);
       focusIn(next === "model" ? ".model-list-submenu [role=option]" : ".thinking-list-submenu [role=option]");
-    } else if (event.key === "ArrowLeft" && inSubmenu) {
+    } else if (event.key.startsWith("ArrowL") !== event.key.startsWith("ArrowR") && inSubmenu) {
       event.preventDefault();
       const row = submenu === "thinking" ? 1 : 0;
       setSubmenu(null);
@@ -461,6 +471,8 @@ function ModelReasoningControl({
                   );
                 })}
                 {!models.length ? <p>{locale === "zh" ? "没有可用模型" : "No available models"}</p> : null}
+                {!models.length && onConnect ? <button type="button" data-action="connect-model"
+                  onClick={() => { setOpen(false); setSubmenu(null); onConnect(); }}>{CONNECT_MODEL[locale]}</button> : null}
               </div>
             </div>
           ) : null}
@@ -503,11 +515,12 @@ function ModelReasoningControl({
         onClick={(event) => {
           keyboardOpen.current = !open && event.detail === 0;
           setOpen((value) => !value);
-          if (open) setSubmenu(null);
+          // With no model chosen, the picker itself opens: the list is the only useful thing to show.
+          setSubmenu(open ? null : unset ? "model" : null);
         }}
       >
         <strong>{modelName}</strong>
-        <span>{thinkingLabel(thinkingLevel, locale)}</span>
+        {unset ? null : <span>{thinkingLabel(thinkingLevel, locale)}</span>}
         <ChevronDown size={15} />
       </button>
     </div>
@@ -605,7 +618,7 @@ const MessageBody = memo(function MessageBody({
                           {disposition.digests.map((digest, index) => <pre key={`${index}-${digest.slice(0, 20)}`}>{digest}</pre>)}
                         </div>
                       ) : (
-                        <p>{locale === "zh" ? "模型后续上下文不再携带这段思考" : "This reasoning is omitted from future model context"}</p>
+                        <p>{locale === "zh" ? "后续上下文不再带入这段思考" : "Left out of future context"}</p>
                       )}
                     </div>
                   </>
@@ -874,7 +887,7 @@ export default function App() {
   const missionPlansAvailable = config?.routeTier === "full" && typeof window.beichen.listWorkbenchMissions === "function";
   const worktreesAvailable = Boolean(window.beichen.listWorkbenchWorktrees && window.beichen.getWorkbenchWorktreeStatus);
   const reviewFilesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchFiles && window.beichen.readWorkbenchFile);
-  const reviewChangesAvailable = config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
+  const reviewChangesAvailable = fullCode && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
   const rewindAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.listWorkbenchCheckpoints &&
     window.beichen.previewWorkbenchCheckpoint && window.beichen.restoreWorkbenchCheckpoint);
   const browserAvailable = workbench && config?.routeTier === "full" && Boolean(window.beichen.getWorkbenchPreview &&
@@ -1585,7 +1598,7 @@ export default function App() {
     const codeSurface = configRef.current?.surface === "codex";
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
-        setToast(attachments.length ? (locale === "zh" ? "请先从工作流命令中移除附件。" : "Remove attachments before opening a workflow command.") :
+        setToast(attachments.length ? (locale === "zh" ? "请先移除附件。" : "Remove attachments first.") :
           surfaceLabels(locale).workflowFailure);
         return;
       }
@@ -1603,8 +1616,8 @@ export default function App() {
       const reviewApi = window.beichen.codeReview;
       const reviewReady = configRef.current?.routeTier === "full" && Boolean(window.beichen.listWorkbenchChanges && window.beichen.readWorkbenchDiff);
       if (!reviewApi || !reviewReady || attachments.length) {
-        setToast(attachments.length ? (locale === "zh" ? "请先从 /code-review 中移除附件。" : "Remove attachments before running /code-review.") :
-          (locale === "zh" ? "请在完整 Code 工作台的 Git 工作区中运行 /code-review。" : "Run /code-review in a full Code workbench Git workspace."));
+        setToast(attachments.length ? (locale === "zh" ? "请先移除附件。" : "Remove attachments first.") :
+          (locale === "zh" ? "请在 Git 工作区中运行 /code-review。" : "Run /code-review in a Git workspace."));
         return;
       }
       try {
@@ -1620,8 +1633,8 @@ export default function App() {
     }
     if (codeSurface && /^\/grill-me(?:\s|$)/i.test(message)) {
       if (!operatorApi || attachments.length || composerDraft.references.length || isStreaming) {
-        setToast(locale === "zh" ? "请在空闲的完整工作台会话中运行此命令，并移除附件和引用。" :
-          "Run this command in an idle full Workbench session without attachments or references.");
+        setToast(locale === "zh" ? "请在空闲会话中运行，并移除附件和引用。" :
+          "Run this in an idle session without attachments or references.");
         return;
       }
       setInput("");
@@ -1629,8 +1642,8 @@ export default function App() {
       catch {
         if (indexScopeRef.current !== indexScope) return;
         setInput((draft) => draft || message);
-        setToast(locale === "zh" ? "无法打开决策访谈。请检查当前会话并重试。" :
-          "Could not open the decision interview. Check the current session and try again.");
+        setToast(locale === "zh" ? "无法打开决策访谈，请重试。" :
+          "Could not open the decision interview. Try again.");
       }
       return;
     }
@@ -2573,7 +2586,7 @@ export default function App() {
     ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, action: requestManagedSession }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
     { id: "settings", label: wb.settings, shortcut: shortcutText("settings", macKeys, shortcuts), action: () => setSettingsOpen(true) },
-    { id: "settings-appearance", label: locale === "zh" ? "外观设置：主题、强调色、字体" : "Appearance: theme, accent and fonts", action: () => openSettingsTab("appearance") },
+    { id: "settings-appearance", label: locale === "zh" ? "外观设置：主题、字体" : "Appearance: theme and fonts", action: () => openSettingsTab("appearance") },
     { id: "settings-keyboard", label: locale === "zh" ? "自定义键盘快捷键" : "Customize keyboard shortcuts", action: () => openSettingsTab("keyboard") },
     { id: "language", label: locale === "zh" ? "切换界面语言为 English" : "Switch the language to 中文", action: () => setLocale(locale === "zh" ? "en" : "zh") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
@@ -3414,7 +3427,7 @@ export default function App() {
                     onClick={() => setEnvironmentOpen((open) => !open)}>
                     {[workspaceLabel(config.cwd), breadcrumb?.branch, breadcrumb?.environment].filter(Boolean).join(" · ")}</button> : null}
                   {!modelReady ? <button type="button" className="shell-empty-primary" onClick={() => openSettingsTab("models")}>
-                    {locale === "zh" ? "连接模型" : "Connect a model"}</button> : null}
+                    {CONNECT_MODEL[locale]}</button> : null}
                 </div>
             ) : null;
             // r2-safety: a transcript rendering failure is contained; the composer and the Agent keep working.
@@ -3566,6 +3579,7 @@ export default function App() {
                     onThinking={(level) => void changeRuntimeThinking(level)}
                     initialOpen={Boolean(bootstrap.modelControlOverride)}
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
+                    onConnect={() => openSettingsTab("models")}
                   /> : null}
                   {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
                   {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : formatContextShare(contextPercent, locale)} used={contextTokens} limit={contextWindow}
@@ -3592,7 +3606,7 @@ export default function App() {
                     </div>
                   ) : (
                     <button className="send-button" aria-label={sendText}
-                      title={!modelReady ? (locale === "zh" ? "先在“设置 › 模型”中连接一个模型" : "Connect a model in Settings › Models first")
+                      title={!modelReady ? (locale === "zh" ? "请先连接模型" : "Connect a model first")
                         : !input.trim() && !attachments.length ? (locale === "zh" ? "先输入内容" : "Type a message first") : sendText}
                       disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={17} aria-hidden="true" /></button>
                   )}

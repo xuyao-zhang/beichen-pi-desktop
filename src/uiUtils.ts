@@ -81,7 +81,7 @@ export interface CustomApiPreset {
 export const CUSTOM_API_PRESETS: readonly CustomApiPreset[] = [
   {
     presetId: "baimeow-kimi-k3-max",
-    name: "Baimeow 中转",
+    name: "Baimeow",
     api: "openai-completions",
     baseUrl: "https://api.baimeow.icu/v1",
     modelId: "kimi-k3-max",

@@ -27,7 +27,7 @@
 .wb-automation-header p { overflow-wrap: anywhere; }
 .wb-automation-actions { justify-content: flex-end; }
 
-.wb-automation-panel .wb-automation-tabs { margin-block: 5px; }
+.wb-automation-panel .wb-automation-tabs { display: inline-flex; flex-wrap: nowrap; margin-block: 5px; }
 .wb-automation-tabs button span { margin-inline-start: 4px; font-variant-numeric: tabular-nums; color: var(--wb-meta); }
 
 .wb-automation-list { margin: 0; padding: 0; list-style: none; min-width: 0; }

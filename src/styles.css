@@ -1026,7 +1026,8 @@ select:focus {
 .model-reasoning-popover {
   position: absolute;
   bottom: 42px;
-  left: 0;
+  /* Anchored to the pill's right edge: the pill sits at the composer's right, so a left-anchored menu ran out of the window. */
+  right: 0;
   z-index: 120;
   width: 335px;
   padding: 6px 5px 10px;
@@ -1100,7 +1101,7 @@ select:focus {
 .model-submenu {
   position: absolute;
   bottom: 0;
-  left: calc(100% + 8px);
+  right: calc(100% + 8px);
   z-index: 3;
   width: 275px;
   padding: 8px 6px 9px;

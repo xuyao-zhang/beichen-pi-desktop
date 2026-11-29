@@ -44,9 +44,10 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
             </div>
           ) : <p className="wb-setting-empty">{t("noProvider")}</p>}
         </SettingBlock>
+        {/* Pi names its key sources in English only ("AWS credentials or bearer token"); Chinese shows the provider name. */}
         {active ? (
           <SettingRow id="models.connection" locale={locale}
-            description={`${(props.authMode === "subscription" ? active.oauth?.name : active.apiKey?.name) ?? providerDisplayName(active.name, locale)} · ${(/env/i.test(active.authSource ?? "") ? (zh ? "来自环境变量" : "From an environment variable") : (zh ? "保存在这台电脑上" : "Stored on this computer"))}`}>
+            description={`${(props.authMode === "subscription" ? active.oauth?.name : zh ? undefined : active.apiKey?.name) ?? providerDisplayName(active.name, locale)} · ${(/env/i.test(active.authSource ?? "") ? (zh ? "来自环境变量" : "From an environment variable") : (zh ? "保存在这台电脑上" : "Stored on this computer"))}`}>
             {active.ready ? (
               <button type="button" className="wb-btn wb-btn--danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
             ) : (

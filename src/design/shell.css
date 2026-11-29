@@ -782,6 +782,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .model-submenu [role="option"] { color: var(--wb-text); background: transparent; border: 0; border-radius: var(--wb-radius-xs); }
 .app-shell.workbench-shell .model-config-row:is(:hover, .emphasized),
 .app-shell.workbench-shell .model-submenu [role="option"]:hover { background: var(--wb-hover); }
+.app-shell.workbench-shell .model-submenu [data-action="connect-model"] { width: 100%; height: 36px; padding: 0 var(--wb-space-3); color: var(--wb-accent-text); background: transparent; border: 0; border-radius: var(--wb-radius-xs); font-weight: var(--wb-weight-strong); text-align: start; }
+.app-shell.workbench-shell .model-submenu [data-action="connect-model"]:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .model-config-row span,
 .app-shell.workbench-shell .model-submenu small,
 .app-shell.workbench-shell .model-submenu header { color: var(--wb-meta); letter-spacing: 0; text-transform: none; }

@@ -109,7 +109,7 @@ async function seedSession({ cwd, sessionDir }) {
 }
 
 function launchVisualWorkbench(options) {
-  const { prefix, envName, locale = "en", theme, offscreen = true, sharedTexture = false, frameRate = 60, seed = seedSession, git = false } = options;
+  const { prefix, envName, locale = "en", theme, offscreen = true, sharedTexture = false, frameRate = 60, seed = seedSession, git = false, noModel = false } = options;
   const root = createRoot(prefix, envName);
   const dirs = {};
   for (const name of ["profile", "project", "agent", "session", "home", "appdata", "frames"]) {
@@ -197,18 +197,23 @@ function launchVisualWorkbench(options) {
 
   async function boot() {
     await new Promise((resolve, reject) => canary.once("error", reject).listen(0, "127.0.0.1", resolve));
+    // noModel: a profile where no model provider is connected at all (the first-run and "Choose model" screens).
     fs.writeFileSync(path.join(dirs.profile, "beichen-settings.json"), JSON.stringify({ securityNoticeAcceptedVersion: 1,
-      defaults: { cwd: dirs.project, surface: "codex", profile: "codex", provider: "fixture", modelId: "visual", thinkingLevel: "off",
-        contextPolicy: "off" } }));
-    fs.writeFileSync(path.join(dirs.agent, "models.json"), JSON.stringify({ providers: { fixture: {
-      baseUrl: "http://127.0.0.1:" + canary.address().port + "/v1", api: "openai-completions", apiKey: "unused-fixture-key",
-      models: [{ id: "visual", name: "Visual fixture", reasoning: false, input: ["text", "image"], contextWindow: 32768, maxTokens: 4096 }],
-    } } }));
-    fs.writeFileSync(path.join(dirs.agent, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "visual",
-      defaultThinkingLevel: "off" }));
+      defaults: noModel ? { cwd: dirs.project, surface: "codex", profile: "codex", contextPolicy: "off" } :
+        { cwd: dirs.project, surface: "codex", profile: "codex", provider: "fixture", modelId: "visual", thinkingLevel: "off",
+          contextPolicy: "off" } }));
+    if (!noModel) {
+      fs.writeFileSync(path.join(dirs.agent, "models.json"), JSON.stringify({ providers: { fixture: {
+        baseUrl: "http://127.0.0.1:" + canary.address().port + "/v1", api: "openai-completions", apiKey: "unused-fixture-key",
+        models: [{ id: "visual", name: "Visual fixture", reasoning: false, input: ["text", "image"], contextWindow: 32768, maxTokens: 4096 }],
+      } } }));
+      fs.writeFileSync(path.join(dirs.agent, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: "visual",
+        defaultThinkingLevel: "off" }));
+    }
     if (git) seedGitProject(dirs.project);
     const seeded = await seed({ cwd: dirs.project, sessionDir, dirs });
-    process.argv.push("--capture-locale=" + locale, "--capture-session=" + seeded.file);
+    process.argv.push("--capture-locale=" + locale);
+    if (seeded.file) process.argv.push("--capture-session=" + seeded.file);
     if (theme) process.argv.push("--capture-theme=" + theme);
     const moduleLoad = Module._load;
     Module._load = function loadVisualWindow(name, parent, ...args) {
@@ -223,7 +228,7 @@ function launchVisualWorkbench(options) {
     const web = win.webContents;
     const js = (source) => web.executeJavaScript(source);
     const page = (fn, ...args) => js("(" + String(fn) + ")(" + args.map((value) => JSON.stringify(value)).join(",") + ")");
-    await until(() => js("window.beichen?.command({type:'get_state'})").catch(() => null), (state) => state?.sessionId === seeded.id,
+    if (seeded.id) await until(() => js("window.beichen?.command({type:'get_state'})").catch(() => null), (state) => state?.sessionId === seeded.id,
       "isolated Pi reopened the seeded session");
     await until(() => js("Boolean(document.querySelector('.wb-view-switch'))"), Boolean, "workbench rendered");
     const gpu = await app.getGPUInfo("complete");

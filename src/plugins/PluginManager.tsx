@@ -86,6 +86,8 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
     } finally { setBusy(false); }
   }
   const apply = (next: PluginSnapshot) => setSnapshot(next);
+  // Names are shown in the window's language, so the toast and dialogs look the name up when they render.
+  const nameOf = (id: string) => snapshot.plugins.find((plugin) => plugin.id === id)?.name ?? id;
 
   function toggle(plugin: PluginSummary, enabled: boolean) {
     if (!enabled) return void act((plugins) => plugins.setEnabled(plugin.id, false), apply);
@@ -100,8 +102,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
       if ("downgrade" in result) { setDowngrade(result.downgrade); return; }
       apply(result.snapshot);
       setSelectedId(result.installed);
-      const plugin = result.snapshot.plugins.find((item) => item.id === result.installed);
-      setToast({ installed: plugin?.name ?? result.installed });
+      setToast({ installed: result.installed });
     });
   }
 
@@ -183,7 +184,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
 
       {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
-      <div className="pl-toast-region" role="status" aria-live="polite" style={toastBox ? { left: toastBox.left, right: toastBox.right } : undefined}>{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(toast.installed)}</div> : null}</div>
+      <div className="pl-toast-region" role="status" aria-live="polite" style={toastBox ? { left: toastBox.left, right: toastBox.right } : undefined}>{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(nameOf(toast.installed))}</div> : null}</div>
       {disclosure ? (
         <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}
           onCancel={() => setDisclosure(null)}
@@ -200,7 +201,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
           })} />
       ) : null}
       {downgrade ? (
-        <Dialog title={copy.downgradeTitle(downgrade.id)} onCancel={() => setDowngrade(null)} copy={copy}
+        <Dialog title={copy.downgradeTitle(nameOf(downgrade.id))} onCancel={() => setDowngrade(null)} copy={copy}
           primary={{ label: copy.downgrade, run: () => { const token = downgrade.token; setDowngrade(null); install({ confirmDowngrade: token }); }, disabled: busy }}>
           <p>{copy.downgradeBody(downgrade.from, downgrade.to)}</p>
         </Dialog>

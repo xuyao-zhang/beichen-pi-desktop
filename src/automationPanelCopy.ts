@@ -69,7 +69,7 @@ const COPY = {
     mergeBlocked: "The project has conflicting changes at these paths; nothing was changed:",
     changes: "Changed files", terminated: "Finished", report: "Run record", diff: "Worktree diff", truncated: "Only part of the diff is shown.",
     noChanges: "The worktree has no visible file changes.", binary: "Includes binary changes", blocked: "Awaiting input",
-    activeCount: "Enabled jobs", queued: "Queued", dispatching: "Preparing worktree", running: "Running", cancelling: "Stopping",
+    activeCount: "enabled jobs", queued: "Queued", dispatching: "Preparing worktree", running: "Running", cancelling: "Stopping",
     succeeded: "Completed", failed: "Failed", cancelled: "Stopped", interrupted: "Interrupted",
     file: "File", git: "Git ref", manual: "Manual", webhookEvent: "Webhook", timeEvent: "Schedule",
     processExit: "Exit code", output: "Output bytes", error: "Action did not complete", restored: "Combined occurrences missed while offline", triggerCount: "Trigger sources",

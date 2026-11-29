@@ -13,10 +13,10 @@ test("a closed store is recognised only by its own error", () => {
 
 test("handlers resolve quietly while the app closes and still reject real errors otherwise", async () => {
   let closing = false;
-  const sync = quietWhenClosing(() => { throw new Error("应用正在退出"); }, () => closing);
-  const later = quietWhenClosing(async () => { throw Object.assign(new Error("project_environment_unavailable"), { code: "project_environment_unavailable" }); }, () => closing);
-  assert.throws(() => sync(), /应用正在退出/);
-  await assert.rejects(later(), /project_environment_unavailable/);
+  const sync = quietWhenClosing(() => { throw new RangeError("late request"); }, () => closing);
+  const later = quietWhenClosing(async () => { throw Object.assign(new Error("disk is full"), { code: "ENOSPC" }); }, () => closing);
+  assert.throws(() => sync(), /late request/);
+  await assert.rejects(later(), /disk is full/);
   closing = true;
   assert.equal(sync(), undefined);
   assert.equal(await later(), undefined);
@@ -36,4 +36,18 @@ test("installQuietShutdown wraps ipcMain.handle once", async () => {
   installQuietShutdown(ipcMain, () => true);
   ipcMain.handle("x", async () => { throw new Error("late"); });
   assert.equal(await seen.get("x")(), undefined);
+});
+
+test("an expected 'not available right now' failure crosses the bridge as a marker, a real error still rejects", async () => {
+  const { UNAVAILABLE, expectedUnavailable } = createRequire(import.meta.url)("../electron/quiet-shutdown.cjs");
+  for (const code of ["project_environment_scope_unavailable", "skill_scope_unavailable", "composer_assist_scope_unavailable", "escalation_unavailable",
+    "ecosystem_unavailable", "project_environment_unavailable", "project_environment_scope_changed"]) {
+    const wrapped = quietWhenClosing(async () => { throw Object.assign(new Error(code), { code }); }, () => false);
+    assert.deepEqual(await wrapped(), { [UNAVAILABLE]: true, message: code }, code);
+  }
+  assert.deepEqual(await quietWhenClosing(() => { throw new Error("规则会话已变更"); }, () => false)(), { [UNAVAILABLE]: true, message: "规则会话已变更" });
+  assert.equal(expectedUnavailable(new TypeError("x is not a function")), undefined);
+  assert.equal(expectedUnavailable(Object.assign(new Error("disk full"), { code: "ENOSPC" })), undefined);
+  await assert.rejects(quietWhenClosing(async () => { throw new TypeError("x is not a function"); }, () => false)(), TypeError);
+  await assert.rejects(quietWhenClosing(async () => { throw new Error("project_environment_request_invalid"); }, () => false)(), /request_invalid/);
 });

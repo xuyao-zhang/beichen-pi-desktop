@@ -207,6 +207,39 @@ void (async () => {
   await capture("customize-plugins-installed.png");
   step("installed-declarative");
 
+  // Round 7: Install from folder with an older copy of an installed plugin asks first (the downgrade dialog).
+  // Shot in English and in Chinese; Cancel installs nothing.
+  {
+    const oldKit = writePlugin(path.join(sources, "qa-kit-old"), { ...JSON.parse(fs.readFileSync(path.join(kitSource, "beichen-plugin.json"), "utf8")), version: "0.9.0" },
+      { "commands/greet.md": "Say hello to $ARGUMENTS." });
+    const flip = (value) => js(`(() => { const key = "beichen-preferences-v2"; const current = JSON.parse(localStorage.getItem(key) || "{}");
+      current["general.locale"] = ${JSON.stringify(value)}; localStorage.setItem(key, JSON.stringify(current));
+      window.dispatchEvent(new StorageEvent("storage", { key })); return true; })()`);
+    const downgradeDialog = () => evaluate(() => {
+      const dialog = document.querySelector(".pl-dialog[role=dialog]");
+      if (!dialog) return null;
+      const rect = dialog.getBoundingClientRect();
+      return { text: dialog.innerText, buttons: [...dialog.querySelectorAll("button")].map((node) => node.textContent.trim()),
+        inside: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight, hit: (() => { const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2); return Boolean(hit && dialog.contains(hit)); })() };
+    });
+    nextFolder = oldKit;
+    await click(".cz-actions .wb-btn", "Install from folder…");
+    const en = await until(downgradeDialog, Boolean, "the downgrade dialog (en)");
+    assert.match(en.text, /0.9.0|older|downgrade/i, "the dialog names the older version: " + en.text);
+    assert.doesNotMatch(en.text, /[㐀-鿿]/, "no Chinese in the English downgrade dialog: " + en.text);
+    assert(en.inside && en.hit, "the downgrade dialog is inside the window and on top");
+    await capture("install-from-folder-downgrade-en.png");
+    await flip("zh");
+    const zh = await until(downgradeDialog, (value) => value && /[㐀-鿿]/.test(value.text), "the downgrade dialog (zh)");
+    assert.doesNotMatch(zh.text.replace(/qa-kit|0.9.0|1.0.0/g, ""), /[a-z]{3,}(?: [a-z]{2,}){2,}/, "no English sentence in the Chinese downgrade dialog: " + zh.text);
+    await capture("install-from-folder-downgrade-zh.png");
+    await click(".pl-dialog button", "取消", "cancel the downgrade");
+    await until(downgradeDialog, (value) => value === null, "downgrade dialog closed");
+    await flip("en");
+    await until(() => js("document.querySelector('.cz-tabs')?.textContent ?? ''"), (text) => text.includes("Plugins"), "Customize in English again");
+    nextFolder = kitSource;
+  }
+
   // 2. The theme is in the snapshot only while the plugin is enabled (declarative: no Pi restart).
   assert.ok((await snapshot()).themes.some((theme) => theme.id === "plugin:qa-kit/dusk"));
   await click(`.pl-row[data-plugin-id="qa-kit"] [role=switch]`, null, "turn qa-kit off");
