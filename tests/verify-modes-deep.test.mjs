@@ -12,8 +12,8 @@ const { PROFILES, buildSystemPrompt, getProfile } = require("../electron/prompts
 test("Mode 1: CODEX profile configuration and prompt", () => {
   const profile = getProfile("codex");
   assert.equal(profile.id, "codex");
-  assert.equal(profile.label, "CODEX");
-  assert.equal(profile.subtitle, "精简 Pi Codex");
+  assert.equal(profile.label, "Balanced");
+  assert.equal(profile.subtitle, "边做边简短汇报进度，适合大多数编码任务");
   assert.equal(profile.silent, false);
   assert.equal(profile.contextMode, "standard");
   assert.equal(profile.hidden, undefined);
@@ -29,8 +29,8 @@ test("Mode 1: CODEX profile configuration and prompt", () => {
 test("Mode 2: BENCHMARK profile configuration and prompt", () => {
   const profile = getProfile("benchmark");
   assert.equal(profile.id, "benchmark");
-  assert.equal(profile.label, "BENCHMARK");
-  assert.equal(profile.subtitle, "极致跑分与验证");
+  assert.equal(profile.label, "Thorough");
+  assert.equal(profile.subtitle, "先测量和验证，再给结论");
   assert.equal(profile.silent, false);
   assert.equal(profile.contextMode, "standard");
   assert.equal(profile.hidden, undefined);
@@ -55,8 +55,8 @@ test("Mode 3: EXTREME EFFICIENCY is hidden from UI", () => {
 test("Mode 4: ULTRA MAX profile configuration, prompt, and context behavior", () => {
   const profile = getProfile("ultra");
   assert.equal(profile.id, "ultra");
-  assert.equal(profile.label, "ULTRA MAX");
-  assert.equal(profile.subtitle, "精简静默执行");
+  assert.equal(profile.label, "Quiet");
+  assert.equal(profile.subtitle, "不汇报过程，只给最终结果");
   assert.equal(profile.silent, true);
   assert.equal(profile.contextMode, "ultra");
   assert.equal(profile.hidden, undefined);
@@ -94,8 +94,8 @@ test("Mode 4: ULTRA MAX profile configuration, prompt, and context behavior", ()
 test("Mode 5: QUANTUM COLLAPSE profile, prompt, and completed-turn reasoning compression", () => {
   const profile = getProfile("quantum");
   assert.equal(profile.id, "quantum");
-  assert.equal(profile.label, "QUANTUM COLLAPSE");
-  assert.equal(profile.subtitle, "回合后思考压缩");
+  assert.equal(profile.label, "Quiet + summarised reasoning");
+  assert.equal(profile.subtitle, "同“安静执行”，回合后压缩思考");
   assert.equal(profile.silent, true);
   assert.equal(profile.contextMode, "quantum");
   assert.equal(profile.hidden, undefined);
@@ -149,8 +149,8 @@ test("Mode 5: QUANTUM COLLAPSE profile, prompt, and completed-turn reasoning com
 test("Mode 6: GHOST PAYLOAD profile, prompt, and completed-turn reasoning removal", () => {
   const profile = getProfile("ghost");
   assert.equal(profile.id, "ghost");
-  assert.equal(profile.label, "GHOST PAYLOAD");
-  assert.equal(profile.subtitle, "回合后思考剔除");
+  assert.equal(profile.label, "Quiet + drop old reasoning");
+  assert.equal(profile.subtitle, "同“安静执行”，回合后不再发送旧思考");
   assert.equal(profile.silent, true);
   assert.equal(profile.contextMode, "ghost");
   assert.equal(profile.hidden, undefined);

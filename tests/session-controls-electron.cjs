@@ -871,11 +871,11 @@ async function runPhase() {
     // reasoning that the measured requests can carry back or reshape.
     await modeTurn("[CODEX-SEED]");
     const codex = await modeTurn("[CODEX]");
-    await chooseProfile("ghost", "GHOST");
+    await chooseProfile("drop old reasoning", "GHOST");
     const ghost = await modeTurn("[GHOST]");
-    await chooseProfile("quantum", "QUANTUM");
+    await chooseProfile("summarised reasoning", "QUANTUM");
     const quantum = await modeTurn("[QUANTUM]");
-    await chooseProfile("codex", "CODEX");
+    await chooseProfile("balanced", "CODEX");
     assert(codex.reasoningFields > 0, "CODEX sends completed reasoning back");
     assert(ghost.reasoningFields === 0 && ghost.removed > 0, "Ghost removes completed reasoning");
     assert(quantum.reasoningFields === 0 && quantum.digests > 0, "Quantum replaces completed reasoning with digests");

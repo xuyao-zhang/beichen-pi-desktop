@@ -4,13 +4,14 @@ import type { Locale } from "./types";
 import { BYPASS_CONSENT, type SafetyApi, type SafetyStatus } from "./safetyTypes";
 import { WorkbenchSandboxTools } from "./WorkbenchSandboxTools";
 import { WorkbenchPermissionRules } from "./WorkbenchPermissionRules";
+import { safetyCopy } from "./safetyCopy";
 import "./workbenchSafetySettings.css";
 
 const copy = {
   zh: {
     kicker: "SAFETY", title: "安全", intro: "这些开关只影响本机北辰。所有规则都由主进程执行，界面只负责显示和询问。",
     bypassTitle: "跳过逐项审批（Bypass）",
-    bypassBody: "解锁后，权限菜单才会出现“跳过逐项审批”。开启后工作树内的编辑和命令不再逐项询问，Windows 沙箱仍阻止写入工作树外。该模式从不保存：北辰重启或新开窗口都会回到文件夹记住的模式。",
+    bypassBody: "解锁后，权限菜单才会出现“跳过逐项审批”。" + safetyCopy("zh").bypass + "重启或新开窗口都会回到文件夹记住的模式。",
     locked: "已锁定", unlocked: "已解锁", unlock: "解锁…", lock: "重新锁定",
     confirmTitle: "确认解锁", confirmBody: "我了解：开启后 Agent 在工作树内的写入和命令不会再请求我的批准，受保护文件除外。",
     confirm: "确认解锁", cancel: "取消",
@@ -29,12 +30,12 @@ const copy = {
   },
   en: {
     kicker: "SAFETY", title: "Safety", intro: "These switches affect Beichen on this computer only. The main process enforces every rule; this page only shows and asks.",
-    bypassTitle: "Bypass Permissions",
-    bypassBody: "Bypass Permissions appears in the permission menu only after you unlock it here. While it is on, edits and commands inside the Worktree run without asking; the Windows sandbox still blocks writes outside it. The mode is never saved: a restart or a new window returns to the folder's remembered mode.",
+    bypassTitle: "Bypass permissions",
+    bypassBody: "Bypass permissions appears in the permission menu only after you unlock it here. " + safetyCopy("en").bypass + " A restart or a new window returns to the folder's remembered mode.",
     locked: "Locked", unlocked: "Unlocked", unlock: "Unlock…", lock: "Lock again",
-    confirmTitle: "Confirm unlock", confirmBody: "I understand that while it is on, the agent's writes and commands inside the Worktree no longer ask for my approval, except protected files.",
+    confirmTitle: "Confirm unlock", confirmBody: "I understand that while it is on, the agent's writes and commands inside the worktree no longer ask for my approval, except protected files.",
     confirm: "Unlock", cancel: "Cancel",
-    inUse: "A window is still in Bypass Permissions. Return it to Manual there, then lock again.",
+    inUse: "A window is still in Bypass permissions. Return it to Manual there, then lock again.",
     settingsTitle: "Settings file", settingsOk: "The settings file is intact. Every save is written atomically (temporary file, flush, replace).",
     recoveredBackup: "The settings file could not be read and was restored from the last good copy.",
     recoveredDefaults: "The settings file could not be read and no good copy existed, so defaults are in use.",
@@ -43,7 +44,7 @@ const copy = {
     trustTitle: "Project trust", trustBody: "These folders have a saved trust decision. After you revoke one, the agent asks again the next time it starts there.",
     trustEmpty: "No saved project trust decisions yet.", trusted: "Trusted", untrusted: "Not trusted", revoke: "Revoke",
     issues: {
-      safety_bypass_in_use: "A window is still in Bypass Permissions.", safety_bypass_consent_required: "Confirm the risk first.",
+      safety_bypass_in_use: "A window is still in Bypass permissions.", safety_bypass_consent_required: "Confirm the risk first.",
       safety_unavailable: "Safety settings are unavailable right now.",
     } as Record<string, string>,
   },
