@@ -146,7 +146,7 @@ const BUILTIN_SLASH = [
   { name: "generative_ui", group: "collaborate", mode: "insert", argumentHint: { en: "<what to debug>", zh: "<要调试的内容>" },
     description: { en: "Have the agent build interactive debug controls as an artifact", zh: "让智能体生成可交互的调试控件交付物" } },
   { name: "mission", group: "workflow", mode: "run",
-    description: { en: "Switch between Code and Mission Control", zh: "在编码视图与任务指挥舱之间切换" } },
+    description: { en: "Switch between Code and Agents", zh: "在编码视图与智能体之间切换" } },
   { name: "changes", group: "workspace", mode: "run", aliases: ["diff"],
     description: { en: "Review the current Git changes", zh: "查看当前 Git 变更" } },
   { name: "terminal", group: "workspace", mode: "run",

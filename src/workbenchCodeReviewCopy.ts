@@ -1,6 +1,6 @@
 const en = {
   title: "Code review", refresh: "Refresh reviews", source: "Diff to capture", paths: "Limit to files",
-  pathHint: "One changed path per line", capture: "Capture Diff", history: "Captured reviews",
+  pathHint: "One changed path per line", capture: "Capture diff", history: "Captured reviews",
   all: "Staged and unstaged", staged: "Staged", unstaged: "Unstaged", load: "Loading reviews…",
   empty: "Capture the changes you want to review.", start: "Start review", stop: "Cancel review",
   focus: "Review focus", focusHint: "Optional areas to check", useCurrent: "Current model", model: "Reviewer model",

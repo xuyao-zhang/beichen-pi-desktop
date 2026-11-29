@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties, useCallback, useEffect, useLayoutEffect, 
 import { ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import type { ShellMenuItem } from "./shell/ShellMenu";
-import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
+import { DiffContext, DiffSummary, useDiffWrap, viewMenuItems, type DiffScope } from "./WorkbenchDiffControls";
 import { fillReviewText, type ReviewCopy } from "./reviewCopy";
 import { isStaleReview, reviewFailure } from "./reviewErrors";
 import { buildDiffRows, type DiffRow } from "./reviewRows";
@@ -19,7 +19,7 @@ import "./workbenchDiff.css";
 
 /** One diff line is 18 px (mono 12/18); the hunk header row is the same height. */
 const ROW_HEIGHT = 18;
-const OVERSCAN = 10;
+const OVERSCAN = 8;
 /** Wrapped lines have no fixed height, so they render as a plain list; a diff longer than this scrolls sideways instead. */
 const WRAP_ROW_LIMIT = 1500;
 const LIVE_INTERVAL = 2000;
@@ -275,11 +275,11 @@ export interface WorkbenchDiffProps {
   focus?: WorkspaceDiffFocus;
   onChanged: () => void;
   onReview: (text: string) => void;
+  /** The way into Code review, offered in the header's ⋯ menu. */
+  reviewEntry?: { label: string; open: () => void };
 }
 
 const SCOPE_KEY = "beichen.workbench.diff-scope";
-type DiffScope = "turn" | "worktree" | "branch";
-
 function readScope(): DiffScope {
   try {
     const value = localStorage.getItem(SCOPE_KEY);
@@ -305,20 +305,21 @@ export function WorkbenchDiff(props: WorkbenchDiffProps) {
   const focusId = props.focus?.requestId;
   useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
   const { text } = props;
-  const switcher = turnAvailable || branchAvailable ? <span className="wb-segmented wb-diff-scope" role="group" aria-label={text.scope}>
-    {turnAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
-    <button type="button" className="wb-segment" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
-    {branchAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
-  </span> : null;
-  return <>
-    <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} scopeSwitch={switcher} />
-    {turnAvailable ? <WorkbenchTurnDiff {...props} active={props.active && scope === "turn"} hidden={scope !== "turn"} scopeSwitch={switcher} /> : null}
-    {branchAvailable ? <WorkbenchBranchDiff {...props} active={props.active && scope === "branch"} hidden={scope !== "branch"} scopeSwitch={switcher} /> : null}
-  </>;
+  // The scope is a radio group in the header's ⋯ menu (not a row of its own); the open scope names itself in the header.
+  const scopes = [
+    ...(turnAvailable ? [{ id: "turn" as const, label: text.scopeTurn }] : []),
+    { id: "worktree" as const, label: text.scopeWorktree },
+    ...(branchAvailable ? [{ id: "branch" as const, label: text.scopeBranch }] : []),
+  ];
+  return <DiffContext.Provider value={{ scope, scopes, choose, review: props.reviewEntry }}>
+    <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} />
+    {turnAvailable ? <WorkbenchTurnDiff {...props} active={props.active && scope === "turn"} hidden={scope !== "turn"} /> : null}
+    {branchAvailable ? <WorkbenchBranchDiff {...props} active={props.active && scope === "branch"} hidden={scope !== "branch"} /> : null}
+  </DiffContext.Provider>;
 }
 
-function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus, onChanged, onReview, hidden, scopeSwitch }: WorkbenchDiffProps & {
-  hidden: boolean; scopeSwitch: ReactNode;
+function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus, onChanged, onReview, hidden }: WorkbenchDiffProps & {
+  hidden: boolean;
 }) {
   const root = workbenchLayoutKey(cwd);
   const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
@@ -335,11 +336,14 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
   const [chosen, setChosen] = useState<string[]>([]);
   const [followUp, setFollowUp] = useState<{ root: string; data: WorkspaceReviewFollowUp } | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  // The file list opens while nothing is chosen and closes once a file is open, so the diff starts at the top of the pane.
+  const [filesOpen, setFilesOpen] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [tick, setTick] = useState(0);
   const [pending, setPending] = useState(false);
   const selected = selection?.root === root ? selection.path : "";
+  useEffect(() => { if (selected) setFilesOpen(false); }, [selected]);
   const diffKey = JSON.stringify([root, selected, staged, ignoreWhitespace]);
   const diff = loaded?.key === diffKey ? loaded.data : null;
   const status = snapshot?.root === root ? snapshot.data : null;
@@ -543,6 +547,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
     setNotice(fillReviewText(text.followUpDone, { refs: record.items.length > 1 ? `${record.items[0].ref}–${record.items.at(-1)!.ref}` : record.items[0].ref }));
   });
   const choose = (entry: WorkspaceChange) => {
+    setFilesOpen(false);
     setError("");
     setNotice("");
     setConfirm(null);
@@ -601,8 +606,10 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
     ...viewMenuItems(text, split, setSplit, wrap),
     { id: "ignore", label: text.ignore, checked: ignoreWhitespace, separatorBefore: true, disabled: pending,
       onSelect: () => { setConfirm(null); setIgnoreWhitespace(!ignoreWhitespace); } },
+    ...(entries.length && window.beichen.updateWorkbenchIndex && window.beichen.readWorkbenchDiff ? [{ id: "stage-all", label: allStaged ? text.unstageAll : text.stageAll,
+      separatorBefore: true, disabled: pending || busy, onSelect: stageAll }] : []),
     ...(diff?.canUpdateIndex && window.beichen.updateWorkbenchIndex ? [{ id: "stage-file", label: diff.staged ? text.unstageFile : text.stageFile,
-      separatorBefore: true, disabled: pending || busy, onSelect: () => editIndex() }] : []),
+      disabled: pending || busy, onSelect: () => editIndex() }] : []),
     ...(canDiscard && diff ? [{ id: "discard-file", label: diff.untracked ? text.deleteFile : text.discardFile, danger: true,
       disabled: pending || busy, onSelect: () => setConfirm({ revision: diff.revision }) }] : []),
     { id: "refresh", label: text.refresh, separatorBefore: true, onSelect: () => { setError(""); setNotice(""); setTick((value) => value + 1); } },
@@ -610,14 +617,21 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
 
   return (
     <section ref={panel} className="wb-review-panel wb-diff" aria-label={text.changes} hidden={hidden} aria-busy={pending || Boolean(selected && !diff && !error)}>
-      {scopeSwitch}
       <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
+        expanded={filesOpen} onToggleFiles={() => setFilesOpen((open) => !open)} filesId="wb-diff-files-worktree" fileName={selected || undefined}
+        fileStats={entry && !entry.binary && entry.added !== undefined ? { added: entry.added, removed: entry.removed ?? 0 } : null}
+        side={selected ? <span className="wb-segmented wb-diff-side" role="group" aria-label={text.sideLabel}>
+          <button type="button" className="wb-segment" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
+            onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>{text.unstaged}</button>
+          <button type="button" className="wb-segment" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
+            onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>{text.staged}</button>
+        </span> : null}
         label={totals ? fillReviewText(text.totalsLabel, { files: totals.files === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: totals.files }),
           added: totals.added, removed: totals.removed }) : undefined}>
         {entries.length && window.beichen.updateWorkbenchIndex && window.beichen.readWorkbenchDiff
           ? <button type="button" className="wb-diff-ghost" disabled={pending || busy} onClick={stageAll}>{allStaged ? text.unstageAll : text.stageAll}</button> : null}
       </DiffSummary>
-      <div className="wb-review-files" role="group" aria-label={text.changes}>
+      <div className="wb-review-files" id="wb-diff-files-worktree" role="group" aria-label={text.changes} hidden={!filesOpen}>
         {entries.map((item) => {
           const count = allNotes.filter((note) => note.path === item.path).length;
           return <button type="button" className="wb-selectable" key={item.path} title={item.previousPath ? `${item.previousPath} → ${item.path}` : item.path}
@@ -640,15 +654,6 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
       <p className="wb-diff-notice" role="status" aria-live="polite">{notice}</p>
       {selected ? (
         <>
-          <div className="wb-diff-filebar">
-            <strong title={diff?.previousPath ? `${diff.previousPath} → ${selected}` : selected}>{selected}</strong>
-            <span className="wb-segmented wb-diff-side" role="group" aria-label={text.sideLabel}>
-              <button type="button" className="wb-segment" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
-                onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>{text.unstaged}</button>
-              <button type="button" className="wb-segment" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
-                onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>{text.staged}</button>
-            </span>
-          </div>
           {confirm && !confirm.hunkId && diff && confirm.revision === diff.revision ? (
             <div className="wb-diff-confirm" role="group" aria-label={diff.untracked ? text.deleteFile : text.discardFile}>
               <p>{text.discardHint}</p>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronRight, FilePen, FileText, FolderOpen, Globe, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, FilePen, FileText, FolderOpen, Globe, Search, SquareTerminal, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
 import { usePreference } from "./settings/usePreferences.ts";
 import { textFromContent } from "./messageUtils";
 import type { Locale, ToolRun } from "./types";
@@ -51,7 +51,8 @@ function argumentsText(run: ToolRun) {
 
 /** The right-hand result of a step: a failure, the running state, the changed lines, the test result or the time it took. */
 function stepResult(run: ToolRun, kind: ToolKind, locale: Locale, text: WorkbenchText) {
-  if (run.status === "error") return { tone: "fail", content: <>{text.failed}</> };
+  // A failed step is a warning mark; the word stays for screen readers.
+  if (run.status === "error") return { tone: "fail", content: <><TriangleAlert size={12} strokeWidth={1.75} aria-hidden="true" /><span className="wb-visually-hidden">{text.failed}</span></> };
   if (run.status === "running") return { tone: "meta", content: <>{text.running}</> };
   if (run.status === "unreported") return { tone: "meta", content: <>{text.requested}</> };
   if (kind === "edit") {
@@ -62,10 +63,29 @@ function stepResult(run: ToolRun, kind: ToolKind, locale: Locale, text: Workbenc
     const passed = toolTestPassed(locale, outputText(run.result));
     if (passed) return { tone: "good", content: <><Check size={12} aria-hidden="true" />{passed}</> };
   }
-  if (typeof run.startedAt === "number" && typeof run.endedAt === "number" && run.endedAt >= run.startedAt) {
+  // Only a step that took a second or more says how long: "1 ms" on thirty reads is noise.
+  if (typeof run.startedAt === "number" && typeof run.endedAt === "number" && run.endedAt - run.startedAt >= 1000) {
     return { tone: "meta", content: <>{formatToolDuration(locale, run.endedAt - run.startedAt)}</> };
   }
   return undefined;
+}
+
+/**
+ * A step inside a group: one flat 24 px line (target and result), the last level of nesting. Only a failed step keeps the
+ * disclosure that shows its output.
+ */
+function ToolStepLine({ run, text, locale }: { run: ToolRun; text: WorkbenchText; locale: Locale }) {
+  if (run.status === "error") return <ToolStep run={run} text={text} locale={locale} />;
+  const kind = classifyToolRun(run);
+  const target = toolRunDetail(run, 400);
+  const shown = kind === "read" || kind === "edit" || kind === "list" ? middleEllipsis(target, 72) : target;
+  const result = stepResult(run, kind, locale, text);
+  return (
+    <div className="wb-tool-line" data-kind={kind} title={target}>
+      {shown ? <code className="wb-tool-detail">{shown}</code> : <span className="wb-tool-verb">{toolVerb(locale, kind, run.status === "running")}</span>}
+      {result ? <span className="wb-tool-result" data-tone={result.tone}>{result.content}</span> : null}
+    </div>
+  );
 }
 
 /** "30 reads" with the number in its own element, so the count is addressable. */
@@ -83,7 +103,8 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
   const shown = kind === "read" || kind === "edit" || kind === "list" ? middleEllipsis(target, 72) : target;
   const verb = toolVerb(locale, kind, run.status === "running");
   const result = stepResult(run, kind, locale, text);
-  const input = open ? argumentsText(run) : "";
+  // The command is the row's own target; repeating it above its output says nothing new.
+  const input = open && kind !== "command" && kind !== "test" ? argumentsText(run) : "";
   const evidence = run.result ?? run.partial;
   const output = open && evidence !== undefined ? outputText(evidence) : "";
   return (
@@ -120,13 +141,14 @@ function ToolStepGroup({ kind, runs, text, locale, id }: { kind: ToolKind; runs:
   return (
     <details className="wb-tool-step wb-tool-substeps" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary data-status={failed ? "error" : running ? "running" : "done"}>
+        <ChevronRight className="wb-tool-group-chevron" size={12} aria-hidden="true" />
         <Icon className="wb-tool-icon" size={14} strokeWidth={1.75} aria-hidden="true" />
         <span className="wb-tool-verb">{toolGroupLabel(locale, kind, runs.length)}</span>
-        <ChevronRight className="wb-tool-group-chevron" size={12} aria-hidden="true" />
-        {failed ? <span className="wb-tool-result" data-tone="fail">{toolFailedLabel(locale, failed)}</span>
+        {failed ? <span className="wb-tool-result" data-tone="fail"><TriangleAlert size={12} strokeWidth={1.75} aria-hidden="true" />
+          <span className="wb-visually-hidden">{toolFailedLabel(locale, failed)}</span></span>
           : running ? <span className="wb-tool-result" data-tone="meta">{text.running}</span> : null}
       </summary>
-      {open ? <div className="wb-tool-nested">{runs.map((run) => <ToolStep run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
+      {open ? <div className="wb-tool-nested">{runs.map((run) => <ToolStepLine run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
     </details>
   );
 }

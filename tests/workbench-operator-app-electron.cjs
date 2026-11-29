@@ -193,7 +193,7 @@ void (async () => {
     fs.writeFileSync(path.join(root, name), (await window.webContents.capturePage()).toPNG());
   };
   const select = (title) => until(() => evaluate((label) => {
-    const element = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith(label) && !item.disabled);
+    const element = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith(label) && item.getAttribute("aria-disabled") !== "true");
     element?.click();
     return Boolean(element);
   }, title), Boolean, "Selecting " + title);

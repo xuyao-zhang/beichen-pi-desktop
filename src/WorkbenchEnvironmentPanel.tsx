@@ -9,7 +9,7 @@ const copy = {
   en: {
     title: "Execution environment", host: "Host", local: "Local", wsl: "WSL 2", container: "Docker container", ssh: "SSH", refresh: "Refresh",
     ready: "Verified", detected: "Client detected", unavailable: "Unavailable", selected: "Selected", renew: "Verification required", active: "Use environment",
-    useLocal: "Use Local", profiles: "Saved profiles", add: "Add profile", save: "Save profile", label: "Name", kind: "Environment", cancel: "Cancel",
+    useLocal: "Use local", profiles: "Saved profiles", add: "Add profile", save: "Save profile", label: "Name", kind: "Environment", cancel: "Cancel",
     distro: "Distribution", noDistro: "No WSL 2 distribution is available.", digest: "Preloaded image ID", uid: "User ID", gid: "Group ID", endpoint: "Local engine",
     hostAddress: "Host name", user: "SSH user", port: "Port", hostKey: "Pinned public host key", identity: "Existing key file path",
     verify: "Verify execution", config: "Verify local settings", connect: "Connect and verify", noRemote: "Remote Workbench scope unavailable",

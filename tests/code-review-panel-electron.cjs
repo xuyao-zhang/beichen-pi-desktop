@@ -119,7 +119,7 @@ async function verify() {
   assert.equal(await js("typeof require + ',' + typeof process"), "undefined,undefined");
   await until(() => js("document.querySelector('.wb-code-review-capture select')?.value === 'staged'"), "Scoped slash capture intent");
   assert.deepEqual(await service.list(scope), []);
-  await click("Capture Diff");
+  await click("Capture diff");
   await until(() => js("document.querySelector('.wb-code-review-start textarea')?.value === 'Check the regression path'"), "Captured review draft");
   const [review] = await service.list(scope);
   assert.equal(review.state, "draft");

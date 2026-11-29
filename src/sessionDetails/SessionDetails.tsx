@@ -1,7 +1,10 @@
-import { Activity } from "lucide-react";
+import { useState } from "react";
+import { Activity, ChevronRight, Copy } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { toolKindLabel } from "../toolActivitySummary.ts";
-import { formatContextUsage } from "../contextFormat.ts";
+import { permissionModeCopy } from "../permissionModeCopy.ts";
+import type { WorkbenchPermissionMode } from "../permissionTypes.ts";
+import { formatCompactTokens, formatContextShare, formatContextUsage } from "../contextFormat.ts";
 import { formatActiveTime, sessionDetailsCopy } from "./sessionDetailsCopy.ts";
 import type { SessionTelemetry } from "./sessionTelemetry.ts";
 import "./sessionDetails.css";
@@ -9,7 +12,7 @@ import "./sessionDetails.css";
 const FILES_SHOWN = 12;
 
 /** The Session Details pane (W08): status and identity, then the session's real activity and usage. */
-export function SessionDetails({ locale, title, status, workspace, cwd, model, thinking, sessionId, telemetry, labels, onUsage }: {
+export function SessionDetails({ locale, title, status, workspace, cwd, model, thinking, sessionId, telemetry, labels, summary, onUsage }: {
   locale: Locale;
   title: string;
   status: string;
@@ -20,6 +23,8 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
   sessionId?: string;
   telemetry: SessionTelemetry;
   labels: { status: string; workspace: string; model: string; thinking: string; sessionId: string; openUsage: string };
+  /** The six summary lines that are not derived from the telemetry: permission mode, worktree and the change counts. */
+  summary: { mode: WorkbenchPermissionMode; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
   onUsage: () => void;
 }) {
   const text = sessionDetailsCopy(locale);
@@ -28,14 +33,34 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
   const money = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
   const { tokens, context } = telemetry;
   const failures = telemetry.toolFailures ? ` · ${text.toolFailures(telemetry.toolFailures)}` : "";
+  const [copied, setCopied] = useState(false);
+  const copyId = () => {
+    if (!sessionId) return;
+    void navigator.clipboard?.writeText(sessionId).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }, () => undefined);
+  };
+  const duration = telemetry.startedAt !== undefined && telemetry.lastActivityAt !== undefined
+    ? formatActiveTime(text, telemetry.lastActivityAt - telemetry.startedAt) : "—";
+  const contextLine = context ? `${formatCompactTokens(context.tokens)} / ${formatCompactTokens(context.window)} · ${formatContextShare(context.percent, locale)}` : "—";
+  const changeLine = summary.changes && summary.changes.files > 0
+    ? text.changesSummary(summary.changes.files, summary.changes.added, summary.changes.removed) : text.noChanges;
   return <>
     <h3 title={title}>{title}</h3>
+    <dl data-details-section="summary">
+      <div><dt>{labels.model}</dt><dd title={model}>{model || "—"}</dd></div>
+      <div><dt>{text.mode}</dt><dd>{permissionModeCopy[locale][summary.mode]}</dd></div>
+      <div><dt>{text.context}</dt><dd>{contextLine}</dd></div>
+      <div><dt>{text.worktree}</dt><dd>{summary.worktree || text.noWorktree}</dd></div>
+      <div><dt>{text.changes}</dt><dd>{changeLine}</dd></div>
+      <div><dt>{text.duration}</dt><dd>{duration}</dd></div>
+    </dl>
+    <details className="wb-details-disclosure" data-details-section="more">
+      <summary><ChevronRight size={14} aria-hidden="true" />{text.moreDetails}</summary>
     <dl>
       <div><dt>{labels.status}</dt><dd>{status}</dd></div>
       <div><dt>{labels.workspace}</dt><dd title={cwd}>{workspace}</dd></div>
-      {model ? <div><dt>{labels.model}</dt><dd>{model}</dd></div> : null}
       <div><dt>{labels.thinking}</dt><dd>{thinking}</dd></div>
-      {sessionId ? <div><dt>{labels.sessionId}</dt><dd title={sessionId}>{sessionId}</dd></div> : null}
+      {sessionId ? <div><dt>{labels.sessionId}</dt><dd><button type="button" className="wb-btn wb-btn--ghost wb-btn--sm" onClick={copyId}
+        title={sessionId}><Copy size={14} aria-hidden="true" />{copied ? text.copied : text.copyId}</button></dd></div> : null}
     </dl>
 
     <h4 className="wb-details-heading">{text.activity}</h4>
@@ -82,5 +107,6 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
     </ul> : <p className="wb-empty">{text.noFiles}</p>}
 
     <button className="wb-btn wb-details-usage" type="button" onClick={onUsage}><Activity size={15} />{labels.openUsage}</button>
+    </details>
   </>;
 }

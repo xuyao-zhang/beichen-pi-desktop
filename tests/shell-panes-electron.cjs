@@ -186,6 +186,43 @@ void (async () => {
   await sidebar("zh", "charcoal");
   await setLocale("en");
 
+  // ---------- Sidebar on non-session pages: no session context, one selected item ----------
+  async function sidebarOnPages(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    const state = () => js(`(() => {
+      const visible = (node) => Boolean(node && node.getClientRects().length);
+      const pressed = [...document.querySelectorAll('#wb-navigation [aria-pressed="true"], #wb-navigation .wb-session-row.current')]
+        .filter(visible).map((node) => (node.textContent || '').trim().slice(0, 24));
+      return { pressed, rows: [...document.querySelectorAll('#wb-navigation .wb-session-row')].filter(visible).length,
+        project: visible(document.querySelector('#wb-navigation .shell-project-button')),
+        footer: [...document.querySelectorAll('.shell-sidebar-footer .shell-row')].map((row) => Math.round(row.getBoundingClientRect().height) + 'x' + Math.round(row.getBoundingClientRect().width)),
+        footerTops: [...document.querySelectorAll('.shell-sidebar-footer .shell-row')].map((row) => Math.round(row.getBoundingClientRect().top)) };
+    })()`);
+    const onSession = await state();
+    assert.equal(onSession.pressed.length, 2, "on a session: the Code view and the current session are marked: " + JSON.stringify(onSession.pressed));
+    assert(onSession.footerTops[1] > onSession.footerTops[0], "the footer is two stacked rows");
+    for (const [name, open] of [["settings", ".shell-sidebar-footer .shell-row:nth-of-type(1)"], ["customize", ".shell-sidebar-footer .shell-row:nth-of-type(2)"]]) {
+      await js(`document.querySelector(${JSON.stringify(open)}).click()`);
+      await s.settle();
+      await delay(300);
+      const on = await state();
+      report.measures["sidebar.page." + name + "." + locale] = on;
+      assert.equal(on.pressed.length, 1, name + ": only the page's own item is selected: " + JSON.stringify(on.pressed));
+      assert.equal(on.rows, 0, name + ": the session list is hidden");
+      assert.equal(on.project, false, name + ": the project switcher is hidden");
+      await capture("sidebar-" + name + "-" + locale);
+      if (name === "settings") { s.key("Escape"); await delay(300); await s.settle(); }
+      else await js("document.querySelector('.shell-sidebar-footer .shell-row:nth-of-type(2)').click()");
+      await s.settle();
+      await view(L[locale].code);
+    }
+  }
+  await setTone("charcoal");
+  await sidebarOnPages("en");
+  await sidebarOnPages("zh");
+  await setLocale("en");
+
   // ---------- Changes pane ----------
   const gitIn = (...args) => children.execFileSync("git", ["-C", harness.dirs.project, ...args], { windowsHide: true, encoding: "utf8",
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL" } });
@@ -198,6 +235,8 @@ void (async () => {
     await delay(250);
   };
   async function openFile(name) {
+    // The file list folds away once a file is open; the header's count button brings it back.
+    await js("(() => { const toggle = document.querySelector('.wb-diff:not([hidden]) .wb-diff-files-toggle'); if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click(); })()");
     await until(() => clickText(".wb-diff:not([hidden]) .wb-review-files button", name), Boolean, "file " + name);
     await until(() => js("document.querySelectorAll('.wb-diff:not([hidden]) .wb-diff-row').length"), (count) => count > 0, "diff rows for " + name);
     await s.settle();
@@ -226,11 +265,15 @@ void (async () => {
       const hunkButton = panel.querySelector('.wb-hunk-heading button');
       const side = panel.querySelector('.wb-diff-side');
       const totals = panel.querySelector('.wb-diff-totals');
+      const panelTop = (panel.closest('.wb-review-surface') ?? panel).getBoundingClientRect().top;
+      const scroller = panel.querySelector('.wb-diff-scroll');
       return {
-        summary: box(summary), summaryNowrap: new Set(kids).size === 1, totals: [...totals.children].map((node) => node.textContent.trim()).join(' '),
+        summary: box(summary), summaryNowrap: new Set(kids).size === 1, totals: [...totals.children].map((node) => node.textContent.trim()).filter(Boolean).join(' '),
         ghost: panel.querySelector('.wb-diff-ghost')?.textContent, more: Boolean(panel.querySelector('.wb-diff-more')),
         side: box(side), sideLabels: [...side.querySelectorAll('button')].map((node) => node.textContent.trim()),
-        scopeLabels: [...document.querySelectorAll('.wb-diff-scope button')].map((node) => node.textContent.trim()), scopeHeight: Math.round(document.querySelector('.wb-diff-scope')?.getBoundingClientRect().height ?? 0),
+        stackedRows: document.querySelectorAll('.wb-diff-scope, .wb-review-tabs, .wb-diff-filebar').length,
+        firstRowTop: Math.round(rows[0].getBoundingClientRect().top - panelTop), firstLineTop: Math.round(lineRows[0].getBoundingClientRect().top - panelTop),
+        listHidden: panel.querySelector('.wb-review-files').hidden, overflowX: scroller.scrollWidth - scroller.clientWidth,
         rowHeights: [...new Set(lineRows.map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100))],
         lineFont: [style(lineRows[0]).fontSize, style(lineRows[0]).lineHeight, style(lineRows[0]).fontFamily.slice(0, 20)],
         gutters: [...new Set(gutters)], gutterColor: style(panel.querySelector('.wb-diff-segment').firstElementChild).color, metaColor: style(panel).getPropertyValue('--wb-meta'),
@@ -242,16 +285,21 @@ void (async () => {
     })()`);
     report.measures["changes." + tag] = measured;
     assert(!measured.error, JSON.stringify(measured));
-    assert.equal(measured.summary.h, 40, "summary row is 40 px");
+    assert.equal(measured.summary.h, 32, "the one header row is 32 px");
+    assert.equal(measured.stackedRows, 0, "no scope row, tab pair or file bar above the diff");
+    assert(measured.firstRowTop <= 56, "the first diff row starts within 56 px of the pane top: " + measured.firstRowTop );
+    assert(measured.firstLineTop <= 56, "the first diff line starts within 56 px of the pane top: " + measured.firstLineTop);
+    assert.equal(measured.listHidden, true, "the file list folds away once a file is open");
+    assert(measured.overflowX <= 1, "long lines wrap by default, nothing is clipped at the right edge");
+    assert.equal(measured.wrapState, "wrap");
     assert(measured.summaryNowrap, "the summary row never wraps");
-    assert.match(measured.totals, /^(1 file|3 files|2 files|4 files) \+\d+ [−-]\d+$|^\d+ 个文件 \+\d+ [−-]\d+$/);
+    assert.match(measured.totals, /^src\/sum\.ts \+\d+ [−-]\d+$/, "an open file stands in for the totals: " + measured.totals);
     assert.equal(measured.ghost, locale === "zh" ? "全部暂存" : "Stage all");
     assert(measured.more, "one ⋯ menu");
     assert.equal(measured.side.h, 28, "Unstaged | Staged is a 28 px segmented control");
     assert.deepEqual(measured.sideLabels, locale === "zh" ? ["未暂存", "已暂存"] : ["Unstaged", "Staged"]);
-    assert.equal(measured.scopeHeight, 28);
     assert.equal(measured.forbidden, false, "the word Worktree is gone from the pane");
-    assert.deepEqual(measured.rowHeights, [18], "diff lines are 18 px");
+    assert(measured.rowHeights.includes(18) && measured.rowHeights.every((height) => height % 18 === 0), "diff lines are 18 px, or whole multiples when a long line wraps: " + measured.rowHeights);
     assert.equal(measured.lineFont[0], "12px");
     assert.equal(measured.lineFont[1], "18px");
     assert.match(measured.lineFont[2], /Cascadia|Consolas|mono/i);
@@ -270,11 +318,11 @@ void (async () => {
     await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
     await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"wrap\"]'))"), Boolean, "the more menu");
     const items = await js("[...document.querySelectorAll('.shell-menu [data-menu-item]')].map((node) => node.dataset.menuItem)");
-    for (const id of ["unified", "split", "scroll", "wrap", "ignore", "refresh"]) assert(items.includes(id), "menu item " + id + " in " + items.join(","));
+    for (const id of ["unified", "split", "scroll", "wrap", "ignore", "refresh", "scope-turn", "scope-worktree", "scope-branch"]) assert(items.includes(id), "menu item " + id + " in " + items.join(","));
     await delay(300);
     await capture("changes-menu-" + tag);
     if (locale === "en" && toneName === "charcoal") {
-      // A long line scrolls sideways by default and wraps on request; it is never cut off.
+      // A long line wraps by default and scrolls sideways on request; it is never cut off.
       await js("document.querySelector('.shell-menu [data-menu-item=\"scroll\"]').click()");
       await openFile("src/long\\.ts");
       const scroll = await js(`(() => { const scroller = document.querySelector('.wb-diff:not([hidden]) .wb-diff-scroll'); const code = [...scroller.querySelectorAll('code')].find((node) => node.textContent.length > 200);
@@ -298,6 +346,9 @@ void (async () => {
       await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
       await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"scroll\"]'))"), Boolean, "the more menu once more");
       await js("document.querySelector('.shell-menu [data-menu-item=\"scroll\"]').click()");
+      await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+      await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"wrap\"]'))"), Boolean, "the more menu to restore wrapping");
+      await js("document.querySelector('.shell-menu [data-menu-item=\"wrap\"]').click()");
       await openFile("src/sum\\.ts");
       // Stage all, then unstage all, through the real Git index.
       assert.equal(gitIn("diff", "--cached", "--name-only").trim(), "", "nothing staged yet");
@@ -422,46 +473,56 @@ void (async () => {
     report.measures["tools.collapsed." + tag] = collapsed;
     near(collapsed.wordsLeft, collapsed.proseLeft, 1, "the words of the collapsed row start on the prose edge");
     assert.equal(collapsed.height, 32);
-    if (locale === "en") assert.match(collapsed.text, /^Worked for .+ · 30 reads · 10 searches · 1 edit · tests passed$/, "collapsed summary wording: " + collapsed.text);
-    else assert.match(collapsed.text, /^用时 .+ · 读取 30 次 · 搜索 10 次 · 编辑 1 次 · 测试通过$/, "collapsed summary wording: " + collapsed.text);
+    // The fixture's work takes milliseconds: a row under a second claims no "Worked for" time.
+    if (locale === "en") assert.match(collapsed.text, /^Worked · 30 reads · 10 searches · 1 edit · tests passed$/, "collapsed summary wording: " + collapsed.text);
+    else assert.match(collapsed.text, /^已完成 · 读取 30 次 · 搜索 10 次 · 编辑 1 次 · 测试通过$/, "collapsed summary wording: " + collapsed.text);
     await capture("tools-collapsed-" + tag);
     await js("document.querySelector('.wb-tool-group > summary').click()");
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four rows");
     await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps:not([open]) > summary')?.click()");
-    await until(() => js("document.querySelectorAll('.wb-tool-substeps[data-kind=\"read\"] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads");
+    await until(() => js("document.querySelectorAll('.wb-tool-substeps[data-kind=\"read\"] .wb-tool-nested > .wb-tool-line').length"), (count) => count === 30, "30 reads");
     await js("document.querySelector('.wb-tool-group').scrollIntoView({ block: 'start' })");
     await s.settle();
     const expanded = await js(`(() => {
       const squash = (node) => node && [...node.children].map((child) => child.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' ');
       const rows = [...document.querySelectorAll('.wb-tool-group .wb-tool-step > summary')];
-      const first = document.querySelector('.wb-tool-nested > .wb-tool-step > summary');
+      const first = document.querySelector('.wb-tool-nested > .wb-tool-line');
+      const nested = document.querySelector('.wb-tool-substeps[data-kind="read"] .wb-tool-nested');
+      const groupHead = document.querySelector('.wb-tool-substeps[data-kind="read"] > summary');
+      const chevron = groupHead.querySelector('.wb-tool-group-chevron').getBoundingClientRect();
       const top = [...document.querySelectorAll('.wb-tool-steps > .wb-tool-step')];
       const edit = top.find((node) => node.dataset.kind === 'edit')?.querySelector('summary');
       const test = top.find((node) => node.dataset.kind === 'test')?.querySelector('summary');
-      const icon = first.querySelector('.wb-tool-icon').getBoundingClientRect();
+      const icon = groupHead.querySelector('.wb-tool-icon').getBoundingClientRect();
       const target = first.querySelector('.wb-tool-detail');
       const labels = [...document.querySelectorAll('.wb-tool-group .wb-tool-verb')].map((node) => node.textContent + ' ' + (node.closest('summary').title || ''));
       return { heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100))], iconSize: [icon.width, icon.height],
-        verb: first.querySelector('.wb-tool-verb').textContent, target: target.textContent, targetFont: getComputedStyle(target).fontFamily.slice(0, 40), targetSize: getComputedStyle(target).fontSize,
-        result: first.querySelector('.wb-tool-result')?.textContent ?? null, editRow: squash(edit), testRow: squash(test),
+        lineHeight: Math.round(first.getBoundingClientRect().height), lines: nested.children.length, nestedMax: Math.round(nested.clientHeight), nestedScrolls: nested.scrollHeight > nested.clientHeight,
+        chevronLeftOfIcon: chevron.right <= icon.left, steppedInside: nested.querySelectorAll('details').length, times: [...nested.querySelectorAll('.wb-tool-result')].length,
+        target: target.textContent, targetFont: getComputedStyle(target).fontFamily.slice(0, 40), targetSize: getComputedStyle(target).fontSize, targetWeight: getComputedStyle(target).fontWeight,
+        editRow: squash(edit), testRow: squash(test),
         groups: [...document.querySelectorAll('.wb-tool-substeps > summary')].map(squash),
         raw: labels.filter((label) => /\\b(grep|bash|powershell|multiedit|apply_patch)\\b/i.test(label) || /(^|\\s)(read|edit|write) /.test(label)),
-        resultRight: Math.round((first.querySelector('.wb-tool-result')?.getBoundingClientRect().right ?? 0) * 100) / 100,
-        rowRight: Math.round(first.getBoundingClientRect().right * 100) / 100 };
+        };
     })()`);
     report.measures["tools.expanded." + tag] = expanded;
     assert.deepEqual(expanded.heights, [28], "expanded rows are 28 px");
+    assert.equal(expanded.lineHeight, 24, "the lines of a group are 24 px");
+    assert.equal(expanded.lines, 30);
+    assert(expanded.nestedMax <= 240 && expanded.nestedScrolls, "thirty reads stop at 240 px and scroll: " + expanded.nestedMax);
+    assert(expanded.chevronLeftOfIcon, "the group chevron sits at the left");
+    assert.equal(expanded.steppedInside, 0, "one level of nesting: the lines of a group have no disclosure of their own");
+    assert.equal(expanded.times, 0, "steps under a second show no time");
     assert.deepEqual(expanded.iconSize, [14, 14]);
     assert.equal(expanded.targetSize, "12px");
+    assert.equal(expanded.targetWeight, "400", "the mono target is regular, not bold");
     assert.match(expanded.targetFont, /Cascadia|Consolas|mono/i);
     if (locale === "en") {
-      assert.equal(expanded.verb, "Read");
       assert.deepEqual(expanded.groups, ["Read 30 files", "Ran 10 searches"], "groups of three or more steps");
       assert.match(expanded.editRow, /^Edited src\/module-00\.ts \+1 −1$/);
       assert.match(expanded.testRow, /^Ran tests npm test/);
       assert.match(expanded.testRow, /42 passed$/);
     } else {
-      assert.equal(expanded.verb, "读取");
       assert.deepEqual(expanded.groups, ["读取 30 个文件", "搜索 10 次"]);
       assert.match(expanded.editRow, /^编辑 src\/module-00\.ts \+1 −1$/);
       assert.match(expanded.testRow, /42 通过$/);

@@ -65,3 +65,20 @@
 .app-shell.workbench-shell .wb-session-details .wb-empty { margin: 4px 0; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
 .app-shell.workbench-shell .wb-session-details .wb-details-usage { margin-top: 16px; }
 .app-shell.workbench-shell .wb-session-details .wb-details-files code { font-weight: 400; }
+
+/* A-P1-4: six summary lines first; everything else sits behind "More details". */
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure { margin-top: 12px; }
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-sm, 12px);
+  cursor: pointer;
+  list-style: none;
+}
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure > summary::-webkit-details-marker { display: none; }
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure > summary svg { transition: transform var(--wb-motion-fast, 120ms); }
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure[open] > summary svg { transform: rotate(90deg); }
+.app-shell.workbench-shell .wb-session-details .wb-details-disclosure > summary:focus-visible { outline: var(--wb-focus-width, 2px) solid var(--wb-focus); outline-offset: 2px; }

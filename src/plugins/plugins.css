@@ -49,7 +49,6 @@
 .pl-row-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pl-row-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pl-row-line strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-version { color: var(--wb-meta); font-family: var(--wb-font-mono); font-size: var(--wb-text-sm, 12px); }
 .pl-row-description { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-row-badges { display: flex; align-items: center; gap: 4px; flex: none; }
 
@@ -57,11 +56,10 @@
 .pl-icon-32 { width: 32px; height: 32px; border-radius: var(--wb-radius-md, 8px); }
 .pl-icon-48 { width: 48px; height: 48px; border-radius: var(--wb-radius-lg, 12px); }
 .pl-icon img { display: block; object-fit: contain; pointer-events: none; }
-.pl-monogram { color: var(--wb-muted); font-weight: 600; }
+.pl-icon-fallback { color: var(--wb-muted); }
 .pl-icon-mask { display: block; background: var(--wb-muted); -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
 .pl-icon-32 .pl-icon-mask { width: 20px; height: 20px; }
 .pl-icon-48 .pl-icon-mask { width: 28px; height: 28px; }
-.pl-icon-48 .pl-monogram { font-size: var(--wb-text-lg, 16px); }
 
 .pl-status { display: inline-flex; align-items: center; gap: 4px; font-size: var(--wb-text-sm, 12px); white-space: nowrap; }
 .pl-status.is-wait { color: var(--wb-wait); }
@@ -92,7 +90,11 @@
 .pl-path { color: var(--wb-meta); font-family: var(--wb-font-mono); font-size: var(--wb-text-sm, 12px); overflow-wrap: anywhere; }
 
 .pl-inventory, .pl-permissions, .pl-problems, .pl-capabilities, .pl-executables { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.pl-inventory-row, .pl-expand > summary { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.pl-inventory-row, .pl-expand > summary { display: flex; align-items: flex-start; gap: 8px; min-height: 28px; padding-block: 4px; }
+.pl-inventory .pl-kind-icon { margin-top: 3px; }
+.pl-inventory-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 0; }
+.pl-inventory-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pl-inventory-text .pl-midpath { max-width: 100%; }
 .pl-expand > summary { cursor: pointer; list-style: none; border-radius: var(--wb-radius-xs, 4px); }
 .pl-expand > summary::-webkit-details-marker { display: none; }
 .pl-expand > summary:hover { background: var(--wb-hover); }
@@ -102,7 +104,12 @@
 .pl-kind-icon { color: var(--wb-meta); flex: none; }
 .pl-inventory-label { color: var(--wb-text); flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-inventory-kind { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); flex: none; }
-.pl-inventory .pl-path { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 50%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
+.pl-inventory .pl-path { display: flex; min-width: 0; }
+/* A middle-ellipsised path: the head shrinks with an ellipsis, the tail (the file name) never does. */
+.pl-midpath { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.pl-midpath > code { display: inline-flex; min-width: 0; font-weight: 400; white-space: pre; }
+.pl-midpath-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pl-midpath-tail { flex: none; }
 .pl-body {
   margin: 4px 0 8px 20px; padding: 8px 12px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   background: var(--wb-code-bg); color: var(--wb-code-text); border-radius: var(--wb-radius-sm, 6px);
@@ -161,7 +168,9 @@
 }
 
 .pl-bullet { width: 6px; height: 6px; margin: 0 4px; border-radius: 999px; background: var(--wb-meta); flex: none; }
-.pl-dialog-body .pl-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
+.pl-dialog-body .pl-source { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
+.pl-dialog-body .pl-source .pl-midpath { max-width: 100%; }
+.pl-executable-details > summary { min-height: 24px; padding-block: 0; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
 
 /* Confirmation toast (design direction §3.20): bottom centre, raised, 4 s. */
 .pl-toast-region { position: fixed; left: 0; right: 0; bottom: 96px; z-index: 1100; display: flex; justify-content: center; pointer-events: none; }

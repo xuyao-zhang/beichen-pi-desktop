@@ -1,0 +1,15 @@
+/* The one empty state: icon 16 meta, title 13/600, one 12/400 meta line, optional action. */
+.wb-empty-state {
+  display: flex;
+  max-width: 320px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto;
+  padding: 64px 0 24px;
+  text-align: center;
+}
+.wb-empty-state-icon { display: inline-flex; margin-bottom: 4px; color: var(--wb-meta); }
+.wb-empty-state-title { color: var(--wb-text); font: 600 13px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-empty-state-help { color: var(--wb-meta); font: 400 12px/1.5 var(--wb-font-ui); letter-spacing: 0; }
+.wb-empty-state-actions { display: flex; gap: 8px; margin-top: 12px; }

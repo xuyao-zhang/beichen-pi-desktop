@@ -596,7 +596,7 @@ async function composerSource(ui) {
   await click(".wb-inline-quote");
   await until(() => js("document.querySelectorAll('.wb-quote-chip').length"), (value) => value === 1, "pending quote before switching");
   const selectSession = (title) => until(() => evaluate((label) => {
-    const item = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && !node.disabled);
+    const item = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && node.getAttribute("aria-disabled") !== "true");
     item?.click();
     return Boolean(item);
   }, title), Boolean, "select session " + title);

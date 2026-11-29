@@ -11,7 +11,7 @@ import "./workspaceLifecycle.css";
 
 const labels = {
   en: {
-    worktrees: "Worktrees", choose: "Select a Worktree", create: "New Worktree", title: "Title",
+    worktrees: "Worktrees", choose: "Select a worktree", create: "New worktree", title: "Title",
     loading: "Reading Git status…", refresh: "Refresh", cancel: "Cancel", dirty: "Uncommitted changes",
     clean: "Clean", merged: "Merged", locked: "In use or locked",
     preview: "Preview locally", previewConfirm: "Check out task code", return: "Return to original", returnConfirm: "Restore original checkout",

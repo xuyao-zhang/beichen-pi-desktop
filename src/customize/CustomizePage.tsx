@@ -4,6 +4,7 @@ import type { Locale, PiCommandInfo } from "../types.ts";
 import PluginManager from "../plugins/PluginManager.tsx";
 import { usePluginSnapshot } from "../plugins/usePlugins.ts";
 import { expandPluginCommand } from "../plugins/pluginCommands.ts";
+import { EmptyState } from "../design/EmptyState.tsx";
 import "./customize.css";
 
 /** "rules" is the earlier name of the Instructions tab and is still accepted. */
@@ -18,7 +19,7 @@ const COPY = {
     tabs: { plugins: "插件", skills: "技能", mcp: "MCP", instructions: "指令", commands: "命令" } satisfies Record<CanonicalTab, string>,
     unavailable: "这一项在当前窗口中不可用。", loading: "正在加载…",
     commandsTitle: "斜杠命令", commandsDescription: "在输入框中输入 / 使用。插件命令只会插入输入框，不会自动发送。",
-    search: "搜索命令", insert: "插入", noCommands: "没有符合条件的命令。", diagnostics: "诊断命令",
+    search: "搜索命令", insert: "插入", noCommands: "没有符合条件的命令。", noCommandsHelp: "换个关键词试试。", diagnostics: "诊断命令",
     sources: { plugin: "插件", prompt: "提示模板", skill: "技能", extension: "扩展" } as Record<string, string>,
   },
   en: {
@@ -26,7 +27,7 @@ const COPY = {
     tabs: { plugins: "Plugins", skills: "Skills", mcp: "MCP", instructions: "Instructions", commands: "Commands" } satisfies Record<CanonicalTab, string>,
     unavailable: "This is not available in this window.", loading: "Loading…",
     commandsTitle: "Slash commands", commandsDescription: "Type / in the composer to use them. Plugin commands only insert text; they never send on their own.",
-    search: "Search commands", insert: "Insert", noCommands: "No commands match.", diagnostics: "Diagnostic commands",
+    search: "Search commands", insert: "Insert", noCommands: "No commands match.", noCommandsHelp: "Try another word.", diagnostics: "Diagnostic commands",
     sources: { plugin: "Plugin", prompt: "Prompt template", skill: "Skill", extension: "Extension" } as Record<string, string>,
   },
 };
@@ -105,7 +106,7 @@ export default function CustomizePage(props: {
       <div className="cz-panel" id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${active}`} data-customize-tab={active}>
         {active === "plugins" ? <PluginManager locale={props.locale} actionsSlot={actionsSlot} />
           : active === "commands" ? <CommandList rows={rows} copy={copy} onInsert={props.onInsert} />
-            : panelFor(active) ?? <p className="cz-empty" role="status">{copy.unavailable}</p>}
+            : panelFor(active) ?? <EmptyState icon={<Puzzle size={16} strokeWidth={1.75} />} title={copy.unavailable} />}
       </div>
     </div>
   );
@@ -163,7 +164,7 @@ function CommandList({ rows, copy, onInsert }: { rows: CommandRow[]; copy: (type
           <input type="search" value={query} placeholder={copy.search} aria-label={copy.search} onChange={(event) => setQuery(event.target.value)} />
         </label>
       </div>
-      {visible.length ? <ul className="cz-command-list">{visible.map(row)}</ul> : <p className="cz-empty">{copy.noCommands}</p>}
+      {visible.length ? <ul className="cz-command-list">{visible.map(row)}</ul> : <EmptyState icon={<Slash size={16} strokeWidth={1.75} />} title={copy.noCommands} help={copy.noCommandsHelp} />}
       {diagnostics.length ? (
         <details className="cz-diagnostics">
           <summary><ChevronRight size={12} aria-hidden="true" />{copy.diagnostics} ({diagnostics.length})</summary>

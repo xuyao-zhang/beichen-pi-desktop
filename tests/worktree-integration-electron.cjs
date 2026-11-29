@@ -174,10 +174,10 @@ async function verify() {
   void inspectorOpen;
   await window.webContents.executeJavaScript(shellUi.openPanel("Worktrees"));
   const selectedWorktree = await until(() => window.webContents.executeJavaScript(`
-    document.querySelector('.wb-lifecycle select[aria-label="Select a Worktree"]')?.value === ${JSON.stringify(worktree.workspaceId)}`),
+    document.querySelector('.wb-lifecycle select[aria-label="Select a worktree"]')?.value === ${JSON.stringify(worktree.workspaceId)}`),
     "Registered Worktree visible in normal UI");
   assert(selectedWorktree);
-  const selectedId = await window.webContents.executeJavaScript("document.querySelector('.wb-lifecycle select[aria-label=\"Select a Worktree\"]')?.value");
+  const selectedId = await window.webContents.executeJavaScript("document.querySelector('.wb-lifecycle select[aria-label=\"Select a worktree\"]')?.value");
   assert.equal(selectedId, worktree.workspaceId);
   await until(() => window.webContents.executeJavaScript(`(() => {
     const item = ${buttonQuery(".wb-lifecycle > .wb-lifecycle-actions button", "Integrate changes")};

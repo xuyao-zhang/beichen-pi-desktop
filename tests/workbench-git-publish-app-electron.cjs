@@ -214,7 +214,7 @@ const findButton = (scope, label) => evaluate((query, text) => {
 async function click(label, scope = PANEL) {
   await until(() => evaluate((query, text) => {
     const item = [...document.querySelectorAll(query + " button")].find((node) =>
-      (node.textContent.trim() === text || node.getAttribute("aria-label") === text) && !node.disabled);
+      (node.textContent.trim() === text || node.getAttribute("aria-label") === text) && node.getAttribute("aria-disabled") !== "true");
     item?.click();
     return Boolean(item);
   }, scope, label), "Button " + label);
@@ -232,7 +232,7 @@ async function write(selector, value) {
 const panelText = () => js(`document.querySelector(${JSON.stringify(PANEL)})?.innerText ?? ""`);
 const shows = (text, label = text, timeout) => until(async () => (await panelText()).includes(text), "Panel text " + label, timeout);
 const option = (selector, value) => until(() => evaluate((query, wanted) =>
-  [...(document.querySelector(query)?.options ?? [])].some((item) => item.value === wanted && !item.disabled), selector, value), "Option " + value);
+  [...(document.querySelector(query)?.options ?? [])].some((item) => item.value === wanted && item.getAttribute("aria-disabled") !== "true"), selector, value), "Option " + value);
 // Renderer API calls report the real rejection text instead of executeJavaScript's generic failure.
 async function api(expression) {
   const result = await js(`Promise.resolve().then(() => ${expression}).then((value) => ({ value }), (error) => ({ error: String(error?.message ?? error) }))`);
@@ -266,7 +266,7 @@ async function stop() {
 }
 async function selectSession(title, id) {
   await until(() => evaluate((label) => {
-    const item = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && !node.disabled);
+    const item = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && node.getAttribute("aria-disabled") !== "true");
     item?.click();
     return Boolean(item);
   }, title), "Session " + title);
@@ -576,7 +576,7 @@ async function verify() {
     return Boolean(item);
   }), "New session in a worktree command");
   await until(() => evaluate(() => {
-    const item = [...document.querySelectorAll(".wb-modal button[type=submit]")].find((node) => node.textContent.trim() === "Create session" && !node.disabled);
+    const item = [...document.querySelectorAll(".wb-modal button[type=submit]")].find((node) => node.textContent.trim() === "Create session" && !node.disabled && node.getAttribute("aria-disabled") !== "true");
     item?.click();
     return Boolean(item);
   }), "Create managed session");

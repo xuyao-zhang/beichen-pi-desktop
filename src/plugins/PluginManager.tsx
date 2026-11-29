@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  BookOpen, Check, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, Plug, RefreshCw,
+  BookOpen, Check, ChevronRight, CircleAlert, Copy, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, Plug, Puzzle, RefreshCw,
   Search, Settings2, ShieldAlert, Slash, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import type { Locale } from "../types.ts";
@@ -18,6 +18,7 @@ import { Switch } from "../settings/controls/Switch.tsx";
 import "../settings/settings.css";
 import "./plugins.css";
 import { Keycaps } from "../design/Keycaps.tsx";
+import { EmptyState } from "../design/EmptyState.tsx";
 
 type Filter = "all" | "enabled" | "builtin" | "user" | "project";
 type Disclosure = { plugin: PluginSummary; manifestSha256: string; filesSha256?: string; capabilities: PluginCapability[]; executables: PluginExecutable[] };
@@ -39,7 +40,8 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "info" | "fail"; text: string } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  // The toast keeps what happened, not its words, so it is written in the language the window has when it renders.
+  const [toast, setToast] = useState<{ installed: string } | null>(null);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4000);
@@ -92,7 +94,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
       apply(result.snapshot);
       setSelectedId(result.installed);
       const plugin = result.snapshot.plugins.find((item) => item.id === result.installed);
-      setToast(copy.installed(plugin?.name ?? result.installed));
+      setToast({ installed: plugin?.name ?? result.installed });
     });
   }
 
@@ -159,7 +161,9 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
                 selected={plugin.id === selected?.id} busy={busy} onSelect={() => setSelectedId(plugin.id)}
                 onToggle={(value) => toggle(plugin, value)} />
             ))}
-            {!visible.length ? <li className="pl-empty">{!loaded ? copy.loading : snapshot.plugins.length ? copy.empty : copy.emptyAll}</li> : null}
+            {!visible.length ? <li className="pl-empty">{!loaded ? copy.loading : snapshot.plugins.length
+              ? <EmptyState icon={<Puzzle size={16} strokeWidth={1.75} />} title={copy.empty} help={copy.noMatchHelp} />
+              : <EmptyState icon={<Puzzle size={16} strokeWidth={1.75} />} title={copy.emptyTitle} help={copy.emptyHelp} />}</li> : null}
           </ul>
         </div>
         {selected ? (
@@ -172,7 +176,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
 
       {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
-      <div className="pl-toast-region" role="status" aria-live="polite">{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{toast}</div> : null}</div>
+      <div className="pl-toast-region" role="status" aria-live="polite">{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(toast.installed)}</div> : null}</div>
       {disclosure ? (
         <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}
           onCancel={() => setDisclosure(null)}
@@ -199,13 +203,12 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 }
 
 function PluginIcon({ plugin, size }: { plugin: PluginSummary; size: 32 | 48 }) {
-  const monogram = (plugin.name.match(/[\p{L}\p{N}]/gu) ?? ["?"]).slice(0, size === 48 ? 2 : 1).join("").toUpperCase();
   return (
     <span className={`pl-icon pl-icon-${size}`} aria-hidden="true">
       {/* Built-in icons are monochrome: the image is only a mask over the muted text colour. User icons keep their colours. */}
       {plugin.icon && plugin.scope === "builtin" ? <span className="pl-icon-mask" style={{ WebkitMaskImage: `url("${plugin.icon}")`, maskImage: `url("${plugin.icon}")` }} />
         : plugin.icon ? <img src={plugin.icon} alt="" width={size === 48 ? 40 : 24} height={size === 48 ? 40 : 24} draggable={false} />
-        : <span className="pl-monogram">{monogram}</span>}
+        : <Puzzle className="pl-icon-fallback" size={size === 48 ? 24 : 16} strokeWidth={1.75} />}
     </span>
   );
 }
@@ -237,7 +240,6 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
         <span className="pl-row-text">
           <span className="pl-row-line">
             <strong>{plugin.name}</strong>
-            <code className="pl-version">{plugin.version}</code>
             <span className="wb-badge">{copy.scope[plugin.scope]}</span>
           </span>
           <span className="pl-row-description">{plugin.description}</span>
@@ -284,7 +286,7 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
   const canToggle = plugin.status !== "error" && plugin.status !== "incompatible" && plugin.status !== "untrusted-workspace";
   const inventory = plugin.inventory ?? [];
   const permissions = [
-    ...(plugin.executables ?? []).map((item) => `${copy.kinds[item.kind]} · ${item.id}: ${item.detail}`),
+    ...(plugin.executables ?? []).map((item) => `${copy.kinds[item.kind]} · ${item.id}`),
     ...plugin.capabilities.map((capability) => capabilitySentence(capability, locale)),
   ];
   return (
@@ -329,10 +331,14 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
               const row = (
                 <>
                   <Icon size={14} aria-hidden="true" className="pl-kind-icon" />
-                  {item.kind === "keybinding" && item.key ? <Keycaps chord={item.key} /> : null}
-                  <span className="pl-inventory-label">{target ?? item.label}</span>
-                  <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
-                  {item.path.includes("#/") ? null : <code className="pl-path" title={item.path}>{item.path}</code>}
+                  <span className="pl-inventory-text">
+                    <span className="pl-inventory-line">
+                      {item.kind === "keybinding" && item.key ? <Keycaps chord={item.key} /> : null}
+                      <span className="pl-inventory-label">{target ?? item.label}</span>
+                      <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
+                    </span>
+                    {item.path.includes("#/") ? null : <MiddlePath path={item.path} className="pl-path" />}
+                  </span>
                 </>
               );
               return (
@@ -394,6 +400,19 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
       ) : null}
     </article>
   );
+}
+
+/** A long path that keeps its start and its end: the middle gives way, and the full text is a Copy button away. */
+function MiddlePath({ path, className, copy }: { path: string; className?: string; copy?: PluginCopy }) {
+  const [copied, setCopied] = useState(false);
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const split = Math.min(Math.max(cut, path.length - 28), path.length);
+  return <span className="pl-midpath">
+    <code className={className} title={path}><span className="pl-midpath-head">{path.slice(0, split)}</span><span className="pl-midpath-tail">{path.slice(split)}</span></code>
+    {copy ? <button type="button" className="wb-icon-btn" aria-label={copied ? copy.copiedPath : copy.copyPath} title={copied ? copy.copiedPath : copy.copyPath}
+      onClick={() => { void navigator.clipboard?.writeText(path).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); }, () => undefined); }}>
+      {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button> : null}
+  </span>;
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -520,12 +539,15 @@ function DisclosureDialog({ disclosure, copy, locale, busy, onCancel, onAllow }:
         {disclosure.executables.map((item) => (
           <li key={item.kind + item.id} className="pl-executable">
             <strong>{copy.kinds[item.kind]} · {item.id}</strong>
-            <code>{item.detail}</code>
+            <details className="pl-expand pl-executable-details">
+              <summary><ChevronRight size={12} aria-hidden="true" className="pl-chevron" />{copy.showDetails}</summary>
+              <code>{item.detail}</code>
+            </details>
           </li>
         ))}
       </ul>
       <p className="pl-unsandboxed"><ShieldAlert size={14} aria-hidden="true" />{copy.unsandboxed}</p>
-      <p className="pl-source"><span>{copy.unverified}</span><code className="pl-path" title={disclosure.plugin.path}>{disclosure.plugin.path}</code></p>
+      <p className="pl-source"><span>{copy.unverified}</span><MiddlePath path={disclosure.plugin.path} className="pl-path" copy={copy} /></p>
       {disclosure.capabilities.length ? (
         <>
           <p className="pl-meta">{copy.capabilitiesTitle}</p>

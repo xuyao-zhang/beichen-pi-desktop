@@ -119,10 +119,31 @@
 .app-shell.workbench-shell .wb-conversation .wb-tool-result .wb-tool-remove { color: var(--wb-fail); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary[data-status="error"] > .wb-tool-icon { color: var(--wb-fail); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary[data-status="running"] .wb-tool-result { color: var(--wb-meta); }
-/* A group row carries a small chevron after its label; it turns when the group opens. */
-.app-shell.workbench-shell .wb-conversation .wb-tool-group-chevron { flex: none; margin-inline-start: -4px; color: var(--wb-meta); transition: transform var(--wb-motion-fast) var(--wb-ease-enter); }
+/* A group row carries its chevron at the left, overhanging the icon column like the "Worked for" chevron; it turns when the group opens. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-group-chevron { flex: none; width: 12px; margin-inline-start: -20px; color: var(--wb-meta); transition: transform var(--wb-motion-fast) var(--wb-ease-enter); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-substeps[open] > summary .wb-tool-group-chevron { transform: rotate(90deg); }
-.app-shell.workbench-shell .wb-conversation .wb-tool-nested { margin-inline-start: 22px; }
+/* Inside a group: flat 24 px lines in a list that stops at 240 px and scrolls, so thirty reads never push the reply away. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-nested { max-height: 240px; margin-inline-start: 22px; overflow: auto; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-line {
+  display: flex;
+  height: 24px;
+  min-height: 24px;
+  align-items: center;
+  gap: 8px;
+  color: var(--wb-muted);
+  font-size: var(--wb-text-sm);
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-line .wb-tool-detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wb-text);
+  background: none;
+  font: 400 12px/18px var(--wb-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-line .wb-tool-result { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--wb-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-nested .wb-tool-step > summary { height: 24px; min-height: 24px; }
 
 /* Output of a step: a code box under its row. */
 .app-shell.workbench-shell .wb-conversation .wb-tool-evidence { display: grid; gap: 6px; padding: 2px 0 8px 22px; }
@@ -173,6 +194,8 @@
 /* An earlier rule pushes every span in a step summary to the right edge; only the result belongs there. */
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary > :is(.wb-tool-verb, .wb-tool-detail) { margin-inline-start: 0; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step[open] > summary > svg { rotate: none; }
-.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail { font-weight: var(--wb-weight-regular); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail { font-size: 12px; font-weight: var(--wb-weight-regular); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-evidence :is(pre, code) { font-weight: var(--wb-weight-regular); }
 /* The earlier rule that turned the chevron with the rotate property would add to the transform below; only one of them turns it. */
 .app-shell.workbench-shell .wb-conversation .wb-tool-group[open] > summary > .wb-tool-chevron { rotate: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-group > summary[data-status="running"] .wb-tool-worked::after { content: "…"; }

@@ -3,6 +3,16 @@ import type { Locale } from "../types.ts";
 /** Session Details copy (zh/en parity: tests/session-details.test.mjs). */
 const COPY = {
   zh: {
+    mode: "模式",
+    worktree: "工作树",
+    changes: "改动",
+    duration: "时长",
+    noWorktree: "无",
+    noChanges: "无改动",
+    changesSummary: (files: number, added: number, removed: number) => `${files} 个文件 +${added} −${removed}`,
+    moreDetails: "更多详情",
+    copyId: "复制会话 ID",
+    copied: "已复制",
     activity: "活动",
     prompts: "提问",
     replies: "回复",
@@ -29,6 +39,16 @@ const COPY = {
     hours: (hours: number, minutes: number) => `${hours} 小时 ${minutes} 分钟`,
   },
   en: {
+    mode: "Mode",
+    worktree: "Worktree",
+    changes: "Changes",
+    duration: "Duration",
+    noWorktree: "None",
+    noChanges: "No changes",
+    changesSummary: (files: number, added: number, removed: number) => `${files} ${files === 1 ? "file" : "files"} +${added} −${removed}`,
+    moreDetails: "More details",
+    copyId: "Copy session ID",
+    copied: "Copied",
     activity: "Activity",
     prompts: "Prompts",
     replies: "Replies",

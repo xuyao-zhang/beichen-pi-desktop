@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "rea
 import { Keycaps } from "./design/Keycaps.tsx";
 import { Archive, ChevronDown, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
   Settings, SquarePen, AppWindow, ArchiveRestore, ListFilter } from "lucide-react";
-import { WorkbenchDialog } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import { arrangeWorkbenchSessions } from "./workbenchState";
 import { sessionLineage } from "./sessionControlsState";
@@ -13,12 +12,10 @@ import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTy
 import { workspaceLabel } from "./uiUtils";
 import { SessionStatusGlyph } from "./WorkbenchAttention";
 import type { SessionAttention } from "./sessionAttention";
-import type { Locale, WorkbenchSession, WorkbenchSessionColor, WorkbenchSessionPatch } from "./types";
+import type { Locale, WorkbenchSession, WorkbenchSessionPatch } from "./types";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
 import "./sidebar.css";
-
-const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slate"];
 
 export interface NavigationView {
   id: string;
@@ -32,27 +29,29 @@ export interface NavigationView {
 
 type DateGroup = "pinned" | "today" | "yesterday" | "previous7" | "older";
 
+/** Whole calendar days between a timestamp and today (0 = today), so a group and its row label can never disagree. */
+function calendarDays(timestamp: number, now: number) {
+  const startOf = (value: number) => { const date = new Date(value); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
+  return Math.max(0, Math.round((startOf(now) - startOf(timestamp)) / 86_400_000));
+}
+
 function dateGroup(session: WorkbenchSession, now: Date): DateGroup {
   if (session.pinned) return "pinned";
   if (!Number.isFinite(session.updatedAt)) return "older";
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const day = 86_400_000;
-  if (session.updatedAt >= start) return "today";
-  if (session.updatedAt >= start - day) return "yesterday";
-  if (session.updatedAt >= start - 7 * day) return "previous7";
-  return "older";
+  const days = calendarDays(session.updatedAt, now.getTime());
+  return days === 0 ? "today" : days === 1 ? "yesterday" : days <= 7 ? "previous7" : "older";
 }
 
 function relativeTime(timestamp: number, locale: Locale, now: number) {
   if (!Number.isFinite(timestamp)) return "";
+  const days = calendarDays(timestamp, now);
+  if (days > 7) return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" }).format(timestamp);
+  if (days > 0) return locale === "zh" ? `${days} 天` : `${days}d`;
   const minutes = Math.max(0, Math.round((now - timestamp) / 60_000));
   if (minutes < 1) return locale === "zh" ? "刚刚" : "now";
   if (minutes < 60) return locale === "zh" ? `${minutes} 分钟` : `${minutes}m`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return locale === "zh" ? `${hours} 小时` : `${hours}h`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return locale === "zh" ? `${days} 天` : `${days}d`;
-  return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" }).format(timestamp);
+  return locale === "zh" ? `${hours} 小时` : `${hours}h`;
 }
 
 /**
@@ -62,7 +61,7 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
 export function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy,
   onQuery, onArchive, onNew, onNewManaged, onNewWindow, onWorkspace, onOpen, onOptions, onPatch, revision = 0, onOpenHit, onRestoreHit,
-  statusFor, attention, views, newShortcut, onSettings, settingsShortcut, onCustomize, customizeActive, connection,
+  statusFor, attention, views, newShortcut, onSettings, settingsShortcut, onCustomize, customizeActive, connection, page,
 }: {
   text: WorkbenchText;
   locale: Locale;
@@ -102,6 +101,8 @@ export function WorkbenchNavigation({
   onCustomize?: () => void;
   customizeActive?: boolean;
   connection?: { state: "ready" | "starting" | "error"; label: string };
+  /** A non-session page that is open (Settings, Customize, Agents): the sidebar carries no session context then. */
+  page?: "settings" | "customize" | "agents";
 }) {
   const copy = shellCopy(locale);
   const ordered = arrangeWorkbenchSessions(sessions);
@@ -111,6 +112,15 @@ export function WorkbenchNavigation({
   const list = useRef<HTMLDivElement>(null);
   const located = useRef<string | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
+  const [blockedHint, setBlockedHint] = useState(false);
+  const sessionContext = !page;
+  useEffect(() => { if (!busy) setBlockedHint(false); }, [busy]);
+  // A running turn owns the one backend: switching sessions would end it, so those controls stay in place, say so and do nothing.
+  const blocked = (action: () => void) => () => {
+    if (busy) { setBlockedHint(true); return; }
+    action();
+  };
+  const busyTitle = copy.busyHint;
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
@@ -157,8 +167,8 @@ export function WorkbenchNavigation({
     <aside id="wb-navigation" className="wb-navigation wb-pane shell-sidebar" data-workbench-pane="navigation" aria-label={text.navigation} hidden={!visible}>
       <div className="shell-sidebar-top">
         <div className="shell-split shell-new-session">
-          <button className="shell-row wb-new-session" type="button" disabled={busy} onClick={onNew}
-            title={newShortcut ? `${copy.newSession} (${newShortcut})` : copy.newSession}>
+          <button className="shell-row wb-new-session" type="button" aria-disabled={busy || undefined} onClick={blocked(onNew)}
+            title={busy ? busyTitle : newShortcut ? `${copy.newSession} (${newShortcut})` : copy.newSession}>
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" /><span>{text.newSession}</span>
             {newShortcut ? <Keycaps chord={newShortcut} className="shell-row-hint" hidden /> : null}
           </button>
@@ -181,15 +191,17 @@ export function WorkbenchNavigation({
       </div>
       {views?.length ? <nav className="shell-views wb-view-switch" aria-label={copy.views}>
         {views.map((view) => <div className="shell-view" key={view.id} data-view={view.id}>
-          <button type="button" className="shell-row wb-selectable" aria-pressed={view.active} disabled={view.disabled} onClick={view.onSelect}
+          <button type="button" className="shell-row wb-selectable" aria-pressed={view.active && (!page || (page === "agents" && view.id === "agents"))}
+            disabled={view.disabled} onClick={view.onSelect}
             aria-describedby={view.badge ? `shell-view-badge-${view.id}` : undefined}>{view.icon}{view.label}</button>
           {view.badge ? <span className="wb-badge wb-badge--wait shell-badge" id={`shell-view-badge-${view.id}`}>{view.badge}</span> : null}
         </div>)}
       </nav> : null}
+      {sessionContext ? <>
       <div className="shell-project">
         <ShellMenuButton label={`${copy.switchWorkspace} · ${workspaceLabel(cwd)}`} title={cwd} className="shell-project-button"
-          disabled={busy} items={() => [
-            { id: "open", label: copy.openFolder, icon: <FolderOpen size={14} />, detail: cwd, onSelect: onWorkspace },
+          items={() => [
+            { id: "open", label: copy.openFolder, icon: <FolderOpen size={14} />, detail: busy ? busyTitle : cwd, disabled: busy, onSelect: onWorkspace },
           ]}>
           <strong>{workspaceLabel(cwd)}</strong>
           <ChevronDown size={12} strokeWidth={1.75} aria-hidden="true" />
@@ -208,6 +220,7 @@ export function WorkbenchNavigation({
         </ShellMenuButton> : null}
       </div>
       {attention}
+      {blockedHint ? <p className="wb-sidebar-hint" role="status">{busyTitle}</p> : null}
       <div className="wb-pane-scroll wb-session-list" ref={list}>
         {onOpenHit && query.trim() ? <Suspense fallback={<p className="wb-empty" role="status">{sessionControlsCopy(locale).historySearching}</p>}>
           <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
@@ -215,7 +228,7 @@ export function WorkbenchNavigation({
         </Suspense> : null}
         {archived ? <h3 className="shell-group-heading shell-archived-heading">{text.archivedSessions}</h3> : null}
         {rows.map(({ session, depth, heading }) => {
-          const current = session.id === sessionId;
+          const current = session.id === sessionId && sessionContext;
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
           const status = statusFor?.(session.id);
@@ -233,7 +246,9 @@ export function WorkbenchNavigation({
               }}
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
-                disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
+                aria-disabled={busy && session.id !== sessionId ? true : undefined}
+                onClick={() => { if (busy && session.id !== sessionId) { setBlockedHint(true); return; } onOpen(session); }}
+                title={busy && session.id !== sessionId ? `${session.title}\n${busyTitle}` : `${session.title}\n${session.cwd}`}>
                 {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). A pinned fork shows its pin after the title. */}
                 <span className="wb-session-slot" aria-hidden={status ? undefined : "true"}>
                   {status ? <SessionStatusGlyph status={status} locale={locale} />
@@ -256,62 +271,18 @@ export function WorkbenchNavigation({
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         {!ordered.length ? <p className="wb-empty" role="status">{loading ? text.loadingSessions : text.noSessions}</p> : null}
       </div>
+      </> : null}
       <footer className="shell-sidebar-footer">
-        {onSettings ? <button type="button" className="shell-row" onClick={onSettings}
+        {onSettings ? <button type="button" className="shell-row wb-selectable" aria-pressed={page === "settings"} onClick={onSettings}
           title={settingsShortcut ? `${copy.settings} (${settingsShortcut})` : copy.settings}>
           <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.settings}</span>
+          {connection ? <span className="shell-connection" data-state={connection.state} role="img"
+            aria-label={copy.connection(connection.label)} title={copy.connection(connection.label)} /> : null}
         </button> : null}
-        {onCustomize ? <button type="button" className="shell-row wb-selectable" aria-pressed={customizeActive} onClick={onCustomize}>
+        {onCustomize ? <button type="button" className="shell-row wb-selectable" aria-pressed={page === "customize"} onClick={onCustomize}>
           <Puzzle size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.customize}</span>
         </button> : null}
-        {connection ? <span className="shell-connection" data-state={connection.state} role="img"
-          aria-label={copy.connection(connection.label)} title={copy.connection(connection.label)} /> : null}
       </footer>
     </aside>
-  );
-}
-
-export function WorkbenchSessionEditor({ session, text, close, save }: {
-  session: WorkbenchSession;
-  text: WorkbenchText;
-  close: () => void;
-  save: (patch: WorkbenchSessionPatch) => Promise<void>;
-}) {
-  const [title, setTitle] = useState(session.title);
-  const [pinned, setPinned] = useState(session.pinned);
-  const [archived, setArchived] = useState(session.archived);
-  const [color, setColor] = useState<WorkbenchSessionColor | "">(session.color ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  return (
-    <WorkbenchDialog label={text.sessionOptions} close={close}>
-      <form className="wb-session-editor" onSubmit={async (event) => {
-        event.preventDefault();
-        if (busy || !title.trim()) return;
-        setBusy(true);
-        setError("");
-        try {
-          await save({ title: title.trim(), pinned, archived, color: color || null });
-          close();
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : String(failure));
-          setBusy(false);
-        }
-      }}>
-        <h2>{text.sessionOptions}</h2>
-        <label>{text.sessionTitle}<input autoFocus required maxLength={180} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
-        <label>{text.sessionColor}<select value={color} onChange={(event) => setColor(event.currentTarget.value as WorkbenchSessionColor | "")}>
-          <option value="">{text.none}</option>
-          {SESSION_COLORS.map((value) => <option key={value} value={value}>{text[value]}</option>)}
-        </select></label>
-        <label className="wb-check"><input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.currentTarget.checked)} />{text.pin}</label>
-        <label className="wb-check"><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.currentTarget.checked)} />{text.archive}</label>
-        {error ? <p className="wb-error" role="alert">{error}</p> : null}
-        <div className="wb-modal-actions">
-          <button type="button" className="wb-btn" onClick={close}>{text.cancel}</button>
-          <button type="submit" className="wb-btn wb-btn--primary" disabled={busy || !title.trim()}>{text.save}</button>
-        </div>
-      </form>
-    </WorkbenchDialog>
   );
 }

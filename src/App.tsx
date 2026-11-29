@@ -52,7 +52,9 @@ import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
 import { useWorkbenchLayout, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
-import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
+import { WorkbenchNavigation, type NavigationView } from "./WorkbenchNavigation";
+const WorkbenchSessionEditor = lazy(() => import("./WorkbenchSessionEditor").then((module) => ({ default: module.WorkbenchSessionEditor })));
+import { formatContextShare } from "./contextFormat";
 import { TitleBar } from "./shell/TitleBar";
 import { BrandMark } from "./shell/BrandMark";
 import { plainMessageText } from "./shell/findText";
@@ -3329,6 +3331,7 @@ export default function App() {
           views={navigationViews} newShortcut={shortcutText("new-session", macKeys, shortcuts)}
           onSettings={() => openSettingsTab("general")} settingsShortcut={`${primaryKey} ,`}
           onCustomize={() => setView(customizeVisible ? "code" : "customize")} customizeActive={customizeVisible}
+          page={settingsOpen ? "settings" : customizeVisible ? "customize" : missionVisible || workflowVisible || automationVisible ? "agents" : undefined}
           connection={{ state: backendStatus.state === "ready" ? "ready" : isTerminalBackendStatus(backendStatus.state) ? "error" : "starting",
             label: `${activeModel?.name || config.modelId || t("chooseModel")} · ${backendStatus.state === "ready" ? wb.idle : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}` }}
           attention={workbench ? <WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys, shortcuts)}
@@ -3561,7 +3564,7 @@ export default function App() {
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
                   /> : null}
                   {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
-                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : `${formatPercent(contextPercent)}%`} used={contextTokens} limit={contextWindow}
+                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : formatContextShare(contextPercent, locale)} used={contextTokens} limit={contextWindow}
                     rate={tokenRate} meter={contextMeter} pinRequest={usagePin} alwaysShow={isCompacting}
                     onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}
                     details={<Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
@@ -3612,6 +3615,8 @@ export default function App() {
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
           <Suspense fallback={null}><WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
+            summary={{ mode: permissionStatus?.mode ?? config.permissionMode ?? "manual",
+              worktree: runCtx?.worktree?.branch || undefined, changes }}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
@@ -3658,12 +3663,12 @@ export default function App() {
       {messageMenu ? <Suspense fallback={null}><WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
         onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /></Suspense> : null}
       {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (
-        <WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
+        <Suspense fallback={null}><WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
           close={() => setWorkbenchSessionEditor(null)}
           save={async (patch) => {
             await window.beichen.updateWorkbenchSession?.(workbenchSessionEditor.id, patch);
             setWorkbenchRevision((value) => value + 1);
-          }} />
+          }} /></Suspense>
       ) : null}
       {workbench && workbenchFork ? (
         <Suspense fallback={<DialogLoading locale={locale} />}><DeferredForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}

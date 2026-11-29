@@ -203,7 +203,7 @@ void (async () => {
 
   const pane = ".wb-web-settings";
   const clickText = (selector, label) => until(() => evaluate((query, text) => {
-    const node = [...document.querySelectorAll(query)].find((item) => item.textContent.trim() === text && !item.disabled);
+    const node = [...document.querySelectorAll(query)].find((item) => item.textContent.trim() === text && item.getAttribute("aria-disabled") !== "true");
     if (node) node.click();
     return Boolean(node);
   }, selector, label), Boolean, "button " + label);
@@ -324,7 +324,7 @@ void (async () => {
   await until(() => js("!document.querySelector('.wb-settings')"), Boolean, "Settings closed");
 
   await until(() => evaluate(() => {
-    const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith("Second Web settings session") && !item.disabled);
+    const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith("Second Web settings session") && item.getAttribute("aria-disabled") !== "true");
     if (row) row.click();
     return Boolean(row);
   }), Boolean, "native navigation to adjacent session");
