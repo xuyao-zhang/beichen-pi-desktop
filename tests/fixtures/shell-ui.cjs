@@ -81,6 +81,9 @@ function openPanel(label) {
     }
     if (tab()) { tab().click(); return true; }
     document.querySelector(".wb-inspector-launcher").click();
+    await waitFor(() => document.querySelector(".shell-launcher-menu [data-menu-item]"), "launcher open");
+    // Six panels are listed; "More panels…" discloses the rest.
+    if (!byText(".shell-launcher-menu [role^=menuitem]", re)) document.querySelector('.shell-launcher-menu [data-menu-item="more-panels"]')?.click();
     const entry = await waitFor(() => byText(".shell-launcher-menu [role^=menuitem]", re), "launcher entry " + re);
     entry.click();
     await waitFor(() => tab() || document.querySelector(".cz-page, .customize-page") , "panel " + re);
@@ -168,6 +171,9 @@ function openPanes(ids) {
         await waitFor(() => document.querySelector("#wb-inspector:not([hidden]) .wb-inspector-launcher"), "inspector open");
       }
       document.querySelector(".wb-inspector-launcher").click();
+      await waitFor(() => document.querySelector('.shell-launcher-menu [data-menu-item]'), "launcher open");
+      // The launcher lists six panels, then "More panels…" discloses the rest.
+      if (!document.querySelector('.shell-launcher-menu [data-menu-item="' + id + '"]')) document.querySelector('.shell-launcher-menu [data-menu-item="more-panels"]')?.click();
       const entry = await waitFor(() => document.querySelector('.shell-launcher-menu [data-menu-item="' + id + '"]'), "launcher entry " + id);
       entry.click();
       await waitFor(() => document.querySelector('#wb-inspector [data-dock-tab="' + id + '"]'), "pane " + id);

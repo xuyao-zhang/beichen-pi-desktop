@@ -121,6 +121,10 @@ void (async () => {
     }
     if (await clickText(".wb-inspector-tabs [role=tab]", pattern)) { await s.settle(); return; }
     await js("document.querySelector('.wb-inspector-launcher').click()");
+    await until(() => js("Boolean(document.querySelector('.shell-launcher-menu [data-menu-item]'))"), Boolean, "launcher open");
+    if (!await js(`[...document.querySelectorAll('.shell-launcher-menu [role^=menuitem]')].some((node) => new RegExp(${JSON.stringify(pattern)}).test(node.textContent))`)) {
+      await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]')?.click()");
+    }
     await until(() => clickText(".shell-launcher-menu [role^=menuitem]", pattern), Boolean, "launcher entry " + pattern);
     await until(() => js(`[...document.querySelectorAll('.wb-inspector-tabs [role=tab]')].some((tab) => new RegExp(${JSON.stringify(pattern)}).test(tab.textContent))`), Boolean, "inspector tab " + pattern);
     await s.settle();

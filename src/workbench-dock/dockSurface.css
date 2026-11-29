@@ -75,8 +75,7 @@
 .wb-dock-tab {
   position: relative;
   display: flex;
-  flex: 0 1 auto;
-  min-width: 40px;
+  flex: none;
   align-items: center;
   max-width: 188px;
   padding: 0;
@@ -89,7 +88,7 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  padding: 0 4px 0 7px;
+  padding: 0 8px;
   border: 0;
   color: var(--wb-meta);
   background: transparent;
@@ -105,13 +104,16 @@
 .wb-dock-tab[data-active="true"] > [role="tab"],
 .wb-dock-tab > [role="tab"]:hover { color: var(--wb-text); }
 .wb-dock-tab > [role="tab"]:focus-visible { outline-offset: -2px; }
+/* The close mark floats over the tab's end on hover, so it takes no width from the label (zh tabs never clip). */
 .wb-dock-tab-close {
+  position: absolute;
+  inset-block: 50% auto;
+  inset-inline-end: 2px;
+  transform: translateY(-50%);
   display: grid;
   width: 18px;
   height: 18px;
-  flex: none;
   place-items: center;
-  margin-inline-end: 3px;
   padding: 0;
   border: 0;
   border-radius: var(--wb-radius-xs);
@@ -122,7 +124,7 @@
 }
 /* The close mark shows on hover or its own keyboard focus only; an active tab keeps focus after a click (A-P1-5). */
 .wb-dock-tab:hover .wb-dock-tab-close,
-.wb-dock-tab-close:focus-visible { opacity: .85; }
+.wb-dock-tab-close:focus-visible { opacity: .85; background: var(--wb-hover); }
 .wb-dock-tab-close:hover { color: var(--wb-text); background: var(--wb-raised); opacity: 1; }
 .wb-dock-actions {
   display: flex;

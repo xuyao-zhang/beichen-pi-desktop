@@ -135,6 +135,8 @@
   inset: 0 -4px;
   content: "";
 }
+/* The grab zone of the inspector divider reaches into the inspector only: the conversation's own scrollbar ends at the divider and stays grabbable. */
+.wb-body:not([data-inspector-side="start"]) .wb-separator[aria-controls="wb-inspector"]::before { inset: 0 -5px 0 0; }
 .wb-separator:hover,
 .wb-separator:focus-visible {
   background: var(--wb-accent);

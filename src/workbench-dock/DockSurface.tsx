@@ -716,6 +716,12 @@ export function DockSurface({
                 onClick={() => setMenu((current) => current?.groupId === group.id ? null : { groupId: group.id, pane: group.active })}>
                 <MoreHorizontal size={14} aria-hidden="true" />
               </button>
+              {/* Maximize lives in ⋯; the Restore control shows only while maximized, so the way out is always visible. */}
+              {filled ? <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={text.restore(activeTitle)}
+                title={`${text.restore(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
+                onClick={() => onMaximize(group.active)}>
+                <Minimize2 size={13} aria-hidden="true" />
+              </button> : null}
             </div>
           </div>
           {menu?.groupId === group.id ? <DockMenu text={text} title={title(menu.pane)} canSplit={group.panes.length > 1 && !filled}

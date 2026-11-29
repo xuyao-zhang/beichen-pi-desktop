@@ -520,7 +520,7 @@ function BranchSummary({ label, summary }: { label: string; summary: string }) {
   </details>;
 }
 
-const MessageCard = memo(function MessageCard({
+const MessageBody = memo(function MessageBody({
   message,
   locale,
   live = false,
@@ -636,10 +636,10 @@ const NO_LIVE_SNAPSHOT = () => null;
  * the shell; live and final use the same component so the settled Markdown DOM survives the promotion.
  */
 const TranscriptMessage = memo(function TranscriptMessage({ store, message, live = false, ...props }:
-  ComponentProps<typeof MessageCard> & { store?: LiveMessageStore }) {
+  ComponentProps<typeof MessageBody> & { store?: LiveMessageStore }) {
   const streamed = useSyncExternalStore(live && store ? store.subscribe : NO_LIVE_SUBSCRIPTION, live && store ? store.getSnapshot : NO_LIVE_SNAPSHOT);
   const shown = live && store ? streamed : message;
-  return shown ? <MessageCard {...props} message={shown} live={live} /> : null;
+  return shown ? <MessageBody {...props} message={shown} live={live} /> : null;
 });
 
 export default function App() {
@@ -2247,7 +2247,8 @@ export default function App() {
   // An empty session stays calm: the inspector opens with the first message, or when the user asks for it (A-P1-4).
   const [emptyInspectorPin, setEmptyInspectorPin] = useState(false);
   useEffect(() => { if (!empty) setEmptyInspectorPin(false); }, [empty]);
-  const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!empty || emptyInspectorPin) && (!maxPane || maxPane === "inspector");
+  const inspectorQuiet = empty && !emptyInspectorPin;
+  const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && !inspectorQuiet && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "details";
   const inspectorPaneAvailable = (tab: InspectorTab) => !((tab === "worktrees" && !worktreesAvailable && !lifecycleApi) ||
     (tab === "files" && !reviewFilesAvailable) || (tab === "changes" && !reviewChangesAvailable) ||
@@ -2332,7 +2333,7 @@ export default function App() {
   };
   const toggleInspector = () => {
     setMaxPane(null);
-    if (empty && !emptyInspectorPin) {
+    if (inspectorQuiet) {
       setEmptyInspectorPin(true);
       if (!workbenchLayout.inspector) updateWorkbenchLayout(openWorkbenchInspector);
       return;

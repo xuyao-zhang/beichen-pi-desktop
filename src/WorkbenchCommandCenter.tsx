@@ -174,9 +174,8 @@ export function WorkbenchCommandCenter({
       </div>
       <div className="wb-command-results" id="wb-command-results" role="listbox" aria-label={text.commands}>
         {groups.map((group, groupIndex) => (
-          <div key={group.label + groupIndex} role="group" className="wb-command-group"
-            {...(scope === "all" ? { "aria-labelledby": `wb-command-group-${groupIndex}` } : { "aria-label": group.label })}>
-            {scope === "all" ? <div className="wb-command-heading" id={`wb-command-group-${groupIndex}`} role="presentation">{group.label}</div> : null}
+          <div key={group.label + groupIndex} role="group" aria-labelledby={`wb-command-group-${groupIndex}`} className="wb-command-group">
+            <div className="wb-command-heading" id={`wb-command-group-${groupIndex}`} role="presentation">{group.label}</div>
             {group.items.map(({ entry, index }) => (
               <div
                 key={entry.id} id={`wb-command-${index}`} role="option" aria-selected={selectedIndex === index}

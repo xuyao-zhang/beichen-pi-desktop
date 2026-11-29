@@ -36,7 +36,7 @@ app.on("will-quit", () => { if (failed) app.exit(1); });
 
 const L_BY = {
   en: { code: "Code", agents: "Agents" },
-  zh: { code: "编码", agents: "代理任务" },
+  zh: { code: "编码", agents: "智能体" },
 };
 const L = locale === "zh"
   ? { agents: "智能体", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝", details: "会话详情", customize: "自定义" }
@@ -296,16 +296,27 @@ void (async () => {
 
     // Agents (Missions · Workflows · Automations) and Customize pages.
     if (run("mission")) {
+    // Decision 4: pages carry no session chrome; the title bar shows the page name only.
+    const pageChrome = () => js(`(() => ({ title: document.querySelector('.shell-session-title')?.textContent.trim(),
+      titleIsButton: Boolean(document.querySelector('.shell-session-title button')), breadcrumb: Boolean(document.querySelector('.shell-breadcrumb')),
+      badge: Boolean(document.querySelector('.shell-titlebar .wb-badge')), changes: Boolean(document.querySelector('.shell-changes')),
+      inspectorToggle: Boolean(document.querySelector('.shell-titlebar-actions button[aria-pressed]')) }))()`);
+    const expectPage = (state, title, label) => {
+      assert.equal(state.title, title, label + " title bar names the page " + JSON.stringify(state));
+      assert(!state.titleIsButton && !state.breadcrumb && !state.badge && !state.changes && !state.inspectorToggle, label + " title bar has no session chrome " + JSON.stringify(state));
+    };
     await view(L.agents);
     await until(() => js("Boolean(document.querySelector('.wb-mission-shell .shell-agents-tabs'))"), Boolean, "Agents page");
     await delay(250);
     const mission = await capture(toneName, "mission", { chroma: true });
     assert.deepEqual(mission.failures, [], toneName + " Agents contrast");
+    expectPage(await pageChrome(), L.agents, toneName + " Agents");
     assert(await clickText(".shell-sidebar-footer button", "^" + L.customize + "$"), "Customize");
     await until(() => js("Boolean(document.querySelector('.cz-page [role=tab], .customize-page [role=tab]'))"), Boolean, "Customize page");
     await delay(200);
     const customize = await capture(toneName, "customize");
     assert.deepEqual(customize.failures, [], toneName + " Customize contrast");
+    expectPage(await pageChrome(), L.customize, toneName + " Customize");
     await view(L.code);
 
     }
@@ -416,6 +427,14 @@ void (async () => {
     assert(await clickText(".wb-command-option strong", "^" + L.settings + "$"), "settings command");
     await until(() => js("document.activeElement?.closest('.wb-settings') !== null && Boolean(document.querySelector('.wb-settings[role=dialog]'))"), Boolean, "settings took focus");
     await delay(250);
+    {
+      const state = await js(`(() => ({ title: document.querySelector('.shell-session-title')?.textContent.trim(),
+        titleIsButton: Boolean(document.querySelector('.shell-session-title button')), breadcrumb: Boolean(document.querySelector('.shell-breadcrumb')),
+        badge: Boolean(document.querySelector('.shell-titlebar .wb-badge')), changes: Boolean(document.querySelector('.shell-changes')),
+        inspectorToggle: Boolean(document.querySelector('.shell-titlebar-actions button[aria-pressed]')) }))()`);
+      assert.equal(state.title, L.settings, toneName + " Settings title bar names the page " + JSON.stringify(state));
+      assert(!state.titleIsButton && !state.breadcrumb && !state.badge && !state.changes && !state.inspectorToggle, toneName + " Settings title bar has no session chrome " + JSON.stringify(state));
+    }
     const pages = await js("[...document.querySelectorAll('.wb-settings-nav-row[data-page]')].filter((node) => node.dataset.page !== 'plugins').map((node) => node.dataset.page)");
     report.settingsTabs = pages;
     for (const id of pages) {
@@ -447,7 +466,14 @@ void (async () => {
       if (!node) return { found: false };
       const r = node.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return { found: true, top: Boolean(hit && (hit === node || node.contains(hit))), hit: hit?.className?.toString().slice(0, 60) ?? null };
+      // R5-P1-12: the element under the pointer must be this very button (or a child of it); an empty answer or a stringified
+      // SVG className can never pass, and a failure names what was hit instead.
+      const owner = hit ? hit.closest('button') : null;
+      const composer = document.querySelector('.wb-conversation .composer, .composer-zone')?.getBoundingClientRect();
+      const clipped = r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5;
+      const label = (item) => item ? (item.getAttribute('aria-label') || item.textContent.trim() || item.tagName).slice(0, 40) : '';
+      return { found: true, top: owner === node, clipped, hit: label(owner) || (hit ? hit.tagName : ''), target: label(node),
+        belowComposerTop: Boolean(composer && node.closest('.composer-zone') === null && r.bottom > composer.top + 0.5 && r.top < composer.bottom) };
     })()`);
     // 1242, 1280 and 1440 px in English, then 1242 px again in Chinese (the longest button labels).
     for (const [width, lang] of [[1242, "en"], [1280, "en"], [1440, "en"], [1242, "zh"], [1024, "en"], [1024, "zh"]]) {
@@ -462,6 +488,23 @@ void (async () => {
         const rect = (selector) => { const node = document.querySelector(selector); if (!node || !node.getClientRects().length) return null; const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; };
         return { inspector: rect('#wb-inspector'), composer: rect('.wb-conversation .composer'), transcript: rect('.wb-conversation .transcript-inner, .wb-conversation .wb-transcript-rows') };
       })()`);
+      // R5-P1-10: the tab strip never clips a label or runs under the ⋯ / + cluster (zh labels are the long ones at 1024 and 1242).
+      const strip = await js(`(() => {
+        const rail = document.querySelector('#wb-inspector .wb-dock-tabs');
+        if (!rail) return null;
+        const tabs = [...rail.querySelectorAll('[role=tab]')];
+        const actions = document.querySelector('#wb-inspector .wb-dock-actions');
+        const last = tabs.at(-1)?.getBoundingClientRect();
+        return { tabs: tabs.length, scrolls: rail.scrollWidth > rail.clientWidth + 1,
+          clipped: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1).map((tab) => tab.textContent),
+          underActions: Boolean(last && actions && last.right > actions.getBoundingClientRect().left + 0.5),
+          closeVisible: [...rail.querySelectorAll('.wb-dock-tab-close')].filter((node) => Number(getComputedStyle(node).opacity) > 0.01).length };
+      })()`);
+      report.tabStrip = report.tabStrip || {};
+      report.tabStrip[tag] = strip;
+      assert(strip && strip.tabs >= 1, width + " tab strip present");
+      assert(!strip.scrolls && strip.clipped.length === 0 && !strip.underActions, tag + " inspector tabs are not clipped " + JSON.stringify(strip));
+      assert.equal(strip.closeVisible, 0, tag + " tab close marks show on hover only " + JSON.stringify(strip));
       // Below 1100 px the inspector may overlay the page (the column checks apply from there up).
       if (width >= 1100) {
         assert(layout.inspector, width + " inspector shown");
@@ -493,12 +536,12 @@ void (async () => {
       assert.equal(card.headWraps, false, tag + " approval title row does not wrap");
       assert.match(card.mode, lang === "zh" ? /模式 · 需要确认$/ : / mode · needs confirmation$/, tag + " mode label");
       await shot("hit-" + tag);
-      assert(allow.found && allow.top, tag + " Allow once is topmost " + JSON.stringify(allow));
-      assert(deny.found && deny.top, tag + " Deny is topmost " + JSON.stringify(deny));
+      assert(allow.found && allow.top && allow.hit && !allow.clipped, tag + " Allow once is the button at its own centre " + JSON.stringify(allow));
+      assert(deny.found && deny.top && deny.hit && !deny.clipped, tag + " Deny is the button at its own centre " + JSON.stringify(deny));
       assert(await clickText(".wb-approval-dock button", "^(Deny|拒绝)$"), "deny " + tag);
       await until(() => js("!document.querySelector('.wb-approval-dock')"), Boolean, "approval answered " + tag);
       const send = await topmost(".wb-conversation .send-button");
-      assert(send.found && send.top, tag + " Send is topmost " + JSON.stringify(send));
+      assert(send.found && send.top && send.hit && !send.clipped && !send.belowComposerTop, tag + " Send is the button at its own centre, inside the viewport " + JSON.stringify(send));
       report.hitTests[tag] = { layout, allow, deny, send };
     }
     await setPreference("general.locale", locale);
@@ -755,6 +798,13 @@ void (async () => {
       await js("document.querySelector('.wb-new-session')?.click()");
       await until(() => js("Boolean(document.querySelector('.empty-state'))"), Boolean, "empty session " + localeName, 30_000);
       await delay(300);
+      // A-P1-4 / R5-P1-11: an empty session keeps the inspector closed, and its row is in the sidebar and current.
+      const emptyShell = await js(`(() => ({ inspectorHidden: document.querySelector('#wb-inspector')?.hidden !== false,
+        current: [...document.querySelectorAll('.wb-session-row.current')].map((row) => row.getAttribute('data-session-id')),
+        seededCurrent: Boolean(document.querySelector('[data-session-id="${s.seeded.id}"].current')) }))()`);
+      report.evidence[`empty-shell-${localeName}`] = emptyShell;
+      assert(emptyShell.inspectorHidden, "the inspector stays closed on an empty session " + JSON.stringify(emptyShell));
+      assert(emptyShell.current.length === 1 && !emptyShell.seededCurrent, "the new session is listed and current " + JSON.stringify(emptyShell));
       await shotOf("empty-session", localeName);
       if (localeName === "en") report.evidence.emptyState = await js("document.querySelector('.empty-state').innerText");
     }
