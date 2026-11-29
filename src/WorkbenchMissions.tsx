@@ -119,7 +119,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
             </fieldset>
           );
         })}
-        <button type="button" className="wb-btn wb-usage-link" disabled={busy || tasks.length >= 50}
+        <button type="button" className="wb-btn" disabled={busy || tasks.length >= 50}
           onClick={() => { const task = newTask(nextKey.current++); setTasks((current) => [...current, task]); }}>
           <Plus size={15} />{text.add}
         </button>

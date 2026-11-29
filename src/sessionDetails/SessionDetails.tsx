@@ -81,6 +81,6 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
       {telemetry.editedFiles.length > FILES_SHOWN ? <li className="wb-details-more">{text.moreFiles(telemetry.editedFiles.length - FILES_SHOWN)}</li> : null}
     </ul> : <p className="wb-empty">{text.noFiles}</p>}
 
-    <button className="wb-usage-link" type="button" onClick={onUsage}><Activity size={15} />{labels.openUsage}</button>
+    <button className="wb-btn wb-details-usage" type="button" onClick={onUsage}><Activity size={15} />{labels.openUsage}</button>
   </>;
 }

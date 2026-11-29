@@ -71,7 +71,6 @@
 }
 
 .wb-review-files button:hover,
-.wb-review-files button[aria-current="true"] { background: var(--wb-hover); }
 .wb-review-files button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
 .wb-review-files span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-review-files small { margin-inline-start: auto; flex: none; color: var(--wb-meta); }
@@ -181,7 +180,6 @@
 .wb-checkpoint-list button[aria-current="true"], .wb-checkpoint-list button:hover {
   background: var(--wb-hover);
 }
-.wb-checkpoint-list button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
 .wb-checkpoint-list strong, .wb-checkpoint-changes code {
   min-width: 0;
   overflow: hidden;

@@ -36,9 +36,9 @@ Disabled is 40 % opacity. Focus-visible is the token ring (2 px `--wb-focus`, of
 
 ### Keycaps
 
-`Keycaps` (`src/design/Keycaps.tsx`) draws a shortcut. Props: `chord` (a stored chord or a string such as `"Ctrl+K"`, `"Ctrl K"`, `"Esc"`), or `keys` (an explicit list), `mac?`, `className?` (placement only), `hidden?` (decorative hint next to a label). Output: `span.wb-keycap-group` (4 px gap, no "+" drawn) holding `kbd.wb-keycap` (20 px tall, 12/400, radius 4, `--wb-border`).
+`Keycaps` (`src/design/Keycaps.tsx`) draws a shortcut. Props: `chord` (a string such as `"Ctrl+K"`, `"Ctrl K"`, `"Esc"`, respelled to the shared names), or `keys` (the list the keymap gives, for example `chordKeys(chord, mac)`; used as is), `className?` (placement only), `hidden?` (decorative hint next to a label). Output: `span.wb-keycap-group` (4 px gap, no "+" drawn) holding `kbd.wb-keycap` (20 px tall, 12/400, radius 4, `--wb-border`).
 
-One spelling everywhere: "Ctrl", "Shift", "Alt", "Enter", "Esc", "Tab", "↑", "↓". `keycapName` and `keycapNames` expose the respelling. `KeyHints` (`src/design/KeyHints.tsx`) turns a copy string such as `"↑↓ Select · ↵ Open · Esc Close"` into keycaps followed by their action, for footers. A run of chords ("Ctrl K" then "Ctrl S") is a `.wb-keycap-sequence`. Used by the title bar, sidebar, command center, menus (the shortcut on the right of a row), approval card, shortcut sheet, Keyboard settings and Customize.
+One spelling everywhere: "Ctrl", "Shift", "Alt", "Enter", "Esc", "Tab", "↑", "↓". `keycapName` and `keycapNames` expose the respelling of a chord string. `KeyHints` (`src/design/KeyHints.tsx`) turns a copy string such as `"↑↓ Select · ↵ Open · Esc Close"` into keycaps followed by their action, for footers. A run of chords ("Ctrl K" then "Ctrl S") is a `.wb-keycap-sequence`. Used by the title bar, sidebar, command center, menus (the shortcut on the right of a row), approval card, shortcut sheet, Keyboard settings and Customize.
 
 ### Tabs
 
@@ -81,6 +81,8 @@ These are controls that are not buttons in the kit's sense and keep their own sm
 - the composer's send button, the model and mode pills, and the composer `+` (the composer owns them);
 - hover-revealed inline actions in a diff hunk heading, tool-activity step buttons, steering-queue item actions and message actions (compact, appear on hover);
 - chips (`.wb-run-chip`, reference chips, quote chips) and list-row buttons (history hits, worktree rows, session rows);
+- the transient @ mention and slash suggestion popups tint the active option and do not draw the selection bar;
+- the diff gutter's line-comment buttons and hunk headings (compact, tied to an 18 px diff row);
 - the error boundary (`WorkbenchErrorBoundary`) draws with its own variables because it must render when the rest of the app has failed.
 
 None of them define a switch track or a keycap, so the lint test does not need an exception for them.

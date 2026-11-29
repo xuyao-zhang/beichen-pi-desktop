@@ -571,12 +571,12 @@ async function verify() {
   git(project, "reset", "-q", "--", "second.txt");
   await js("document.querySelector('.shell-command-button').click()");
   await until(() => evaluate(() => {
-    const item = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.includes("New managed session"));
+    const item = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.includes("New session in a worktree"));
     item?.click();
     return Boolean(item);
   }), "New managed session command");
   await until(() => evaluate(() => {
-    const item = [...document.querySelectorAll(".wb-modal button[type=submit]")].find((node) => node.textContent.trim() === "New managed session" && !node.disabled);
+    const item = [...document.querySelectorAll(".wb-modal button[type=submit]")].find((node) => node.textContent.trim().startsWith("New session in a worktree") && !node.disabled);
     item?.click();
     return Boolean(item);
   }), "Create managed session");

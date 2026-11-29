@@ -38,25 +38,6 @@
 .composer:has(> .wb-composer-ghost-anchored) { position: relative; }
 .wb-composer-ghost-anchored { z-index: 1; font-family: inherit; }
 
-.wb-composer-suggestion-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 22px;
-  padding: 1px 7px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-.wb-composer-suggestion-toggle em { font-style: normal; color: var(--wb-meta); }
-.wb-composer-suggestion-toggle[aria-checked="true"] em { color: var(--wb-accent-fg, var(--wb-accent)); }
-.wb-composer-suggestion-toggle:not(:disabled):hover { border-color: var(--wb-border); }
-.wb-composer-suggestion-toggle:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.wb-composer-suggestion-toggle:disabled { opacity: .55; cursor: default; }
-
 .wb-quote-chips {
   display: flex;
   flex-wrap: wrap;
@@ -109,7 +90,3 @@
   overflow-wrap: anywhere;
 }
 .wb-sent-quote small { font-size: 12px; }
-.composer-actions .wb-composer-suggestion-toggle { flex: none; font-size: 12px; white-space: nowrap; }
-.composer-actions .wb-composer-suggestion-toggle[aria-checked="true"] { color: var(--wb-accent-fg, var(--wb-accent)); }
-.composer-actions .wb-composer-suggestion-toggle em { font-size: 12px; }
-@media (max-width: 760px) { .composer-actions .wb-composer-suggestion-toggle > span { display: none; } }

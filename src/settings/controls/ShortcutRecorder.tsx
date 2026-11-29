@@ -122,7 +122,7 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
             onClick={() => { setCaptured(undefined); setProblem(undefined); setRecording((value) => !value); }}
             onKeyDown={onKeyDown} onBlur={() => { if (recording) { setRecording(false); setProblem(undefined); } }}>
             {recording ? <span className="wb-shortcut-listening">{text.recording}</span>
-              : captured ? <Keycaps chord={captured.chord} mac={mac} />
+              : captured ? <Keycaps keys={chordKeys(captured.chord, mac)} />
               : chords.length ? <KeycapList alternatives={chords.map((chord) => [chordKeys(chord, mac)])} />
               : <span className="wb-shortcut-unbound">{text.unbound}</span>}
           </button>

@@ -225,12 +225,12 @@ export function WorkbenchWorktrees({ cwd, text, revision, active: shown }: {
                     ? <li key={key}>{text[key]} {details[key]}</li> : null)}
                 </ul>
                 {details.exists ? (
-                  <button className="wb-usage-link" type="button" onClick={() => void window.beichen.showItem(item.cwd)}>
+                  <button className="wb-btn" type="button" onClick={() => void window.beichen.showItem(item.cwd)}>
                     <FolderOpen size={14} />{text.showFolder}
                   </button>
                 ) : null}
                 {canRemove ? (
-                  <button className="wb-usage-link" type="button" onClick={() => setConfirmRemove(true)}>
+                  <button className="wb-btn" type="button" onClick={() => setConfirmRemove(true)}>
                     <Trash2 size={14} />{text.removeWorktree}
                   </button>
                 ) : null}

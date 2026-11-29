@@ -100,6 +100,21 @@ test("no stylesheet sets a font size under 12 px", () => {
   assert.deepEqual(offenders, []);
 });
 
+const walkTsx = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+  .flatMap((entry) => entry.isDirectory() ? walkTsx(path.join(dir, entry.name)) : /\.tsx$/.test(entry.name) ? [path.join(dir, entry.name)] : []);
+
+test("keycaps and switches are rendered only by the kit components", () => {
+  const offenders = [];
+  for (const file of walkTsx(SRC)) {
+    const rel = path.relative(root, file).split(path.sep).join("/");
+    const source = fs.readFileSync(file, "utf8");
+    if (/<kbd[\s>]/.test(source) && rel !== "src/design/Keycaps.tsx") offenders.push(`${rel}: <kbd> outside Keycaps`);
+    if (/role=["']switch["']/.test(source) && rel !== "src/settings/controls/Switch.tsx") offenders.push(`${rel}: role="switch" outside Switch`);
+    if (/className=["'][^"']*wb-switch/.test(source) && rel !== "src/settings/controls/Switch.tsx") offenders.push(`${rel}: .wb-switch outside Switch`);
+  }
+  assert.deepEqual(offenders, []);
+});
+
 test("the exception list only names files and rules that exist", () => {
   for (const item of EXCEPTIONS) {
     assert.ok(files.some(({ rel }) => rel === item.file), `${item.file} exists`);

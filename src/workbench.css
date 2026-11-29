@@ -191,7 +191,7 @@
   margin-top: 6px;
 }
 .wb-workspace-link span,
-.wb-command-option > span {
+.wb-command-option > span:not(.wb-keycap-group) {
   display: grid;
   min-width: 0;
   gap: 2px;
@@ -222,8 +222,7 @@
 .wb-new-session:hover,
 .wb-workspace-link:hover,
 .wb-archive-toggle:hover,
-.wb-session-open:hover,
-.wb-usage-link:hover {
+.wb-session-open:hover {
   color: var(--wb-text);
   background: var(--wb-hover);
 }
@@ -429,18 +428,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wb-usage-link {
-  display: flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 6px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm);
-  font-size: 12px;
-}
 .wb-session-title {
   max-width: 210px;
   min-width: 0;
@@ -599,10 +586,6 @@
   border-radius: var(--wb-radius-sm);
   font-size: 13px;
   cursor: pointer;
-}
-.wb-command-option[aria-selected="true"] {
-  background: var(--wb-hover);
-  box-shadow: inset 2px 0 var(--wb-accent);
 }
 .wb-empty,
 .wb-error { margin: 10px 7px; color: var(--wb-meta); font-size: 12px; line-height: 1.55; }

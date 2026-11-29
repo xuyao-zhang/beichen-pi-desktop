@@ -620,7 +620,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
       <div className="wb-review-files" role="group" aria-label={text.changes}>
         {entries.map((item) => {
           const count = allNotes.filter((note) => note.path === item.path).length;
-          return <button type="button" key={item.path} title={item.previousPath ? `${item.previousPath} → ${item.path}` : item.path}
+          return <button type="button" className="wb-selectable" key={item.path} title={item.previousPath ? `${item.previousPath} → ${item.path}` : item.path}
             aria-current={item.path === selected ? "true" : undefined} disabled={pending} onKeyDown={moveFocus} onClick={() => choose(item)}>
             <code>{item.indexStatus}{item.worktreeStatus}</code><span>{item.path}</span>
             {count ? <em className="wb-diff-note-count" title={count === 1 ? text.fileCommentsOne : fillReviewText(text.fileComments, { n: count })}
