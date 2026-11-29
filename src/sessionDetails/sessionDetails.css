@@ -1,27 +1,67 @@
-/* Session Details pane (W08). */
-.workbench-shell .wb-session-details .wb-details-heading {
-  margin: 14px 0 4px;
+/*
+ * Session Details pane (W08), round B: plain key/value rows with 8 px of space between them, no hairline under every row and
+ * no pill chips (design direction §3.2; lists use spacing, not boxes). Selectors out-rank the earlier workbench.css rules.
+ */
+.app-shell.workbench-shell .wb-session-details { padding: 16px; }
+.app-shell.workbench-shell .wb-session-details h3 { margin: 0 0 8px; font-size: var(--wb-font-size-ui, 13px); font-weight: 600; }
+.app-shell.workbench-shell .wb-session-details .wb-details-heading {
+  margin: 20px 0 4px;
   color: var(--wb-meta);
-  font-size: 12px;
+  font-size: var(--wb-text-sm, 12px);
   font-weight: 600;
-  letter-spacing: .02em;
+  letter-spacing: 0;
 }
-.workbench-shell .wb-session-details dd { font-variant-numeric: tabular-nums; }
-.workbench-shell .wb-details-context dd { display: grid; gap: 4px; justify-items: end; }
-.workbench-shell .wb-details-context meter { width: 100%; max-width: 160px; height: 6px; }
-.workbench-shell .wb-details-kinds,
-.workbench-shell .wb-details-files { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
-.workbench-shell .wb-details-kinds li {
-  padding: 1px 7px;
+.app-shell.workbench-shell .wb-session-details dl { margin: 0; }
+.app-shell.workbench-shell .wb-session-details dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  border: 0;
+  font-size: var(--wb-text-sm, 12px);
+}
+.app-shell.workbench-shell .wb-session-details dt { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-session-details dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
   color: var(--wb-text);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: 999px;
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.workbench-shell .wb-details-kinds li span { color: var(--wb-meta); }
-.workbench-shell .wb-details-kinds li strong { font-weight: 600; font-variant-numeric: tabular-nums; }
-.workbench-shell .wb-details-files { flex-direction: column; gap: 2px; }
-.workbench-shell .wb-details-files li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.workbench-shell .wb-details-files code { color: var(--wb-text); }
-.workbench-shell .wb-details-more { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-session-details .wb-details-context dd { display: grid; gap: 4px; justify-items: end; }
+.app-shell.workbench-shell .wb-session-details .wb-details-context meter { width: 100%; max-width: 160px; height: 4px; }
+
+/* Tool calls by kind: the same rows as everything above, indented under "Tool calls". */
+.app-shell.workbench-shell .wb-session-details .wb-details-kinds,
+.app-shell.workbench-shell .wb-session-details .wb-details-files { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.app-shell.workbench-shell .wb-session-details .wb-details-kinds { padding-inline-start: 12px; }
+.app-shell.workbench-shell .wb-session-details .wb-details-kinds li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--wb-meta);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-size: var(--wb-text-sm, 12px);
+}
+.app-shell.workbench-shell .wb-session-details .wb-details-kinds li span { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-session-details .wb-details-kinds li strong { color: var(--wb-text); font-weight: 400; font-variant-numeric: tabular-nums; }
+.app-shell.workbench-shell .wb-session-details .wb-details-files li {
+  min-width: 0;
+  padding: 4px 0;
+  overflow: hidden;
+  font-size: var(--wb-text-sm, 12px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-session-details .wb-details-files code { color: var(--wb-text); }
+.app-shell.workbench-shell .wb-session-details .wb-details-more { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-session-details .wb-empty { margin: 4px 0; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
+.app-shell.workbench-shell .wb-session-details .wb-usage-link { margin-top: 16px; }
+.app-shell.workbench-shell .wb-session-details .wb-details-files code { font-weight: 400; }

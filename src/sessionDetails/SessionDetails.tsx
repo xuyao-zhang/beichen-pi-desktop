@@ -1,6 +1,7 @@
 import { Activity } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { toolKindLabel } from "../toolActivitySummary.ts";
+import { formatContextUsage } from "../contextFormat.ts";
 import { formatActiveTime, sessionDetailsCopy } from "./sessionDetailsCopy.ts";
 import type { SessionTelemetry } from "./sessionTelemetry.ts";
 import "./sessionDetails.css";
@@ -42,6 +43,11 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
       <div><dt>{text.prompts}</dt><dd>{numbers.format(telemetry.prompts)}</dd></div>
       <div><dt>{text.replies}</dt><dd>{numbers.format(telemetry.replies)}</dd></div>
       <div><dt>{text.toolCalls}</dt><dd>{numbers.format(telemetry.toolCalls)}{failures}</dd></div>
+    </dl>
+    {telemetry.toolKinds.length ? <ul className="wb-details-kinds" aria-label={text.toolCalls}>
+      {telemetry.toolKinds.map(({ kind, count }) => <li key={kind} data-kind={kind}><span>{toolKindLabel(locale, kind)}</span><strong>{numbers.format(count)}</strong></li>)}
+    </ul> : null}
+    <dl data-details-section="activity-more">
       {telemetry.stopped ? <div><dt>{text.stoppedTurns}</dt><dd>{numbers.format(telemetry.stopped)}</dd></div> : null}
       {telemetry.errors ? <div><dt>{text.failedReplies}</dt><dd>{numbers.format(telemetry.errors)}</dd></div> : null}
       {telemetry.startedAt !== undefined && telemetry.lastActivityAt !== undefined ? <>
@@ -49,16 +55,13 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
         <div><dt>{text.lastActivity}</dt><dd><time dateTime={new Date(telemetry.lastActivityAt).toISOString()}>{clock.format(telemetry.lastActivityAt)}</time></dd></div>
       </> : null}
     </dl>
-    {telemetry.toolKinds.length ? <ul className="wb-details-kinds" aria-label={text.toolCalls}>
-      {telemetry.toolKinds.map(({ kind, count }) => <li key={kind} data-kind={kind}><span>{toolKindLabel(locale, kind)}</span> <strong>{numbers.format(count)}</strong></li>)}
-    </ul> : null}
 
     <h4 className="wb-details-heading">{text.usage}</h4>
     {tokens || context ? <dl data-details-section="usage">
       {context ? <div className="wb-details-context">
         <dt>{text.context}</dt>
         <dd>
-          <span>{text.contextOf(numbers.format(context.tokens), numbers.format(context.window))} · {numbers.format(Math.round(context.percent))}%</span>
+          <span>{formatContextUsage(context.tokens, context.window, context.percent, locale)}</span>
           <meter min={0} max={100} value={Math.min(100, Math.max(0, context.percent))} aria-label={text.context} />
         </dd>
       </div> : null}

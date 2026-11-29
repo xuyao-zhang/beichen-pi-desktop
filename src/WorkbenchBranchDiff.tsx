@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { GitBranch, RefreshCw } from "lucide-react";
-import { WorkbenchIconButton } from "./WorkbenchControls";
+import type { ShellMenuItem } from "./shell/ShellMenu";
+import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
 import { fillReviewText } from "./reviewCopy";
 import { reviewFailure } from "./reviewErrors";
 import { buildDiffRows } from "./reviewRows";
@@ -38,6 +38,9 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden, scope
   live.current = { root, chosen, selected, active, json: snapshot?.root === root ? snapshot.json : undefined, revision: diff?.revision, diffKey };
   const polling = useRef(false);
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
+  const [wrap] = useDiffWrap();
+  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap),
+    { id: "refresh", label: text.refresh, separatorBefore: true, onSelect: () => { setError(""); setTick((value) => value + 1); } }];
 
   const refresh = useCallback(async (force: boolean) => {
     const view = live.current;
@@ -92,21 +95,12 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden, scope
   return (
     <section className="wb-review-panel wb-diff wb-branch-diff" aria-label={text.scopeBranch} hidden={hidden} aria-busy={active && !status && !error}>
       {scopeSwitch}
-      <div className="wb-review-toolbar">
-        <GitBranch size={14} aria-hidden="true" />
-        {status?.bases.length ? <label className="wb-branch-base">{text.baseBranch}
+      <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
+        label={totals ? fillReviewText(text.branchTotalsLabel, { files: files(totals.files), added: totals.added, removed: totals.removed }) : undefined}
+        lead={status?.bases.length ? <label className="wb-branch-base" title={status.base ? status.base.mergeBase.slice(0, 10) : undefined}>{text.baseBranch}
           <select value={status.base?.ref ?? ""} onChange={(event) => { setSelection(null); setBase({ root, ref: event.currentTarget.value }); }}>
             {status.bases.map((ref) => <option key={ref} value={ref}>{shortRef(ref)}</option>)}
-          </select></label> : <span className="wb-turn-spacer" />}
-        {status?.base ? <code className="wb-branch-merge-base" title={status.base.mergeBase}>{status.base.mergeBase.slice(0, 10)}</code> : null}
-        <span className="wb-turn-spacer" />
-        {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.branchTotalsLabel, {
-          files: files(totals.files), added: totals.added, removed: totals.removed })}>
-          <span>{files(totals.files)}</span>
-          <span className="wb-diff-add">+{totals.added}</span><span className="wb-diff-remove">−{totals.removed}</span>
-        </span> : null}
-        <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
-      </div>
+          </select></label> : null} />
       <div className="wb-review-files" role="group" aria-label={text.scopeBranch}>
         {entries.map((entry) => <button type="button" key={entry.path} title={`${label(entry)} · ${entry.previousPath ? entry.previousPath + " → " : ""}${entry.path}`}
           aria-current={entry.path === selected ? "true" : undefined} onKeyDown={moveFocus}
@@ -123,12 +117,8 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden, scope
       </div>
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {selected && status?.base ? <>
-        <div className="wb-review-toolbar">
+        <div className="wb-diff-filebar">
           <strong title={selected}>{selected}</strong>
-          <span className="wb-diff-segmented" role="group" aria-label={text.layout}>
-            <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
-            <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
-          </span>
         </div>
         <p className="wb-turn-note">{fillReviewText(text.branchReadOnly, { base: baseName })}</p>
         {diff ? <>
