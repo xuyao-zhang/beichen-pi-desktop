@@ -544,6 +544,7 @@ void (async () => {
     await until(() => js("Boolean(document.querySelector('.wb-tool-group[open] .wb-tool-steps'))"), Boolean, "tool list open");
     await scrollTo(".wb-tool-group", "start");
     await s.settle();
+    await delay(350);
     const failed = await js(`(() => {
       const group = document.querySelector('.wb-tool-group');
       const squash = (node) => node && [...node.children].map((child) => child.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' ');
@@ -555,12 +556,14 @@ void (async () => {
       return { summary: [...group.querySelectorAll('.wb-tool-counts > span')].map((node) => node.textContent), outcome: outcome?.textContent, outcomeColor: outcome ? style(outcome).color : null,
         otherFailed: other?.textContent, failColor: style(document.querySelector('.app-shell')).getPropertyValue('--wb-fail'),
         groupOpen: Boolean(opened), errorRows: errorRows.map(squash), resultColors: errorRows.map((node) => style(node.querySelector('.wb-tool-result')).color),
-        iconColors: errorRows.map((node) => style(node.querySelector('.wb-tool-icon')).color) };
+        iconColors: errorRows.map((node) => style(node.querySelector('.wb-tool-icon')).color),
+        chevron: [style(group.querySelector('.wb-tool-chevron')).rotate, style(group.querySelector('.wb-tool-chevron')).transform] };
     })()`);
     report.measures["tools.failed." + locale] = failed;
     assert.equal(failed.outcome, locale === "zh" ? "测试失败" : "tests failed");
     assert.equal(failed.otherFailed, locale === "zh" ? "1 项失败" : "1 failed");
     assert.equal(failed.groupOpen, true, "a group holding a failed step opens by itself");
+    assert.deepEqual(failed.chevron, ["none", "matrix(0, 1, -1, 0, 0, 0)"], "the open chevron points down (one rotation, not two)");
     assert(failed.errorRows.length >= 2, "failed rows are marked: " + failed.errorRows.join(" | "));
     assert(failed.resultColors.every((color) => color === failed.outcomeColor), "the failure colour is the one fail token");
     await capture("tools-failed-" + locale);
@@ -587,7 +590,7 @@ void (async () => {
     })()`);
     report.measures["tools.running." + locale] = running;
     assert.equal(running.worked, locale === "zh" ? "正在工作" : "Working");
-    assert.match(running.rows.at(-1), locale === "zh" ? /^运行命令 npm test -- --watch=false 运行中$/ : /^Running command npm test -- --watch=false Running$/);
+    assert.match(running.rows.at(-1), locale === "zh" ? /^运行测试 npm test -- --watch=false 运行中$/ : /^Running tests npm test -- --watch=false Running$/);
     await capture("tools-running-" + locale);
     s.emit({ type: "tool_execution_end", toolCallId: "run-2", toolName: "bash", result: { content: [{ type: "text", text: "Tests: 3 passed" }] }, isError: false },
       { type: "message_end", message }, { type: "agent_end", messages: [message] });

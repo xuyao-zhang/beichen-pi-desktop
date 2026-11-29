@@ -113,8 +113,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.app-shell.workbench-shell .wb-conversation .wb-tool-result[data-tone="fail"] { color: var(--wb-fail); }
-.app-shell.workbench-shell .wb-conversation .wb-tool-result[data-tone="good"] { color: var(--wb-good); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-result[data-tone="fail"] { color: var(--wb-fail); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-result[data-tone="good"] { color: var(--wb-good); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-result .wb-tool-add { color: var(--wb-good); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-result .wb-tool-remove { color: var(--wb-fail); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary[data-status="error"] > .wb-tool-icon { color: var(--wb-fail); }
@@ -174,3 +174,5 @@
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary > :is(.wb-tool-verb, .wb-tool-detail) { margin-inline-start: 0; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step[open] > summary > svg { rotate: none; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail { font-weight: var(--wb-weight-regular); }
+/* The earlier rule that turned the chevron with the rotate property would add to the transform below; only one of them turns it. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-group[open] > summary > .wb-tool-chevron { rotate: none; }
