@@ -118,6 +118,8 @@ an `i18n` map; `localizeSnapshot()` in `src/plugins/localize.ts` resolves it.
 - **加载时检查对比度**（WCAG 2.x）：正文 / 次要 / 元信息文字在每个表面上 ≥ 4.5:1，强调色上的文字 ≥ 4.5:1，代码与语法色在代码底色上 ≥ 4.5:1，
   输入框边框与焦点色 ≥ 3:1；主题没设置的角色按同模式的默认调色板计算。除选区、滚动条和遮罩外，颜色必须不透明。不合格的主题被拒绝，并指出具体的 token。
 - 项目插件（§3）的主题 **永远不会出现在主题库中**，打开一个仓库不能改变应用外观。
+- 主题的 `label` 是主题自己的名字（如「子夜高对比」/ "Midnight Contrast"），不是插件名；主题库按当前语言显示它。
+  The theme `label` is the theme's own name, resolved for the interface language; the gallery shows it, not the plugin name.
 
 ### 2.3 命令 / Commands
 
@@ -218,6 +220,16 @@ an `i18n` map; `localizeSnapshot()` in `src/plugins/localize.ts` resolves it.
 | `beichen-themes-classic` | 两套主题：「子夜高对比」Midnight Contrast（深色、高对比）和「亚麻」Linen（柔和浅色），所有文字对比度 ≥ 4.5:1 |
 | `beichen-git-helpers` | 命令 `/beichen-git-helpers:review-diff`（审查当前改动）、`:commit-message`（撰写 Conventional Commits 提交说明）、`:explain-test`（解释失败的测试）；双语提示 |
 | `beichen-writing` | 技能 `docs-writing`：撰写 README、指南、参考文档和更新日志 |
+
+### 8.1 在「自定义」中怎么显示 / How Customize shows a plugin
+
+- 「提供的内容」每一行用固定图标：命令 `/`（Slash）、快捷键（Keyboard，按键帽 Ctrl · Shift · 字母 + 目标命令的名字）、主题（Palette）、技能（BookOpen）、
+  MCP（Plug）、扩展（Cpu）。**不显示 JSON 指针**；只有来自文件的条目才显示文件路径，指针只出现在「问题」里。
+  Each row of "What it adds" has one fixed icon; chords are keycaps plus the command's localized title; JSON pointers appear only under Problems.
+- 内置插件的图标是单色（`--wb-muted`），放在 32 px 的 `--wb-hover` 方块里；徽章 20 px 高、圆角 4、12/400。会运行代码的插件用 `--wb-wait` 淡色底加 Cpu 图标。
+- 开关：开 = 实心轨道加勾，关 = 描边轨道（颜色之外还有形状）。受限模式阻止的插件显示为禁用的开关和「受限模式已阻止」。
+  Switch: on is a filled track with a check on the thumb, off is an outline track; a plugin blocked by Restricted mode shows a disabled switch.
+- 内置插件不带 Ctrl+Alt 快捷键（AltGr 冲突）。Built-ins ship no Ctrl+Alt chords.
 
 ## 9. 接口 / IPC surface (`window.beichen.plugins`)
 

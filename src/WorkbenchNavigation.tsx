@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronDown, Folder, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
+import { Archive, ChevronDown, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
   Settings, SquarePen, AppWindow, ArchiveRestore, ListFilter } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
@@ -15,6 +15,7 @@ import type { SessionAttention } from "./sessionAttention";
 import type { Locale, WorkbenchSession, WorkbenchSessionColor, WorkbenchSessionPatch } from "./types";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
+import "./sidebar.css";
 
 const SESSION_COLORS: WorkbenchSessionColor[] = ["clay", "olive", "ochre", "slate"];
 
@@ -51,6 +52,11 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
   const days = Math.round(hours / 24);
   if (days < 7) return locale === "zh" ? `${days} 天` : `${days}d`;
   return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" }).format(timestamp);
+}
+
+/** "Ctrl+N" as separate keycaps: Ctrl · N. */
+function Keycaps({ chord, className = "shell-row-hint" }: { chord: string; className?: string }) {
+  return <span className={className} aria-hidden="true">{chord.split("+").filter(Boolean).map((key) => <kbd key={key}>{key}</kbd>)}</span>;
 }
 
 /**
@@ -158,7 +164,7 @@ export function WorkbenchNavigation({
           <button className="shell-row wb-new-session" type="button" disabled={busy} onClick={onNew}
             title={newShortcut ? `${copy.newSession} (${newShortcut})` : copy.newSession}>
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" /><span>{text.newSession}</span>
-            {newShortcut ? <kbd className="shell-row-hint">{newShortcut}</kbd> : null}
+            {newShortcut ? <Keycaps chord={newShortcut} /> : null}
           </button>
           {onNewManaged || onNewWindow ? <ShellMenuButton label={copy.newSessionOptions} className="shell-split-toggle" align="end"
             items={() => [
@@ -174,8 +180,7 @@ export function WorkbenchNavigation({
           <input type="search" aria-label={text.search} placeholder={copy.search} value={query}
             onChange={(event) => onQuery(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); onQuery(""); } }} />
-          {currentListed ? <button type="button" className="wb-session-locate" aria-label={controls.locateCurrent}
-            title={controls.locateCurrent} onClick={() => locate(true)}><LocateFixed size={14} aria-hidden="true" /></button> : null}
+          <Keycaps chord="Ctrl+K" />
         </div>
       </div>
       {views?.length ? <nav className="shell-views wb-view-switch" aria-label={copy.views}>
@@ -186,31 +191,33 @@ export function WorkbenchNavigation({
         </div>)}
       </nav> : null}
       <div className="shell-project">
-        <ShellMenuButton label={`${copy.switchWorkspace} · ${workspaceLabel(cwd)}`} title={cwd} className="shell-row shell-project-button wb-workspace-link"
+        <ShellMenuButton label={`${copy.switchWorkspace} · ${workspaceLabel(cwd)}`} title={cwd} className="shell-project-button"
           disabled={busy} items={() => [
             { id: "open", label: copy.openFolder, icon: <FolderOpen size={14} />, detail: cwd, onSelect: onWorkspace },
           ]}>
-          <Folder size={16} strokeWidth={1.75} aria-hidden="true" /><strong>{workspaceLabel(cwd)}</strong>
-          <ChevronDown size={13} strokeWidth={1.75} aria-hidden="true" />
+          <strong>{workspaceLabel(cwd)}</strong>
+          <ChevronDown size={12} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton>
-      </div>
-      {attention}
-      <div className="shell-sessions-header">
-        <h2>{archived ? text.archivedSessions : copy.sessions}</h2>
-        {canArchive ? <ShellMenuButton label={copy.sessionsMenu} className="shell-icon-button wb-archive-toggle" align="end"
+        {canArchive || currentListed ? <ShellMenuButton label={copy.sessionsMenu} className="shell-icon-button wb-archive-toggle" align="end"
           buttonProps={{ "aria-pressed": archived ? "true" : "false" }}
           items={() => [
-            { id: "active", label: copy.showActive, checked: !archived, radio: true, onSelect: () => { if (archived) onArchive(); } },
-            { id: "archived", label: copy.showArchived, checked: archived, radio: true, onSelect: () => { if (!archived) onArchive(); } },
+            ...(canArchive ? [
+              { id: "active", label: copy.showActive, checked: !archived, radio: true, onSelect: () => { if (archived) onArchive(); } },
+              { id: "archived", label: copy.showArchived, checked: archived, radio: true, onSelect: () => { if (!archived) onArchive(); } },
+            ] : []),
+            ...(currentListed ? [{ id: "locate", label: controls.locateCurrent, icon: <LocateFixed size={14} />, separatorBefore: canArchive,
+              onSelect: () => { locate(true); } }] : []),
           ]}>
           <ListFilter size={14} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton> : null}
       </div>
+      {attention}
       <div className="wb-pane-scroll wb-session-list" ref={list}>
         {onOpenHit && query.trim() ? <Suspense fallback={<p className="wb-empty" role="status">{sessionControlsCopy(locale).historySearching}</p>}>
           <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
             busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} />
         </Suspense> : null}
+        {archived ? <h3 className="shell-group-heading shell-archived-heading">{text.archivedSessions}</h3> : null}
         {rows.map(({ session, depth, heading }) => {
           const current = session.id === sessionId;
           const onBranch = lineage.has(session.id);
@@ -231,13 +238,16 @@ export function WorkbenchNavigation({
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>
-                {session.parentSessionId ? <GitFork className="wb-session-fork" size={13} aria-hidden="true" />
-                  : status ? null : <i aria-hidden="true" />}
+                {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). A pinned fork shows its pin after the title. */}
+                <span className="wb-session-slot" aria-hidden={status ? undefined : "true"}>
+                  {status ? <SessionStatusGlyph status={status} locale={locale} />
+                    : session.parentSessionId ? <GitFork className="wb-session-fork" size={12} aria-hidden="true" />
+                    : session.pinned ? <Pin className="wb-session-pin" size={12} aria-label={text.pin} /> : <i aria-hidden="true" />}
+                </span>
                 <span className="wb-session-title-text">{session.title}</span>
-                <SessionStatusGlyph status={status} locale={locale} />
                 {parentTitle ? <small className="wb-visually-hidden">{controls.forkOf(parentTitle)}</small> : null}
                 {onBranch && !current ? <small className="wb-visually-hidden">{controls.currentBranch}</small> : null}
-                {session.pinned ? <Pin size={12} aria-label={text.pin} /> : null}
+                {session.pinned && (status || session.parentSessionId) ? <Pin className="wb-session-pin wb-session-pin-after" size={12} aria-label={text.pin} /> : null}
                 {Number.isFinite(session.updatedAt) ? <time dateTime={new Date(session.updatedAt).toISOString()}>{relativeTime(session.updatedAt, locale, now)}</time> : null}
               </button>
               {menu.length ? <ShellMenuButton label={`${text.sessionOptions} · ${session.title}`} title={text.sessionOptions}

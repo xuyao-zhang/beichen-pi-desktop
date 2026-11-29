@@ -561,7 +561,7 @@ void (async () => {
     const stopSampler = async () => { await delay(400); return js("(() => { const s = window.__wbPositionSampler; s.running = false; return { frames: s.frames, moved: s.moved }; })()"); };
     // Put the transcript mid-scroll with expanded tool steps so position and layout are meaningful.
     await js("document.querySelector('.wb-tool-group:not([open]) > summary')?.click()");
-    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 42, "tool steps open");
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 4, "tool rows open (30 reads and 10 searches fold into one row each)");
     await js(`(() => { const v = document.querySelector('.wb-virtual-transcript') || document.querySelector('.transcript'); v.scrollTop = Math.round((v.scrollHeight - v.clientHeight) * 0.45); })()`);
     await delay(250);
     const results = [];

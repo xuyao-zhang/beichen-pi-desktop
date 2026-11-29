@@ -122,6 +122,8 @@ let provider;
 void (async () => {
   git("init", "-q", "-b", "main");
   fs.writeFileSync(path.join(project, "README.md"), "Plugins fixture\n");
+  // One instruction file, so the Instructions tab carries a count like Plugins and Commands (Skills and MCP use the same code and show theirs once there is something to count).
+  fs.writeFileSync(path.join(project, "AGENTS.md"), "# Fixture instructions\n\nKeep answers short.\n");
   git("add", "-A");
   git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "baseline");
   provider = await startScriptedProvider({ scripts: { session: () => ({ text: "Plugin fixture reply." }) }, defaultScript: "session" });
@@ -187,6 +189,11 @@ void (async () => {
   // 1. Built-ins are listed; install the declarative fixture from a folder.
   await openCustomize();
   for (const id of ["beichen-themes-classic", "beichen-git-helpers", "beichen-writing"]) assert.match((await pluginRow(id)).text, /Built-in/);
+  // The counts of Skills, MCP and Instructions come from their own host APIs, a moment after the page opens.
+  const tabsText = await until(() => js("[...document.querySelectorAll('.cz-tabs button')].map((node) => node.textContent).join('|')"),
+    (text) => /Instructions\d/.test(text), "a count on the Instructions tab");
+  report.tabs = tabsText;
+  assert.match(tabsText, /Instructions\d/, "the Instructions tab carries a count: " + tabsText);
   await capture("customize-plugins-builtins.png");
   const spawnsBeforeKit = report.spawns.length;
   nextFolder = kitSource;
@@ -258,7 +265,9 @@ void (async () => {
   await showDetails("beichen-git-helpers", "Git helpers");
   // Display text only (names, descriptions, item labels); command bodies are the authors' own prompts.
   const enDetails = await js("[...document.querySelectorAll('.pl-details-title, .pl-prose, .pl-inventory-label')].map((node) => node.textContent).join(' ')");
-  assert.doesNotMatch(enDetails + await listText(), /[\u3400-\u9fff]/, "the English UI shows no Chinese plugin text");
+  // The product name 北辰 Pi is the one allowed Chinese text in the English UI (it is the brand, shown in every language).
+  const enText = (enDetails + await listText()).replaceAll("北辰 Pi", "");
+  assert.doesNotMatch(enText, /[\u3400-\u9fff]/, "the English UI shows no Chinese plugin text: " + enText.slice(0, 800));
   assert.match(enDetails, /Review the current diff/);
   await capture("plugin-details-en.png");
   await setLocale("zh");
@@ -291,7 +300,7 @@ void (async () => {
   assert.match(disclosure.text, /Changes files in the open workspace/);
   assert.match(disclosure.text, /Extension · marker/);
   assert.doesNotMatch(disclosure.text, /Pi extension/);
-  assert.match(disclosure.text, /Not verified by Beichen Pi/);
+  assert.match(disclosure.text, /Not verified by 北辰 Pi/);
   assert.match(disclosure.text, /Restricted mode turns all of this off/);
   assert.equal(disclosure.focused, "Cancel", "Cancel is the default button");
   await capture("plugin-disclosure-en.png");

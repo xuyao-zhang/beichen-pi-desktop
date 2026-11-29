@@ -1,0 +1,98 @@
+/*
+ * Reply blocks, round B (design direction §3.6, §3.7): tables and fenced code. 12 px between blocks inside one reply.
+ * Tables: no vertical rules, 32 px rows, header 12/600 muted, hairlines between rows, radius 8. Code: a 32 px header
+ * (language left, Copy right) over the code. Selectors carry two extra classes so they out-rank the shell and legacy rules.
+ */
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) :is(.wb-table-wrap, .wb-code-block) { margin-block: 0 12px; }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) :is(.wb-table-wrap, .wb-code-block):last-child { margin-bottom: 0; }
+
+/* ---------- Tables ---------- */
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap {
+  max-width: 100%;
+  overflow: auto;
+  background: transparent;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap table {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: var(--wb-font-size-ui);
+  line-height: 1.4;
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap :is(th, td) {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-top: 1px solid var(--wb-border);
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap td:first-child { white-space: normal; }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap thead :is(th, td),
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap tr:first-child > th { border-top: 0; }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap th {
+  color: var(--wb-muted);
+  background: var(--wb-panel);
+  font-size: var(--wb-text-sm);
+  font-weight: var(--wb-weight-strong);
+  text-align: start;
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap td { color: var(--wb-text); font-weight: var(--wb-weight-regular); }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap :is(th, td)[style*="text-align: right"],
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-table-wrap :is(th, td)[align="right"] { text-align: end; }
+
+/* ---------- Code blocks ---------- */
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-block {
+  overflow: hidden;
+  background: var(--wb-code-bg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-header {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 12px;
+  background: var(--wb-code-header, color-mix(in srgb, var(--wb-code-bg) 90%, var(--wb-text)));
+  border-bottom: 1px solid var(--wb-border);
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-lang {
+  color: var(--wb-meta);
+  font: var(--wb-text-sm) / 1 var(--wb-font-ui);
+  text-transform: lowercase;
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-copy {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+  font: var(--wb-text-sm) / 1 var(--wb-font-ui);
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-copy:hover { color: var(--wb-text); background: var(--wb-hover); }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-copy .wb-code-copied { color: var(--wb-good); }
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-block pre {
+  margin: 0;
+  padding: 12px 16px;
+  overflow: auto hidden;
+  color: var(--wb-code-text);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font: var(--wb-text-code) / 20px var(--wb-font-mono);
+  tab-size: 2;
+}
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) .wb-code-block pre code { padding: 0; background: none; border: 0; font: inherit; }
+
+/* Weights are 400 and 600 only: bold in prose is the 600 of the system, never the browser's 700. */
+.app-shell.workbench-shell :is(.message-content, .wb-sidechat) :is(strong, b, dt) { font-weight: var(--wb-weight-strong); }

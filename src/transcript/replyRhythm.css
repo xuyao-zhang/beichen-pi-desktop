@@ -1,0 +1,16 @@
+/*
+ * Reply rhythm, round B (design direction §3.4): 12 px between the blocks of one reply (prose, tool activity, more prose),
+ * 16 px from a user bubble to the reply that follows, 32 px from a reply to the next bubble. The spacing is padding on
+ * the transcript slot, so the virtual list measures it with the row.
+ */
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot { padding-bottom: 12px; }
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot:has(.user-message) { padding-bottom: 32px; }
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot:has(.user-message):has(+ .wb-transcript-slot .assistant-message),
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot:has(.user-message):has(+ .wb-transcript-slot .wb-tool-group) { padding-bottom: 16px; }
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot:has(+ .wb-transcript-slot .user-message) { padding-bottom: 32px; }
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot:last-child { padding-bottom: 0; }
+/* Inside one slot: the message card and its tool activity are 12 px apart; the card itself carries no bottom margin. */
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot .message-card { margin-bottom: 0; }
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot .wb-message > .message-card:not(:last-child) { margin-bottom: 12px; }
+/* The last block of a reply carries no bottom margin of its own (it would collapse out of the message and add to the slot's spacing). */
+.app-shell.workbench-shell .wb-conversation .wb-transcript-slot .message-content :is(.wb-quote-source, .wb-quoteable-message) > :last-child { margin-bottom: 0; }

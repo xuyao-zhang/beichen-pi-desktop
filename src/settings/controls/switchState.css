@@ -1,0 +1,10 @@
+/* The ✓ on the thumb of an on switch (N-P1-7): the state reads without colour. Neutral: the thumb keeps the canvas colour. */
+.wb-switch-thumb { display: grid; place-items: center; }
+.wb-switch-thumb svg { opacity: 0; fill: none; stroke: var(--wb-text); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: opacity var(--wb-motion-fast, 120ms) linear; }
+.wb-switch[aria-checked="true"] .wb-switch-thumb svg { opacity: 1; }
+[data-motion="reduce"] .wb-switch-thumb svg { transition: none; }
+@media (forced-colors: active) {
+  .wb-switch { border-color: ButtonText; }
+  .wb-switch[aria-checked="true"] { background: Highlight; }
+  .wb-switch-thumb svg { stroke: HighlightText; }
+}

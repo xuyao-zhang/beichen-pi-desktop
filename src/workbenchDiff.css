@@ -226,3 +226,174 @@
 .wb-branch-base { display: inline-flex; gap: 6px; align-items: center; color: var(--wb-meta); font-size: 12px; white-space: nowrap; }
 .wb-branch-base select { max-width: 22ch; }
 .wb-branch-merge-base { color: var(--wb-meta); font: 12px var(--wb-mono); }
+
+/* ===================================================================================================================
+   Changes pane, round B (design direction §3.13, audit §1.4). One summary row, quiet segmented controls, an 18 px diff.
+   Selectors start at .wb-review-panel.wb-diff (two classes) so they out-rank review.css and the earlier rules above.
+   =================================================================================================================== */
+.wb-review-panel.wb-diff { gap: 8px; padding: 12px; font-size: var(--wb-text-sm, 12px); }
+
+/* Segmented controls (the review scope and Unstaged | Staged): 28 px, no outline, the active segment is raised. */
+.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-start;
+  height: 28px;
+  padding: 2px;
+  gap: 2px;
+  box-sizing: border-box;
+  overflow: visible;
+  background: var(--wb-hover);
+  border: 0;
+  border-radius: var(--wb-radius-sm, 6px);
+}
+.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button {
+  height: 24px;
+  padding: 0 10px;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs, 4px);
+  box-shadow: none;
+  font: inherit;
+  font-size: var(--wb-text-sm, 12px);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button + button { border: 0; }
+.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--wb-text); }
+.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button[aria-pressed="true"] {
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  box-shadow: var(--wb-shadow-1, none);
+}
+
+/* The one summary row: "3 files +12 -6", the ghost action of the view, and the more menu. It never wraps. */
+.wb-review-panel.wb-diff .wb-diff-summary {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-width: 0;
+  color: var(--wb-meta);
+}
+.wb-review-panel.wb-diff .wb-diff-summary .wb-diff-totals {
+  min-width: 0;
+  flex: 1 1 auto;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--wb-text);
+  font-size: var(--wb-font-size-ui, 13px);
+  white-space: nowrap;
+}
+.wb-review-panel.wb-diff .wb-diff-summary-actions { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.wb-review-panel.wb-diff .wb-diff-ghost {
+  height: 28px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm, 6px);
+  font: inherit;
+  font-size: var(--wb-font-size-ui, 13px);
+  white-space: nowrap;
+}
+.wb-review-panel.wb-diff .wb-diff-ghost:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
+.wb-review-panel.wb-diff .wb-diff-more { flex: none; }
+.wb-review-panel.wb-diff .wb-diff-summary > .wb-turn-state,
+.wb-review-panel.wb-diff .wb-diff-summary > .wb-branch-base { flex: 0 1 auto; min-width: 0; }
+.wb-review-panel.wb-diff .wb-turn-state { padding: 0; color: var(--wb-meta); border: 0; border-radius: 0; font-size: var(--wb-text-sm, 12px); white-space: nowrap; }
+.wb-review-panel.wb-diff .wb-branch-base select { max-width: 16ch; }
+
+/* The file list: quiet rows, the selected one is a filled row. */
+.wb-review-panel.wb-diff .wb-review-files {
+  flex: 0 1 auto;
+  max-height: 176px;
+  min-height: 0;
+  margin-inline: -4px;
+  border: 0;
+}
+.wb-review-panel.wb-diff .wb-review-files button { min-height: 28px; padding: 0 8px; border-radius: var(--wb-radius-sm, 6px); font-size: var(--wb-text-sm, 12px); }
+.wb-review-panel.wb-diff .wb-review-files button[aria-current="true"] { background: var(--wb-selected, var(--wb-hover)); box-shadow: none; }
+.wb-review-panel.wb-diff .wb-review-files code { color: var(--wb-meta); font-weight: 400; }
+
+/* The selected file: its path and the Unstaged | Staged switch, one row. */
+.wb-review-panel.wb-diff .wb-diff-filebar { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; min-height: 28px; }
+.wb-review-panel.wb-diff .wb-diff-filebar > strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wb-text);
+  font-size: var(--wb-font-size-ui, 13px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The diff itself: 18 px lines, mono 12/18, 36 px meta gutters, a 2 px marker, never an ellipsis. */
+.wb-review-panel.wb-diff .wb-diff-scroll {
+  position: relative;
+  background: var(--wb-code-bg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md, 8px);
+}
+.wb-review-panel.wb-diff .wb-diff-scroll [role="table"] { font: var(--wb-text-diff, 12px) / 18px var(--wb-font-mono); font-variant-ligatures: none; }
+.wb-review-panel.wb-diff .wb-diff-scroll[data-wrap="scroll"] [role="table"] { min-width: calc(var(--wb-diff-columns, 24) * 1ch + 72px + 24px); }
+.wb-review-panel.wb-diff .wb-diff-scroll[data-wrap="scroll"] [role="table"]:has(.wb-diff-row.split) { min-width: calc((var(--wb-diff-columns, 24) * 1ch + 36px + 24px) * 2); }
+.wb-review-panel.wb-diff .wb-diff-row { font: inherit; line-height: 18px; }
+.wb-review-panel.wb-diff .wb-diff-row.hunk { background: var(--wb-code-header, var(--wb-hover)); }
+.wb-review-panel.wb-diff .wb-diff-scroll[data-wrap="wrap"] .wb-diff-row { height: auto; min-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-review-panel.wb-diff .wb-diff-segment { position: relative; align-items: flex-start; min-height: 18px; }
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="add"] { background: var(--wb-diff-add-bg, color-mix(in srgb, var(--wb-good) 12%, transparent)); }
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="remove"] { background: var(--wb-diff-del-bg, color-mix(in srgb, var(--wb-fail) 12%, transparent)); }
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="add"]::before,
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="remove"]::before { content: ""; position: absolute; inset: 0 auto 0 0; z-index: 1; width: 2px; pointer-events: none; }
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="add"]::before { background: var(--wb-good); }
+.wb-review-panel.wb-diff .wb-diff-segment[data-kind="remove"]::before { background: var(--wb-fail); }
+.wb-review-panel.wb-diff .wb-diff-segment > :is(button, span) {
+  flex: 0 0 36px;
+  align-self: stretch;
+  justify-content: flex-end;
+  padding: 0 8px 0 0;
+  color: var(--wb-meta);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.wb-review-panel.wb-diff .wb-diff-segment code {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 12px 0 0;
+  overflow: visible;
+  color: var(--wb-code-text);
+  font: inherit;
+  text-overflow: clip;
+  white-space: inherit;
+}
+.wb-review-panel.wb-diff .wb-diff-scroll[data-wrap="scroll"] .wb-diff-row { white-space: pre; }
+
+/* Hunk header: the range in meta mono; the actions are UI-font ghost buttons that appear on hover or focus. */
+.wb-review-panel.wb-diff .wb-hunk-heading { gap: 8px; padding-inline: 12px 8px; color: var(--wb-meta); }
+.wb-review-panel.wb-diff .wb-hunk-heading code { flex: 1; padding: 0; color: var(--wb-meta); overflow: hidden; text-overflow: clip; white-space: pre; }
+.wb-review-panel.wb-diff .wb-hunk-heading button {
+  height: 16px;
+  padding: 0 6px;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs, 4px);
+  font-family: var(--wb-font-ui);
+  font-size: var(--wb-text-sm, 12px);
+  line-height: 16px;
+  opacity: 0;
+}
+.wb-review-panel.wb-diff .wb-diff-row.hunk:is(:hover, :focus-within) .wb-hunk-heading button,
+.wb-review-panel.wb-diff .wb-hunk-heading .wb-diff-confirm-inline button { opacity: 1; }
+.wb-review-panel.wb-diff .wb-hunk-heading button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
+.wb-review-panel.wb-diff .wb-hunk-heading .wb-diff-danger { color: var(--wb-canvas); background: var(--wb-fail); }
+@media (hover: none) { .wb-review-panel.wb-diff .wb-hunk-heading button { opacity: 1; } }
+/* The hunk actions sit right after the range, so they stay in view while a long diff is scrolled sideways. */
+.wb-review-panel.wb-diff .wb-hunk-heading { justify-content: flex-start; position: sticky; inset-inline-start: 0; width: max-content; max-width: 100%; }
+.wb-review-panel.wb-diff .wb-hunk-heading code { flex: 0 1 auto; }

@@ -214,6 +214,19 @@ async function runPhase(w1) {
     assert.match(shown.rows[0].name, /Waiting for you/, "the status is part of the row's accessible name");
     assert.equal(await until(() => w1.rowStatus(carry.a), (value) => value === "running", "A row glyph"), "running");
     report.concurrent = shown;
+    // Round B: the status glyphs are a 16 px slot (dot, dot, dot, triangle) and the title keeps the label column.
+    const glyphs = await w1.onPage(() => [...document.querySelectorAll(".wb-session-row .wb-session-status, .wb-attention .wb-session-status")].map((node) => {
+      const box = node.getBoundingClientRect();
+      const dot = node.querySelector("i")?.getBoundingClientRect();
+      return { status: node.dataset.status, box: [box.width, box.height], dot: dot ? [dot.width, dot.height] : null, triangle: Boolean(node.querySelector("svg")) };
+    }));
+    for (const glyph of glyphs) {
+      assert.deepEqual(glyph.box, [16, 16], "status glyphs sit in a 16 px slot");
+      if (glyph.status === "failed") assert.equal(glyph.triangle, true);
+      else assert.deepEqual(glyph.dot, glyph.status === "waiting" ? [7, 7] : [6, 6]);
+    }
+    report.glyphs = glyphs;
+    fs.writeFileSync(path.join(root, "attention-live-charcoal.png"), (await w1.web.capturePage(undefined, { stayHidden: true })).toPNG());
     carry.windows = { w2: w2.win.id, w3: w3.win.id };
     return shown;
   });

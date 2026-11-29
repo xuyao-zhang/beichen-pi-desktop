@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { History, RefreshCw } from "lucide-react";
-import { WorkbenchIconButton } from "./WorkbenchControls";
+import { History } from "lucide-react";
+import type { ShellMenuItem } from "./shell/ShellMenu";
+import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
 import { fillReviewText } from "./reviewCopy";
 import { reviewFailure } from "./reviewErrors";
 import { buildDiffRows } from "./reviewRows";
@@ -40,6 +41,9 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   const polling = useRef(false);
   const fail = useCallback((reason: unknown) => setError(fillReviewText(text.turnUnavailable, { reason: reviewFailure(text, reason) })), [text]);
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
+  const [wrap] = useDiffWrap();
+  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap),
+    { id: "refresh", label: text.refresh, separatorBefore: true, onSelect: () => { setError(""); setTick((value) => value + 1); } }];
 
   const refresh = useCallback(async (force: boolean) => {
     const view = live.current;
@@ -98,17 +102,10 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   return (
     <section className="wb-review-panel wb-diff wb-turn-diff" aria-label={text.scopeTurn} hidden={hidden} aria-busy={active && !status && !error}>
       {scopeSwitch}
-      <div className="wb-review-toolbar">
-        {status && status.state !== "none" ? <span className="wb-turn-state" data-state={status.state} role="status">
-          <History size={12} aria-hidden="true" />{status.state === "live" ? text.turnLive : text.turnSealed}</span> : null}
-        <span className="wb-turn-spacer" />
-        {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.turnTotalsLabel, {
-          files: files(totals.files), added: totals.added, removed: totals.removed })}>
-          <span>{files(totals.files)}</span>
-          <span className="wb-diff-add">+{totals.added}</span><span className="wb-diff-remove">−{totals.removed}</span>
-        </span> : null}
-        <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
-      </div>
+      <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
+        label={totals ? fillReviewText(text.turnTotalsLabel, { files: files(totals.files), added: totals.added, removed: totals.removed }) : undefined}
+        lead={status && status.state !== "none" ? <span className="wb-turn-state" data-state={status.state} role="status">
+          <History size={12} aria-hidden="true" />{status.state === "live" ? text.turnLive : text.turnSealed}</span> : null} />
       {status?.turn ? <p className="wb-turn-origin" title={status.turn.label}>
         <span>{fillReviewText(text.turnStarted, { time: started })}</span>
         {status.turn.label ? <q>{status.turn.label}</q> : null}
@@ -129,12 +126,8 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
       </div>
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {selected ? <>
-        <div className="wb-review-toolbar">
+        <div className="wb-diff-filebar">
           <strong title={selected}>{selected}</strong>
-          <span className="wb-diff-segmented" role="group" aria-label={text.layout}>
-            <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
-            <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
-          </span>
         </div>
         <p className="wb-turn-note">{text.turnReadOnly}</p>
         {diff ? <>

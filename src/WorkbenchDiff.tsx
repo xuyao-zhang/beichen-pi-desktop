@@ -1,6 +1,8 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronUp, GitBranch, MessageSquare, RefreshCw, X } from "lucide-react";
+import { Fragment, type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
+import type { ShellMenuItem } from "./shell/ShellMenu";
+import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
 import { fillReviewText, type ReviewCopy } from "./reviewCopy";
 import { isStaleReview, reviewFailure } from "./reviewErrors";
 import { buildDiffRows, type DiffRow } from "./reviewRows";
@@ -15,8 +17,11 @@ import { WorkbenchTurnDiff } from "./WorkbenchTurnDiff";
 import { WorkbenchBranchDiff } from "./WorkbenchBranchDiff";
 import "./workbenchDiff.css";
 
-const ROW_HEIGHT = 26;
-const OVERSCAN = 16;
+/** One diff line is 18 px (mono 12/18); the hunk header row is the same height. */
+const ROW_HEIGHT = 18;
+const OVERSCAN = 10;
+/** Wrapped lines have no fixed height, so they render as a plain list; a diff longer than this scrolls sideways instead. */
+const WRAP_ROW_LIMIT = 1500;
 const LIVE_INTERVAL = 2000;
 const LAYOUT_KEY = "beichen.workbench.diff-layout";
 
@@ -113,9 +118,32 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const start = Math.min(rows.length, Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
-  const end = Math.min(rows.length, Math.ceil((scrollTop + height) / ROW_HEIGHT) + OVERSCAN);
-  const top = Math.min(rows.length - 1, Math.floor(scrollTop / ROW_HEIGHT));
+  const [wrap] = useDiffWrap();
+  const flow = wrap && rows.length <= WRAP_ROW_LIMIT;
+  // Fixed 18 px rows are placed by arithmetic; wrapped rows are measured from the DOM.
+  const offsetOf = (index: number) => {
+    if (!flow) return index * ROW_HEIGHT;
+    return viewport.current?.querySelector<HTMLElement>(`[aria-rowindex="${index + 1}"]`)?.offsetTop ?? index * ROW_HEIGHT;
+  };
+  const indexAt = (offset: number) => {
+    if (!flow) return Math.floor(offset / ROW_HEIGHT);
+    const nodes = viewport.current?.querySelectorAll<HTMLElement>("[role=row]") ?? [];
+    let found = 0;
+    for (const node of nodes) { if (node.offsetTop > offset + 1) break; found = Number(node.getAttribute("aria-rowindex")) - 1; }
+    return found;
+  };
+  // The longest line decides how far the diff scrolls sideways (a tab counts as four columns), so no line is ever cut off.
+  const columns = useMemo(() => {
+    let longest = 24;
+    for (const row of rows) {
+      if (row.kind !== "line") continue;
+      for (const line of [row.left, row.right]) if (line) longest = Math.max(longest, line.text.length + 3 * (line.text.split("\t").length - 1));
+    }
+    return longest;
+  }, [rows]);
+  const start = flow ? 0 : Math.min(rows.length, Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN));
+  const end = flow ? rows.length : Math.min(rows.length, Math.ceil((scrollTop + height) / ROW_HEIGHT) + OVERSCAN);
+  const top = Math.max(0, Math.min(rows.length - 1, indexAt(scrollTop)));
   const previousRows = useRef(rows);
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -123,8 +151,8 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
     previousRows.current = rows;
     const anchor = keep.current;
     const index = anchor ? rows.findIndex((row) => rowHas(row, anchor.side, anchor.line)) : -1;
-    if (anchor && index >= 0) element.scrollTop = Math.max(0, index * ROW_HEIGHT + anchor.offset);
-    keep.current = identify(rows, element.scrollTop);
+    if (anchor && index >= 0) element.scrollTop = Math.max(0, offsetOf(index) + anchor.offset);
+    keep.current = flow ? undefined : identify(rows, element.scrollTop);
     setScrollTop(element.scrollTop);
   }, [rows]);
   useLayoutEffect(() => {
@@ -133,7 +161,7 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
     const index = rows.findIndex((row) => rowHas(row, located.side, located.line));
     if (index < 0) return;
     scrolled.current = located.requestId;
-    element.scrollTop = Math.max(0, index * ROW_HEIGHT - Math.floor(element.clientHeight / 3));
+    element.scrollTop = Math.max(0, offsetOf(index) - Math.floor(element.clientHeight / 3));
     setScrollTop(element.scrollTop);
   }, [located, rows]);
 
@@ -141,12 +169,12 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
   const jumpHunk = useCallback((direction: 1 | -1) => {
     const element = viewport.current;
     if (!element || !hunkRows.length) return;
-    const now = Math.floor(element.scrollTop / ROW_HEIGHT);
+    const now = indexAt(element.scrollTop);
     const target = direction > 0 ? hunkRows.find((index) => index > now) : [...hunkRows].reverse().find((index) => index < now);
     if (target === undefined) return;
-    element.scrollTop = target * ROW_HEIGHT;
+    element.scrollTop = offsetOf(target);
     setScrollTop(element.scrollTop);
-  }, [hunkRows]);
+  }, [hunkRows, flow]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "]" || event.key === "[") {
@@ -206,15 +234,15 @@ export function DiffScroller({ diff, rows, split, text, syntax, mutating, commen
         <WorkbenchIconButton label={text.nextHunk + " (])"} onClick={() => jumpHunk(1)}><ChevronDown size={14} /></WorkbenchIconButton>
       </div> : null}
       <div className="wb-diff-scroll" ref={viewport} tabIndex={0} aria-label={text.diff} data-language={syntax.language ?? "plain"}
-        onKeyDown={onKeyDown} onScroll={(event) => {
+        data-wrap={flow ? "wrap" : "scroll"} onKeyDown={onKeyDown} onScroll={(event) => {
           const offset = event.currentTarget.scrollTop;
-          keep.current = identify(rows, offset);
+          keep.current = flow ? undefined : identify(rows, offset);
           setScrollTop(offset);
         }}>
-        <div role="table" aria-rowcount={rows.length} style={{ paddingTop: start * ROW_HEIGHT, paddingBottom: (rows.length - end) * ROW_HEIGHT }}>
+        <div role="table" aria-rowcount={rows.length} style={flow ? undefined : { paddingTop: start * ROW_HEIGHT, paddingBottom: (rows.length - end) * ROW_HEIGHT, "--wb-diff-columns": columns } as CSSProperties}>
           {rows.slice(start, end).map((row, index) => (
             <div key={row.id} role="row" aria-rowindex={start + index + 1}
-              className={`wb-diff-row ${split ? "split" : ""} ${row.kind === "hunk" ? "hunk" : ""}`} style={{ height: ROW_HEIGHT }}>
+              className={`wb-diff-row ${split ? "split" : ""} ${row.kind === "hunk" ? "hunk" : ""}`} style={flow ? undefined : { height: ROW_HEIGHT }}>
               {row.kind === "hunk" ? <div className="wb-hunk-heading" role="cell">
                 <code title={row.header}>{row.header}</code>
                 {hunkActions(row.id)}
@@ -551,19 +579,44 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
     return [...groups.entries()];
   }, [allNotes]);
   const canDiscard = Boolean(diff?.canDiscard && !diff.staged && window.beichen.discardWorkbenchChange);
+  const [wrap] = useDiffWrap();
+  // "Stage all" stages every file that still has unstaged changes; once nothing is left to stage it offers to unstage them all.
+  const stagedOnly = (item: WorkspaceChange) => Boolean(item.indexStatus.trim() && item.indexStatus !== "?" && !item.worktreeStatus.trim());
+  const allStaged = entries.length > 0 && entries.every(stagedOnly);
+  const stageAll = () => void mutate(async () => {
+    const api = window.beichen;
+    if (busy || !api.readWorkbenchDiff || !api.updateWorkbenchIndex) return;
+    for (const item of entries.filter((entry) => allStaged || !stagedOnly(entry))) {
+      const side = allStaged;
+      const current = await api.readWorkbenchDiff({ path: item.path, staged: side, ignoreWhitespace: false });
+      if (!current.canUpdateIndex) continue;
+      await api.updateWorkbenchIndex({ path: item.path, staged: side, ignoreWhitespace: false, revision: current.revision, action: side ? "unstage" : "stage" });
+    }
+    // The open file now lives on the other side of the index; follow it so the Diff does not go blank.
+    if (selected) setStaged(!allStaged);
+    onChanged();
+  });
+  // Everything optional lives in the one ⋯ menu: layout, long lines, whitespace, file actions, refresh.
+  const menu: ShellMenuItem[] = [
+    ...viewMenuItems(text, split, setSplit, wrap),
+    { id: "ignore", label: text.ignore, checked: ignoreWhitespace, separatorBefore: true, disabled: pending,
+      onSelect: () => { setConfirm(null); setIgnoreWhitespace(!ignoreWhitespace); } },
+    ...(diff?.canUpdateIndex && window.beichen.updateWorkbenchIndex ? [{ id: "stage-file", label: diff.staged ? text.unstageFile : text.stageFile,
+      separatorBefore: true, disabled: pending || busy, onSelect: () => editIndex() }] : []),
+    ...(canDiscard && diff ? [{ id: "discard-file", label: diff.untracked ? text.deleteFile : text.discardFile, danger: true,
+      disabled: pending || busy, onSelect: () => setConfirm({ revision: diff.revision }) }] : []),
+    { id: "refresh", label: text.refresh, separatorBefore: true, onSelect: () => { setError(""); setNotice(""); setTick((value) => value + 1); } },
+  ];
 
   return (
     <section ref={panel} className="wb-review-panel wb-diff" aria-label={text.changes} hidden={hidden} aria-busy={pending || Boolean(selected && !diff && !error)}>
       {scopeSwitch}
-      <div className="wb-review-toolbar">
-        <GitBranch size={14} /><strong title={status?.branch ?? undefined}>{status?.branch || text.changes}</strong>
-        {totals && totals.files ? <span className="wb-diff-totals" aria-label={fillReviewText(text.totalsLabel, {
-          files: totals.files === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: totals.files }), added: totals.added, removed: totals.removed })}>
-          <span>{totals.files === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: totals.files })}</span>
-          <span className="wb-diff-add">+{totals.added}</span><span className="wb-diff-remove">−{totals.removed}</span>
-        </span> : null}
-        <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); setNotice(""); setTick((value) => value + 1); }}><RefreshCw size={14} /></WorkbenchIconButton>
-      </div>
+      <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
+        label={totals ? fillReviewText(text.totalsLabel, { files: totals.files === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: totals.files }),
+          added: totals.added, removed: totals.removed }) : undefined}>
+        {entries.length && window.beichen.updateWorkbenchIndex && window.beichen.readWorkbenchDiff
+          ? <button type="button" className="wb-diff-ghost" disabled={pending || busy} onClick={stageAll}>{allStaged ? text.unstageAll : text.stageAll}</button> : null}
+      </DiffSummary>
       <div className="wb-review-files" role="group" aria-label={text.changes}>
         {entries.map((item) => {
           const count = allNotes.filter((note) => note.path === item.path).length;
@@ -587,27 +640,14 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
       <p className="wb-diff-notice" role="status" aria-live="polite">{notice}</p>
       {selected ? (
         <>
-          <div className="wb-review-toolbar">
+          <div className="wb-diff-filebar">
             <strong title={diff?.previousPath ? `${diff.previousPath} → ${selected}` : selected}>{selected}</strong>
-            <button type="button" aria-pressed={!staged} disabled={pending} onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>
-              {text.unstaged}{sideStats(false)}</button>
-            <button type="button" aria-pressed={staged} disabled={pending} onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>
-              {text.staged}{sideStats(true)}</button>
-          </div>
-          <div className="wb-review-actions">
-            <span className="wb-diff-segmented" role="group" aria-label={text.layout}>
-              <button type="button" aria-pressed={!split} onClick={() => setSplit(false)}>{text.unified}</button>
-              <button type="button" aria-pressed={split} onClick={() => setSplit(true)}>{text.split}</button>
+            <span className="wb-diff-side" role="group" aria-label={text.sideLabel}>
+              <button type="button" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
+                onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>{text.unstaged}</button>
+              <button type="button" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
+                onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>{text.staged}</button>
             </span>
-            <label><input type="checkbox" checked={ignoreWhitespace} disabled={pending}
-              onChange={(event) => { setConfirm(null); setIgnoreWhitespace(event.currentTarget.checked); }} />{text.ignore}</label>
-            {diff?.canUpdateIndex && window.beichen.updateWorkbenchIndex ? (
-              <button type="button" disabled={pending || busy} onClick={() => editIndex()}>{diff.staged ? text.unstageFile : text.stageFile}</button>
-            ) : null}
-            {canDiscard && diff && !(confirm && !confirm.hunkId) ? (
-              <button type="button" className="wb-diff-danger-quiet" disabled={pending || busy}
-                onClick={() => setConfirm({ revision: diff.revision })}>{diff.untracked ? text.deleteFile : text.discardFile}</button>
-            ) : null}
           </div>
           {confirm && !confirm.hunkId && diff && confirm.revision === diff.revision ? (
             <div className="wb-diff-confirm" role="group" aria-label={diff.untracked ? text.deleteFile : text.discardFile}>

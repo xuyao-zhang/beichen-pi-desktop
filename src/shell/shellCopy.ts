@@ -39,7 +39,7 @@ const zh = {
   search: "搜索",
   views: "视图",
   code: "编码",
-  agents: "代理任务",
+  agents: "智能体",
   missions: "任务",
   workflows: "工作流",
   automations: "自动化",

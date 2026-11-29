@@ -1,19 +1,26 @@
 import { useEffect, useId, useState } from "react";
-import { BellRing, CheckCheck, CircleAlert, CircleX, LoaderCircle, SkipForward } from "lucide-react";
+import { CheckCheck, SkipForward, TriangleAlert } from "lucide-react";
 import { waitLabel, type AttentionItem, type SessionAttention } from "./sessionAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { Locale } from "./types";
 import "./workbenchAttention.css";
 
 
-const ICONS = { running: LoaderCircle, waiting: CircleAlert, failed: CircleX, unread: BellRing } as const;
+/**
+ * The status glyphs of the sidebar (design direction §3.3), all drawn in a 16 px box: running is a 6 px muted dot with a slow
+ * opacity pulse, waiting a 7 px dot in the wait colour, unread a 6 px dot in the text colour, failed a 12 px warning triangle.
+ */
+function StatusMark({ status }: { status: SessionAttention }) {
+  return <span className="wb-session-status" data-status={status} aria-hidden="true">
+    {status === "failed" ? <TriangleAlert size={12} strokeWidth={1.75} /> : <i />}
+  </span>;
+}
 
 /** Status glyph for a session row; the label is part of the row button's accessible name. */
 export function SessionStatusGlyph({ status, locale }: { status?: SessionAttention; locale: Locale }) {
   if (!status) return null;
-  const Icon = ICONS[status];
   return <>
-    <span className="wb-session-status" data-status={status} aria-hidden="true"><Icon size={12} /></span>
+    <StatusMark status={status} />
     <span className="wb-visually-hidden">{attentionCopy(locale).status[status]}</span>
   </>;
 }
@@ -55,12 +62,11 @@ export function WorkbenchAttention({ items, locale, nextShortcut, markShortcut, 
     </header>
     <ul>
       {items.slice(0, VISIBLE_ROWS).map((item) => {
-        const Icon = ICONS[item.status];
         const waited = waitLabel(item.since, now, locale);
         return <li key={item.sessionId} data-status={item.status}>
           <button type="button" className="wb-attention-row" disabled={disabled} title={`${item.title}\n${item.cwd}`}
             onClick={() => onOpen(item)} data-session-id={item.sessionId}>
-            <span className="wb-session-status" data-status={item.status} aria-hidden="true"><Icon size={12} /></span>
+            <StatusMark status={item.status} />
             <span className="wb-attention-title">{item.title}</span>
             <span className="wb-visually-hidden">{text.status[item.status]}, </span>
             <time dateTime={new Date(item.since).toISOString()}>{item.status === "waiting" ? text.waited(waited) : waited}</time>
