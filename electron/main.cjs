@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -3716,6 +3716,20 @@ ipcMain.handle("window:new", (event) => {
   return win.webContents.id;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
+// r4-settings: Settings › General › Keep the computer awake while a turn runs (one blocker per renderer).
+const sleepBlockers = new Map();
+ipcMain.handle("power:prevent-sleep", (event, active) => {
+  const id = event.sender.id;
+  const current = sleepBlockers.get(id);
+  if (active === true && current === undefined) {
+    sleepBlockers.set(id, powerSaveBlocker.start("prevent-app-suspension"));
+    event.sender.once("destroyed", () => { const blocker = sleepBlockers.get(id); if (blocker !== undefined) powerSaveBlocker.stop(blocker); sleepBlockers.delete(id); });
+  } else if (active !== true && current !== undefined) {
+    powerSaveBlocker.stop(current);
+    sleepBlockers.delete(id);
+  }
+  return sleepBlockers.has(id);
+});
 ipcMain.handle("window:toggle-maximize", (event) => {
   const win = recordForEvent(event).window;
   if (win.isMaximized()) win.unmaximize();

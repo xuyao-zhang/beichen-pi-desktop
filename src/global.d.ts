@@ -194,6 +194,8 @@ declare global {
       acceptSecurityNotice(): Promise<boolean>;
       newWindow(): Promise<number>;
       minimize(): Promise<void>;
+      setZoomLevel?(level: number): void;
+      setPreventSleep?(active: boolean): Promise<boolean>;
       toggleMaximize(): Promise<boolean>;
       close(): Promise<void>;
       onPiEvent(callback: (payload: Record<string, unknown>) => void): () => void;

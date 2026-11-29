@@ -1,6 +1,6 @@
 "use strict";
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 function subscribe(channel, callback) {
   const listener = (_event, payload) => callback(payload);
@@ -360,6 +360,9 @@ contextBridge.exposeInMainWorld("beichen", {
   acceptSecurityNotice: () => ipcRenderer.invoke("app:accept-security-notice"),
   newWindow: () => ipcRenderer.invoke("window:new"),
   minimize: () => ipcRenderer.invoke("window:minimize"),
+  // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.
+  setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4) webFrame.setZoomLevel(level); },
+  setPreventSleep: (active) => ipcRenderer.invoke("power:prevent-sleep", active === true),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   close: () => ipcRenderer.invoke("window:close"),
   onPiEvent: (callback) => subscribe("pi:event", callback),
