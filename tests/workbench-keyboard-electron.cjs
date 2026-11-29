@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Keyboard, IME, density, theme-switch and attachment desktop verification
 // (V03, V06, V12, W17, W18, W20).
 //
@@ -324,7 +326,7 @@ void (async () => {
 
   // ---------------------------------------------------------------- W17 slash menu
   if (run("slash")) {
-    await js(`document.querySelector('.wb-inspector-tabs button')?.click()`);
+    await js(`document.querySelector('.wb-inspector-tabs [role=tab]')?.click()`);
     await setDraft("");
     await typeChars("/");
     const menu = await until(() => js(`(() => {
@@ -346,7 +348,8 @@ void (async () => {
     await typeChars("us");
     assert.match(await js("document.querySelector('.wb-slash-option[aria-selected=true] code').textContent"), /^\/usage/);
     await press("Return");
-    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value === '' && document.activeElement?.classList.contains('token-dock-bar')`), Boolean, "/usage ran by keyboard");
+    await until(() => js(`document.querySelector(${JSON.stringify(composer)}).value === '' && document.activeElement?.classList.contains('wb-context-ring') && Boolean(document.querySelector('.wb-context-popover[data-expanded=true]'))`), Boolean, "/usage ran by keyboard");
+    await press("Escape");
 
     await setDraft("");
     await typeChars("/");
@@ -515,7 +518,7 @@ void (async () => {
       const node = document.activeElement;
       return { tone: document.querySelector('.workbench-shell').dataset.workbenchTone, scrollTop: viewport ? Math.round(viewport.scrollTop) : null,
         viewport: viewport ? [viewport.clientHeight, viewport.scrollHeight] : null, zone: rect(document.querySelector('main.wb-conversation .composer-zone')),
-        dock: document.querySelector('.token-dock-bar') ? rect(document.querySelector('.token-dock-bar')) : null,
+        dock: document.querySelector('.wb-context-ring') ? rect(document.querySelector('.wb-context-ring')) : null,
         panes: [...document.querySelectorAll('[data-workbench-pane]')].filter((pane) => !pane.hidden).map(rect),
         composer: rect(document.querySelector(${JSON.stringify(composer)})), toolOpen: document.querySelector('.wb-tool-group')?.open,
         focus: node === document.body ? 'body' : (node.getAttribute('aria-label') || node.className || node.tagName).toString().slice(0, 50),
@@ -554,15 +557,13 @@ void (async () => {
     await delay(250);
     const results = [];
     for (const target of ["parchment", "charcoal"]) {
-      const rect = await js("(() => { const r = document.querySelector('.theme-toggle').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()");
-      web.sendInputEvent({ type: "mouseMove", x: rect.x, y: rect.y });
+      // Round 4: the theme is a preference (Settings, command center, another window); the switch must still be atomic.
       await delay(200);
       const before = await snapshot();
       capture.frames = [];
       capture.on = true;
       await startSampler();
-      web.sendInputEvent({ type: "mouseDown", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
-      web.sendInputEvent({ type: "mouseUp", x: rect.x, y: rect.y, button: "left", clickCount: 1 });
+      await js(shellUi.setTone(target));
       await until(snapshot, (value) => value.tone === target, "theme switched to " + target);
       await delay(450);
       capture.on = false;

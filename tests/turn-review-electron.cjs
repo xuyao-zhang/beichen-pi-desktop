@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for the Diff's "This turn" scope. Real Electron,
 // the real main session's Pi RPC with the workbench tools (prompt and
 // turn-end checkpoints, apply_patch), a real Git repository and a counted
@@ -177,7 +179,7 @@ void (async () => {
     };
   });
   const send = async (text) => {
-    await click(".wb-view-switch button", "Code");
+    await js(shellUi.openView("Code"));
     await setValue("main.wb-conversation textarea", text);
     await click("main.wb-conversation button.send-button", null);
   };
@@ -190,7 +192,7 @@ void (async () => {
   assert.equal((await turnApi()).state, "none");
 
   // Empty state before the first turn.
-  await click(".wb-inspector-tabs button", "Changes");
+  await js(shellUi.openPanel("Changes"));
   await click(".wb-diff-scope button", "This turn");
   await until(turnView, (view) => view?.empty === "No turn yet. The files the next Agent turn changes appear here.", "empty this-turn state");
 
@@ -260,7 +262,7 @@ void (async () => {
   report.contrast = {};
   for (const tone of ["charcoal", "parchment"]) {
     if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await js(shellUi.toggleTone());
       await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
       await delay(200);
     }
@@ -277,14 +279,14 @@ void (async () => {
   }
 
   // Chinese copy parity.
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   const zh = await until(() => evaluate(() => ({ scope: [...document.querySelectorAll(".wb-turn-diff .wb-diff-scope button")].map((button) => button.textContent),
     badge: document.querySelector(".wb-turn-diff .wb-turn-state")?.textContent, totals: document.querySelector(".wb-turn-diff .wb-diff-totals span")?.textContent })),
   (value) => value.scope.join("|") === "本轮|未提交|分支", "zh copy");
   assert.deepEqual(zh, { scope: ["本轮", "未提交", "分支"], badge: "自你上一条消息以来", totals: "3 个文件" });
   report.zh = zh;
   await capture("turn-sealed-zh.png");
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   await until(() => js("document.querySelector('.wb-turn-diff .wb-diff-scope button')?.textContent"), (value) => value === "This turn", "en copy");
 
   // Turn B: a new message starts a new turn that is live until Pi settles,

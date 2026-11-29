@@ -2321,8 +2321,9 @@ export default function App() {
   // A started skill role keeps its panel (and Stop control) while another tab is shown.
   const skillLibraryVisible = Boolean(skillLibraryApi && customizeVisible && customizeTab === "skills");
   const mountSkillLibrary = useVisitedInspector(skillLibraryVisible, indexScope);
-  const mountRules = useVisitedInspector(Boolean(workbenchRules && customizeVisible && customizeTab === "rules"), indexScope);
-  const mountEcosystem = useVisitedInspector(Boolean(ecosystemApi && customizeVisible && customizeTab === "mcp"), indexScope);
+  // Rules and MCP subscribe only while shown (as their inspector tabs did); a started skill role keeps its panel.
+  const mountRules = Boolean(workbenchRules && customizeVisible && customizeTab === "rules");
+  const mountEcosystem = Boolean(ecosystemApi && customizeVisible && customizeTab === "mcp");
   const mountCustomize = useVisitedInspector(customizeVisible, "window");
   const terminalVisible = Boolean(terminalApi && inspectorShows("terminal"));
   useEffect(() => {
@@ -2806,6 +2807,14 @@ export default function App() {
   const changes = changesSummary?.scope === indexScope ? changesSummary : null;
   useEffect(() => { setEnvironmentOpen(false); }, [indexScope]);
 
+  // Every theme change (Settings, command center, another window, a plugin theme) lands in one frame.
+  const themeKey = `${theme}|${pluginTheme?.id ?? ""}|${prefs["appearance.accent"]}`;
+  const lastThemeKey = useRef(themeKey);
+  useLayoutEffect(() => {
+    if (lastThemeKey.current === themeKey) return;
+    lastThemeKey.current = themeKey;
+    switchThemeAtomically(() => undefined);
+  }, [themeKey]);
   // Native caption buttons take the colour of the surface under them and the muted text colour.
   useEffect(() => {
     const set = window.beichen.setTitleBarOverlay;

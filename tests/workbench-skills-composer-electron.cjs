@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Integrated Code-route acceptance for the skill library (E22/E23) and the
 // composer assist (W16/W19). It loads the real electron/main.cjs, preload,
 // renderer (dist/) and Pi RPC children with isolated profiles, a disposable
@@ -263,7 +265,7 @@ async function launch() {
 }
 
 async function openSkills(ui, label) {
-  await ui.click(".wb-inspector-tabs button", label);
+  await ui.js(shellUi.openPanel(label));
   await until(() => ui.js("Boolean(document.querySelector('.wb-skill-library'))"), Boolean, "skill library mounted under the scoped inspector");
 }
 
@@ -404,13 +406,13 @@ async function composerSource(ui) {
     assert.equal(await js("document.activeElement === document.querySelector('.composer textarea')"), true, "composer keeps focus");
     key("Enter");
   };
-  await click(".wb-inspector-tabs button", "Overview");
+  await js(shellUi.openView("Code"));
 
   // Opt in: the engine restarts with the same session and the verified marker.
   assert.equal(natives.at(-1).suggestions, "0");
   assert(natives.at(-1).extensions.some((file) => file.endsWith(path.join("resources", "pi-extensions", "composer-suggestion.ts"))));
-  await click("button[role=switch].wb-composer-suggestion-toggle");
-  await until(() => js("document.querySelector('button[role=switch].wb-composer-suggestion-toggle')?.getAttribute('aria-checked')"),
+  await js(shellUi.composerMenu("suggestions"));
+  await until(() => js(shellUi.composerMenu("suggestions", { read: true })),
     (value) => value === "true", "preference applied after restart");
   await until(state, (value) => Boolean(value?.sessionId), "restarted native session");
   assert.equal(natives.at(-1).suggestions, "1");
@@ -542,11 +544,11 @@ async function composerSource(ui) {
     "sent quote shown with the prompt");
   assert.equal(await has("User-selected transcript excerpts"), false, "the packet header is never shown");
   // The same verified suggestion survives a hot theme switch to parchment.
-  await click(".theme-toggle");
+  await js(shellUi.toggleTone());
   await until(() => js("document.querySelector('.app-shell')?.dataset.workbenchTone"), (value) => value === "parchment", "parchment tone");
   assert.equal(await ghost(), NEXT_TWO);
   await capture("composer-ghost-parchment.png");
-  await click(".theme-toggle");
+  await js(shellUi.toggleTone());
   await until(() => js("document.querySelector('.app-shell')?.dataset.workbenchTone"), (value) => value === "charcoal", "charcoal tone");
   await focus();
   key("Tab");
@@ -614,8 +616,8 @@ async function composerSource(ui) {
   assert.equal(fixture.main.length, beforeStale, "a stale receipt produces zero provider requests");
 
   // Opting out removes the instruction while the projection still hides earlier suffixes.
-  await click("button[role=switch].wb-composer-suggestion-toggle");
-  await until(() => js("document.querySelector('button[role=switch].wb-composer-suggestion-toggle')?.getAttribute('aria-checked')"),
+  await js(shellUi.composerMenu("suggestions"));
+  await until(() => js(shellUi.composerMenu("suggestions", { read: true })),
     (value) => value === "false", "preference cleared after restart");
   await until(state, (value) => value?.sessionId === first, "the opt-out restart keeps the saved session");
   assert.equal(natives.at(-1).suggestions, "0");

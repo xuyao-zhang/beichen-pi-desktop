@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Desktop evidence for session, conversation and checkpoint controls.
 //
 // Runs the production main process and renderer (dist/) against the real Pi
@@ -368,7 +370,8 @@ async function runPhase() {
     assert.equal(await js("document.querySelector('.model-summary-pill span')?.textContent"), "High");
     await chooseThinking("Medium");
     const changes = readEntries(await nativeFile()).filter((entry) => entry.type === "thinking_level_change").map((entry) => entry.thinkingLevel);
-    const shown = await js("document.querySelector('.composer-meta span')?.textContent");
+    // Round 4: model and effort show once, in the composer's model pill (the meta line is gone).
+    const shown = await js("document.querySelector('.model-summary-pill')?.textContent");
     return { turns: [low, high, small, plain].map(({ label, model, reasoningEffort, thinkingBudget, maxTokens }) =>
       ({ label, model, reasoningEffort: reasoningEffort ?? null, thinkingBudget: thinkingBudget ?? null, maxTokens })),
     smallLevels: smallLevels.levels, plainLevels: plainLevels.levels, plainThinking: plainState.thinkingLevel,
@@ -535,7 +538,7 @@ async function runPhase() {
   });
 
   await step("W08 Session Details shows the session's real activity, usage and changed files", async () => {
-    await domClick('.wb-inspector-tabs [role="tab"]', "Session details");
+    await js(shellUi.openPanel("Session details"));
     const read = () => js(`(() => {
       const pane = document.querySelector('.wb-session-details');
       if (!pane || pane.hidden || !pane.querySelector('[data-details-section=activity]')) return null;
@@ -633,6 +636,8 @@ async function runPhase() {
     const tree = await nodes();
     const target = tree.nodes.find((node) => node.role === "assistant" && node.text.includes("Turn two answer"));
     assert(target, "T2 answer node");
+    // The prompt list (formerly the Overview tab) lives in Session details.
+    await js(shellUi.openPanel("Session details"));
     await domClick(".wb-overview button", "Turn two at a higher level");
     const selector = `.wb-message[data-entry-id="${target.id}"] .message-content`;
     await until(() => onPage((query, id) => document.querySelector(query) ? true
@@ -739,7 +744,7 @@ async function runPhase() {
     // Archive the first fork, then find and restore it from archived search results.
     const childHash = sha256(carry.childFile);
     await setSearch("");
-    await domClick(`.wb-session-row[data-session-id="${carry.child}"] .wb-session-more`);
+    await js(shellUi.sessionMenu(`.wb-session-row[data-session-id="${carry.child}"]`, "details"));
     await until(() => js("Boolean(document.querySelector('.wb-session-editor'))"), Boolean, "session editor");
     await onPage(() => {
       const box = [...document.querySelectorAll(".wb-session-editor input[type=checkbox]")].at(-1);
@@ -747,7 +752,7 @@ async function runPhase() {
       document.querySelector(".wb-session-editor button[type=submit]").click();
     });
     await until(() => catalogEntry(carry.child), (value) => value?.archived === true, "archived in the store");
-    await domClick(".wb-archive-toggle");
+    await js(shellUi.showArchived(true));
     await setSearch("[S10]");
     const archivedHit = await until(() => onPage((id) => {
       const node = document.querySelector(`.wb-history-session[data-history-session="${id}"]`);
@@ -757,7 +762,7 @@ async function runPhase() {
     await until(() => catalogEntry(carry.child), (value) => value?.archived === false, "restored from archive");
     assert.equal(sha256(carry.childFile), childHash, "archive and restore keep the native file bytes");
     await setSearch("");
-    await domClick(".wb-archive-toggle");
+    await js(shellUi.showArchived(false));
     return { hits: hits.map((item) => ({ id: item.id, count: item.hits.length })), jumped: mark, archivedHit, childHashUnchanged: true };
   });
 
@@ -815,16 +820,18 @@ async function runPhase() {
     await idle();
     await composerIdle();
     const auto = readEntries(carry.rootFile).filter((entry) => entry.type === "compaction").at(-1);
-    const dock = await js("document.querySelector('.token-dock-bar')?.textContent ?? ''");
+    // Round 4: the token footer became the composer's context ring; its popover holds the full token details.
+    const dock = await js("document.querySelector('.wb-context-ring')?.getAttribute('aria-label') ?? ''");
     const markers = await js("document.querySelectorAll('.wb-compaction-marker').length");
-    await domClick(".token-dock-bar");
+    await js("document.querySelector('.wb-context-ring').focus()");
+    await domClick(".wb-context-actions button[aria-expanded]");
     const panel = await until(() => onPage(() => ({
       latest: document.querySelector(".latest-usage-section .token-section-heading span")?.textContent,
       latestInput: document.querySelector(".latest-usage-grid div strong")?.textContent,
       session: document.querySelector(".session-section .token-section-heading span")?.textContent,
       report: Boolean(document.querySelector(".token-popover .context-report-card, .token-popover [class*=context-report]")) })),
     (value) => value.latest && value.latest !== "—", "token dashboard");
-    await domClick(".token-dock-bar");
+    await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     const stats = await js("window.beichen.command({type:'get_session_stats'})");
     assert.match(panel.latest.replace(/[,s]/g, ""), /^21(300|.3K)$/i, "latest response shows the provider usage");
     return { automaticCompaction: { id: auto.id, tokensBefore: auto.tokensBefore }, tokenDock: dock.slice(0, 300), markers,

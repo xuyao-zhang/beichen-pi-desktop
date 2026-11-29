@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Desktop evidence for render-failure containment and renderer crash recovery.
 //
 // 1. A real render failure inside the Overview dock pane (the pane's own
@@ -146,9 +148,9 @@ void (async () => {
     await step("a render failure stays inside its dock pane", async () => {
       await submit("first question");
       await idle();
-      await js("document.querySelector('#wb-inspector [data-dock-tab=\"overview\"]')?.click()");
+      await js(shellUi.openPanel("Session details"));
       await until(() => js("document.querySelectorAll('#wb-inspector .wb-overview li').length"), (count) => count >= 1, "overview turns");
-      // Only the Overview turn list formats times with exactly { hour: "numeric", minute: "2-digit" }.
+      // Only the Session details turn list formats times with exactly { hour: "numeric", minute: "2-digit" }.
       await js(`(() => {
         const Original = Intl.DateTimeFormat;
         window.__restoreIntl = () => { Intl.DateTimeFormat = Original; };
@@ -173,14 +175,14 @@ void (async () => {
       assert(await js("Boolean(document.querySelector('.composer textarea')) && !document.querySelector('.composer textarea').disabled"), "composer still usable");
       assert.equal(await js("Boolean(document.querySelector('[data-error-scope=\"window\"]'))"), false, "the window fallback never appeared");
       clipboard.clear();
-      await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:overview\"] button')].find((button) => button.textContent.includes('Copy diagnostics')).click()");
+      await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:details\"] button')].find((button) => button.textContent.includes('Copy diagnostics')).click()");
       const copied = await until(() => clipboard.readText(), (text) => text.startsWith("Beichen Pi render failure"), "diagnostics on the clipboard");
       assert.match(copied, /surface: inspector:overview/);
       assert.match(copied, /Injected overview fault/);
       assert(!copied.includes("second question") && !copied.includes("Fixture reply"), "diagnostics carry no conversation text");
       await until(() => js("document.querySelector('#wb-inspector .wb-error-boundary-status')?.textContent"), (text) => text === "Diagnostics copied", "copy confirmation");
       await js("window.__restoreIntl()");
-      await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:overview\"] button')].find((button) => button.textContent.includes('Reload panel')).click()");
+      await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:details\"] button')].find((button) => button.textContent.includes('Reload panel')).click()");
       const turns = await until(() => js("document.querySelectorAll('#wb-inspector .wb-overview li').length"), (count) => count >= 2, "overview restored");
       return { fallback, transcriptAlive: alive.length > 0, diagnosticsLines: copied.split("\n").length, turnsAfterReload: turns };
     });

@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const crypto = require("node:crypto");
@@ -212,6 +214,8 @@ void (async () => {
   }, index), Boolean, "overview turn control");
   const settle = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => snapshot(anchorKey), (value) => value?.focus === anchorKey && Math.abs(value.offset) < 1.5, "exact turn jump and keyboard focus");
   await settle();
@@ -230,6 +234,8 @@ void (async () => {
   assert(afterTool.mounted < 65);
   await clickOutline(3960);
   await until(() => snapshot(anchorKey), (value) => value.offset === null, "old rows evicted during a distant jump");
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => evaluate((selector) => Boolean(document.querySelector(selector + " .wb-tool-group[open] .wb-tool-step[open] pre")), toolSelector),
     Boolean, "virtual eviction preserves actual tool disclosures");
@@ -476,6 +482,8 @@ void (async () => {
   await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), (value) => !value, "normal renderer settled");
   await until(snapshot, (value) => value?.total === String(totalRows), "post-run refresh reread the actual unmodified native history");
   await settle();
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => snapshot(anchorKey), (value) => value.focus === anchorKey, "virtual reveal before native arbitrary-node fork");
   const node = await evaluate(async (timestamp) => {

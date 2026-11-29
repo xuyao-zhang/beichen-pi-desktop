@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -33,8 +35,9 @@ f.start(async () => {
   assert.equal(await f.js("typeof window.beichen.ecosystem.callTool"), "undefined");
   assert(!fs.existsSync(ledger));
 
-  await f.wait(() => f.js("Array.from(document.querySelectorAll('.wb-inspector-tabs button')).some((node)=>node.textContent==='Local ecosystem')"), "Ecosystem inspector availability");
-  await f.click(".wb-inspector-tabs button", "Local ecosystem");
+  // Round 4: MCP (Local ecosystem) lives on the Customize page; the inspector launcher's Configure entry opens it.
+  await f.wait(() => f.js("window.beichen.ecosystem.available()"), "Ecosystem availability");
+  await f.js(shellUi.openPanel("Local ecosystem"));
   await f.wait(() => f.js("!!document.querySelector('.wb-ecosystem-panel')"), "Actual ecosystem view");
   await f.click(".wb-ecosystem-panel button", "Scan local settings");
   await f.wait(() => f.js("document.querySelector('.wb-ecosystem-preview')?.textContent.includes('reviewed')"), "Redacted import preview");
@@ -74,7 +77,7 @@ f.start(async () => {
   await f.click(".wb-ecosystem-server button", "Disconnect");
   await f.wait(async () => (await catalog())?.connection === "disconnected", "Transport closed");
   await f.wait(() => f.js("Array.from(document.querySelectorAll('.wb-ecosystem-server button')).some((node)=>node.textContent==='Diagnose connection' && !node.disabled)"), "Disconnect rendered");
-  await f.click(".wb-inspector-tabs button", "Overview");
+  await f.js(shellUi.openView("Code"));
   await f.wait(() => f.js("!document.querySelector('.wb-ecosystem-panel')"), "Ecosystem view has unsubscribed");
   assert.equal(fs.readFileSync(source, "utf8"), original);
   const database = new DatabaseSync(path.join(f.userData, "workbench", "ecosystem.sqlite"), { readOnly: true });

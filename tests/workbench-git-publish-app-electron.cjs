@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Real-app verification of Git publication in the Code inspector: launches the actual Electron main process with an
 // isolated profile, Pi agent directory (PI_OFFLINE=1) and Git fixture, then drives the production UI.
 // Network policy: renderer HTTP(S) is blocked; main-process fetch may reach only the two loopback fixtures below;
@@ -271,8 +273,8 @@ async function selectSession(title, id) {
   await until(async () => (await state())?.sessionId === id, "Native session " + id);
 }
 async function openPublishTab() {
-  await until(() => js("Boolean(document.querySelector('.wb-command-trigger'))"), "Command center trigger");
-  await js("document.querySelector('.wb-command-trigger').click()");
+  await until(() => js("Boolean(document.querySelector('.shell-command-button'))"), "Command center trigger");
+  await js("document.querySelector('.shell-command-button').click()");
   await until(() => evaluate(() => {
     const item = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.includes("Git publication"));
     item?.click();
@@ -525,7 +527,7 @@ async function verify() {
   assert.equal(repairDetails.mission?.tasks?.length ?? 0, 0, "Approval alone dispatches nothing");
   await capture("repair-approved.png");
   await click("Open in Workflows");
-  await until(() => js("document.querySelector('.wb-view-switch button[aria-pressed=true]')?.textContent === 'Workflows'"), "Workflow view");
+  await until(() => js(shellUi.currentView()), "Workflow view").then((view) => assert.equal(view, "workflow"));
   await until(() => evaluate((id) => {
     const nav = [...document.querySelectorAll(".wb-workflow-nav button")];
     return nav.length > 0 && document.querySelector(".wb-workflow-body h3")?.textContent === "Repair reported CI failures" &&
@@ -533,7 +535,7 @@ async function verify() {
   }, repair.id), "Focused repair workflow");
   assert.equal(await js("document.querySelector('.wb-workflow-body [data-ci-commit]')?.dataset.ciCommit"), approvedHead, "Workflow view shows the pinned commit");
   await capture("repair-in-workflows.png");
-  await js("[...document.querySelectorAll('.wb-view-switch button')].find((item) => item.textContent === 'Code').click()");
+  await js(shellUi.openView("Code"));
   await until(() => js("Boolean(document.querySelector('.wb-git-publish-host .wb-git-publish'))"), "Back in the Code inspector");
   step("ci-repair", { workflowId: repair.id, state: repairDetails.workflow.state, commit: repairDetails.workflow.origin.commit });
 
@@ -567,7 +569,7 @@ async function verify() {
 
   // ── A live ConPTY and the native managed Worktree lease block a commit in a managed Worktree session ───────
   git(project, "reset", "-q", "--", "second.txt");
-  await js("document.querySelector('.wb-command-trigger').click()");
+  await js("document.querySelector('.shell-command-button').click()");
   await until(() => evaluate(() => {
     const item = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.includes("New managed session"));
     item?.click();

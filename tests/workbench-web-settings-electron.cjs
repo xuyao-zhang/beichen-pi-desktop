@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const fs = require("node:fs");
@@ -217,13 +219,13 @@ void (async () => {
   }, selector, value);
   assert.equal(await js("Boolean(document.querySelector('.wb-artifact-panel'))"), false);
   assert.equal(await js("Boolean(document.querySelector('.wb-browser-preview'))"), false);
-  await clickText(".wb-inspector-tabs button", "Browser");
+  await js(shellUi.openPanel("Browser"));
   await until(() => js("Boolean(document.querySelector('.wb-browser-preview input'))"), Boolean, "existing Browser preview opens on demand");
   assert.equal(await js("window.beichen.getWorkbenchPreview()"), null);
-  await clickText(".wb-inspector-tabs button", "Artifacts");
+  await js(shellUi.openPanel("Artifacts"));
   await until(() => js("Boolean(document.querySelector('.wb-artifact-panel .wb-empty'))"), Boolean, "existing Artifacts panel opens on demand");
   report.artifactsStillOpenOnDemand = true;
-  await clickText(".wb-inspector-tabs button", "Web evidence");
+  await js(shellUi.openPanel("Web evidence"));
   await until(notice, (value) => value?.includes("Fetch permissions"), "real Web settings pane");
   const initial = await settings();
   assert.equal(initial.revision, 0);

@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const fs = require("node:fs");
@@ -297,7 +299,7 @@ void (async () => {
     assert(restored.every(([, label], index) => label.includes(items[index].content)));
     assert(restored[1][1].includes("Measuring"));
     report.restoredChecklistUi = restored.map(([state, label]) => ({ state, label }));
-    await click(".wb-inspector-tabs button", "Questions and tasks");
+    await js(shellUi.openPanel("Questions and tasks"));
     await until(() => js("Boolean(document.querySelector('.wb-operator-inspector .wb-operator-history'))"), Boolean, "operator history");
     await click(".wb-operator-history summary");
     const visible = await js("document.querySelector('.wb-operator-inspector').innerText");

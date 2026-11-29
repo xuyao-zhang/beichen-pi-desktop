@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for Workflows: /plan blueprint -> review ->
 // execution, a verification failure that returns to its own stage with the
 // evidence kept, dependency blocking and resume, and a GUARDRAILS.md pause
@@ -184,7 +186,7 @@ void (async () => {
   const details = (id) => js(`window.beichen.workflows.details({ id: ${JSON.stringify(id)} })`);
   const status = () => js("document.querySelector('.wb-workflow-body .wb-workflow-header .wb-workflow-status')?.dataset.state");
   const slash = async (text) => {
-    await click(".wb-view-switch button", "Code");
+    await js(shellUi.openView("Code"));
     await until(() => js("!document.querySelector('main.wb-conversation')?.hidden"), Boolean, "Code view");
     await setValue("main.wb-conversation textarea", text);
     await click("main.wb-conversation button.send-button", null);
@@ -272,7 +274,7 @@ void (async () => {
   report.revision.contrast = {};
   for (const tone of ["charcoal", "parchment"]) {
     if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await js(shellUi.toggleTone());
       await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
       await delay(250);
     }
@@ -301,15 +303,15 @@ void (async () => {
     for (const [key, ratio] of Object.entries(report.revision.contrast[tone])) assert(ratio >= 4.5, `${tone} ${key} ${ratio}`);
     await capture(`workflow-plan-compare-${tone}.png`);
   }
-  await js("document.querySelector('.theme-toggle').click()");
+  await js(shellUi.toggleTone());
   await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === "charcoal", "charcoal again");
   // Chinese copy for the same view, then back to English for the rest of the run.
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   report.revision.zh = await until(() => evaluate((scope) => ({ compare: document.querySelector(scope + " .wb-artifact-compare h3")?.textContent,
     toggle: document.querySelector(scope + " .wb-artifact-compare-toggle")?.textContent, addressed: document.querySelector(scope + " .wb-artifact-addressed")?.textContent }), reviewPane),
   (value) => value.compare === "版本 1 → 2", "zh plan review");
   assert.deepEqual(report.revision.zh, { compare: "版本 1 → 2", toggle: "与版本 1 对比", addressed: "已在版本 2 中处理" });
-  await js("document.querySelector('.locale-toggle').click()");
+  await js(shellUi.toggleLocale());
   await until(() => js(`document.querySelector('${reviewPane} .wb-artifact-compare h3')?.textContent`), (text) => text === "Revision 1 → 2", "back to English");
   // Keyboard: the compare toggle is a focusable, pressed toggle button.
   report.revision.keyboard = await evaluate((scope) => { const toggle = document.querySelector(scope + " .wb-artifact-compare-toggle"); toggle.focus();
@@ -501,7 +503,7 @@ void (async () => {
   // The Mission inbox routes a pending review to the Workflow panel.
   const review = await js(`window.beichen.workflows.create({ source: "authored", title: "Inbox review", models: {}, tasks: [{ key: "look", title: "Look",
     role: "reviewer", text: "Inspect README.md", model: { provider: "fixture", modelId: "executor-model", thinkingLevel: "low" } }] })`);
-  await click(".wb-view-switch button", "Mission Control");
+  await js(shellUi.openView("Mission Control"));
   await until(() => js("document.querySelector('.wb-mission-inbox li[data-kind=review]')?.innerText"), (text) => /Inbox review/.test(text ?? ""), "review in inbox");
   await capture("workflow-inbox-route.png");
   await evaluate(() => document.querySelector(".wb-mission-inbox li[data-kind=review] button")?.click());

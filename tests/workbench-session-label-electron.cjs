@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const { createHash } = require("node:crypto");
@@ -116,12 +118,8 @@ void (async () => {
     fixture.childId = id;
     fixture.childFile = branchFile;
     await until(state, (value) => value?.sessionId === id, "forked native child is selected");
-    await until(() => onPage(() => {
-      const more = document.querySelector(".wb-session-open[aria-current=true] .wb-session-fork")?.closest(".wb-session-row")
-        ?.querySelector(".wb-session-more");
-      more?.click();
-      return Boolean(more);
-    }), Boolean, "child row editor");
+    // Round 4: the row's ⋯ opens a menu; "Name, colour and archive…" opens the editor.
+    await js(shellUi.sessionMenu(".wb-session-row:has(.wb-session-open[aria-current=true] .wb-session-fork)", "details"));
     await until(() => js("Boolean(document.querySelector('.wb-session-editor'))"), Boolean, "live metadata form");
     assert(await onPage((name) => {
       const form = document.querySelector(".wb-session-editor");
