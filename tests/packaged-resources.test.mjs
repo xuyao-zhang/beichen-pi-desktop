@@ -31,3 +31,16 @@ test("each packaged native helper the app resolves is built before packaging and
   }
   for (const script of ["predist", "dist:dir"]) assert.match(pkg.scripts[script], /npm run prepare:sandbox/, script);
 });
+
+// r4-plugins: built-in plugins ship read-only beside the app, where the main process looks for them.
+test("built-in plugins are shipped as an extra resource at the path the plugin host reads", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(repository, "package.json"), "utf8"));
+  const entry = pkg.build.extraResources.find((item) => item.to === "plugins");
+  assert.equal(entry?.from, "resources/plugins");
+  const main = fs.readFileSync(path.join(repository, "electron", "main.cjs"), "utf8");
+  assert.match(main, /path\.join\(process\.resourcesPath, "plugins"\)/);
+  assert.match(main, /path\.join\(ROOT_DIR, "resources", "plugins"\)/);
+  for (const id of ["beichen-themes-classic", "beichen-git-helpers", "beichen-writing"]) {
+    assert.ok(fs.existsSync(path.join(repository, "resources", "plugins", id, "beichen-plugin.json")), id);
+  }
+});

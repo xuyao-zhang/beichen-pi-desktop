@@ -127,6 +127,16 @@ class EcosystemStore {
     });
   }
 
+  // r4-plugins: a plugin MCP server leaves the catalog when its plugin is disabled, unapproved or removed.
+  remove(id) {
+    return this.db.prepare("DELETE FROM ecosystem_items WHERE id=?").run(requireId(id)).changes > 0;
+  }
+
+  // r4-plugins: a plugin MCP server leaves the catalog when its plugin is disabled, unapproved or removed.
+  remove(id) {
+    return this.db.prepare("DELETE FROM ecosystem_items WHERE id=?").run(requireId(id)).changes > 0;
+  }
+
   // Host-side consumers alone can open a sealed body.
   readItem(id, kind) {
     const row = this.row(id);

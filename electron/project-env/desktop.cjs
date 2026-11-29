@@ -36,7 +36,7 @@ function exactKeys(value, keys) {
 function installProjectEnvironmentDesktop({
   ipcMain, dialog, safeStorage, recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata,
   permissionMode, getPowerShellHost, life, nativePolicyVerified, readRunState, paths, protectedRoots = [], extensionPath,
-  chooseFolder = createProjectFolderPicker(dialog), restartForTrust,
+  chooseFolder = createProjectFolderPicker(dialog), restartForTrust, onTrustChanged,
 }) {
   const required = [recordForEvent, canAccess, scopeForRecord, scopeGeneration, sessionMetadata, permissionMode, getPowerShellHost, life,
     nativePolicyVerified, readRunState];
@@ -259,6 +259,8 @@ function installProjectEnvironmentDesktop({
       projectTrust.decide(scope.cwd, input.decision);
       // Reload Pi only when the resources it should load changed.
       if (JSON.stringify(before) !== JSON.stringify(projectTrust.piArgs(scope.cwd))) await restartForTrust?.(record);
+      // r4-plugins: project plugins follow the trust decision (they load only in a trusted workspace).
+      try { onTrustChanged?.(record); } catch { /* the plugin snapshot refreshes on the next change */ }
       send(record, RUN_PREFIX + "changed");
       return trustView(scope.cwd);
     },

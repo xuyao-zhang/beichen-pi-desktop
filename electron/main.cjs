@@ -882,6 +882,8 @@ function makeBackend(record, config) {
       (payload.toolName === "publish_artifact" || payload.toolName === "beichen_submit_plan") && !payload.isError) invalidateWorkbenchArtifacts([record]);
     // r3-missions: feedback that waited for this run goes out once it settles on its own.
     if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") void artifactIdleQueue.settled(record);
+    // r4-plugins: a plugin change that needs a new Pi waits for the run to settle.
+    if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") pluginHost?.settled(record);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
@@ -958,6 +960,9 @@ class PiBackend {
     // Never let an opened folder trust itself: a trusted project's .pi/settings.json can name an arbitrary
     // package-manager executable that Pi runs on the host for missing project packages before any permission check.
     const args = ["--mode", "rpc", "--no-approve"];
+    // r4-plugins: enabled plugins add skills and prompt templates; approved ones add Pi extensions (and their tools).
+    const plugins = pluginPiContributions(this.config);
+    this.pluginKey = plugins.key;
 
     if (!this.config.sessionPath || !this.config.inheritSessionSelection) {
       if (this.config.provider) args.push("--provider", this.config.provider);
@@ -984,6 +989,7 @@ class PiBackend {
       if (this.operatorBinding) tools.push("AskUserQuestion", "TodoWrite");
       if (this.documents) tools.push("read_document");
       if (this.projectEnvBinding) tools.push(...this.projectEnvBinding.tools);
+      tools.push(...plugins.tools.filter((tool) => !tools.includes(tool)));
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
@@ -998,6 +1004,7 @@ class PiBackend {
       for (const extension of this.projectEnvBinding?.extensions ?? []) args.push("--extension", extension);
       // r2-safety: a folder the person explicitly trusted adds its skills and prompt templates (text only).
       args.push(...projectEnvironment.trustArgs(this.config.cwd));
+      args.push(...plugins.args);
     }
 
     return args;
@@ -2393,6 +2400,8 @@ async function performBackendRestart(record, patch) {
   }
   record.config = nextConfig;
   record.backend = nextBackend;
+  // r4-plugins: a different workspace can bring different project plugins.
+  if (cwdChanged) pluginHost?.refresh();
 
   return { ...record.config, sessionPath: undefined };
 }
@@ -3765,8 +3774,48 @@ const projectEnvironment = installProjectEnvironmentDesktop({
   extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "outside-files.ts")),
   // r2-safety: a trust decision reloads Pi so it loads (or drops) the folder's skills and prompts.
   restartForTrust: (record) => restartBackend(record, {}),
+  onTrustChanged: () => pluginHost?.refresh(),
 });
 // --- end project-env ---
+
+// --- r4-plugins: plugin host (electron/plugins/, docs/PLUGINS.md) ---
+let pluginHost;
+const EMPTY_PLUGIN_CONTRIBUTIONS = Object.freeze({ args: [], tools: [], key: JSON.stringify([[], []]) });
+/** The workspace-tools route is the only one that loads skills, prompt templates and extensions. */
+function pluginRouteFor(config) {
+  return config?.routeTier !== "light" && config?.surface !== "chatgpt" && workspaceToolsEnabled(config);
+}
+function pluginPiContributions(config) {
+  try { return pluginHost?.forBackend(config) ?? EMPTY_PLUGIN_CONTRIBUTIONS; }
+  catch { process.stderr.write("Plugin contributions unavailable.\n"); return EMPTY_PLUGIN_CONTRIBUTIONS; }
+}
+function pluginRecordIdle(record) {
+  if (record.closed || record.window?.isDestroyed?.() || !record.backend || record.backendRestartPromise) return false;
+  const life = workbenchRuntime?.life(record);
+  return !(life?.transition || life?.stop || life?.submitting || isActiveTask(life?.run?.task.state));
+}
+try {
+  const { installPluginHost } = require("./plugins/desktop.cjs");
+  pluginHost = installPluginHost({
+    ipcMain, dialog, shell, safeStorage, userData: app.getPath("userData"), appVersion: app.getVersion(),
+    builtinRoot: app.isPackaged ? path.join(process.resourcesPath, "plugins") : path.join(ROOT_DIR, "resources", "plugins"),
+    windows: () => windows.values(), recordForEvent,
+    trusted: (cwd) => projectEnvironment.trust.view(cwd)?.state === "trusted",
+    usesPlugins: pluginRouteFor, idle: pluginRecordIdle,
+    // The same reload a trust decision uses: the session resumes in a new Pi with the new arguments.
+    restart: (record) => restartBackend(record, {}),
+    syncMcpServers: async (servers) => {
+      if (!ecosystemRuntime?.pluginServers) return;
+      await ecosystemRuntime.pluginServers.sync(servers.map((server) => server.command === "node"
+        ? { ...server, command: resolveNodeRuntime(), env: { ...server.env, ...(app.isPackaged ? {} : { ELECTRON_RUN_AS_NODE: "1" }) } } : server));
+      notifyEcosystemChanged();
+    },
+    log: (message) => process.stderr.write(message + "\n"),
+  });
+} catch (error) {
+  process.stderr.write(`Plugin host unavailable: ${error?.message ?? error}\n`);
+}
+// --- end r4-plugins ---
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
@@ -3795,6 +3844,7 @@ app.whenReady().then(async () => {
     ecosystemRuntime = await startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord: assertEcosystemRecord,
       stateDir: path.join(app.getPath("userData"), "workbench"), home: app.getPath("home"), appData: app.getPath("appData"),
       safeStorage, notify: notifyEcosystemChanged });
+    pluginHost?.syncMcp(); // r4-plugins
   } catch { process.stderr.write("Ecosystem integration unavailable.\n"); }
   let broker;
   try {
@@ -3917,7 +3967,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose(), pluginHost?.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;
