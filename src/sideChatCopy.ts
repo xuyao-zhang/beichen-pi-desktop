@@ -20,7 +20,8 @@ const strings = {
     question: "Question",
     stop: "Stop side chat",
     retry: "Retry",
-    inherited: (count: number) => `Knows the last ${count} ${count === 1 ? "message" : "messages"} of this session`,
+    emptyTitle: "Ask about this session",
+    emptyHelp: "It knows this session so far. Answers do not interrupt the agent.",
     settled: "Context includes the last settled tool results.",
     truncated: "This response reached the display limit.",
     issue: {
@@ -51,7 +52,8 @@ const strings = {
     question: "问题",
     stop: "停止侧边问答",
     retry: "重试",
-    inherited: (count: number) => `了解本会话最近 ${count} 条消息`,
+    emptyTitle: "就本会话提问",
+    emptyHelp: "已了解本会话到目前为止的内容，回答不会打断智能体。",
     settled: "上下文已包含最近完成的工具结果。",
     truncated: "此回复已达到显示上限。",
     issue: {

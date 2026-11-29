@@ -570,11 +570,13 @@ void (async () => {
       await delay(260);
       const state = await js(`(() => { const host = document.querySelector(${JSON.stringify(selector)});
         const caps = host.querySelector('.shell-row-hint'); const filter = host.querySelector('.wb-archive-toggle');
+        const cap = caps?.querySelector('.wb-keycap');
         return { caps: caps ? { opacity: getComputedStyle(caps).opacity, text: [...caps.children].map((node) => node.textContent).join(' ') } : null,
+          capBorder: cap ? getComputedStyle(cap).borderTopColor : null, rowFill: getComputedStyle(host).backgroundColor,
           filter: filter ? getComputedStyle(filter).opacity : null }; })()`);
       report.measures[`sidebar.hover.${name}.${locale}`] = state;
       if (name === "search") { assert.equal(state.caps.opacity, "1"); assert.equal(state.caps.text, "Ctrl K"); }
-      if (name === "new") { assert.equal(state.caps.opacity, "1"); assert.equal(state.caps.text, "Ctrl N"); }
+      if (name === "new") { assert.equal(state.caps.opacity, "1"); assert.equal(state.caps.text, "Ctrl N"); assert(state.capBorder && state.capBorder !== state.rowFill, "the hovered row's keycaps keep a visible outline " + JSON.stringify(state)); }
       if (name === "project") assert.equal(state.filter, "1", "the session menu shows on hover");
       await capture(`sidebar-hover-${name}-${locale}`);
     }
@@ -631,6 +633,23 @@ void (async () => {
     assert.deepEqual(failed.chevron, ["none", "matrix(0, 1, -1, 0, 0, 0)"], "the open chevron points down (one rotation, not two)");
     assert(failed.errorRows.length >= 2, "failed rows are marked: " + failed.errorRows.join(" | "));
     assert(failed.resultColors.every((color) => color === failed.outcomeColor), "the failure colour is the one fail token");
+    // A4-P1-4: targets are quieter than prose, a step never echoes its own arguments, and the nested list has no horizontal scroller.
+    const quiet = await js(`(() => {
+      const probe = document.createElement('i'); document.querySelector('.app-shell').append(probe); probe.style.color = 'var(--wb-text)';
+      const text = getComputedStyle(probe).color; probe.remove();
+      const details = [...document.querySelectorAll('.wb-conversation .wb-tool-detail')];
+      return { text, details: details.length, loud: details.filter((node) => getComputedStyle(node).color === text).length,
+        weights: [...new Set(details.map((node) => getComputedStyle(node).fontWeight))],
+        echoes: [...document.querySelectorAll('.wb-tool-step')].filter((step) => step.querySelector(':scope > summary .wb-tool-detail') && step.querySelector('.wb-tool-input')).length,
+        nestedOverflowX: [...new Set([...document.querySelectorAll('.wb-tool-nested')].map((node) => getComputedStyle(node).overflowX))],
+        depth: Math.max(0, ...[...document.querySelectorAll('.wb-tool-group details')].map((node) => { let n = 0; for (let p = node.parentElement; p; p = p.parentElement) if (p.matches('details')) n++; return n; })) };
+    })()`);
+    report.measures["tools.quiet." + locale] = quiet;
+    assert(quiet.details > 0 && quiet.loud === 0, "tool targets use the muted color, not the prose color " + JSON.stringify(quiet));
+    assert.deepEqual(quiet.weights, ["400"], "tool targets are regular weight");
+    assert.equal(quiet.echoes, 0, "a step with a target does not repeat its arguments as JSON");
+    assert(quiet.nestedOverflowX.every((value) => value === "hidden"), "the nested list has no horizontal scroller " + JSON.stringify(quiet));
+    assert(quiet.depth <= 2, "tool activity nests at most two disclosures below the group " + JSON.stringify(quiet));
     await capture("tools-failed-" + locale);
   }
   async function runningTools(locale) {
@@ -669,6 +688,11 @@ void (async () => {
     await js("document.querySelector('.shell-menu [data-menu-item=\"archived\"]').click()");
     await until(() => js("Boolean(document.querySelector('.shell-archived-heading'))"), Boolean, "the archived heading");
     await s.settle();
+    const emptyAlign = await js(`(() => { const left = (node) => { const r = document.createRange(); r.selectNodeContents(node); return Math.round(r.getBoundingClientRect().left * 10) / 10; };
+      const empty = document.querySelector('.shell-sidebar .wb-empty'), ref = document.querySelector('.shell-sidebar .wb-session-title-text, .shell-sidebar .shell-group-heading');
+      return empty && ref ? { empty: left(empty), ref: left(ref) } : null; })()`);
+    report.measures["sidebar.archived.empty." + locale] = emptyAlign;
+    if (emptyAlign) assert(Math.abs(emptyAlign.empty - emptyAlign.ref) <= 2, "the empty-list text starts where session titles start " + JSON.stringify(emptyAlign));
     await capture("sidebar-archived-" + locale);
     await js("document.querySelector('.shell-project .wb-archive-toggle').click()");
     await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"active\"]'))"), Boolean, "the archive menu again");

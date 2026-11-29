@@ -95,7 +95,7 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  color: var(--wb-text);
+  color: var(--wb-muted);
   background: none;
   border: 0;
   font: var(--wb-text-sm) / 1.4 var(--wb-font-mono);
@@ -124,7 +124,7 @@
 .app-shell.workbench-shell .wb-conversation .wb-tool-substeps[open] > summary .wb-tool-group-chevron { transform: rotate(90deg); }
 /* Inside a group: flat 24 px lines in a list that stops at 240 px and scrolls, so thirty reads never push the reply away. */
 /* The list is its own scroller inside the transcript scroller; without its own layer the compositor re-rasterizes both while the transcript scrolls, and a 120 Hz display loses a quarter of its frames. */
-.app-shell.workbench-shell .wb-conversation .wb-tool-nested { max-height: 240px; margin-inline-start: 22px; overflow: auto; will-change: transform; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-nested { max-height: 240px; margin-inline-start: 22px; overflow-x: hidden; overflow-y: auto; will-change: transform; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-line {
   display: flex;
   height: 24px;
@@ -137,7 +137,7 @@
 .app-shell.workbench-shell .wb-conversation .wb-tool-line .wb-tool-detail {
   min-width: 0;
   overflow: hidden;
-  color: var(--wb-text);
+  color: var(--wb-muted);
   background: none;
   font: 400 12px/18px var(--wb-font-mono);
   text-overflow: ellipsis;
@@ -192,9 +192,6 @@
   .app-shell.workbench-shell .wb-conversation .wb-tool-steps::before { background: CanvasText; }
 }
 
-/* An earlier rule pushes every span in a step summary to the right edge; only the result belongs there. */
-.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary > :is(.wb-tool-verb, .wb-tool-detail) { margin-inline-start: 0; }
-.app-shell.workbench-shell .wb-conversation .wb-tool-step[open] > summary > svg { rotate: none; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail { font-size: 12px; font-weight: var(--wb-weight-regular); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-evidence :is(pre, code) { font-weight: var(--wb-weight-regular); }
 /* The earlier rule that turned the chevron with the rotate property would add to the transform below; only one of them turns it. */

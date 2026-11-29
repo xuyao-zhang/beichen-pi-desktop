@@ -503,30 +503,8 @@
 .wb-tool-counts strong { color: var(--wb-text); }
 .wb-tool-group summary[data-status="running"] > i { background: var(--wb-accent); }
 .wb-tool-group summary[data-status="error"] > i { background: var(--wb-fail); }
-.wb-tool-group[open] .wb-tool-chevron,
-.wb-tool-step[open] summary > svg { rotate: 90deg; }
+.wb-tool-group[open] .wb-tool-chevron { rotate: 90deg; }
 .wb-tool-steps { border-top: 1px solid var(--wb-border); }
-.wb-tool-step + .wb-tool-step { border-top: 1px solid var(--wb-border); }
-.wb-tool-step > summary code { color: var(--wb-text); font: 12px var(--wb-mono); }
-.wb-tool-step > summary span { margin-inline-start: auto; }
-.wb-tool-step pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 0 6px 6px;
-  padding: 7px;
-  color: var(--wb-text);
-  background: var(--wb-canvas);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.wb-tool-step button {
-  margin: 0 7px 7px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-}
 
 .wb-modal {
   inset: min(14vh, 105px) 0 auto;

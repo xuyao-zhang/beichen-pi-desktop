@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, RotateCw, Square } from "lucide-react";
+import { ArrowUp, MessageSquare, RotateCw, Square } from "lucide-react";
+import { EmptyState } from "./design/EmptyState";
 import type { SideChatEvent, SideChatQuestion, SideChatStatus, SideChatTarget } from "../electron/side-chat/contracts";
 import { acceptSideChatStatus, applySideChatEvent } from "./sideChatState";
 import { sideChatText } from "./sideChatCopy";
@@ -135,16 +136,17 @@ export function SideChatPane({ api, open, visible, scope, locale, initialQuestio
   const reason = issueKey ? text.issue[issueKey] ?? text.failed : issue ? text.failed : undefined;
   return (
     <section className="wb-sidechat" aria-label={text.title}>
-      {/* One close control: the tab's ×. The status line says what the side chat knows, with the real count. */}
-      <p className="wb-sidechat-context" role="status" title={status?.model?.modelId}>
-        <span>{closing ? text.closing : state === "ready" && typeof status?.inheritedMessageCount === "number" ?
-          text.inherited(status.inheritedMessageCount) : text[state]}</span>
+      {/* One close control: the tab's ×. The empty state says what it knows; the status line only appears when something is off. */}
+      {closing || state !== "ready" || status?.omittedUnsettledToolBatch ? <p className="wb-sidechat-context" role="status" title={status?.model?.modelId}>
+        <span>{closing ? text.closing : text[state]}</span>
         {status?.omittedUnsettledToolBatch ? <span>{text.settled}</span> : null}
-      </p>
+      </p> : null}
       <div ref={transcript} className="wb-sidechat-transcript" onScroll={(event) => {
         const target = event.currentTarget;
         followEnd.current = target.scrollHeight - target.clientHeight - target.scrollTop < 32;
       }}>
+        {state === "ready" && !status?.turns.length ? <EmptyState className="wb-sidechat-empty" icon={<MessageSquare size={16} />}
+          title={text.emptyTitle} help={text.emptyHelp} /> : null}
         {status?.turns.map((turn) => <article key={turn.id}>
           <p className="wb-sidechat-question">{turn.question}</p>
           {turn.answer ? <div className="wb-sidechat-answer">

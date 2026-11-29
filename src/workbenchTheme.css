@@ -536,36 +536,6 @@
 .workbench-shell .wb-tool-counts > span { white-space: nowrap; }
 .workbench-shell .wb-tool-counts .wb-tool-failed { color: var(--wb-fail); }
 .workbench-shell .wb-tool-group time { color: var(--wb-meta); font-size: 12px; }
-.workbench-shell .wb-tool-step > summary { min-height: 28px; gap: 7px; }
-.workbench-shell .wb-tool-step > summary code { flex: none; min-width: 46px; color: var(--wb-text); }
-.workbench-shell .wb-tool-step > summary .wb-tool-detail {
-  min-width: 0;
-  flex: 1 1 auto;
-  margin: 0;
-  overflow: hidden;
-  color: var(--wb-meta);
-  font: 12px var(--wb-font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workbench-shell .wb-tool-step > summary .wb-tool-state { flex: none; margin-inline-start: auto; font-size: 12px; }
-.workbench-shell .wb-tool-step > summary[data-status="error"] .wb-tool-state { color: var(--wb-fail); }
-.workbench-shell .wb-tool-step > summary[data-status="running"] .wb-tool-state { color: var(--wb-accent-fg, var(--wb-accent)); }
-.workbench-shell .wb-tool-evidence { display: grid; gap: 6px; padding: 0 6px 7px 26px; }
-.workbench-shell .wb-tool-evidence pre { margin: 0; color: var(--wb-code-text); background: var(--wb-code-bg); border: 1px solid var(--wb-code-border); border-radius: var(--wb-radius-sm); }
-.workbench-shell .wb-tool-input {
-  max-height: 120px;
-  overflow: auto;
-  padding: 5px 7px;
-  color: var(--wb-meta);
-  border-inline-start: 2px solid var(--wb-strong-border);
-  font: 12px/1.5 var(--wb-font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.workbench-shell .wb-tool-input code { font: inherit; }
-.workbench-shell .wb-tool-evidence > button { justify-self: start; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .workbench-shell .settings-layer,

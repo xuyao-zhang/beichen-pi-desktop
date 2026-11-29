@@ -152,7 +152,8 @@
 .app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer .shell-connection { flex: none; margin: 0; }
 
 /* A running turn owns the one backend, so other sessions say why they cannot open (aria-disabled), without dimming the sidebar. */
-.app-shell.workbench-shell .shell-sidebar :is(.wb-session-open, .wb-new-session)[aria-disabled="true"] { cursor: default; }
+.app-shell.workbench-shell .shell-sidebar :is(.wb-session-open, .wb-new-session, .shell-view .shell-row)[aria-disabled="true"] { cursor: default; }
+.app-shell.workbench-shell .shell-sidebar .shell-view .shell-row[aria-disabled="true"]:hover { background: transparent; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-row:has(> .wb-session-open[aria-disabled="true"]):hover { background: transparent; }
 .app-shell.workbench-shell .shell-sidebar .wb-new-session[aria-disabled="true"]:hover { background: transparent; }
 .app-shell.workbench-shell .shell-sidebar .wb-sidebar-hint {
@@ -163,7 +164,7 @@
   font-weight: var(--wb-weight-regular);
   line-height: 1.4;
 }
-.app-shell.workbench-shell .shell-sidebar .wb-empty { margin: 0; padding: var(--wb-space-4) 12px; color: var(--wb-meta); font-size: var(--wb-text-sm); }
+.app-shell.workbench-shell .shell-sidebar .wb-empty { margin: 0; padding: var(--wb-space-4) 12px var(--wb-space-4) 38px; color: var(--wb-meta); font-size: var(--wb-text-sm); }
 
 /* Rail mode (narrow window): only the icons remain. */
 @media (max-width: 1100px) {

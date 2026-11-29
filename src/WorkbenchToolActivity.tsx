@@ -103,8 +103,8 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
   const shown = kind === "read" || kind === "edit" || kind === "list" ? middleEllipsis(target, 72) : target;
   const verb = toolVerb(locale, kind, run.status === "running");
   const result = stepResult(run, kind, locale, text);
-  // The command is the row's own target; repeating it above its output says nothing new.
-  const input = open && kind !== "command" && kind !== "test" ? argumentsText(run) : "";
+  // The row's own target already says what was read, searched or run; the raw arguments appear only for a step whose row has no target.
+  const input = open && !shown ? argumentsText(run) : "";
   const evidence = run.result ?? run.partial;
   const output = open && evidence !== undefined ? outputText(evidence) : "";
   return (

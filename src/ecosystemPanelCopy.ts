@@ -3,7 +3,7 @@ import type { Locale } from "./types";
 const copy = {
   zh: {
     title: "本机生态", imported: "已导入", servers: "MCP 服务", empty: "当前项目没有已导入的 MCP 服务。",
-    noImported: "还没有已导入的技能、指令或项目。", scan: "扫描本机配置", refresh: "刷新", preview: "导入预览",
+    noImported: "还没有已导入的技能、规则或项目。", scan: "扫描本机配置", refresh: "刷新", preview: "导入预览",
     importSelection: "导入勾选项", noneFound: "在受支持的位置没有找到可导入项。", selected: "已选",
     close: "关闭", enable: "启用", disable: "停用", enabled: "已授权", disabled: "已停用",
     authorize: "授权使用 MCP 服务", trustHelp: "按需连接时将使用下方配置。单个工具需要另外授权。",
@@ -13,7 +13,7 @@ const copy = {
     diagnose: "诊断连接", disconnect: "断开", disconnected: "未连接", connecting: "连接中", connected: "已连接", failed: "连接失败",
     tool: "工具", approve: "允许", revoke: "撤销", granted: "已允许", staleGrant: "定义已变化，需重新授权",
     noTools: "尚未发现可用工具。", protocol: "协议版本", schemaBytes: "定义字节", ms: "毫秒",
-    mcp: "MCP 服务", skill: "技能", guidance: "指令", project: "项目", files: "个文件", openProject: "打开项目",
+    mcp: "MCP 服务", skill: "技能", guidance: "规则", project: "项目", files: "个文件", openProject: "打开项目",
     loading: "正在读取配置…", failedAction: "未完成此操作。",
     issues: {
       stale_preview: "预览已过期，请重新扫描。", stale_source: "来源配置已变化，请重新扫描。",

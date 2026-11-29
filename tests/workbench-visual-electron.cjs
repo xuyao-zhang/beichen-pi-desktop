@@ -393,9 +393,12 @@ void (async () => {
     assert.deepEqual(side.failures, [], toneName + " side chat contrast");
     // R5-P2-4: the side-chat composer spans the pane with equal padding on both sides.
     const sideBox = await js(`(() => { const pane = document.querySelector('.wb-sidechat').getBoundingClientRect(), box = document.querySelector('.wb-sidechat-composer').getBoundingClientRect();
-      return { left: box.left - pane.left, right: pane.right - box.right, width: box.width, pane: pane.width }; })()`);
+      const host = document.querySelector(".wb-sidechat").closest("[data-dock-pane]").getBoundingClientRect(); return { left: box.left - host.left, right: host.right - box.right, width: box.width, pane: host.width, section: pane.width }; })()`);
     report.tokens[toneName].sideChatBox = sideBox;
     assert(Math.abs(sideBox.left - sideBox.right) <= 1 && sideBox.left <= 24, toneName + " side-chat composer is full width " + JSON.stringify(sideBox));
+    assert(Math.abs(sideBox.section - sideBox.pane) <= 1, toneName + " the side-chat section fills its dock pane " + JSON.stringify(sideBox));
+    const sideEmpty = await js("document.querySelector('.wb-sidechat .wb-empty-state')?.textContent ?? ''");
+    assert(/Ask about this session|就本会话提问/.test(sideEmpty) && !/last [0-9]+ messages|最近 [0-9]+ 条/.test(sideEmpty), toneName + " side chat has an empty state with no message count: " + sideEmpty);
 
     // Ctrl+/ cheat sheet: rows, key caps, conditions and group headings.
     keyCombo("/", ["control"]);
@@ -725,6 +728,11 @@ void (async () => {
       })()`);
       report.evidence["dock-more-" + localeName] = moreState;
       if (moreState && moreState.expanded !== "true" && !moreState.hover) assert.match(moreState.bg, /^rgba\(0, 0, 0, 0\)|transparent$/, localeName + " dock more button is not lit " + JSON.stringify(moreState));
+      assert(running.dot && running.dot.w >= 5 && running.dot.h >= 5, "the current session row shows the running dot while its turn streams " + JSON.stringify(running));
+      const chatNav = await js(`(() => { const b = document.querySelector('.shell-view[data-view=chat] > button'); if (!b) return null;
+        return { disabled: b.disabled, aria: b.getAttribute('aria-disabled'), title: b.title, opacity: Number(getComputedStyle(b).opacity) }; })()`);
+      report.evidence[`chat-nav-${localeName}`] = chatNav;
+      assert(chatNav && !chatNav.disabled && chatNav.aria === "true" && chatNav.title.length > 8 && chatNav.opacity === 1, "the Chat item stays readable during a run and says why in its tooltip " + JSON.stringify(chatNav));
       await shotOf("running-turn", localeName);
       s.emit({ type: "agent_settled" });
       await delay(400);

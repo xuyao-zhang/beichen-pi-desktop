@@ -1,6 +1,8 @@
 /* Side chat: lives in the inspector's content padding; one close control (the tab's ×); the mini composer matches the main one. */
 .wb-sidechat {
   display: flex;
+  width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   height: 100%;
   min-height: 340px;
@@ -66,3 +68,4 @@
 .wb-sidechat-send:hover:not(:disabled) { background: var(--wb-accent-hover); }
 .wb-sidechat-send:disabled { color: var(--wb-meta); background: var(--wb-selected); opacity: 1; }
 .wb-sidechat-retry { display: inline-flex; gap: var(--wb-space-3); align-self: flex-start; padding: 0 var(--wb-space-5); height: var(--wb-h-button); border-radius: var(--wb-radius-sm); }
+.wb-sidechat-empty { padding-top: 36%; }

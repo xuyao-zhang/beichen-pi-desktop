@@ -23,6 +23,7 @@ export interface NavigationView {
   icon: ReactNode;
   active: boolean;
   badge?: number;
+  /** Not available right now (a running turn owns the backend): the item stays in place, says why in its tooltip and does nothing. */
   disabled?: boolean;
   onSelect: () => void;
 }
@@ -44,14 +45,12 @@ function dateGroup(session: WorkbenchSession, now: Date): DateGroup {
 
 function relativeTime(timestamp: number, locale: Locale, now: number) {
   if (!Number.isFinite(timestamp)) return "";
+  const zh = locale === "zh";
   const days = calendarDays(timestamp, now);
-  if (days > 7) return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric" }).format(timestamp);
-  if (days > 0) return locale === "zh" ? `${days} 天` : `${days}d`;
+  if (days > 7) return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(timestamp);
   const minutes = Math.max(0, Math.round((now - timestamp) / 60_000));
-  if (minutes < 1) return locale === "zh" ? "刚刚" : "now";
-  if (minutes < 60) return locale === "zh" ? `${minutes} 分钟` : `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return locale === "zh" ? `${hours} 小时` : `${hours}h`;
+  const [count, zhUnit, unit] = days > 0 ? [days, " 天", "d"] : minutes < 60 ? [minutes, " 分钟", "m"] : [Math.round(minutes / 60), " 小时", "h"];
+  return !days && !minutes ? (zh ? "刚刚" : "now") : count + (zh ? zhUnit : unit);
 }
 
 /**
@@ -116,10 +115,7 @@ export function WorkbenchNavigation({
   const sessionContext = !page;
   useEffect(() => { if (!busy) setBlockedHint(false); }, [busy]);
   // A running turn owns the one backend: switching sessions would end it, so those controls stay in place, say so and do nothing.
-  const blocked = (action: () => void) => () => {
-    if (busy) { setBlockedHint(true); return; }
-    action();
-  };
+  const gate = (locked: unknown, action: () => void) => () => locked ? setBlockedHint(true) : action();
   const busyTitle = copy.busyHint;
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -167,7 +163,7 @@ export function WorkbenchNavigation({
     <aside id="wb-navigation" className="wb-navigation wb-pane shell-sidebar" data-workbench-pane="navigation" aria-label={text.navigation} hidden={!visible}>
       <div className="shell-sidebar-top">
         <div className="shell-split shell-new-session">
-          <button className="shell-row wb-new-session" type="button" aria-disabled={busy || undefined} onClick={blocked(onNew)}
+          <button className="shell-row wb-new-session" type="button" aria-disabled={busy || undefined} onClick={gate(busy, onNew)}
             title={busy ? busyTitle : newShortcut ? `${copy.newSession} (${newShortcut})` : copy.newSession}>
             <SquarePen size={16} strokeWidth={1.75} aria-hidden="true" /><span>{text.newSession}</span>
             {newShortcut ? <Keycaps chord={newShortcut} className="shell-row-hint" hidden /> : null}
@@ -193,7 +189,7 @@ export function WorkbenchNavigation({
         {views.map((view) => <div className="shell-view" key={view.id} data-view={view.id}>
           <button type="button" className="shell-row wb-selectable" aria-pressed={view.active && (!page || (page === "agents" && view.id === "agents"))}
             aria-disabled={view.disabled} title={view.disabled ? busyTitle : undefined}
-            onClick={view.disabled ? () => setBlockedHint(true) : view.onSelect}
+            onClick={gate(view.disabled, view.onSelect)}
             aria-describedby={view.badge ? `shell-view-badge-${view.id}` : undefined}>{view.icon}{view.label}</button>
           {view.badge ? <span className="wb-badge wb-badge--wait shell-badge" id={`shell-view-badge-${view.id}`}>{view.badge}</span> : null}
         </div>)}
@@ -232,10 +228,11 @@ export function WorkbenchNavigation({
           const current = session.id === sessionId && sessionContext;
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
-          // The session working in the foreground shows the running cue too (waiting still wins).
+          // The session whose turn is streaming shows the running dot even before its task row arrives (waiting still wins).
           const known = statusFor?.(session.id);
-          const status = busy && session.id === sessionId && known !== "waiting" ? "running" : known;
+          const status = current && busy && known !== "waiting" ? "running" as const : known;
           const menu = rowMenu(session);
+          const locked = busy && session.id !== sessionId;
           return <div key={session.id} className="shell-session-item">
             {heading ? <h3 className="shell-group-heading">{heading}</h3> : null}
             <div className={`wb-session-row wb-selectable ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
@@ -249,9 +246,8 @@ export function WorkbenchNavigation({
               }}
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
-                aria-disabled={busy && session.id !== sessionId ? true : undefined}
-                onClick={() => { if (busy && session.id !== sessionId) { setBlockedHint(true); return; } onOpen(session); }}
-                title={busy && session.id !== sessionId ? `${session.title}\n${busyTitle}` : `${session.title}\n${session.cwd}`}>
+                aria-disabled={locked || undefined} onClick={gate(locked, () => onOpen(session))}
+                title={`${session.title}\n${locked ? busyTitle : session.cwd}`}>
                 {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). A pinned fork shows its pin after the title. */}
                 <span className="wb-session-slot" aria-hidden={status ? undefined : "true"}>
                   {status ? <SessionStatusGlyph status={status} locale={locale} />
