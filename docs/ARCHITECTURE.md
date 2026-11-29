@@ -174,7 +174,7 @@ Pi 扩展在 `resources/pi-extensions/`：`context-modes.ts`、`context-budget.t
 - **自动化 / Automations**：执行者在自己的工作树里使用 AppContainer PowerShell（网络阻止），只直接运行任务上审阅过的命令前缀，无人值守时其他命令一律拒绝；收件箱中已批准的报告可“合并到项目”，经与 Integrate 相同的 Git 集成在回退检查点之后整体应用，不触碰索引。
 - **任务页**：运行中的任务行显示工作进程的实时输出尾部，并可给它发消息（Pi 在下一步投递）。`/generative_ui` 让 Agent 发布可交互的调试交付物，控件只接受声明的值，视图由主机计算，不执行任何生成的代码。
 
-*Fan-out steps run in their own worktrees seeded from their prerequisites' joined results; reviewed rules/hooks and plan commands are part of what is approved; browser verification fails on page errors and the main Agent has a bounded `browser_check`; Automation Executors use the sandboxed shell and approved Inbox reports merge through Git; Mission Control shows live worker output and takes owner messages; `/generative_ui` publishes declarative interactive artifacts.*
+*Fan-out steps run in their own worktrees seeded from their prerequisites' joined results; reviewed rules/hooks and plan commands are part of what is approved; browser verification fails on page errors and the main Agent has a bounded `browser_check`; Automation Executors use the sandboxed shell and approved Inbox reports merge through Git; The Agents page shows live worker output and takes owner messages; `/generative_ui` publishes declarative interactive artifacts.*
 
 ## English summary
 

@@ -9,7 +9,48 @@ The rule: **a stylesheet may position a control (margin, flex or grid placement,
 
 An exception goes into the `EXCEPTIONS` list in that test, with the rule it covers and the reason. The list is empty today. Keep it that way.
 
-Tokens only: colours come from `--wb-*` (`src/workbenchTheme.css`), scale from `src/design/tokens.css`. No raw hex values in components. Type is 12 or 13 px, weights 400 and 600, letter-spacing 0. One accent colour; switches and tabs are neutral.
+Tokens only: colours come from `--wb-*` (`src/workbenchTheme.css`), scale from `src/design/tokens.css`. No raw hex values in components. Type is never below 12 px, weights are 400 and 600, letter-spacing is 0. One accent colour; switches and tabs are neutral. The sections below say what the tokens are, how the page is laid out, and how copy is written.
+
+## Tokens
+
+Two files, loaded in this order by `src/main.tsx`: `src/workbenchTheme.css` holds the palettes, and `src/design/tokens.css` holds everything that does not depend on the theme. A component reads tokens; it never reads a hex value.
+
+**Palette (per theme).** Every theme fills the same roles: surfaces `--wb-sidebar`, `--wb-canvas`, `--wb-panel`, `--wb-raised`, `--wb-hover`, `--wb-selected`; lines `--wb-border` and `--wb-strong-border` (form controls and anything that must be seen at 3:1); text `--wb-text`, `--wb-muted`, `--wb-meta`; one accent (`--wb-accent`, `--wb-accent-hover`, `--wb-accent-text` for text on it, `--wb-accent-fg` for accent-colored text, `--wb-accent-soft`); status `--wb-good`, `--wb-wait`, `--wb-fail`, `--wb-info`; diff, code and syntax colors (`--wb-diff-*`, `--wb-code-*`, `--wb-syn-*`); `--wb-focus`, `--wb-selection`, `--wb-scroll-thumb`, `--wb-overlay`. Obsidian (`data-workbench-tone="charcoal"`) and Paper (`parchment`) are the two neutral palettes; the art themes override them under `.theme-<id>`. The person's accent and plugin themes arrive as inline custom properties on `.app-shell` and win. Text on every surface keeps 4.5:1 or better (`tests/visual-tokens.test.mjs`, the visual desktop test, and the plugin validator for plugin themes).
+
+**Scale (`tokens.css`, set on `.app-shell`).**
+
+| Group | Tokens |
+| --- | --- |
+| Type | `--wb-font-ui`, `--wb-font-mono`; sizes `--wb-text-xs` 12, `--wb-text-sm` 12, `--wb-text-md` 13 (the interface size), `--wb-text-body` 14 (conversation), `--wb-text-lg` 16, `--wb-text-xl` 20, `--wb-text-2xl` 28, `--wb-text-code` 13, `--wb-text-diff` 12. The base sizes follow the Appearance settings (interface 12-16, code 11-16), and the derived ones keep an integer pixel and never fall under 12. |
+| Weight | `--wb-weight-regular` 400 and `--wb-weight-strong` 600. (`--wb-weight-medium` 500 exists but nothing uses it; do not.) |
+| Space | A 4 px grid: `--wb-space-1` 2, `-2` 4, `-3` 6, `-4` 8, `-5` 12, `-6` 16, `-7` 20, `-8` 24, `-9` 32, `-10` 40, `-11` 48, `-12` 64. |
+| Control height | `--wb-h-row` 32, `--wb-h-button` 30, `--wb-h-icon` 28, `--wb-h-titlebar` 44, `--wb-h-composer` 96, `--wb-h-menu-row` 30, `--wb-h-tabstrip` 36. Compact density (`data-density="compact"`) and spacious density change all of them together. |
+| Icon | `--wb-icon` 16, `--wb-icon-sm` 14, `--wb-icon-lg` 20. |
+| Radius | `--wb-radius-xs` 4, `-sm` 6, `-md` 8, `-lg` 12, `-xl` 16, `-pill`. |
+| Elevation | `--wb-elevation-0` none, `-1`, `-2` (menus), `-3` (dialogs). No glass, blur or glow. |
+| Motion | `--wb-motion-fast` 120 ms, `-base` 180 ms, `-slow` 240 ms, `--wb-ease-enter`, `--wb-ease-exit`; all 0 ms when `data-motion="reduce"`. |
+| Focus | A 2 px `--wb-focus` ring with a 2 px offset on every `:focus-visible`. Inputs use the same ring inset; there are no glow halos. |
+
+## Type rules
+
+12 px is the minimum, in every language. Two weights only, 400 and 600; letter-spacing is 0. A row's title is 13/600 and its meta line 12/400 `--wb-meta`. The page title (`h1`) is `--wb-text-xl`; the empty-state heading is 28/600. Conversation text is `--wb-text-body` (one step above the interface size) at `--wb-line-height-body`, and its width follows the Reading width setting (640, 760, 960 px or full).
+
+## Layout grid
+
+- **Frame.** A 44 px title bar spans the window (40 and 48 px in compact and spacious density). Below it: the sidebar (default 248 px, 184-400 px), the main column, and the inspector (default 360 px, 224-960 px) on the end side or the start side. Widths and the open state are saved per workspace (`src/workbenchState.ts`); the drag handles are real separators and are keyboard operable.
+- **Main column.** The conversation is a centered column of at most the reading width, with the composer at the same width below it. Pages (Settings, Agents, Customize) are a page header plus a body; they carry no session context, so no breadcrumb, worktree badge or inspector toggle appears for them.
+- **Spacing.** Gaps and padding come from the 4 px space tokens: 8 px inside a control group, 12-16 px between related blocks, 24 px or more between sections. A form row is 48 px, 56 px with a description.
+- **Narrow windows.** The minimum window is 980 by 660 px. Below 1100 px wide some hints (such as the keycaps in the title bar) are hidden; nothing may clip or overlap the composer. The visual desktop test checks 1024 by 700 and 2560 by 1440.
+
+## Copy rules
+
+- Sentence case: "Code review", not "Code Review". `tests/sentence-case.test.mjs` checks the shell, pane and plugin copy.
+- Plain words. Never a raw id (`task-1`, `request_decision`), UUID, SID, JSON pointer, "AppContainer", "telemetry" or "exited with code N" in the interface; say the concept, or put the detail in a disclosure that starts collapsed.
+- One glossary. The view is "Agents" (智能体); one unit of work is a "mission" (任务) with "tasks" (子任务) inside it; the isolated checkout is a "worktree" (工作树); the settings page is "Permissions & safety" (权限与安全).
+- Not being in a worktree is normal, never a warning. Its status sits quietly in the environment popover.
+- Windows conventions: "Ctrl" keycaps, never the Command symbol; the shortcut spelling is "Ctrl", "Shift", "Alt", "Enter", "Esc", "Tab".
+- Each language is written natively and shown alone; never both at once. English uses US spelling ("color", "summarize", "canceled"). Every string exists in both languages, and the tests that read the copy files check parity.
+- Safety wording is defined once, in `src/safetyCopy.ts`, and every surface reads it; do not paraphrase it.
 
 ## Classes
 
