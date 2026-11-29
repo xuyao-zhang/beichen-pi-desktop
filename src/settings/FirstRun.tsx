@@ -128,7 +128,7 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
           <button type="button" className="wb-btn wb-btn--ghost" onClick={finish}>{text.later}</button>
           <span className="wb-first-run-spacer" />
           {step > 1 ? <button type="button" className="wb-btn" onClick={() => setStep(step - 1)}>{text.back}</button> : null}
-          {step < 3 ? <button type="button" className={`wb-btn${modelPending ? "" : " wb-btn--primary"}`} onClick={() => setStep(step + 1)}>{text.next}</button>
+          {step < 3 ? <button type="button" className={`wb-btn${modelPending ? "" : " wb-btn--primary"}`} disabled={choosing} onClick={() => setStep(step + 1)}>{text.next}</button>
             : <button type="button" className="wb-btn wb-btn--primary" onClick={finish}>{text.finish}</button>}
         </footer>
         <span className="wb-visually-hidden">{text.title}</span>

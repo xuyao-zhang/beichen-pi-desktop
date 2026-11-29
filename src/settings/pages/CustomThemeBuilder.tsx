@@ -66,10 +66,17 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
   const adjusted = palette.tokens["--wb-accent"] !== accent.toLowerCase()
     ? safeAccent(accent, palette.tokens["--wb-canvas"], palette.mode === "dark") : undefined;
 
-  const apply = (theme: CustomTheme) => switchThemeAtomically(() => {
-    const list = getPreferences()["appearance.customThemes"].filter((entry) => entry.id !== theme.id);
-    setPreferences({ "appearance.customThemes": [...list, theme].slice(-24), "appearance.theme": theme.id, "appearance.followSystem": false });
-  });
+  // The theme is selected only when the list accepted it; a refused list must not leave the active theme pointing at nothing.
+  const apply = (theme: CustomTheme) => {
+    let saved = false;
+    switchThemeAtomically(() => {
+      const list = getPreferences()["appearance.customThemes"].filter((entry) => entry.id !== theme.id);
+      setPreferences({ "appearance.customThemes": [...list, theme].slice(-24) });
+      saved = getPreferences()["appearance.customThemes"].some((entry) => entry.id === theme.id);
+      if (saved) setPreferences({ "appearance.theme": theme.id, "appearance.followSystem": false });
+    });
+    return saved;
+  };
   const save = () => {
     const label = name.trim().slice(0, 60) || text.defaultName;
     apply({ id: customThemeId(label, themes), label, mode: palette.mode, tokens: palette.tokens, source: { base, accent, contrast } });
@@ -87,7 +94,10 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
   };
   const runImport = () => {
     const result = importTheme(pasted, themes);
-    if ("theme" in result) { apply(result.theme); setPasted(""); setImportMessage({ ok: true, text: text.imported }); return; }
+    if ("theme" in result) {
+      if (!apply(result.theme)) { setImportMessage({ ok: false, text: text.errors.shape }); return; }
+      setPasted(""); setImportMessage({ ok: true, text: text.imported }); return;
+    }
     const message = result.error === "token" ? text.errors.token(result.detail) : result.error === "contrast" ? text.errors.contrast(result.detail) : text.errors[result.error];
     setImportMessage({ ok: false, text: message });
   };

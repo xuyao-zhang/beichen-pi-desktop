@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
@@ -7,15 +8,23 @@ import { ProviderMark, providerDisplayName, providerLetters } from "../providerM
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
 
+const POPULAR = ["anthropic", "openai", "google", "deepseek"];
+
 /** Model access: subscription or API key, providers with their status, sign in. Also the first-run model step. */
 export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
   // A connected provider is always a row with its tick, whichever tab is open; the other providers follow the tab.
-  const providers = props.providers.filter((provider) => provider.ready
+  const [query, setQuery] = useState("");
+  const available = props.providers.filter((provider) => provider.ready
     || (props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey)));
+  // Connected providers first, then the well-known ones, then the rest in their given order.
+  const rank = (provider: (typeof available)[number]) => provider.ready ? 0 : POPULAR.indexOf(provider.id) >= 0 ? 1 : 2;
+  const needle = query.trim().toLowerCase();
+  const providers = [...available].sort((one, two) => rank(one) - rank(two) || (rank(one) === 1 ? POPULAR.indexOf(one.id) - POPULAR.indexOf(two.id) : 0))
+    .filter((provider) => !needle || provider.id.toLowerCase().includes(needle) || providerDisplayName(provider.name, locale).toLowerCase().includes(needle));
   const active = props.providers.find((provider) => provider.id === props.selectedProvider);
-  const letters = providerLetters(providers);
+  const letters = providerLetters(available);
   return (
       <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
         <SettingRow id="models.access" locale={locale} description={props.firstRun ? "" : undefined}>
@@ -23,6 +32,10 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
             { value: "subscription", label: zh ? "会员订阅" : "Subscription" }, { value: "api", label: zh ? "API 密钥" : "API key" }]} />
         </SettingRow>
         <SettingBlock id="models.providers">
+          {available.length > 8 ? (
+            <input type="search" className="wb-input wb-provider-search" value={query} onChange={(event) => setQuery(event.target.value)}
+              placeholder={zh ? "搜索服务商" : "Search providers"} aria-label={zh ? "搜索服务商" : "Search providers"} />
+          ) : null}
           {providers.length ? (
             <div className="wb-provider-list" role="radiogroup" aria-label={zh ? "服务商" : "Provider"}>
               {providers.map((provider) => {
@@ -42,7 +55,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
                 );
               })}
             </div>
-          ) : <p className="wb-setting-empty">{t("noProvider")}</p>}
+          ) : <p className="wb-setting-empty">{available.length ? (zh ? "没有匹配的服务商。" : "No matching providers.") : t("noProvider")}</p>}
         </SettingBlock>
         {/* Pi names its key sources in English only ("AWS credentials or bearer token"); Chinese shows the provider name. */}
         {active ? (

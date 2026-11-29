@@ -194,6 +194,7 @@ export function importTheme(text: string, existing: readonly { id: string }[]): 
   for (const required of ["--wb-canvas", "--wb-text", "--wb-accent"]) if (!tokens[required]) return { error: "token", detail: required };
   const failures = auditPalette(tokens);
   if (failures.length) return { error: "contrast", detail: failures[0] };
-  const label = typeof entry.label === "string" && entry.label.trim() ? entry.label.trim().slice(0, 60) : typeof entry.id === "string" ? entry.id : "Imported";
+  const named = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 60) : "";
+  const label = named(entry.label) || named(entry.id) || "Imported";
   return { theme: { id: customThemeId(label, existing), label, mode: entry.mode, tokens } };
 }

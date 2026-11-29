@@ -167,7 +167,7 @@ export function CustomApiManager({
           <div className="custom-form-title">
             <span><Server size={15} /></span>
             <strong>{form.providerId ? t("editCustomApi") : t("addCustomApi")}</strong>
-            <button type="button" onClick={() => setFormOpen(false)}><X size={14} /></button>
+            <button type="button" className="wb-icon-btn" aria-label={t("cancel")} title={t("cancel")} onClick={() => setFormOpen(false)}><X size={14} aria-hidden="true" /></button>
           </div>
           {activePreset ? <p className="custom-form-preset-hint">{t("customApiPresetHint")}</p> : null}
           <div className="custom-form-grid">

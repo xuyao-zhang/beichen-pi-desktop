@@ -121,6 +121,8 @@ void (async () => {
       assert(cards.every((card) => card.w > 200 && card.h >= 44 && card.hint.length > 3), "cards are real, tall enough and carry a hint " + JSON.stringify(cards));
       assert.match(await js("document.querySelector('.wb-first-run-step').textContent"), new RegExp(t.step2));
       assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, "Continue is the one primary button, never two");
+      assert.equal(await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').disabled"), true, suffix + ": Continue is off until a card is chosen");
+      assert.equal(await js("getComputedStyle(document.querySelector('.wb-first-run')).outlineStyle"), "none", suffix + ": the dialog root draws no focus outline");
       assert.equal(await js(hits(".wb-first-run-choice[data-choice=subscription]")), true);
       assert.equal(await js(hits(".wb-first-run-choice[data-choice=api]")), true);
       await screen("first-run-2-choices-" + suffix, ".wb-first-run", locale);
@@ -132,6 +134,12 @@ void (async () => {
           await until(() => js("!document.querySelector('.wb-first-run-choice') && Boolean(document.querySelector('.wb-first-run-models'))"), Boolean, choice + " path opens");
           assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), t.status);
           assert.equal(await js("document.querySelector('.wb-setting-segmented [aria-checked=true], .wb-first-run [role=radio][aria-checked=true]')?.textContent.trim()"), choice === "api" ? t.apiKey : t.subscription, choice + ": the chosen way is selected");
+          if (choice === "api") {
+            const frame = await js("(() => { const dialog = document.querySelector('.wb-first-run').getBoundingClientRect(); const actions = document.querySelector('.wb-first-run-actions').getBoundingClientRect(); const list = document.querySelector('.wb-first-run .wb-provider-list'); return { actionsBottom: actions.bottom, dialogBottom: dialog.bottom, viewport: innerHeight, listHeight: list ? list.getBoundingClientRect().height : 0, search: Boolean(document.querySelector('.wb-first-run .wb-provider-search')), rows: document.querySelectorAll('.wb-first-run .wb-provider').length }; })()");
+            assert(frame.actionsBottom <= frame.viewport + 1 && frame.actionsBottom <= frame.dialogBottom + 1, suffix + ": Back, Skip and Continue stay in view " + JSON.stringify(frame));
+            assert(frame.listHeight <= 220, suffix + ": the provider list scrolls inside the dialog " + JSON.stringify(frame));
+            if (frame.rows > 8) assert(frame.search, suffix + ": a long provider list has a search field");
+          }
           await screen(`first-run-2-${choice}-${suffix}`, ".wb-first-run", locale);
         }
       }

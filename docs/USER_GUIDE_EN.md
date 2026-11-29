@@ -9,7 +9,7 @@ Contents: [First run](#first-run) · [The three views](#the-three-views) · [Ses
 1. **Security notice.** The first launch shows what protects you and what does not (see [Permissions and safety](#permissions-and-safety)). Choose **I understand and continue**, or **Exit** to close the app.
 2. **Setup, three steps** (progress shows as "Step 1 of 3"). You can pick **Set up later** and come back from Settings › General › Setup.
    - **Language and look.** Choose the language (中文 or English) and a look: Obsidian, Paper, or Follow the system. The full gallery, including the art themes, is in Settings › Appearance.
-   - **Connect a model.** Sign in with a subscription, add an API key, or add a custom API (Settings › Models later). Saving a key sends nothing: the first real message is the first test.
+   - **Connect a model.** Sign in with a subscription, add an API key, or add a custom API (Settings › Models later). Choose one of the two cards first; **Continue** stays off until you do. With an API key, a search field narrows the long provider list, and Anthropic, OpenAI, Google and DeepSeek come first. Saving a key sends nothing: the first real message is the first test.
    - **Choose a project folder**, or **Start without a project** to work in a scratch folder.
 3. Select **Start**. The Code view opens on an empty session.
 
