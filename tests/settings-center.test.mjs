@@ -97,3 +97,9 @@ test("send key hint, response profile names and theme names follow the copy rule
   assert.equal(BUILTIN_THEMES.find((theme) => theme.id === "codex").label.en, "Obsidian");
   assert.equal(BUILTIN_THEMES.find((theme) => theme.id === "cream").label.en, "Creamy Cozy");
 });
+
+test("the About author row stays findable by the channel name", () => {
+  const entry = SETTINGS_CATALOG.find((item) => item.id === "about.author");
+  assert.equal(entry.keywords, "author bilibili b站 作者");
+  assert.ok(searchSettings("bilibili").some((hit) => hit.id === "about.author"));
+});

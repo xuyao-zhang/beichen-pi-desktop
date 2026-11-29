@@ -334,7 +334,7 @@ function WorkflowSteps({ copy, locale, details, link, models }: { copy: Workflow
         const canLink = task?.sessionId && task.resource.worktreeId && !task.resourcesHeld &&
           ["completed", "failed", "cancelled", "interrupted"].includes(task.state);
         // One row per step: the role, the state, the time and the next step in words. Everything else is behind the row.
-        const facts: Array<[string, ReactNode]> = [[copy.model, `${models.find((item) => item.provider === step.model.provider && item.id === step.model.modelId)?.name ?? step.model.modelId} · ${missionLevelText(text, step.model.thinkingLevel)}`]];
+        const facts: Array<[string, ReactNode]> = [[copy.model, `${models.find((item) => item.provider === step.model.provider && item.id === step.model.modelId)?.name ?? step.model.modelId} · ${locale === "zh" ? "思考" : "reasoning"} ${missionLevelText(text, step.model.thinkingLevel).toLowerCase()}`]];
         if (step.dependsOn.length) facts.push([text.waitsFor, step.dependsOn.map((key) => titles.get(key) ?? key).join(", ")]);
         if (step.fileScope.length) facts.push([copy.impact, step.fileScope.join(", ")]);
         if (step.verification?.length) facts.push([copy.checks, step.verification.join("; ")]);

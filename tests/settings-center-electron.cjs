@@ -248,6 +248,9 @@ void (async () => {
   assert.match(about.text, /Open logs/);
   assert.match(about.text, /Updates are manual\. Download new versions from the release page\./);
   assert.doesNotMatch(about.text, /update feed|Licence|telemetry|AppContainer/i);
+  // The Author row promotes the owner's own channel: it stays, as plain text with no invented link.
+  assert.match(about.text, /Author\s+Follow 北辰捡垃圾 on Bilibili\./);
+  assert.equal(await js(`document.querySelector('[data-setting="about.author"]').querySelectorAll('a,button').length`), 0, "the Author row has no link");
   assert.doesNotMatch(about.text, /Check for updates|Beichen Pi/);
   report.about = { version: about.version, rows: about.rows };
   await shot("paper-about");
