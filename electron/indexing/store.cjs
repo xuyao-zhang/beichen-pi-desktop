@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { BUSY_TIMEOUT_MS, beginImmediate } = require("./sqlite-busy.cjs");
 
 class WorkspaceIndexStore {
   constructor(file) {
@@ -14,7 +15,7 @@ class WorkspaceIndexStore {
     }
     this.db = new DatabaseSync(file);
     try {
-      this.db.exec("PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
+      this.db.exec(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS}; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`);
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
       if (version > 1) throw new Error("index_storage_version");
       this.db.exec(
@@ -44,7 +45,7 @@ class WorkspaceIndexStore {
   }
 
   apply(root, changes, removals) {
-    this.db.exec("BEGIN IMMEDIATE");
+    beginImmediate(this.db);
     try {
       this.db.prepare("INSERT INTO index_projects(root,updated_at) VALUES(?,?) ON CONFLICT(root) DO UPDATE SET updated_at=excluded.updated_at")
         .run(root, Date.now());

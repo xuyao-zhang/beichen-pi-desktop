@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { BUSY_TIMEOUT_MS, beginImmediate } = require("../indexing/sqlite-busy.cjs");
 const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
 
 const ACTIVE = new Set(["starting", "running", "awaiting_input", "cancelling"]);
@@ -69,7 +70,7 @@ class MissionStore {
     if (info && (!info.isFile() || info.isSymbolicLink())) throw new Error("Invalid Mission database location");
     this.db = new DatabaseSync(filePath);
     try {
-      this.db.exec("PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+      this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`);
       const version = this.db.prepare("PRAGMA user_version").get().user_version;
       if (version > 1) throw new Error("Mission database was created by a newer version");
       this.db.exec(`
@@ -118,7 +119,7 @@ class MissionStore {
   }
 
   transaction(operation) {
-    this.db.exec("BEGIN IMMEDIATE");
+    beginImmediate(this.db);
     try {
       const result = operation();
       this.db.exec("COMMIT");

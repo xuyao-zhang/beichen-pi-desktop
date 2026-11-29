@@ -79,6 +79,8 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
 export default function ModelsPage(props: SettingsPageProps) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
+  // Nothing is connected: no provider is ready and no custom API exists, so catalog models would belong to an unconnected provider.
+  const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0;
   const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
   return (
     <>
@@ -86,17 +88,26 @@ export default function ModelsPage(props: SettingsPageProps) {
 
       <SettingSection title={zh ? "默认模型" : "Default model"}>
         <SettingRow id="models.windowModel" locale={locale}>
-          <div className="wb-inline-controls">
-            <Select value={props.selectedModel} onChange={props.setSelectedModel} options={[
-              { value: "", label: zh ? "选择模型" : "Choose a model" },
-              ...props.models.map((model) => ({ value: model.id, label: `${model.name} · ${formatContextWindow(model.contextWindow)}` })),
-            ]} />
-            <button type="button" className="wb-btn" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
-              {props.busy ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : null}{zh ? "设为默认" : "Set as default"}
-            </button>
-          </div>
+          {nothingConnected ? (
+            <div className="wb-inline-controls" data-no-model="true">
+              <span className="wb-no-model-note">{zh ? "尚未连接模型" : "No model connected"}</span>
+              <button type="button" className="wb-btn" data-action="connect-model" disabled={props.busy} onClick={props.onConnect}>
+                {zh ? "连接模型" : "Connect a model"}
+              </button>
+            </div>
+          ) : (
+            <div className="wb-inline-controls">
+              <Select value={props.selectedModel} onChange={props.setSelectedModel} options={[
+                { value: "", label: zh ? "选择模型" : "Choose a model" },
+                ...props.models.map((model) => ({ value: model.id, label: `${model.name} · ${formatContextWindow(model.contextWindow)}` })),
+              ]} />
+              <button type="button" className="wb-btn" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
+                {props.busy ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : null}{zh ? "设为默认" : "Set as default"}
+              </button>
+            </div>
+          )}
         </SettingRow>
-        {props.onThinking && props.thinkingOptions?.length ? (
+        {!nothingConnected && props.onThinking && props.thinkingOptions?.length ? (
           <SettingRow id="models.effort" locale={locale}>
             <Select value={props.thinkingLevel ?? props.thinkingOptions[0]} onChange={props.onThinking}
               options={props.thinkingOptions.map((level) => ({ value: level, label: thinkingLevelLabel(locale, level) }))} />
