@@ -225,7 +225,14 @@ void (async () => {
   await js(shellUi.openPanel("Artifacts"));
   await until(() => js("Boolean(document.querySelector('.wb-artifact-panel .wb-empty'))"), Boolean, "existing Artifacts panel opens on demand");
   report.artifactsStillOpenOnDemand = true;
-  await js(shellUi.openPanel("Web evidence"));
+  // Round 4: Web tools live in Settings › Agent; the command center entry (and the old "web" tab id) opens them there.
+  await until(() => evaluate(() => {
+    if (!document.querySelector("dialog[open].wb-command-center")) document.querySelector(".shell-command-button")?.click();
+    const option = [...document.querySelectorAll(".wb-command-option")].find((item) => item.querySelector("strong")?.textContent.trim() === "Web evidence");
+    option?.click();
+    return Boolean(option);
+  }), Boolean, "Web evidence command");
+  await until(() => js("document.querySelector('.wb-settings')?.dataset.page"), (value) => value === "agent", "Settings › Agent");
   await until(notice, (value) => value?.includes("Fetch permissions"), "real Web settings pane");
   const initial = await settings();
   assert.equal(initial.revision, 0);
@@ -313,6 +320,8 @@ void (async () => {
   assert.equal(report.canaryRequests, 0);
   assert.equal((await webSearch("authorized Web after MCP denial")).details.ok, true);
   report.genericMcpCredentialDenied = true;
+  await evaluate(() => { document.querySelector(".settings-layer")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return true; });
+  await until(() => js("!document.querySelector('.wb-settings')"), Boolean, "Settings closed");
 
   await until(() => evaluate(() => {
     const row = [...document.querySelectorAll(".wb-session-open")].find((item) => item.title.startsWith("Second Web settings session") && !item.disabled);

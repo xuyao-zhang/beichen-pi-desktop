@@ -1,0 +1,213 @@
+import { useState, type FormEvent } from "react";
+import { Check, ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Server, Trash2, X } from "lucide-react";
+import type { DeferredTranslate } from "../../app/deferredCopy";
+import { CUSTOM_API_PRESETS, remainingCustomApiPresets, type CustomApiPreset } from "../../uiUtils";
+import type { CustomApiInfo, CustomApiInput, Locale } from "../../types";
+
+// Moved from src/app/SettingsPanel.tsx (Settings › Models › Custom APIs); behaviour unchanged.
+
+const DEFAULT_CUSTOM_API: CustomApiInput = {
+  name: "",
+  baseUrl: "https://api.example.com/v1",
+  api: "openai-completions",
+  apiKey: "",
+  modelId: "",
+  modelName: "",
+  contextWindow: 128000,
+  maxTokens: 16384,
+  reasoning: false,
+  imageInput: false,
+  extendedThinking: false,
+  thinkingFormat: "auto",
+  supportsDeveloperRole: false,
+  authHeader: false,
+  useApiKey: true,
+};
+
+export function CustomApiManager({
+  entries,
+  busy,
+  locale,
+  t,
+  onSave,
+  onDelete,
+  initiallyOpen = false,
+}: {
+  entries: CustomApiInfo[];
+  busy: boolean;
+  locale: Locale;
+  t: DeferredTranslate;
+  onSave: (input: CustomApiInput) => Promise<boolean>;
+  onDelete: (providerId: string) => Promise<boolean>;
+  initiallyOpen?: boolean;
+}) {
+  const [formOpen, setFormOpen] = useState(initiallyOpen);
+  const [form, setForm] = useState<CustomApiInput>(DEFAULT_CUSTOM_API);
+  const [saving, setSaving] = useState(false);
+  const [activePreset, setActivePreset] = useState<CustomApiPreset | null>(null);
+  const pendingPresets = remainingCustomApiPresets(CUSTOM_API_PRESETS, entries);
+
+  const beginNew = () => {
+    setForm({ ...DEFAULT_CUSTOM_API });
+    setActivePreset(null);
+    setFormOpen(true);
+  };
+
+  const beginPreset = (preset: CustomApiPreset) => {
+    setForm({
+      ...DEFAULT_CUSTOM_API,
+      name: preset.name,
+      api: preset.api,
+      baseUrl: preset.baseUrl,
+      modelId: preset.modelId,
+      modelName: preset.modelName,
+    });
+    setActivePreset(preset);
+    setFormOpen(true);
+  };
+
+  const beginEdit = (entry: CustomApiInfo) => {
+    setForm({
+      providerId: entry.providerId,
+      name: entry.name,
+      baseUrl: entry.baseUrl,
+      api: entry.api,
+      apiKey: "",
+      modelId: entry.modelId,
+      modelName: entry.modelName,
+      contextWindow: entry.contextWindow,
+      maxTokens: entry.maxTokens,
+      reasoning: entry.reasoning,
+      imageInput: entry.imageInput,
+      extendedThinking: entry.extendedThinking,
+      thinkingFormat: entry.thinkingFormat,
+      supportsDeveloperRole: entry.supportsDeveloperRole,
+      authHeader: entry.authHeader,
+      useApiKey: entry.useApiKey,
+    });
+    setActivePreset(null);
+    setFormOpen(true);
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving || busy) return;
+    setSaving(true);
+    try {
+      if (await onSave(form)) {
+        setFormOpen(false);
+        setForm({ ...DEFAULT_CUSTOM_API });
+        setActivePreset(null);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="custom-api-manager">
+      <div className="custom-api-heading">
+        <div>
+          <strong>{t("customApiTitle")}</strong>
+          <small>{t("customApiDesc")}</small>
+        </div>
+        <button type="button" className="outline-button" onClick={beginNew}><Plus size={14} />{t("addCustomApi")}</button>
+      </div>
+
+      {/* Community presets are third-party relays: collapsed, out of the primary path, with a disclosure. */}
+      {pendingPresets.length ? (
+        <details className="custom-api-presets wb-community-presets">
+          <summary>{locale === "zh" ? "社区预设" : "Community presets"}<ChevronDown size={13} aria-hidden="true" /></summary>
+          {pendingPresets.map((preset) => {
+            const host = (() => { try { return new URL(preset.baseUrl).host; } catch { return preset.baseUrl; } })();
+            return (
+              <div key={preset.presetId} className="wb-community-preset">
+                <p className="wb-setting-description">{locale === "zh"
+                  ? `请求和你的密钥会发送到 ${host}，这是第三方服务，不由北辰 Pi 运营。`
+                  : `Requests and your key go to ${host}, a third party not operated by 北辰 Pi.`}</p>
+                <button type="button" className="wb-button" title={preset.baseUrl} onClick={() => beginPreset(preset)}>
+                  {preset.name} · {preset.modelName}
+                </button>
+              </div>
+            );
+          })}
+        </details>
+      ) : null}
+
+      {entries.length ? (
+        <div className="custom-api-list">
+          {entries.map((entry) => (
+            <article key={entry.providerId} className="custom-api-card">
+              <span className="custom-api-icon"><Server size={16} /></span>
+              <div>
+                <strong>{entry.name}</strong>
+                <small>{entry.modelName || entry.modelId} · {entry.api}</small>
+                <em>{entry.baseUrl}</em>
+              </div>
+              <span className="custom-api-key-state"><KeyRound size={11} />{entry.useApiKey ? t("encryptedKey") : t("keylessApi")}</span>
+              <div className="custom-api-actions">
+                <button type="button" title={t("editCustomApi")} onClick={() => beginEdit(entry)}><Pencil size={13} /></button>
+                <button
+                  type="button"
+                  className="danger"
+                  title={locale === "zh" ? "删除" : "Delete"}
+                  onClick={() => {
+                    const confirmed = window.confirm(locale === "zh" ? `删除自定义 API“${entry.name}”？` : `Delete custom API “${entry.name}”?`);
+                    if (confirmed) void onDelete(entry.providerId);
+                  }}
+                ><Trash2 size={13} /></button>
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : <div className="empty-setting custom-api-empty">{t("customApiEmpty")}</div>}
+
+      {formOpen ? (
+        <form className="custom-api-form" onSubmit={submit}>
+          <div className="custom-form-title">
+            <span><Server size={15} /></span>
+            <strong>{form.providerId ? t("editCustomApi") : t("addCustomApi")}</strong>
+            <button type="button" onClick={() => setFormOpen(false)}><X size={14} /></button>
+          </div>
+          {activePreset ? <p className="custom-form-preset-hint">{t("customApiPresetHint")}</p> : null}
+          <div className="custom-form-grid">
+            <label><span>{t("customApiName")}</span><input required maxLength={80} value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="My API" /></label>
+            <label><span>{t("apiProtocol")}</span><select value={form.api} onChange={(event) => setForm((value) => ({ ...value, api: event.target.value as CustomApiInput["api"] }))}>
+              <option value="openai-completions">OpenAI Chat Completions</option>
+              <option value="openai-responses">OpenAI Responses</option>
+              <option value="anthropic-messages">Anthropic Messages</option>
+              <option value="google-generative-ai">Google Generative AI</option>
+            </select></label>
+            <label className="wide"><span>{t("apiBaseUrl")}</span><input required value={form.baseUrl} onChange={(event) => setForm((value) => ({ ...value, baseUrl: event.target.value }))} placeholder="https://api.example.com/v1" /></label>
+            <label><span>{t("modelId")}</span><input required value={form.modelId} onChange={(event) => setForm((value) => ({ ...value, modelId: event.target.value }))} placeholder="model-id" /></label>
+            <label><span>{t("modelName")}</span><input value={form.modelName} onChange={(event) => setForm((value) => ({ ...value, modelName: event.target.value }))} placeholder={form.modelId || "Model"} /></label>
+            <label className="wide"><span>{t("apiKey")}</span><input type="password" autoComplete="new-password" disabled={!form.useApiKey} value={form.apiKey || ""} onChange={(event) => setForm((value) => ({ ...value, apiKey: event.target.value }))} placeholder={form.providerId ? (locale === "zh" ? "留空则保留已加密密钥" : "Leave blank to keep encrypted key") : "sk-…"} /></label>
+          </div>
+          <label className="custom-check"><input type="checkbox" checked={!form.useApiKey} onChange={(event) => setForm((value) => ({ ...value, useApiKey: !event.target.checked, apiKey: "" }))} /><span>{t("noApiKey")}</span></label>
+
+          <details className="custom-api-advanced">
+            <summary>{t("advancedCompatibility")}<ChevronDown size={13} /></summary>
+            <div className="custom-form-grid advanced-grid">
+              <label><span>{t("contextLimit")}</span><input type="number" min={1024} max={10000000} value={form.contextWindow} onChange={(event) => setForm((value) => ({ ...value, contextWindow: Number(event.target.value) }))} /></label>
+              <label><span>{t("maxOutputTokens")}</span><input type="number" min={256} max={2000000} value={form.maxTokens} onChange={(event) => setForm((value) => ({ ...value, maxTokens: Number(event.target.value) }))} /></label>
+              {form.reasoning ? <label><span>{t("thinkingProtocol")}</span><select value={form.thinkingFormat} onChange={(event) => setForm((value) => ({ ...value, thinkingFormat: event.target.value as CustomApiInput["thinkingFormat"] }))}>
+                <option value="auto">Auto / standard</option><option value="openai">OpenAI reasoning_effort</option><option value="openrouter">OpenRouter</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option>
+              </select></label> : null}
+            </div>
+            <div className="custom-check-grid">
+              <label className="custom-check"><input type="checkbox" checked={form.reasoning} onChange={(event) => setForm((value) => ({ ...value, reasoning: event.target.checked, extendedThinking: event.target.checked ? value.extendedThinking : false }))} /><span>{t("reasoningModel")}</span></label>
+              <label className="custom-check"><input type="checkbox" checked={form.imageInput} onChange={(event) => setForm((value) => ({ ...value, imageInput: event.target.checked }))} /><span>{t("imageSupport")}</span></label>
+              <label className="custom-check"><input type="checkbox" disabled={!form.reasoning} checked={form.extendedThinking} onChange={(event) => setForm((value) => ({ ...value, extendedThinking: event.target.checked }))} /><span>{t("extendedThinking")}</span></label>
+              <label className="custom-check"><input type="checkbox" checked={form.supportsDeveloperRole} onChange={(event) => setForm((value) => ({ ...value, supportsDeveloperRole: event.target.checked }))} /><span>{t("developerRole")}</span></label>
+              <label className="custom-check"><input type="checkbox" checked={form.authHeader} onChange={(event) => setForm((value) => ({ ...value, authHeader: event.target.checked }))} /><span>{t("authHeader")}</span></label>
+            </div>
+          </details>
+          <div className="custom-form-actions">
+            <button type="button" className="outline-button" onClick={() => setFormOpen(false)}>{t("cancel")}</button>
+            <button type="submit" className="primary-button" disabled={busy || saving}>{saving ? <RefreshCw className="spin" size={14} /> : <Check size={14} />}{t("saveAndApply")}</button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}

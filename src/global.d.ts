@@ -193,7 +193,12 @@ declare global {
       markStarSeen(): Promise<boolean>;
       acceptSecurityNotice(): Promise<boolean>;
       newWindow(): Promise<number>;
+      /** Tells the main process the interface language, for native menus. */
+      setUiLocale?(locale: "zh" | "en"): Promise<boolean>;
       minimize(): Promise<void>;
+      setZoomLevel?(level: number): void;
+      firstRun?: { scratchFolder(): Promise<string>; complete(): Promise<boolean> };
+      setPreventSleep?(active: boolean): Promise<boolean>;
       toggleMaximize(): Promise<boolean>;
       /** Recolours the native caption-button overlay (Windows). */
       setTitleBarOverlay?(overlay: { color: string; symbolColor: string; height: number }): Promise<boolean>;

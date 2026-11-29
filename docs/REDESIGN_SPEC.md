@@ -391,3 +391,50 @@ mode switch. Errors never block other plugins.
   Customize and the plugin manager.
 - Commit on your branch with clear messages ending with
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+
+---
+
+## 8. Amendments after the critic's phase-1 review (binding)
+
+The critic's report (68 items) is in the session scratchpad as `critic-r4-phase1.md`. The integration
+lead adopted these changes to the sections above:
+
+1. **Agents IA.** The sidebar views are Code · Agents (代理任务) · Chat. Agents is one page with tabs
+   Missions · Workflows · Automations, and each tab's empty state explains the concept in one sentence.
+   The sidebar "Needs you" group is the single inbox.
+2. **Theme ids.** `paper` is the new clean light default ("Paper / 纸白"). `cream` stays Creamy Cozy, an art
+   theme. A legacy stored `cream` migrates to `paper`. "Minimal Codex" is renamed "Obsidian" (id `codex`).
+   Art themes appear in their own gallery group.
+3. **Contrast and type.** Input borders ≥ 3:1 and meta ≥ 4.5:1 on canvas, raised, hover and selected,
+   checked in all seven themes and for plugin themes at load. A forced-colors section is required.
+   Sizes are integers, minimum 12 px, body 14 px, and the context ring shows no numerals.
+4. **Window chrome.** Native caption buttons and Snap Layouts via `titleBarOverlay`. The window size,
+   position and maximised state are restored. A native Cut/Copy/Paste/spelling context menu follows the
+   interface language. The meteor flight never runs on first launch and is triggered by double-click.
+5. **States.** Boot screen with a timeout, Retry, logs and diagnostics. A docked connection card when the
+   agent stops. Failed turns offer Retry and Change model. Skeletons follow a 150 ms rule.
+   Breakpoints at 1280 (inspector overlays) and 1100 (sidebar icons). Find in conversation (Ctrl+F).
+6. **First run.** Language and theme from the OS, connect a model, then choose a folder or start without
+   a project in a scratch folder under userData. Documents is never the default workspace.
+7. **Copy.** No vendor names (Codex/ChatGPT) and no "Pi" in primary UI. Response profiles are renamed
+   by effect (Balanced, Thorough, Quiet, …) with no FREE badge. Engineering labels are removed. One
+   glossary: 会话/Session, 任务/Task (inside Agents), 计划任务/Schedule, lowercase "worktree" for the
+   git feature, "Unstaged" in diffs. The third-party relay preset moves to a collapsed
+   "Community presets" list with a disclosure.
+8. **Keyboard.** Structured chord storage recorded by `code`. Protected keys (Esc, Enter, Ctrl+C/V/X/Z/A,
+   Alt+F4, F6) cannot be remapped. The Esc precedence is popup → recorder → maximised pane → stop (only
+   with the composer focused and no popup). Added bindings include Ctrl+, Ctrl+B Ctrl+F Ctrl+W Ctrl+Tab
+   Ctrl+1–9 Ctrl+Shift+D Ctrl+Shift+B Ctrl+Shift+I F2 and zoom.
+9. **Customisation.** Contrast, inspector side, follow-up behaviour (steer or queue) and prevent sleep
+   are added. The theme builder (base, accent, contrast in OKLCH, export/import JSON) is required. The
+   accent is clamped to a safe value. Inspector auto-open defaults to off.
+10. **Plugins.** They live in Customize; Settings links there. "Rules" in Customize is renamed
+    "Instructions". Theme tokens are contrast-validated, with status and approval tokens protected and
+    values limited to colour literals. Plugin keybindings may bind only their own commands to free,
+    non-protected chords. Skills with non-Markdown files count as executable. Command and skill text
+    is shown before enabling, and commands insert into the composer without sending. Approval hashes the
+    whole plugin tree. Sensitive settings use safeStorage. Update, downgrade and uninstall follow
+    explicit rules. Disclosures say "Runs outside the sandbox with your user rights". Ids are unique
+    across scopes.
+11. **Budget.** The entry budget is funded by deleting the legacy Chat shell and moving copy tables out of
+    `App.tsx`. Source maps are not packaged.

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
+import { appearanceAttributes, readStoredPreferences } from "./settings/preferences.ts";
 import "./styles.css";
 import "./workbench.css";
 import "./workbenchTheme.css";
@@ -13,6 +14,30 @@ import "./accessibility.css";
 // Round 4: Polaris scale tokens, then the shell layer that settles the older stylesheets.
 import "./design/tokens.css";
 import "./design/shell.css";
+
+// r4-settings: the first frame is final. Before React mounts, the root gets the resolved appearance (fonts, sizes,
+// density, motion, accent and the canvas colour), read synchronously from the preferences in localStorage.
+try {
+  const media = (query: string) => window.matchMedia?.(query).matches ?? false;
+  const attributes = appearanceAttributes(readStoredPreferences(), media("(prefers-color-scheme: dark)"), media("(prefers-reduced-motion: reduce)"));
+  const root = document.documentElement;
+  for (const [name, value] of Object.entries(attributes.style)) root.style.setProperty(name, String(value));
+  for (const [name, value] of Object.entries(attributes)) if (name.startsWith("data-")) root.setAttribute(name, String(value));
+  const dark = attributes["data-theme-dark"] === "true";
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.style.backgroundColor = (attributes.style as Record<string, string>)["--wb-canvas"] ?? (dark ? "#1c1c1b" : "#faf9f7");
+} catch { /* The shell applies the same attributes once it renders. */ }
+
+// Native menus (the text context menu) follow the interface language, not the Windows one.
+void import("./settings/usePreferences").then(({ getPreferences, subscribePreferences }) => {
+  let reported = "";
+  const reportLocale = () => {
+    const locale = getPreferences()["general.locale"];
+    if (locale !== reported) { reported = locale; void window.beichen?.setUiLocale?.(locale)?.catch(() => undefined); }
+  };
+  reportLocale();
+  subscribePreferences(reportLocale);
+});
 
 const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
   console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");

@@ -100,6 +100,7 @@
     },
     "files": [
       "dist/**/*",
+      "!dist/**/*.map",
       "electron/**/*",
       "resources/pi-extensions/**/*",
       "output/北辰标志_极简漩涡聚焦版_v10.png",
@@ -124,6 +125,13 @@
         "filter": [
           "rg.exe",
           "fd.exe"
+        ]
+      },
+      {
+        "from": "resources/plugins",
+        "to": "plugins",
+        "filter": [
+          "**/*"
         ]
       }
     ],

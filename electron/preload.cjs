@@ -1,6 +1,6 @@
 "use strict";
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 function subscribe(channel, callback) {
   const listener = (_event, payload) => callback(payload);
@@ -355,11 +355,33 @@ contextBridge.exposeInMainWorld("beichen", {
   cancelAuth: (id) => ipcRenderer.invoke("auth:cancel", id),
   pickDirectory: () => ipcRenderer.invoke("dialog:pick-directory"),
   openPluginRoot: () => ipcRenderer.invoke("plugins:open-root"),
+  // r4-plugins: the plugin host (src/plugins/pluginTypes.ts PluginApi).
+  plugins: {
+    list: () => ipcRenderer.invoke("plugins:list"),
+    describe: (id) => ipcRenderer.invoke("plugins:describe", id),
+    setEnabled: (id, enabled, approval) => ipcRenderer.invoke("plugins:set-enabled", id, enabled, approval),
+    installFromFolder: () => ipcRenderer.invoke("plugins:install-folder"),
+    uninstall: (id) => ipcRenderer.invoke("plugins:uninstall", id),
+    setSetting: (key, value) => ipcRenderer.invoke("plugins:set-setting", key, value),
+    setRestricted: (restricted) => ipcRenderer.invoke("plugins:set-restricted", restricted),
+    reload: () => ipcRenderer.invoke("plugins:reload"),
+    openFolder: (id) => ipcRenderer.invoke("plugins:open-folder", id),
+    onChanged: (callback) => subscribe("plugins:changed", callback),
+  },
   showItem: (filePath) => ipcRenderer.invoke("shell:show-item", filePath),
   markStarSeen: () => ipcRenderer.invoke("app:mark-star"),
   acceptSecurityNotice: () => ipcRenderer.invoke("app:accept-security-notice"),
+  // r4-settings: first-run setup (scratch folder for "Start without a project", completion flag).
+  firstRun: Object.freeze({
+    scratchFolder: () => ipcRenderer.invoke("first-run:scratch-folder"),
+    complete: () => ipcRenderer.invoke("first-run:complete"),
+  }),
   newWindow: () => ipcRenderer.invoke("window:new"),
+  setUiLocale: (locale) => ipcRenderer.invoke("app:ui-locale", locale),
   minimize: () => ipcRenderer.invoke("window:minimize"),
+  // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.
+  setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4 && webFrame.getZoomLevel() !== level) webFrame.setZoomLevel(level); },
+  setPreventSleep: (active) => ipcRenderer.invoke("power:prevent-sleep", active === true),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   setTitleBarOverlay: (overlay) => ipcRenderer.invoke("window:set-title-bar-overlay", overlay),
   titleBarOverlay: process.platform === "win32",

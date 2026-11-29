@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -107,6 +107,8 @@ let managedGitResolver;
 setManagedWorktreeResolver((cwd) =>
   (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd }));
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
+const { attachContextMenu } = require("./app/context-menu.cjs");
+const { initialBounds, trackWindowState } = require("./app/window-state.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
 
@@ -882,6 +884,8 @@ function makeBackend(record, config) {
       (payload.toolName === "publish_artifact" || payload.toolName === "beichen_submit_plan") && !payload.isError) invalidateWorkbenchArtifacts([record]);
     // r3-missions: feedback that waited for this run goes out once it settles on its own.
     if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") void artifactIdleQueue.settled(record);
+    // r4-plugins: a plugin change that needs a new Pi waits for the run to settle.
+    if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") pluginHost?.settled(record);
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
@@ -958,6 +962,9 @@ class PiBackend {
     // Never let an opened folder trust itself: a trusted project's .pi/settings.json can name an arbitrary
     // package-manager executable that Pi runs on the host for missing project packages before any permission check.
     const args = ["--mode", "rpc", "--no-approve"];
+    // r4-plugins: enabled plugins add skills and prompt templates; approved ones add Pi extensions (and their tools).
+    const plugins = pluginPiContributions(this.config);
+    this.pluginKey = plugins.key;
 
     if (!this.config.sessionPath || !this.config.inheritSessionSelection) {
       if (this.config.provider) args.push("--provider", this.config.provider);
@@ -984,6 +991,7 @@ class PiBackend {
       if (this.operatorBinding) tools.push("AskUserQuestion", "TodoWrite");
       if (this.documents) tools.push("read_document");
       if (this.projectEnvBinding) tools.push(...this.projectEnvBinding.tools);
+      tools.push(...plugins.tools.filter((tool) => !tools.includes(tool)));
       args.push("--no-extensions");
       args.push("--tools", tools.join(","));
       if (workspaceToolsEnabled(this.config)) args.push("--extension", resolveRulesExtension(), "--extension", resolvePermissionExtension());
@@ -998,6 +1006,7 @@ class PiBackend {
       for (const extension of this.projectEnvBinding?.extensions ?? []) args.push("--extension", extension);
       // r2-safety: a folder the person explicitly trusted adds its skills and prompt templates (text only).
       args.push(...projectEnvironment.trustArgs(this.config.cwd));
+      args.push(...plugins.args);
     }
 
     return args;
@@ -1366,16 +1375,27 @@ class PiBackend {
   }
 }
 
-// Documents can be unavailable (a redirected or removed known folder makes getPath throw); the first window
-// must still open, so the home folder and then the temp folder stand in for it.
+// r4-settings: with no remembered workspace the agent starts in a scratch folder of its own
+// (<userData>/scratch), never in the whole Documents tree. The first-run setup offers to pick a project.
+function scratchFolder() {
+  const folder = path.join(app.getPath("userData"), "scratch");
+  fs.mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+// If the scratch folder cannot be created, the home folder and then the temp folder stand in for it.
 function defaultWorkingFolder() {
-  for (const name of ["documents", "home"]) {
-    try {
-      const folder = app.getPath(name);
-      if (folder && fs.statSync(folder).isDirectory()) return folder;
-    } catch {
-      // Try the next location.
-    }
+  try {
+    const folder = scratchFolder();
+    if (fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back below.
+  }
+  try {
+    const folder = app.getPath("home");
+    if (folder && fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back to the temp folder.
   }
   return os.tmpdir();
 }
@@ -1393,7 +1413,7 @@ function createInitialConfig(overrides = {}) {
     try {
       if (fs.statSync(requestedCwd).isDirectory()) cwd = requestedCwd;
     } catch {
-      // Missing or inaccessible saved workspaces fall back to Documents.
+      // Missing or inaccessible saved workspaces fall back to the scratch folder.
     }
   }
   const profile = visibleProfileId(overrides.profile || stored.profile || "codex");
@@ -1417,11 +1437,22 @@ function createInitialConfig(overrides = {}) {
   };
 }
 
+function windowsHasRecord(win) {
+  for (const record of windows.values()) if (record.window === win && !record.closed) return true;
+  return false;
+}
+
 function createWindow(overrides = {}) {
   const config = createInitialConfig(overrides);
+  // r4: the first window opens where the last one closed; later ones cascade (electron/app/window-state.cjs).
+  const { screen } = require("electron");
+  const bounds = initialBounds(readAppSettings().windowState, screen.getAllDisplays(), screen.getPrimaryDisplay().workArea,
+    BrowserWindow.getAllWindows().filter((entry) => !entry.isDestroyed() && windowsHasRecord(entry)).length);
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 980,
     minHeight: 660,
     // Round 4: native Windows caption buttons (Snap Layouts, high contrast) over the renderer's own title bar.
@@ -1465,6 +1496,11 @@ function createWindow(overrides = {}) {
     openExternalSafely(url);
   });
 
+  if (bounds.maximized) win.maximize();
+  trackWindowState(win, (windowState) => writeAppSettings((current) => ({ ...current, windowState })));
+  // r4: the native Cut/Copy/Paste/spelling menu; renderer menus prevent it where they offer their own.
+  attachContextMenu(win, { Menu, clipboard, openLink: (url) => openExternalSafely(url),
+    localeFor: () => record.uiLocale ?? (app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en") });
   win.once("ready-to-show", () => win.show());
   // r2-safety: a crashed or hung renderer reloads into the same running session (electron/app/renderer-recovery.cjs).
   record.rendererWatch = watchRenderer(win, {
@@ -2397,6 +2433,8 @@ async function performBackendRestart(record, patch) {
   }
   record.config = nextConfig;
   record.backend = nextBackend;
+  // r4-plugins: a different workspace can bring different project plugins.
+  if (cwdChanged) pluginHost?.refresh();
 
   return { ...record.config, sessionPath: undefined };
 }
@@ -2679,6 +2717,9 @@ ipcMain.handle("app:bootstrap", async (event) => {
       ? false
       : automatedUiRun || settings.securityNoticeAcceptedVersion === SECURITY_NOTICE_VERSION,
     starSeen: settings.starSeenVersion === app.getVersion(),
+    // r4-settings: the three-step setup shows once, for a new profile (or when a test asks for it).
+    firstRunPending: process.argv.includes("--capture-first-run")
+      || (!automatedUiRun && settings.firstRunCompletedVersion !== 1 && settings.securityNoticeAcceptedVersion !== SECURITY_NOTICE_VERSION),
     platform: process.platform,
     initialWorkbenchReview: record.initialWorkbenchReview,
     visualThemeOverride: visualThemeArg?.slice("--capture-theme=".length),
@@ -3708,6 +3749,11 @@ ipcMain.handle("app:mark-star", () => {
   writeAppSettings((current) => ({ ...current, starSeenVersion: app.getVersion() }));
   return true;
 });
+ipcMain.handle("first-run:scratch-folder", () => scratchFolder());
+ipcMain.handle("first-run:complete", () => {
+  writeAppSettings((current) => ({ ...current, firstRunCompletedVersion: 1 }));
+  return true;
+});
 ipcMain.handle("app:accept-security-notice", () => {
   writeAppSettings((current) => ({ ...current, securityNoticeAcceptedVersion: SECURITY_NOTICE_VERSION }));
   return true;
@@ -3719,7 +3765,27 @@ ipcMain.handle("window:new", (event) => {
   const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
   return win.webContents.id;
 });
+ipcMain.handle("app:ui-locale", (event, locale) => {
+  const record = windows.get(event.sender.id);
+  if (!record || (locale !== "zh" && locale !== "en")) return false;
+  record.uiLocale = locale;
+  return true;
+});
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
+// r4-settings: Settings › General › Keep the computer awake while a turn runs (one blocker per renderer).
+const sleepBlockers = new Map();
+ipcMain.handle("power:prevent-sleep", (event, active) => {
+  const id = event.sender.id;
+  const current = sleepBlockers.get(id);
+  if (active === true && current === undefined) {
+    sleepBlockers.set(id, powerSaveBlocker.start("prevent-app-suspension"));
+    event.sender.once("destroyed", () => { const blocker = sleepBlockers.get(id); if (blocker !== undefined) powerSaveBlocker.stop(blocker); sleepBlockers.delete(id); });
+  } else if (active !== true && current !== undefined) {
+    powerSaveBlocker.stop(current);
+    sleepBlockers.delete(id);
+  }
+  return sleepBlockers.has(id);
+});
 ipcMain.handle("window:toggle-maximize", (event) => {
   const win = recordForEvent(event).window;
   if (win.isMaximized()) win.unmaximize();
@@ -3780,8 +3846,52 @@ const projectEnvironment = installProjectEnvironmentDesktop({
   extensionPath: unpackedPath(path.join(ROOT_DIR, "resources", "pi-extensions", "outside-files.ts")),
   // r2-safety: a trust decision reloads Pi so it loads (or drops) the folder's skills and prompts.
   restartForTrust: (record) => restartBackend(record, {}),
+  onTrustChanged: () => pluginHost?.refresh(),
 });
 // --- end project-env ---
+
+// --- r4-plugins: plugin host (electron/plugins/, docs/PLUGINS.md) ---
+let pluginHost;
+const EMPTY_PLUGIN_CONTRIBUTIONS = Object.freeze({ args: [], tools: [], key: JSON.stringify([[], []]) });
+/** The workspace-tools route is the only one that loads skills, prompt templates and extensions. */
+function pluginRouteFor(config) {
+  return config?.routeTier !== "light" && config?.surface !== "chatgpt" && workspaceToolsEnabled(config);
+}
+function pluginPiContributions(config) {
+  try { return pluginHost?.forBackend(config) ?? EMPTY_PLUGIN_CONTRIBUTIONS; }
+  catch { process.stderr.write("Plugin contributions unavailable.\n"); return EMPTY_PLUGIN_CONTRIBUTIONS; }
+}
+// The app version plugins declare hostVersion against: package.json (app.getVersion() is Electron's own version when tests load main.cjs).
+function pluginHostVersion() {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, "package.json"), "utf8")).version || app.getVersion(); } catch { return app.getVersion(); }
+}
+function pluginRecordIdle(record) {
+  if (record.closed || record.window?.isDestroyed?.() || !record.backend || record.backendRestartPromise) return false;
+  const life = workbenchRuntime?.life(record);
+  return !(life?.transition || life?.stop || life?.submitting || isActiveTask(life?.run?.task.state));
+}
+try {
+  const { installPluginHost } = require("./plugins/desktop.cjs");
+  pluginHost = installPluginHost({
+    ipcMain, dialog, shell, safeStorage, userData: app.getPath("userData"), appVersion: pluginHostVersion(),
+    builtinRoot: app.isPackaged ? path.join(process.resourcesPath, "plugins") : path.join(ROOT_DIR, "resources", "plugins"),
+    windows: () => windows.values(), recordForEvent,
+    trusted: (cwd) => projectEnvironment.trust.view(cwd)?.state === "trusted",
+    usesPlugins: pluginRouteFor, idle: pluginRecordIdle,
+    // The same reload a trust decision uses: the session resumes in a new Pi with the new arguments.
+    restart: (record) => restartBackend(record, {}),
+    syncMcpServers: async (servers) => {
+      if (!ecosystemRuntime?.pluginServers) return;
+      await ecosystemRuntime.pluginServers.sync(servers.map((server) => server.command === "node"
+        ? { ...server, command: resolveNodeRuntime(), env: { ...server.env, ...(app.isPackaged ? {} : { ELECTRON_RUN_AS_NODE: "1" }) } } : server));
+      notifyEcosystemChanged();
+    },
+    log: (message) => process.stderr.write(message + "\n"),
+  });
+} catch (error) {
+  process.stderr.write(`Plugin host unavailable: ${error?.message ?? error}\n`);
+}
+// --- end r4-plugins ---
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
@@ -3810,6 +3920,7 @@ app.whenReady().then(async () => {
     ecosystemRuntime = await startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord: assertEcosystemRecord,
       stateDir: path.join(app.getPath("userData"), "workbench"), home: app.getPath("home"), appData: app.getPath("appData"),
       safeStorage, notify: notifyEcosystemChanged });
+    pluginHost?.syncMcp(); // r4-plugins
   } catch { process.stderr.write("Ecosystem integration unavailable.\n"); }
   let broker;
   try {
@@ -3932,7 +4043,7 @@ app.on("before-quit", (event) => {
 
   const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
     disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose()];
+    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose(), pluginHost?.dispose()];
   for (const record of windows.values()) {
     const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
       ? trackBackendStop(record) : undefined;

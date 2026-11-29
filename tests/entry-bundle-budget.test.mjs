@@ -67,7 +67,8 @@ test("the production renderer entry graph stays under 500 kB and keeps deferred 
     "src/reviewCopy.ts", "src/WorkbenchSafetySettings.tsx", "src/WorkbenchNotificationSettings.tsx",
     "src/WorkbenchOutsideApprovalDock.tsx", "src/WorkbenchHistoryHits.tsx", "src/MarkdownRenderer.tsx",
     "src/transcript/WorkbenchTranscriptViewport.tsx", "src/WorkbenchTerminalPanel.tsx", "src/workbench-dock/DockSurface.tsx",
-    "src/keyboard/ShortcutSheet.tsx"];
+    "src/keyboard/ShortcutSheet.tsx", "src/keyboard/keymapTools.ts", "src/settings/catalog.ts", "src/settings/themeBuilder.ts",
+    "src/settings/pages/AppearancePage.tsx", "src/settings/pages/KeyboardPage.tsx", "src/settings/controls/index.ts", "src/plugins/PluginManager.tsx"];
   const modules = graph.modules.map((id) => path.relative(root, id).split(path.sep).join("/"));
   for (const id of deferred) assert.ok(!modules.includes(id), `${id} is statically reachable from the entry`);
   assert.ok(modules.includes("src/App.tsx") && modules.includes("src/main.tsx"), "module ids are resolved against the repository");

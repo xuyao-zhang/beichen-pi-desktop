@@ -121,7 +121,8 @@ function surface(win) {
         .then(() => true, () => false);
       if (taken) return;
     }
-    throw new Error("the composer did not accept " + text);
+    const why = await js("JSON.stringify({ active: document.activeElement?.className, value: document.querySelector('.composer textarea')?.value, disabled: document.querySelector('.composer textarea')?.disabled, dialogs: [...document.querySelectorAll('dialog[open], [role=dialog]')].map((node) => node.className), streaming: Boolean(document.querySelector('.composer.streaming')), toast: document.querySelector('.toast')?.textContent, focus: document.hasFocus(), tag: document.activeElement?.tagName, shell: document.querySelector('.app-shell')?.className, html: document.documentElement.getAttribute('style') })");
+    throw new Error("the composer did not accept " + text + " " + why);
   }
   const attention = () => onPage(() => {
     const section = document.querySelector(".wb-attention");
@@ -299,7 +300,7 @@ async function reopenPhase(w1) {
     w1.key("K", ["control"]);
     await until(() => w1.js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center");
     assert(await w1.onPage(() => {
-      const option = [...document.querySelectorAll(".wb-command-option")].find((node) => node.textContent.trim() === "Settings");
+      const option = [...document.querySelectorAll(".wb-command-option")].find((node) => node.querySelector("strong")?.textContent.trim() === "Settings");
       option?.click();
       return Boolean(option);
     }), "settings command");

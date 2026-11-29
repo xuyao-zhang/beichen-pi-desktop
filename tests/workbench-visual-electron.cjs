@@ -350,23 +350,24 @@ void (async () => {
 
     }
 
-    // Settings drawer.
+    // Settings center (round 4): opened from the command center, every page captured and audited.
     if (run("settings")) {
     keyCombo("K", ["control"]);
     await until(() => js("Boolean(document.querySelector('dialog[open].wb-command-center'))"), Boolean, "command center for settings");
-    assert(await clickText(".wb-command-option", "^" + L.settings + "$"), "settings command");
-    await until(() => js("document.activeElement?.closest('.settings-panel') !== null && Boolean(document.querySelector('.settings-panel[role=dialog]'))"), Boolean, "settings dialog took focus");
+    assert(await clickText(".wb-command-option strong", "^" + L.settings + "$"), "settings command");
+    await until(() => js("document.activeElement?.closest('.wb-settings') !== null && Boolean(document.querySelector('.wb-settings[role=dialog]'))"), Boolean, "settings took focus");
     await delay(250);
-    const tabs = await js("[...document.querySelectorAll('.settings-nav button')].map((node) => node.textContent.trim())");
-    report.settingsTabs = tabs;
-    for (let index = 0; index < tabs.length; index++) {
-      await js(`document.querySelectorAll('.settings-nav button')[${index}].click()`);
+    const pages = await js("[...document.querySelectorAll('.wb-settings-nav-row[data-page]')].filter((node) => node.dataset.page !== 'plugins').map((node) => node.dataset.page)");
+    report.settingsTabs = pages;
+    for (const id of pages) {
+      await js(`document.querySelector('.wb-settings-nav-row[data-page="${id}"]').click()`);
+      await until(() => js(`document.querySelector('.wb-settings')?.dataset.page === "${id}" && !document.querySelector('.wb-settings-column .wb-settings-empty')`), Boolean, "settings page " + id);
       await delay(180);
-      const settings = await capture(toneName, "settings-" + index);
-      assert.deepEqual(settings.failures, [], `${toneName} settings tab ${tabs[index]} contrast`);
+      const settings = await capture(toneName, "settings-" + id, { contrastScope: ".wb-settings" });
+      assert.deepEqual(settings.failures, [], `${toneName} settings page ${id} contrast`);
     }
     keyCombo("Escape");
-    await until(() => js("!document.querySelector('.settings-panel')"), Boolean, "Escape closes settings");
+    await until(() => js("!document.querySelector('.wb-settings')"), Boolean, "Escape closes settings");
     await s.settle();
     }
   }
@@ -376,7 +377,8 @@ void (async () => {
   await setTone("charcoal");
   const typography = await page(typographyAudit);
   report.typography = typography;
-  for (const sample of typography.ui.filter(Boolean)) assert.match(sample.family, /^"Segoe UI Variable Text"/, "UI stack " + sample.selector);
+  // Round 4 stacks (preferences.ts UI_STACK / MONO_STACK): Windows fonts first, set on .app-shell by the appearance preferences.
+  for (const sample of typography.ui.filter(Boolean)) assert.match(sample.family, /^"Segoe UI Variable Text", "Microsoft YaHei UI"/, "UI stack " + sample.selector);
   for (const sample of typography.code.filter(Boolean)) assert.match(sample.family, /^"Cascadia Code"/, "code stack " + sample.selector);
   const numerals = typography.numerals.filter(Boolean);
   assert(numerals.length >= 4, "numeric samples found");

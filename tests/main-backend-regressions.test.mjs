@@ -389,12 +389,17 @@ test("pi:raw reports asynchronous stdin write failures to the renderer", async (
   await assert.rejects(raw({ sender: { id: senderId } }, { type: "extension_ui_response", id: "approval" }), /EPIPE while writing/);
 });
 
-test("the first-run cwd defaults to Electron's Documents directory", (t) => {
+test("with no remembered workspace the first window works in a scratch folder under userData, never Documents", (t) => {
   const harness = loadMain();
   t.after(() => fs.rmSync(harness.root, { recursive: true, force: true }));
 
   const config = harness.createInitialConfig();
-  assert.equal(config.cwd, harness.documents);
+  assert.equal(config.cwd, path.join(harness.root, "UserData", "scratch"));
+  assert.notEqual(config.cwd, harness.documents);
+  assert.ok(fs.statSync(config.cwd).isDirectory(), "the scratch folder is created");
+  // A remembered workspace still wins.
+  fs.writeFileSync(path.join(harness.root, "UserData", "beichen-settings.json"), JSON.stringify({ defaults: { cwd: harness.documents } }));
+  assert.equal(harness.createInitialConfig().cwd, harness.documents);
 });
 
 test("context controls default to Auto for legacy settings and normalize invalid values", (t) => {

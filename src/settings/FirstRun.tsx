@@ -1,0 +1,109 @@
+import { useState } from "react";
+import { Check, FolderOpen, FolderPlus } from "lucide-react";
+import { withDeferredCopy } from "../app/deferredCopy";
+import { holdDialogFocus, trapTabKey } from "../dialogFocus";
+import { switchThemeAtomically } from "../themeSwitch";
+import { setPreferences, useMediaQuery, usePreferences } from "./usePreferences.ts";
+import { Segmented } from "./controls/index.ts";
+import { BUILTIN_THEMES } from "./themes.ts";
+import { ModelAccess } from "./pages/ModelsPage.tsx";
+import { ThemeMiniature } from "./pages/ThemeMiniature.tsx";
+import type { SettingsPanelProps } from "./pageTypes.ts";
+import "./settings.css";
+
+const COPY = {
+  zh: {
+    title: "设置北辰 Pi", step: (n: number) => `第 ${n} 步，共 3 步`, later: "稍后设置", back: "上一步", next: "继续", finish: "开始使用",
+    lookTitle: "语言和外观", lookBody: "随时可以在“设置 › 外观”中更改。", language: "界面语言", theme: "主题", system: "跟随系统",
+    modelTitle: "连接模型", modelBody: "用会员订阅登录，或者填写 API 密钥。也可以在“设置 › 模型”中添加自定义 API。",
+    ready: "已有可用的模型。", notReady: "还没有可用的模型。连接后才能发送消息。",
+    folderTitle: "选择项目文件夹", folderBody: "代理只在这个文件夹里读写文件。也可以先不选项目，在单独的草稿文件夹中开始。",
+    choose: "选择文件夹…", scratch: "不选项目，直接开始", current: "当前文件夹",
+  },
+  en: {
+    title: "Set up 北辰 Pi", step: (n: number) => `Step ${n} of 3`, later: "Set up later", back: "Back", next: "Continue", finish: "Start",
+    lookTitle: "Language and look", lookBody: "You can change these any time in Settings › Appearance.", language: "Language", theme: "Theme", system: "Follow the system",
+    modelTitle: "Connect a model", modelBody: "Sign in with your subscription or add an API key. Custom APIs are in Settings › Models.",
+    ready: "A model is ready.", notReady: "No model is ready yet. Connect one to send messages.",
+    folderTitle: "Choose a project folder", folderBody: "The agent reads and writes files only in this folder. You can also start without a project, in a separate scratch folder.",
+    choose: "Choose a folder…", scratch: "Start without a project", current: "Current folder",
+  },
+} as const;
+
+/**
+ * First-run setup, after the security notice: (1) language and theme, defaulted from the system; (2) connect a
+ * model, reusing the Models page; (3) a project folder, or a scratch folder under the profile. Shown once; Settings ›
+ * General › Run setup again opens it again.
+ */
+export default function FirstRun(props: SettingsPanelProps & { onDone: () => void; onScratch: () => void; modelReady: boolean }) {
+  const text = COPY[props.locale];
+  const [step, setStep] = useState(1);
+  const prefs = usePreferences();
+  const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const tt = withDeferredCopy(props.locale, props.t);
+  const lookChoice = prefs["appearance.followSystem"] ? "system" : prefs["appearance.theme"];
+  const pickLook = (choice: string) => switchThemeAtomically(() => setPreferences(choice === "system"
+    ? { "appearance.followSystem": true }
+    : { "appearance.followSystem": false, "appearance.theme": choice as "codex" | "paper" }));
+  const finish = () => { void window.beichen.firstRun?.complete(); props.onDone(); };
+  const looks = [
+    ...BUILTIN_THEMES.filter((theme) => !theme.art).map((theme) => ({ id: theme.id as string, label: theme.label[props.locale], preview: theme.preview })),
+    { id: "system", label: text.system, preview: BUILTIN_THEMES.find((theme) => theme.id === (systemDark ? "codex" : "paper"))!.preview },
+  ];
+  return (
+    <div className="settings-layer wb-settings-layer wb-first-run-layer" onKeyDown={(event) => { trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".wb-first-run")); }}>
+      <section className="wb-first-run" role="dialog" aria-modal="true" aria-labelledby="wb-first-run-title" tabIndex={-1} ref={holdDialogFocus} data-step={step}>
+        <header className="wb-first-run-head">
+          <span className="wb-first-run-step">{text.step(step)}</span>
+          <h2 id="wb-first-run-title">{step === 1 ? text.lookTitle : step === 2 ? text.modelTitle : text.folderTitle}</h2>
+          <p>{step === 1 ? text.lookBody : step === 2 ? text.modelBody : text.folderBody}</p>
+        </header>
+
+        {step === 1 ? (
+          <div className="wb-first-run-body">
+            <div className="wb-first-run-field">
+              <span id="wb-first-run-language">{text.language}</span>
+              <Segmented value={prefs["general.locale"]} label={text.language} onChange={(locale) => setPreferences({ "general.locale": locale })}
+                options={[{ value: "zh", label: "中文" }, { value: "en", label: "English" }]} />
+            </div>
+            <div className="wb-theme-grid wb-first-run-looks" role="radiogroup" aria-label={text.theme}>
+              {looks.map((look) => (
+                <button key={look.id} type="button" role="radio" aria-checked={lookChoice === look.id} data-theme-id={look.id}
+                  className={`wb-theme-tile${lookChoice === look.id ? " is-checked" : ""}`} onClick={() => pickLook(look.id)}>
+                  <span className="wb-theme-preview-frame"><ThemeMiniature preview={look.preview} />
+                    {lookChoice === look.id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}</span>
+                  <span className="wb-theme-name"><span>{look.label}</span></span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : step === 2 ? (
+          <div className="wb-first-run-body wb-first-run-models">
+            <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} />
+            <p className={props.modelReady ? "wb-setting-note" : "wb-setting-warning"} role="status">{props.modelReady ? text.ready : text.notReady}</p>
+          </div>
+        ) : (
+          <div className="wb-first-run-body">
+            <div className="wb-first-run-folder">
+              <span>{text.current}</span>
+              <code className="wb-setting-path" title={props.config.cwd}>{props.config.cwd}</code>
+            </div>
+            <div className="wb-inline-controls wb-first-run-folder-actions">
+              <button type="button" className="wb-button" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{text.choose}</button>
+              <button type="button" className="wb-button" onClick={props.onScratch}><FolderPlus size={14} strokeWidth={1.75} aria-hidden="true" />{text.scratch}</button>
+            </div>
+          </div>
+        )}
+
+        <footer className="wb-first-run-actions">
+          <button type="button" className="wb-button is-ghost" onClick={finish}>{text.later}</button>
+          <span className="wb-first-run-spacer" />
+          {step > 1 ? <button type="button" className="wb-button" onClick={() => setStep(step - 1)}>{text.back}</button> : null}
+          {step < 3 ? <button type="button" className="wb-button is-primary" onClick={() => setStep(step + 1)}>{text.next}</button>
+            : <button type="button" className="wb-button is-primary" onClick={finish}>{text.finish}</button>}
+        </footer>
+        <span className="wb-visually-hidden">{text.title}</span>
+      </section>
+    </div>
+  );
+}

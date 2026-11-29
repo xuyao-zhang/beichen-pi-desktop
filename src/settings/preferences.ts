@@ -15,7 +15,7 @@ import type { Locale, VisualTheme } from "../types.ts";
  *   - data-density, data-motion, data-tool-detail and data-timestamps select the matching CSS.
  */
 
-export type ThemeId = VisualTheme | `plugin:${string}`;
+export type ThemeId = VisualTheme | `plugin:${string}` | `custom:${string}`;
 export type Density = "compact" | "comfortable" | "spacious";
 export type TranscriptWidth = "narrow" | "medium" | "wide" | "full";
 export type LineHeight = "compact" | "normal" | "relaxed";
@@ -23,12 +23,32 @@ export type Motion = "system" | "reduce" | "full";
 export type ToolDetail = "collapsed" | "summary" | "detailed";
 export type Timestamps = "hover" | "always" | "never";
 export type SendKey = "enter" | "mod-enter";
+export type FollowUp = "steer" | "queue";
+export type InspectorSide = "start" | "end";
+
+/** A recorded chord as stored in keyboard.overrides (`code` names the physical key, so it works on any layout). */
+export interface StoredChord { key?: string; code?: string; mod?: boolean; shift?: boolean; alt?: boolean }
+
+/** A theme made with the theme builder: the same shape as a plugin theme contribution. */
+export interface CustomTheme {
+  /** "custom:<slug>", the value stored in appearance.theme. */
+  id: `custom:${string}`;
+  label: string;
+  mode: "light" | "dark";
+  tokens: Record<string, string>;
+  /** The builder inputs, so the theme can be edited again. */
+  source?: { base: string; accent: string; contrast: number };
+}
 
 export interface Preferences {
   /** Locale of the interface. */
   "general.locale": Locale;
   /** Enter sends and Shift+Enter adds a line, or Ctrl/⌘+Enter sends and Enter adds a line. */
   "general.sendKey": SendKey;
+  /** What sending while a turn runs does: steer the running turn, or queue the message for after it. */
+  "general.followUp": FollowUp;
+  /** Keep the computer awake while a turn runs. */
+  "general.preventSleep": boolean;
 
   /** The theme in use when the app does not follow the system. */
   "appearance.theme": ThemeId;
@@ -49,9 +69,17 @@ export interface Preferences {
   "appearance.transcriptWidth": TranscriptWidth;
   "appearance.lineHeight": LineHeight;
   "appearance.motion": Motion;
+  /** 0–100: how far text and borders step away from the background in generated themes. */
+  "appearance.contrast": number;
+  /** Window zoom level in Chromium steps (0 is 100 %). */
+  "appearance.zoom": number;
+  /** Themes made with the theme builder. */
+  "appearance.customThemes": CustomTheme[];
 
   /** Open the inspector on its own when a turn produces changes, files or a browser check. */
   "interface.inspectorAutoOpen": boolean;
+  /** Which side of the conversation the inspector sits on. */
+  "interface.inspectorSide": InspectorSide;
   /** Composer controls the person can hide. Hidden controls stay in the command center and Settings. */
   "interface.composer.permission": boolean;
   "interface.composer.model": boolean;
@@ -67,8 +95,8 @@ export interface Preferences {
   /** Prompt suggestions on the empty session page. */
   "interface.welcomeSuggestions": boolean;
 
-  /** Shortcut id → replacement chord text ("Ctrl+Shift+K"), or "" to unbind. Absent ids keep their default. */
-  "keyboard.overrides": Record<string, string>;
+  /** Shortcut id → recorded chord, or null to unbind. Absent ids keep their default. */
+  "keyboard.overrides": Record<string, StoredChord | null>;
 }
 
 export type PreferenceKey = keyof Preferences;
@@ -76,9 +104,11 @@ export type PreferenceKey = keyof Preferences;
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "general.locale": "zh",
   "general.sendKey": "enter",
+  "general.followUp": "steer",
+  "general.preventSleep": false,
   "appearance.theme": "codex",
   "appearance.followSystem": false,
-  "appearance.lightTheme": "cream",
+  "appearance.lightTheme": "paper",
   "appearance.darkTheme": "codex",
   "appearance.accent": "",
   "appearance.uiFont": "",
@@ -89,7 +119,11 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "appearance.transcriptWidth": "medium",
   "appearance.lineHeight": "normal",
   "appearance.motion": "system",
-  "interface.inspectorAutoOpen": true,
+  "appearance.contrast": 50,
+  "appearance.zoom": 0,
+  "appearance.customThemes": [],
+  "interface.inspectorAutoOpen": false,
+  "interface.inspectorSide": "end",
   "interface.composer.permission": true,
   "interface.composer.model": true,
   "interface.composer.context": true,
@@ -102,23 +136,44 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "keyboard.overrides": {},
 } satisfies Preferences);
 
-const BUILTIN_THEMES: readonly VisualTheme[] = ["codex", "cream", "ink", "cyber", "wuxia", "nekomimi", "midnight", "paper"];
+const BUILTIN_THEMES: readonly VisualTheme[] = ["codex", "paper", "cream", "ink", "cyber", "wuxia", "nekomimi", "midnight"];
 /** Built-in themes whose base is dark. Plugin themes declare their own mode. */
 export const DARK_THEMES: ReadonlySet<string> = new Set(["codex", "cyber", "wuxia", "midnight"]);
 
 const enumOf = <T extends string>(...values: T[]) => (value: unknown): value is T => typeof value === "string" && (values as string[]).includes(value);
 const isTheme = (value: unknown): value is ThemeId => typeof value === "string"
-  && ((BUILTIN_THEMES as readonly string[]).includes(value) || /^plugin:[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,63}$/.test(value));
+  && ((BUILTIN_THEMES as readonly string[]).includes(value) || /^plugin:[a-z0-9][a-z0-9-]{1,63}\/[a-z0-9][a-z0-9-]{0,63}$/.test(value)
+    || /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(value));
 const isBool = (value: unknown): value is boolean => typeof value === "boolean";
 const isHex = (value: unknown): value is string => value === "" || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
 const isFont = (value: unknown): value is string => typeof value === "string" && value.length <= 80 && !/[;{}<>\\"]/.test(value);
 const inRange = (min: number, max: number) => (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
-const isOverrides = (value: unknown): value is Record<string, string> => !!value && typeof value === "object" && !Array.isArray(value)
-  && Object.entries(value).every(([key, chord]) => /^[a-z0-9:.-]{1,80}$/.test(key) && typeof chord === "string" && chord.length <= 40);
+const isStoredChord = (value: unknown): value is StoredChord => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const chord = value as Record<string, unknown>;
+  return Object.keys(chord).every((key) => ["key", "code", "mod", "shift", "alt"].includes(key))
+    && (chord.key === undefined || (typeof chord.key === "string" && chord.key.length >= 1 && chord.key.length <= 24))
+    && (chord.code === undefined || (typeof chord.code === "string" && /^[A-Za-z0-9]{1,24}$/.test(chord.code)))
+    && (chord.key !== undefined || chord.code !== undefined)
+    && ["mod", "shift", "alt"].every((key) => chord[key] === undefined || typeof chord[key] === "boolean");
+};
+const isOverrides = (value: unknown): value is Record<string, StoredChord | null> => !!value && typeof value === "object" && !Array.isArray(value)
+  && Object.keys(value).length <= 200
+  && Object.entries(value).every(([key, chord]) => /^[a-z0-9:.-]{1,80}$/.test(key) && (chord === null || isStoredChord(chord)));
+/** A colour a theme token may hold: hex or a colour function, never url(), var() or anything longer than 64 characters. */
+export const isThemeColor = (value: unknown) => typeof value === "string" && value.length <= 64
+  && /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%\s/+-]+\))$/i.test(value.trim());
+const isCustomThemes = (value: unknown): value is CustomTheme[] => Array.isArray(value) && value.length <= 24 && value.every((theme) =>
+  !!theme && typeof theme === "object" && typeof theme.id === "string" && /^custom:[a-z0-9][a-z0-9-]{0,63}$/.test(theme.id)
+  && typeof theme.label === "string" && theme.label.length >= 1 && theme.label.length <= 60 && (theme.mode === "light" || theme.mode === "dark")
+  && !!theme.tokens && typeof theme.tokens === "object" && !Array.isArray(theme.tokens) && Object.keys(theme.tokens).length <= 80
+  && Object.entries(theme.tokens).every(([token, colour]) => /^--wb-[a-z0-9-]{1,40}$/.test(token) && isThemeColor(colour)));
 
 const VALIDATORS: { [K in PreferenceKey]: (value: unknown) => value is Preferences[K] } = {
   "general.locale": enumOf("zh", "en"),
   "general.sendKey": enumOf("enter", "mod-enter"),
+  "general.followUp": enumOf("steer", "queue"),
+  "general.preventSleep": isBool,
   "appearance.theme": isTheme,
   "appearance.followSystem": isBool,
   "appearance.lightTheme": isTheme,
@@ -132,7 +187,11 @@ const VALIDATORS: { [K in PreferenceKey]: (value: unknown) => value is Preferenc
   "appearance.transcriptWidth": enumOf("narrow", "medium", "wide", "full"),
   "appearance.lineHeight": enumOf("compact", "normal", "relaxed"),
   "appearance.motion": enumOf("system", "reduce", "full"),
+  "appearance.contrast": inRange(0, 100),
+  "appearance.zoom": inRange(-3, 4),
+  "appearance.customThemes": isCustomThemes,
   "interface.inspectorAutoOpen": isBool,
+  "interface.inspectorSide": enumOf("start", "end"),
   "interface.composer.permission": isBool,
   "interface.composer.model": isBool,
   "interface.composer.context": isBool,
@@ -154,16 +213,21 @@ export function isValidPreference<K extends PreferenceKey>(key: K, value: unknow
 }
 
 /** Parses stored preferences; unknown keys and invalid values fall back to their defaults one by one. */
-export function parsePreferences(serialized: string | null, legacy: { theme?: string | null; locale?: string | null } = {}): Preferences {
-  const result: Preferences = { ...DEFAULT_PREFERENCES, "keyboard.overrides": {} };
+export function parsePreferences(serialized: string | null,
+  legacy: { theme?: string | null; locale?: string | null; systemLocale?: string | null } = {}): Preferences {
+  const result: Preferences = { ...DEFAULT_PREFERENCES, "keyboard.overrides": {}, "appearance.customThemes": [] };
   let stored: Record<string, unknown> = {};
   try {
     const parsed = serialized ? JSON.parse(serialized) : null;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed;
   } catch { /* A damaged record keeps the defaults. */ }
   if (!serialized) {
-    if (legacy.theme && isTheme(legacy.theme)) stored["appearance.theme"] = legacy.theme;
+    // The workbench light tone of older builds was "cream"; it is "paper" now ("cream" is the Creamy Cozy art theme).
+    const theme = legacy.theme === "cream" ? "paper" : legacy.theme;
+    if (theme && isTheme(theme)) stored["appearance.theme"] = theme;
     if (legacy.locale === "zh" || legacy.locale === "en") stored["general.locale"] = legacy.locale;
+    // First run: the interface language follows the system's preferred language.
+    else if (legacy.systemLocale) stored["general.locale"] = /^zh(\b|-|_)/i.test(legacy.systemLocale) ? "zh" : "en";
   }
   for (const key of Object.keys(VALIDATORS) as PreferenceKey[]) {
     if (key in stored && VALIDATORS[key](stored[key])) (result as unknown as Record<string, unknown>)[key] = stored[key];
@@ -186,6 +250,7 @@ export function readStoredPreferences(storage: Pick<Storage, "getItem"> | null =
     return parsePreferences(storage.getItem(PREFERENCES_STORAGE_KEY), {
       theme: storage.getItem(LEGACY_THEME_KEY),
       locale: storage.getItem(LEGACY_LOCALE_KEY),
+      systemLocale: typeof navigator === "undefined" ? null : navigator.languages?.[0] ?? navigator.language,
     });
   } catch {
     return parsePreferences(null);
@@ -205,16 +270,21 @@ function safeStorage(): Storage | null {
   try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
 }
 
+/** The builder theme an id names, if it exists. */
+export function customThemeOf(prefs: Preferences, id: string) {
+  return id.startsWith("custom:") ? prefs["appearance.customThemes"].find((theme) => theme.id === id) : undefined;
+}
+
 /** The theme that applies now. */
 export function resolveTheme(prefs: Preferences, systemDark: boolean): ThemeId {
   if (!prefs["appearance.followSystem"]) return prefs["appearance.theme"];
   return systemDark ? prefs["appearance.darkTheme"] : prefs["appearance.lightTheme"];
 }
 
-const UI_STACK = `"Segoe UI Variable Text", "Segoe UI", Inter, "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif`;
-const MONO_STACK = `"Cascadia Code", "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace`;
+export const UI_STACK = `"Segoe UI Variable Text", "Microsoft YaHei UI", "Segoe UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif`;
+export const MONO_STACK = `"Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace`;
 const WIDTHS: Record<TranscriptWidth, string> = { narrow: "640px", medium: "760px", wide: "960px", full: "100%" };
-const LINE_HEIGHTS: Record<LineHeight, string> = { compact: "1.5", normal: "1.65", relaxed: "1.8" };
+const LINE_HEIGHTS: Record<LineHeight, string> = { compact: "1.5", normal: "1.7", relaxed: "1.85" };
 
 const quoteFont = (name: string) => /^[\w-]+$/.test(name) ? name : `"${name}"`;
 
@@ -245,6 +315,8 @@ export function accentTokens(accent: string, dark: boolean): Record<string, stri
     "--wb-accent": accent,
     "--wb-accent-hover": mix(accent, dark ? "#ffffff" : "#000000", 0.12),
     "--wb-accent-text": onAccent,
+    // Older stylesheets name the text on the accent --wb-accent-ink.
+    "--wb-accent-ink": onAccent,
   };
 }
 
@@ -264,6 +336,9 @@ export interface AppearanceAttributes {
 export function appearanceAttributes(prefs: Preferences, systemDark: boolean, systemReducedMotion: boolean,
   themeTokens: Record<string, string> = {}, themeDark?: boolean): AppearanceAttributes {
   const theme = resolveTheme(prefs, systemDark);
+  // A theme from the builder carries its own tokens and mode, like a plugin theme.
+  const custom = customThemeOf(prefs, theme);
+  if (custom && !Object.keys(themeTokens).length) { themeTokens = custom.tokens; themeDark ??= custom.mode === "dark"; }
   const dark = themeDark ?? DARK_THEMES.has(theme);
   const uiSize = prefs["appearance.uiFontSize"];
   const style: Record<string, string> = {
@@ -271,7 +346,8 @@ export function appearanceAttributes(prefs: Preferences, systemDark: boolean, sy
     "--wb-font-ui": prefs["appearance.uiFont"] ? `${quoteFont(prefs["appearance.uiFont"])}, ${UI_STACK}` : UI_STACK,
     "--wb-font-mono": prefs["appearance.codeFont"] ? `${quoteFont(prefs["appearance.codeFont"])}, ${MONO_STACK}` : MONO_STACK,
     "--wb-font-size-ui": `${uiSize}px`,
-    "--wb-font-size-body": `${uiSize + 1.5}px`,
+    // Whole pixels only: fractional sizes blur Segoe UI and YaHei glyphs at 100 % and 125 %.
+    "--wb-font-size-body": `${uiSize + 1}px`,
     "--wb-font-size-code": `${prefs["appearance.codeFontSize"]}px`,
     "--wb-line-height-body": LINE_HEIGHTS[prefs["appearance.lineHeight"]],
     "--wb-transcript-width": WIDTHS[prefs["appearance.transcriptWidth"]],

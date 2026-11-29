@@ -57,6 +57,6 @@ const copy = {
   },
 };
 
-export const ECO_VENDOR_LABELS = { claude: "Claude", codex: "Codex", gemini: "Gemini / Antigravity" } as const;
+export const ECO_VENDOR_LABELS = { claude: "Claude", codex: "Codex", gemini: "Gemini / Antigravity", plugin: "Plugin" } as const;
 export function ecosystemCopy(locale: Locale) { return copy[locale]; }
 export type EcosystemCopy = ReturnType<typeof ecosystemCopy>;

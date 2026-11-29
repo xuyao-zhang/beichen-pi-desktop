@@ -58,7 +58,7 @@ process.env.PI_CODING_AGENT_DIR = agent;
 delete process.env.PI_CODING_AGENT_SESSION_DIR;
 delete process.env.VITE_DEV_SERVER_URL;
 process.argv.push("--capture-locale=" + (phase === "target" ? "zh" : "en"));
-if (phase === "target") process.argv.push("--capture-theme=cream");
+if (phase === "target") process.argv.push("--capture-theme=paper");
 
 const report = { phase, root, externalProviderRequests: 0, loopbackFixtureRequests: 0, startedAt: new Date().toISOString() };
 const gitEnvironment = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",

@@ -1,0 +1,541 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  Check, ChevronRight, CircleAlert, Command, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, RefreshCw,
+  Search, Settings2, ShieldAlert, Sparkles, Trash2, TriangleAlert, X,
+} from "lucide-react";
+import type { Locale } from "../types.ts";
+import { usePreference } from "../settings/usePreferences.ts";
+import { pluginApi, usePluginSnapshot } from "./usePlugins.ts";
+import { resolvePluginKeybindings } from "./pluginCommands.ts";
+import { capabilitySentence, inventoryKindLabel, pluginCopy, pluginErrorText, type PluginCopy } from "./pluginCopy.ts";
+import type {
+  PluginApi, PluginCapability, PluginContributionCounts, PluginDowngrade, PluginExecutable, PluginInventoryItem, PluginSettingContribution,
+  PluginSnapshot, PluginSummary,
+} from "./pluginTypes.ts";
+import "./plugins.css";
+
+type Filter = "all" | "enabled" | "builtin" | "user" | "project";
+type Disclosure = { plugin: PluginSummary; manifestSha256: string; filesSha256?: string; capabilities: PluginCapability[]; executables: PluginExecutable[] };
+
+const BADGE_ORDER: (keyof PluginContributionCounts)[] = ["extensions", "mcpServers", "themes", "commands", "skills", "promptTemplates", "keybindings", "settings"];
+const EXECUTABLE_BADGES = new Set<keyof PluginContributionCounts>(["extensions", "mcpServers"]);
+
+/** Plugin manager (docs/REDESIGN_SPEC.md §6.5): list, details, approval disclosure. Rendered in Customize › Plugins. */
+export default function PluginManager(props: { locale: Locale; /** Customize page header slot for the install / more actions. */ actionsSlot?: HTMLElement | null }) {
+  const copy = pluginCopy(props.locale);
+  const api = pluginApi();
+  const live = usePluginSnapshot();
+  const [snapshot, setSnapshot] = useState<PluginSnapshot>(live);
+  const [loaded, setLoaded] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "info" | "fail"; text: string } | null>(null);
+  const [disclosure, setDisclosure] = useState<Disclosure | null>(null);
+  const [uninstalling, setUninstalling] = useState<PluginSummary | null>(null);
+  const [downgrade, setDowngrade] = useState<PluginDowngrade | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => { setSnapshot(live); }, [live]);
+  useEffect(() => {
+    if (!api) return;
+    let current = true;
+    void api.list().then((next) => { if (current) { setSnapshot(next); setLoaded(true); } }).catch(() => { if (current) setLoaded(true); });
+    return () => { current = false; };
+  }, [api]);
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return snapshot.plugins.filter((plugin) => (filter === "all" || (filter === "enabled" ? plugin.status === "enabled" : plugin.scope === filter)) &&
+      (!needle || [plugin.name, plugin.id, plugin.description].some((text) => text.toLowerCase().includes(needle))));
+  }, [snapshot.plugins, filter, query]);
+  const selected = snapshot.plugins.find((plugin) => plugin.id === selectedId) ?? visible[0];
+
+  async function act<T>(operation: (plugins: PluginApi) => Promise<T>, after?: (result: T) => void) {
+    if (!api) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await operation(api);
+      after?.(result);
+    } catch (error) {
+      setNotice({ tone: "fail", text: copy.failed + pluginErrorText(error, props.locale) });
+    } finally { setBusy(false); }
+  }
+  const apply = (next: PluginSnapshot) => setSnapshot(next);
+
+  function toggle(plugin: PluginSummary, enabled: boolean) {
+    if (!enabled) return void act((plugins) => plugins.setEnabled(plugin.id, false), apply);
+    if (!plugin.executable || plugin.scope === "project") return void act((plugins) => plugins.setEnabled(plugin.id, true), apply);
+    // Executable plugins go through the disclosure: describe() pins exactly what the person approves.
+    void act((plugins) => plugins.describe(plugin.id), (described) => setDisclosure({ plugin, ...described }));
+  }
+
+  function install(options?: { confirmDowngrade: string }) {
+    void act((plugins) => plugins.installFromFolder(options), (result) => {
+      if (!result) return;
+      if ("downgrade" in result) { setDowngrade(result.downgrade); return; }
+      apply(result.snapshot);
+      setSelectedId(result.installed);
+      const plugin = result.snapshot.plugins.find((item) => item.id === result.installed);
+      setNotice({ tone: "info", text: copy.installed(plugin?.name ?? result.installed) });
+    });
+  }
+
+  if (!api) return <p className="pl-empty" role="status">{copy.unavailable}</p>;
+
+  const actions = (
+    <div className="pl-header-actions">
+      <button type="button" className="pl-button" disabled={busy} onClick={() => install()}>{copy.install}</button>
+      <div className="pl-menu-anchor">
+        <button type="button" className="pl-icon-button" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}><MoreHorizontal size={16} strokeWidth={1.75} /></button>
+        {menuOpen ? (
+          <Menu onClose={() => setMenuOpen(false)} items={[
+            { label: copy.openRoot, icon: <FolderOpen size={16} strokeWidth={1.75} />, run: () => void api.openFolder() },
+            { label: copy.reloadAll, icon: <RefreshCw size={16} strokeWidth={1.75} />, run: () => void act((plugins) => plugins.reload(), apply) },
+          ]} />
+        ) : null}
+      </div>
+    </div>
+  );
+
+  return (
+    <section className="pl-manager" aria-label={copy.title}>
+      {/* In Customize the actions sit in the page header; elsewhere the manager carries its own header. */}
+      {props.actionsSlot ? createPortal(actions, props.actionsSlot) : (
+        <header className="pl-header">
+          <div>
+            <h2 className="pl-title">{copy.title}</h2>
+            <p className="pl-description">{copy.description}</p>
+          </div>
+          {actions}
+        </header>
+      )}
+
+      <div className="pl-layout">
+        <div className="pl-master">
+          <div className="pl-restricted">
+            <div>
+              <strong>{copy.restricted}</strong>
+              <span>{copy.restrictedDescription}</span>
+            </div>
+            <Switch label={copy.restricted} checked={snapshot.restricted} disabled={busy}
+              onChange={(value) => void act((plugins) => plugins.setRestricted(value), apply)} />
+          </div>
+
+          <div className="pl-toolbar">
+            <div className="pl-segmented" role="radiogroup" aria-label={copy.title}>
+              {(Object.keys(copy.filters) as Filter[]).filter((id) => id !== "project" || snapshot.plugins.some((plugin) => plugin.scope === "project")).map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={filter === id} className={filter === id ? "is-active" : ""}
+                  onClick={() => setFilter(id)}>{copy.filters[id]}</button>
+              ))}
+            </div>
+            <label className="pl-search">
+              <Search size={14} aria-hidden="true" />
+              <input type="search" value={query} placeholder={copy.search} aria-label={copy.search} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+          </div>
+
+          {notice ? <p className={`pl-notice is-${notice.tone}`} role={notice.tone === "fail" ? "alert" : "status"}>{notice.text}</p> : null}
+
+          <ul className="pl-list" aria-label={copy.title}>
+            {visible.map((plugin) => (
+              <PluginRow key={plugin.scope + plugin.id + plugin.path} plugin={plugin} copy={copy} restricted={snapshot.restricted}
+                selected={plugin.id === selected?.id} busy={busy} onSelect={() => setSelectedId(plugin.id)}
+                onToggle={(value) => toggle(plugin, value)} />
+            ))}
+            {!visible.length ? <li className="pl-empty">{!loaded ? copy.loading : snapshot.plugins.length ? copy.empty : copy.emptyAll}</li> : null}
+          </ul>
+        </div>
+        {selected ? (
+          <PluginDetails key={selected.id} plugin={selected} snapshot={snapshot} copy={copy} locale={props.locale} busy={busy}
+            onToggle={(value) => toggle(selected, value)} onOpen={() => void api.openFolder(selected.id)}
+            onReload={() => void act((plugins) => plugins.reload(), apply)} onUninstall={() => setUninstalling(selected)}
+            onSetting={(key, value) => void act((plugins) => plugins.setSetting(key, value), apply)} />
+        ) : <p className="pl-details pl-empty">{copy.select}</p>}
+      </div>
+
+
+      {disclosure ? (
+        <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}
+          onCancel={() => setDisclosure(null)}
+          onAllow={() => {
+            const { plugin, manifestSha256, filesSha256, capabilities } = disclosure;
+            void act((plugins) => plugins.setEnabled(plugin.id, true, { manifestSha256, capabilities, ...(filesSha256 ? { filesSha256 } : {}) }),
+              (next) => { apply(next); setDisclosure(null); });
+          }} />
+      ) : null}
+      {uninstalling ? (
+        <UninstallDialog plugin={uninstalling} copy={copy} busy={busy} onCancel={() => setUninstalling(null)}
+          onConfirm={(keepData) => void act((plugins) => plugins.uninstall(uninstalling.id, { keepData }), (next) => {
+            apply(next); setUninstalling(null); setSelectedId(null);
+          })} />
+      ) : null}
+      {downgrade ? (
+        <Dialog title={copy.downgradeTitle(downgrade.id)} onCancel={() => setDowngrade(null)} copy={copy}
+          primary={{ label: copy.downgrade, run: () => { const token = downgrade.token; setDowngrade(null); install({ confirmDowngrade: token }); }, disabled: busy }}>
+          <p>{copy.downgradeBody(downgrade.from, downgrade.to)}</p>
+        </Dialog>
+      ) : null}
+    </section>
+  );
+}
+
+function PluginIcon({ plugin, size }: { plugin: PluginSummary; size: 32 | 48 }) {
+  const monogram = (plugin.name.match(/[\p{L}\p{N}]/gu) ?? ["?"]).slice(0, size === 48 ? 2 : 1).join("").toUpperCase();
+  return (
+    <span className={`pl-icon pl-icon-${size}`} aria-hidden="true">
+      {plugin.icon ? <img src={plugin.icon} alt="" width={size === 48 ? 40 : 24} height={size === 48 ? 40 : 24} draggable={false} />
+        : <span className="pl-monogram">{monogram}</span>}
+    </span>
+  );
+}
+
+function statusOf(plugin: PluginSummary, restricted: boolean, copy: PluginCopy): { tone: "wait" | "fail" | "meta"; text: string } | undefined {
+  const errors = plugin.problems.filter((problem) => problem.severity === "error").length;
+  if (plugin.status === "needs-approval") return { tone: "wait", text: copy.changed };
+  if (plugin.status === "incompatible") return { tone: "fail", text: copy.incompatible };
+  if (plugin.status === "error" || errors) return { tone: "fail", text: copy.problems(Math.max(1, errors)) };
+  if (plugin.status === "untrusted-workspace") return { tone: "meta", text: copy.untrusted };
+  if (restricted && plugin.enabled && plugin.executable && plugin.scope !== "project") return { tone: "meta", text: copy.restrictedOff };
+  return undefined;
+}
+
+function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggle }: {
+  plugin: PluginSummary; copy: PluginCopy; restricted: boolean; selected: boolean; busy: boolean; onSelect: () => void; onToggle: (value: boolean) => void;
+}) {
+  const badges = BADGE_ORDER.filter((key) => plugin.contributes[key] > 0);
+  const status = statusOf(plugin, restricted, copy);
+  const canToggle = plugin.status !== "error" && plugin.status !== "incompatible" && plugin.status !== "untrusted-workspace";
+  return (
+    <li className={`pl-row${selected ? " is-selected" : ""}`} data-plugin-id={plugin.id}>
+      <button type="button" className="pl-row-main" aria-current={selected ? "true" : undefined} onClick={onSelect}>
+        <PluginIcon plugin={plugin} size={32} />
+        <span className="pl-row-text">
+          <span className="pl-row-line">
+            <strong>{plugin.name}</strong>
+            <code className="pl-version">{plugin.version}</code>
+            <span className="pl-badge">{copy.scope[plugin.scope]}</span>
+          </span>
+          <span className="pl-row-description">{plugin.description}</span>
+        </span>
+      </button>
+      <span className="pl-row-badges">
+        {status ? (
+          <span className={`pl-status is-${status.tone}`}>{status.tone === "wait" ? <TriangleAlert size={12} aria-hidden="true" /> : null}{status.text}</span>
+        ) : (
+          <>
+            {badges.slice(0, 3).map((key) => <ContributionBadge key={key} kind={key} copy={copy} />)}
+            {badges.length > 3 ? <span className="pl-badge">+{badges.length - 3}</span> : null}
+          </>
+        )}
+      </span>
+      <Switch label={copy.enable(plugin.name)} checked={plugin.enabled && plugin.status !== "needs-approval"} disabled={busy || !canToggle}
+        onChange={onToggle} />
+    </li>
+  );
+}
+
+function ContributionBadge({ kind, copy }: { kind: keyof PluginContributionCounts; copy: PluginCopy }) {
+  const executable = EXECUTABLE_BADGES.has(kind);
+  return (
+    <span className={`pl-badge${executable ? " is-executable" : ""}${/^[A-Za-z]/.test(copy.badges[kind]) ? " is-latin" : ""}`}>
+      {executable ? <Cpu size={10} aria-hidden="true" /> : null}{copy.badges[kind]}
+    </span>
+  );
+}
+
+const KIND_ICONS: Record<PluginInventoryItem["kind"], typeof Palette> = {
+  theme: Palette, command: Command, skill: Sparkles, promptTemplate: FileText, keybinding: Keyboard, setting: Settings2,
+  extension: Cpu, mcp: Cpu, executableFiles: Cpu,
+};
+
+function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen, onReload, onUninstall, onSetting }: {
+  plugin: PluginSummary; snapshot: PluginSnapshot; copy: PluginCopy; locale: Locale; busy: boolean; onToggle: (value: boolean) => void;
+  onOpen: () => void; onReload: () => void; onUninstall: () => void; onSetting: (key: string, value: string | number | boolean) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [overrides] = usePreference("keyboard.overrides");
+  const settings = snapshot.settings.filter((setting) => setting.pluginId === plugin.id);
+  const conflicts = resolvePluginKeybindings(snapshot.keybindings, overrides).conflicts.filter((item) => item.binding.pluginId === plugin.id);
+  const canToggle = plugin.status !== "error" && plugin.status !== "incompatible" && plugin.status !== "untrusted-workspace";
+  const inventory = plugin.inventory ?? [];
+  const permissions = [
+    ...(plugin.executables ?? []).map((item) => `${copy.kinds[item.kind]} · ${item.id}: ${item.detail}`),
+    ...plugin.capabilities.map((capability) => capabilitySentence(capability, locale)),
+  ];
+  return (
+    <article className="pl-details" aria-label={plugin.name}>
+      <header className="pl-details-header">
+        <PluginIcon plugin={plugin} size={48} />
+        <div className="pl-details-title">
+          <h3>{plugin.name}</h3>
+          <p>
+            <span>{plugin.version}</span>
+            {plugin.author ? <span> · {plugin.author.name}</span> : null}
+            {plugin.homepage ? <span> · <a href={plugin.homepage} target="_blank" rel="noreferrer">{copy.homepage} ↗</a></span> : null}
+            <span> · {copy.scope[plugin.scope]}</span>
+          </p>
+        </div>
+        <span className="pl-switch-label" aria-hidden="true">{plugin.status === "enabled" ? copy.on : copy.off}</span>
+        <Switch label={copy.enable(plugin.name)} checked={plugin.enabled && plugin.status !== "needs-approval"} disabled={busy || !canToggle} onChange={onToggle} />
+        <div className="pl-menu-anchor">
+          <button type="button" className="pl-icon-button" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}><MoreHorizontal size={16} strokeWidth={1.75} /></button>
+          {menuOpen ? (
+            <Menu onClose={() => setMenuOpen(false)} items={[
+              { label: copy.openFolder, icon: <FolderOpen size={16} strokeWidth={1.75} />, run: onOpen },
+              { label: copy.reload, icon: <RefreshCw size={16} strokeWidth={1.75} />, run: onReload },
+              ...(plugin.scope === "user" ? [{ label: copy.uninstall, icon: <Trash2 size={16} strokeWidth={1.75} />, run: onUninstall, danger: true }] : []),
+            ]} />
+          ) : null}
+        </div>
+      </header>
+
+      <Section title={copy.sections.about}><p className="pl-prose">{plugin.description}</p></Section>
+
+      <Section title={copy.sections.adds}>
+        {inventory.length ? (
+          <ul className="pl-inventory">
+            {inventory.map((item, index) => {
+              const Icon = KIND_ICONS[item.kind];
+              const row = (
+                <>
+                  <Icon size={14} aria-hidden="true" className="pl-kind-icon" />
+                  <span className="pl-inventory-label">{item.label}</span>
+                  <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
+                  <code className="pl-path" title={item.path}>{item.path}</code>
+                </>
+              );
+              return (
+                <li key={item.kind + item.id + index}>
+                  {item.body || item.files ? (
+                    <details className="pl-expand">
+                      <summary><ChevronRight size={12} aria-hidden="true" className="pl-chevron" />{row}</summary>
+                      <pre className="pl-body" aria-label={copy.showText}>{item.body ?? item.files?.join("\n")}</pre>
+                    </details>
+                  ) : <div className="pl-inventory-row">{row}</div>}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="pl-meta">{copy.nothingAdded}</p>}
+      </Section>
+
+      <Section title={copy.sections.permissions}>
+        {permissions.length ? (
+          <ul className="pl-permissions">
+            {(plugin.executables?.length ? [copy.unsandboxed, ...permissions] : permissions).map((sentence) => (
+              <li key={sentence}><ShieldAlert size={14} aria-hidden="true" />{sentence}</li>
+            ))}
+          </ul>
+        ) : <p className="pl-meta">{copy.noPermissions}</p>}
+      </Section>
+
+      {plugin.contributes.settings ? (
+        <Section title={copy.sections.settings}>
+          {settings.length ? <div className="pl-settings">{settings.map((setting) => (
+            <SettingRow key={setting.key} setting={setting} copy={copy} busy={busy} onChange={(value) => onSetting(setting.key, value)} />
+          ))}</div> : <p className="pl-meta">{copy.settingsOff}</p>}
+        </Section>
+      ) : null}
+
+      {conflicts.length ? (
+        <Section title={copy.sections.keys}>
+          <ul className="pl-problems">
+            {conflicts.map((conflict) => (
+              <li key={conflict.binding.key}><TriangleAlert size={14} aria-hidden="true" className="is-wait" />
+                <span>{copy.conflict[conflict.reason]}</span><code className="pl-path">{conflict.binding.key}</code></li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {plugin.problems.length ? (
+        <Section title={copy.sections.problems}>
+          <ul className="pl-problems">
+            {plugin.problems.map((problem, index) => (
+              <li key={index}>
+                {problem.severity === "error" ? <CircleAlert size={14} aria-hidden="true" className="is-fail" /> : <TriangleAlert size={14} aria-hidden="true" className="is-wait" />}
+                <span>{problem.message}</span>
+                {problem.pointer ? <code className="pl-path">{problem.pointer}</code> : null}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+    </article>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="pl-section"><h4>{title}</h4>{children}</section>;
+}
+
+function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingContribution; copy: PluginCopy; busy: boolean;
+  onChange: (value: string | number | boolean) => void }) {
+  const [draft, setDraft] = useState(setting.sensitive ? "" : String(setting.value));
+  useEffect(() => { if (!setting.sensitive) setDraft(String(setting.value)); }, [setting.value, setting.sensitive]);
+  const id = "pl-setting-" + setting.key.replace(/[^a-zA-Z0-9-]/g, "-");
+  const label = (
+    <span className="pl-setting-label">
+      <label htmlFor={id}>{setting.title}</label>
+      {setting.description ? <span>{setting.description}</span> : null}
+      {setting.sensitive ? <span>{setting.hasValue ? copy.secretSet : copy.secretEmpty}</span> : null}
+    </span>
+  );
+  let control: ReactNode;
+  if (setting.type === "boolean") {
+    control = <Switch id={id} label={setting.title} checked={setting.value === true} disabled={busy} onChange={onChange} />;
+  } else if (setting.type === "enum") {
+    control = (
+      <select id={id} className="pl-input" value={String(setting.value)} disabled={busy} onChange={(event) => onChange(event.target.value)}>
+        {(setting.enum ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+      </select>
+    );
+  } else {
+    const commit = () => {
+      if (setting.type === "number") {
+        const value = Number(draft);
+        if (Number.isFinite(value) && value !== setting.value) onChange(value);
+      } else if (setting.sensitive ? draft !== "" : draft !== setting.value) {
+        onChange(draft);
+        if (setting.sensitive) setDraft("");
+      }
+    };
+    control = (
+      <span className="pl-setting-input">
+        <input id={id} className="pl-input" type={setting.sensitive ? "password" : setting.type === "number" ? "number" : "text"} value={draft}
+          autoComplete="off" disabled={busy} placeholder={setting.sensitive ? copy.secretPlaceholder : undefined}
+          onChange={(event) => setDraft(event.target.value)} onBlur={setting.sensitive ? undefined : commit}
+          onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
+        {setting.sensitive ? <button type="button" className="pl-button" disabled={busy || !draft} onClick={commit}>{copy.save}</button> : null}
+        {setting.sensitive && setting.hasValue ? <button type="button" className="pl-button is-ghost" disabled={busy} onClick={() => onChange("")}>{copy.clear}</button> : null}
+      </span>
+    );
+  }
+  return <div className="pl-setting">{label}{control}</div>;
+}
+
+function Switch({ checked, onChange, label, disabled, id }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean; id?: string }) {
+  return (
+    <button type="button" id={id} role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
+      className={`pl-switch${checked ? " is-on" : ""}`} onClick={() => onChange(!checked)}>
+      <span className="pl-switch-thumb" />
+    </button>
+  );
+}
+
+function Menu({ items, onClose }: { items: Array<{ label: string; icon: ReactNode; run: () => void; danger?: boolean }>; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const away = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) onClose(); };
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [onClose]);
+  return (
+    <div ref={ref} className="pl-menu" role="menu" onKeyDown={(event) => {
+      const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "Escape") { event.stopPropagation(); onClose(); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        buttons[(index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      }
+    }}>
+      {items.map((item) => (
+        <button key={item.label} type="button" role="menuitem" className={item.danger ? "is-danger" : ""} onClick={() => { onClose(); item.run(); }}>
+          {item.icon}<span>{item.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Dialog({ title, children, onCancel, primary, copy, wide }: { title: string; children: ReactNode; onCancel: () => void; copy: PluginCopy; wide?: boolean;
+  primary: { label: string; run: () => void; disabled?: boolean; danger?: boolean } }) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useMemo(() => "pl-dialog-" + Math.random().toString(36).slice(2), []);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    // Cancel is the default: focused at once and again after the frame, in case the opener moved focus.
+    cancelRef.current?.focus();
+    const frame = requestAnimationFrame(() => { if (!dialogRef.current?.contains(document.activeElement)) cancelRef.current?.focus(); });
+    return () => { cancelAnimationFrame(frame); previous?.focus?.(); };
+  }, []);
+  return (
+    <div className="pl-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+      <div ref={dialogRef} className={`pl-dialog${wide ? " is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") { event.stopPropagation(); onCancel(); return; }
+          if (event.key !== "Tab") return;
+          const focusable = [...(dialogRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input, summary, a[href]") ?? [])];
+          if (!focusable.length) return;
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        }}>
+        <button type="button" className="pl-icon-button pl-dialog-close" aria-label={copy.cancel} onClick={onCancel}><X size={16} strokeWidth={1.75} /></button>
+        <h2 id={titleId}>{title}</h2>
+        <div className="pl-dialog-body">{children}</div>
+        <div className="pl-dialog-actions">
+          <button ref={cancelRef} type="button" className="pl-button" onClick={onCancel}>{copy.cancel}</button>
+          <button type="button" className={`pl-button ${primary.danger ? "is-danger" : "is-primary"}`} disabled={primary.disabled} onClick={primary.run}>{primary.label}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DisclosureDialog({ disclosure, copy, locale, busy, onCancel, onAllow }: { disclosure: Disclosure; copy: PluginCopy; locale: Locale; busy: boolean;
+  onCancel: () => void; onAllow: () => void }) {
+  const texts = (disclosure.plugin.inventory ?? []).filter((item) => item.body);
+  return (
+    <Dialog title={copy.disclosureTitle(disclosure.plugin.name)} copy={copy} onCancel={onCancel} primary={{ label: copy.allow, run: onAllow, disabled: busy }}>
+      <p>{copy.disclosureBody}</p>
+      <ul className="pl-executables">
+        {disclosure.executables.map((item) => (
+          <li key={item.kind + item.id} className="pl-executable">
+            <strong>{copy.kinds[item.kind]} · {item.id}</strong>
+            <code>{item.detail}</code>
+          </li>
+        ))}
+      </ul>
+      <p className="pl-unsandboxed"><ShieldAlert size={14} aria-hidden="true" />{copy.unsandboxed}</p>
+      {disclosure.capabilities.length ? (
+        <>
+          <p className="pl-meta">{copy.capabilitiesTitle}</p>
+          <ul className="pl-capabilities">
+            {disclosure.capabilities.map((capability) => <li key={capability}><Check size={14} aria-hidden="true" />{capabilitySentence(capability, locale)}</li>)}
+          </ul>
+        </>
+      ) : null}
+      {texts.length ? (
+        <details className="pl-expand pl-disclosure-texts">
+          <summary><ChevronRight size={12} aria-hidden="true" className="pl-chevron" />{copy.instructionsTitle} ({texts.length})</summary>
+          {texts.map((item) => <div key={item.path}><code className="pl-path">{item.path}</code><pre className="pl-body">{item.body}</pre></div>)}
+        </details>
+      ) : null}
+      <p className="pl-footnote">{copy.footnote}</p>
+    </Dialog>
+  );
+}
+
+function UninstallDialog({ plugin, copy, busy, onCancel, onConfirm }: { plugin: PluginSummary; copy: PluginCopy; busy: boolean; onCancel: () => void;
+  onConfirm: (keepData: boolean) => void }) {
+  const [keepData, setKeepData] = useState(false);
+  return (
+    <Dialog title={copy.uninstallTitle(plugin.name)} copy={copy} onCancel={onCancel}
+      primary={{ label: copy.uninstall, run: () => onConfirm(keepData), disabled: busy, danger: true }}>
+      <p>{copy.uninstallBody}</p>
+      <label className="pl-check"><input type="checkbox" checked={keepData} onChange={(event) => setKeepData(event.target.checked)} />{copy.keepData}</label>
+    </Dialog>
+  );
+}
+

@@ -26,6 +26,8 @@ const loadShortcutSheet = () => import("../keyboard/ShortcutSheet");
 const loadPlanApproval = () => import("../WorkbenchPlanApproval");
 
 export const DeferredSettingsPanel = lazy(loadSettings);
+// First-run setup (round 4): language and theme, a model, a project folder.
+export const DeferredFirstRun = lazy(() => import("../settings/FirstRun.tsx"));
 export const DeferredMissionControl = lazy(() => loadMissionControl().then((module) => ({ default: module.MissionControl })));
 export const DeferredForkDialog = lazy(() => loadWorktrees().then((module) => ({ default: module.WorkbenchForkDialog })));
 export const DeferredManagedSessionDialog = lazy(() => loadWorktrees().then((module) => ({ default: module.WorkbenchManagedSessionDialog })));

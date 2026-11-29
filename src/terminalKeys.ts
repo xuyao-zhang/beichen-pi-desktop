@@ -1,4 +1,5 @@
-import { leavesTerminal } from "./keyboard/workbenchKeymap.ts";
+import { leavesTerminal, type ShortcutBinding } from "./keyboard/workbenchKeymap.ts";
+import { currentShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
 
 /**
  * Where a key pressed inside the integrated terminal goes.
@@ -25,11 +26,12 @@ export interface TerminalKey {
   getModifierState?: (key: string) => boolean;
 }
 
-export function terminalKeyRoute(event: TerminalKey): TerminalKeyRoute {
+/** `bindings` defaults to the effective keymap, so a remapped window chord also leaves the terminal. */
+export function terminalKeyRoute(event: TerminalKey, bindings: readonly ShortcutBinding[] = currentShortcuts()): TerminalKeyRoute {
   if (event.type !== "keydown") return "shell";
   const altGraph = event.altGraph ?? Boolean(event.getModifierState?.("AltGraph"));
   if (leavesTerminal({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
-    shiftKey: event.shiftKey, altKey: event.altKey, altGraph })) return "window";
+    shiftKey: event.shiftKey, altKey: event.altKey, altGraph }, bindings)) return "window";
   const primary = event.ctrlKey || event.metaKey;
   if (!primary || !event.shiftKey || event.altKey) return "shell";
   const key = event.key.toLowerCase();

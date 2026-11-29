@@ -1381,3 +1381,15 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .shell-empty-context button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
 .shell-empty-context button + button::before { margin-inline-end: var(--wb-space-3); color: var(--wb-meta); content: "·"; }
+
+.shell-empty-primary {
+  min-height: var(--wb-h-button);
+  margin-top: var(--wb-space-5);
+  padding: 0 var(--wb-space-6);
+  color: var(--wb-accent-text);
+  background: var(--wb-accent);
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  font-weight: var(--wb-weight-strong);
+}
+.shell-empty-primary:hover { background: var(--wb-accent-hover); }
