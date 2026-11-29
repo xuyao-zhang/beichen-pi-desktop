@@ -3742,9 +3742,11 @@ ipcMain.handle("window:new", (event) => {
   const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
   return win.webContents.id;
 });
-ipcMain.on("app:ui-locale", (event, locale) => {
+ipcMain.handle("app:ui-locale", (event, locale) => {
   const record = windows.get(event.sender.id);
-  if (record && (locale === "zh" || locale === "en")) record.uiLocale = locale;
+  if (!record || (locale !== "zh" && locale !== "en")) return false;
+  record.uiLocale = locale;
+  return true;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
 ipcMain.handle("window:toggle-maximize", (event) => {

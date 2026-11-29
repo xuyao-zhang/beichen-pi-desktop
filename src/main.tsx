@@ -2,7 +2,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
-import { getPreferences, subscribePreferences } from "./settings/usePreferences";
 import "./styles.css";
 import "./workbench.css";
 import "./workbenchTheme.css";
@@ -13,13 +12,15 @@ import "./permissions.css";
 import "./accessibility.css";
 
 // Native menus (the text context menu) follow the interface language, not the Windows one.
-let reportedLocale = "";
-const reportLocale = () => {
-  const locale = getPreferences()["general.locale"];
-  if (locale !== reportedLocale) { reportedLocale = locale; window.beichen?.setUiLocale?.(locale); }
-};
-reportLocale();
-subscribePreferences(reportLocale);
+void import("./settings/usePreferences").then(({ getPreferences, subscribePreferences }) => {
+  let reported = "";
+  const reportLocale = () => {
+    const locale = getPreferences()["general.locale"];
+    if (locale !== reported) { reported = locale; void window.beichen?.setUiLocale?.(locale)?.catch(() => undefined); }
+  };
+  reportLocale();
+  subscribePreferences(reportLocale);
+});
 
 const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
   console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");
