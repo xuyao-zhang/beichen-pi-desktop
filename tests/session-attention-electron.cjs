@@ -305,14 +305,14 @@ async function reopenPhase(w1) {
       return Boolean(option);
     }), "settings command");
     const group = await until(() => w1.onPage(() => {
-      const node = document.querySelector(".settings-panel .wb-notification-settings");
-      if (!node) return null;
-      return { label: document.getElementById(node.getAttribute("aria-labelledby"))?.textContent,
-        options: [...node.querySelectorAll("label")].map((label) => [label.textContent.trim(), label.querySelector("input").checked]) };
+      const rows = [...document.querySelectorAll(".settings-panel [data-setting^='general.notifications']")];
+      if (!rows.length) return null;
+      return { label: document.querySelector(".settings-panel [data-setting='general.notifications']")?.closest(".wb-setting-section")?.querySelector("h3")?.textContent,
+        options: rows.map((row) => [row.querySelector(".wb-setting-label")?.textContent.trim(), row.querySelector("[role=switch]").getAttribute("aria-checked") === "true"]) };
     }), (value) => value?.options.length === 3, "notification settings");
-    assert.deepEqual(group, { label: "Notifications", options: [["A session finishes", false],
-      ["A session waits for an approval or answer", true], ["A session fails", true]] });
-    await w1.onPage(() => document.querySelector(".settings-panel .wb-notification-settings label input").click());
+    assert.deepEqual(group, { label: "Notifications", options: [["When a session finishes", false],
+      ["When a session needs you", true], ["When a session fails", true]] });
+    await w1.onPage(() => document.querySelector(".settings-panel [data-setting='general.notifications'] [role=switch]").click());
     await until(() => w1.js("window.beichen.notifications.get()"), (value) => value.finished === true, "finished re-enabled from Settings");
     w1.key("Escape");
     await until(() => w1.js("!document.querySelector('.settings-panel')"), Boolean, "settings closed");

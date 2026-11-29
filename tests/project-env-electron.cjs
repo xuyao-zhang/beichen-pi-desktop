@@ -273,7 +273,7 @@ void (async () => {
   await until(liveMode, (value) => value === "plan", "Plan in the running child");
   step("plan-mode", { pid: natives.at(-1).pid });
   await until(() => setMode("bypass"), Boolean, "permission picker");
-  await until(chips, (value) => value.Permission?.value === "Bypass Permissions" && value.Role?.value === "Executor", "Bypass again");
+  await until(chips, (value) => value.Permission?.value === "Bypass permissions" && value.Role?.value === "Executor", "Bypass again");
   await until(liveMode, (value) => value === "bypass", "Bypass in the running child");
   assert.equal(natives.length, childrenBeforePlan, "mode changes keep the same Pi child");
   await until(state, (value) => value?.sessionId === sessionA && value?.thinkingLevel === "low", "session and thinking kept");
@@ -282,7 +282,7 @@ void (async () => {
   await click(".wb-run-chip button", null, "open project panel");
   await until(() => text(".wb-project-env"), (value) => value.includes("Execution and permissions") && value.includes("AppContainer + Job Object"),
     "project panel facts");
-  await until(() => text(".wb-project-env"), (value) => value.includes("Bypass Permissions") && value.includes("Isolated native PowerShell"), "panel permission");
+  await until(() => text(".wb-project-env"), (value) => value.includes("Bypass permissions") && value.includes("Isolated native PowerShell"), "panel permission");
 
   // Add a reference folder through the native picker; execution stays in the Worktree.
   await click(".wb-project-set header button", null, "add folder");

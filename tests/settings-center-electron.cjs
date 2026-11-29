@@ -50,9 +50,9 @@ void (async () => {
   await until(settingsOpen, Boolean, "Ctrl+, opens Settings");
   await until(() => js("document.activeElement?.closest('.wb-settings') !== null"), Boolean, "focus moves into Settings");
   const layer = await js(`(() => { const layer = document.querySelector('.wb-settings-layer').getBoundingClientRect();
-    const bar = document.querySelector('.titlebar')?.getBoundingClientRect(); return { top: layer.top, bar: bar?.bottom ?? 0, width: layer.width, nav: document.querySelector('.wb-settings-nav').getBoundingClientRect().width }; })()`);
+    const bar = document.querySelector('.shell-titlebar, .titlebar')?.getBoundingClientRect(); return { top: layer.top, bar: bar?.bottom ?? 0, width: layer.width, nav: document.querySelector('.wb-settings-nav').getBoundingClientRect().width }; })()`);
   report.layer = layer;
-  assert(Math.abs(layer.top - layer.bar) <= 1, "the overlay starts under the title bar");
+  assert(layer.bar > 20 && Math.abs(layer.top - layer.bar) <= 1, "the overlay starts under the title bar");
   assert.equal(Math.round(layer.nav), 220, "220 px navigation column");
   step("open with Ctrl+,", layer);
 

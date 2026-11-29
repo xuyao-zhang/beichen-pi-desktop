@@ -1,20 +1,22 @@
-import { Check, ChevronDown, Cloud, ExternalLink, LogOut, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
 import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
+import { ProviderMark, providerLetters } from "../providerMark.tsx";
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
 
 /** Model access: subscription or API key, providers with their status, sign in. Also the first-run model step. */
-export function ModelAccess(props: SettingsPageProps) {
+export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
   const providers = props.providers.filter((provider) =>
     props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey));
   const active = props.providers.find((provider) => provider.id === props.selectedProvider);
+  const letters = providerLetters(providers);
   return (
-      <SettingSection title={zh ? "模型接入" : "Model access"}>
+      <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
         <SettingRow id="models.access" locale={locale}>
           <Segmented value={props.authMode} onChange={props.setAuthMode} options={[
             { value: "subscription", label: zh ? "会员订阅" : "Subscription" }, { value: "api", label: zh ? "API 密钥" : "API key" }]} />
@@ -27,7 +29,7 @@ export function ModelAccess(props: SettingsPageProps) {
                 return (
                   <button key={provider.id} type="button" role="radio" aria-checked={checked} className={`wb-provider${checked ? " is-checked" : ""}`}
                     onClick={() => props.setSelectedProvider(provider.id)}>
-                    <Cloud size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <ProviderMark letters={letters.get(provider.id) ?? ""} />
                     <span className="wb-provider-text">
                       <strong>{provider.name}</strong>
                       <small>{provider.modelCount} {zh ? "个模型" : provider.modelCount === 1 ? "model" : "models"}</small>
@@ -48,7 +50,7 @@ export function ModelAccess(props: SettingsPageProps) {
             {active.ready ? (
               <button type="button" className="wb-button is-danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
             ) : (
-              <button type="button" className="wb-button is-primary" disabled={props.busy} onClick={props.onConnect}>
+              <button type="button" className={`wb-button${props.firstRun ? "" : " is-primary"}`} disabled={props.busy} onClick={props.onConnect}>
                 {props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}
                 <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>

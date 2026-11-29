@@ -145,7 +145,7 @@ Full reasoning and tool use → Final result → Turn ends → Quantum digest / 
 - **完整 Pi 资源**：会话、技能、扩展与提示模板通过 Pi RPC 实时加载。<br />
   ***Full Pi resources**: sessions, skills, extensions, and prompt templates are loaded through Pi RPC.*
 - **七套主题**：极简 Codex、水墨、武林剑客、温柔猫娘、奶油治愈、星夜玻璃、赛博科技。<br />
-  ***Seven themes**: Minimal Codex, Ink Wash, Wuxia Swordsman, Gentle Nekomimi, Cream Comfort, Midnight Glass, and Cyber Tech.*
+  ***Eight themes**: Obsidian, Paper, Ink Wash, Wuxia, Gentle Nekomimi, Creamy Cozy, Midnight Glass, and Cyber Tech.*
 - **中英文界面**：导航、设置、按钮、错误与指标可即时切换；用户消息和模型回复不被自动翻译。<br />
   ***Chinese/English UI**: navigation, settings, controls, errors, and metrics switch instantly; user messages and model responses are never auto-translated.*
 

@@ -10,6 +10,7 @@ import { ACCENT_SWATCHES, BUILTIN_THEMES, pluginPreview, type ThemePreview } fro
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomThemeBuilder } from "./CustomThemeBuilder.tsx";
 import { ThemeMiniature } from "./ThemeMiniature.tsx";
+import { useThemeArt } from "../themeArt.ts";
 
 interface GalleryTheme {
   id: ThemeId; mode: "light" | "dark"; label: string; description: string; preview: ThemePreview; source?: string;
@@ -50,17 +51,18 @@ function useShellColor(token: string, revision: unknown) {
 
 function ThemeTile({ theme, checked, onPick, tabIndex, locale }: { theme: GalleryTheme; checked: boolean; onPick: () => void; tabIndex: number; locale: Locale }) {
   const { preview } = theme;
-  void locale;
+  const art = useThemeArt(theme.group === "art" ? theme.id : undefined);
+  const caption = [theme.mode === "dark" ? (locale === "zh" ? "深色" : "Dark") : (locale === "zh" ? "浅色" : "Light"),
+    theme.group === "art" ? (locale === "zh" ? "插画" : "Art") : theme.source].filter(Boolean).join(" · ");
   return (
     <button type="button" role="radio" aria-checked={checked} tabIndex={tabIndex} className={`wb-theme-tile${checked ? " is-checked" : ""}`}
       data-theme-id={theme.id} onClick={onPick} aria-label={theme.source ? `${theme.label} · ${theme.source}` : theme.label}
       aria-description={theme.description || undefined}>
-      <span className="wb-theme-preview-frame"><ThemeMiniature preview={preview} />
+      <span className="wb-theme-preview-frame"><ThemeMiniature preview={preview} art={art} />
         {checked ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}</span>
       <span className="wb-theme-name">
-        <span>{theme.label}</span>
-        <small>{[theme.mode === "dark" ? (locale === "zh" ? "深色" : "Dark") : (locale === "zh" ? "浅色" : "Light"),
-          theme.group === "art" ? (locale === "zh" ? "插画" : "Art") : theme.source].filter(Boolean).join(" · ")}</small>
+        <span className="wb-theme-title">{theme.label}</span>
+        <small title={caption}>{caption}</small>
       </span>
     </button>
   );
@@ -80,20 +82,10 @@ function ThemeGallery({ themes, value, onPick, locale }: { themes: GalleryTheme[
   };
   return (
     <div ref={group} className="wb-theme-gallery" role="radiogroup" aria-labelledby={labelId} aria-describedby={descriptionId} onKeyDown={move}>
-      {(["neutral", "mine", "art"] as const).map((name) => {
-        const members = themes.map((theme, position) => ({ theme, position })).filter((entry) => entry.theme.group === name);
-        if (!members.length) return null;
-        return (
-          <div key={name} className="wb-theme-group" role="presentation">
-            {name === "neutral" ? null : <div className="wb-theme-group-title" aria-hidden="true">
-              {name === "art" ? (locale === "zh" ? "插画主题" : "Art themes") : (locale === "zh" ? "我的和插件主题" : "Yours and from plugins")}</div>}
-            <div className="wb-theme-grid">
-              {members.map(({ theme, position }) => <ThemeTile key={theme.id} theme={theme} checked={position === index && theme.id === value}
-                tabIndex={position === index ? 0 : -1} onPick={() => onPick(theme)} locale={locale} />)}
-            </div>
-          </div>
-        );
-      })}
+      <div className="wb-theme-grid">
+        {themes.map((theme, position) => <ThemeTile key={theme.id} theme={theme} checked={position === index && theme.id === value}
+          tabIndex={position === index ? 0 : -1} onPick={() => onPick(theme)} locale={locale} />)}
+      </div>
     </div>
   );
 }

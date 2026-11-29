@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { Download, FolderOpen, Plus, Upload } from "lucide-react";
-import { WorkbenchNotificationSettings } from "../../WorkbenchNotificationSettings";
+import { notificationSettingsCopy, WorkbenchNotificationSettings } from "../../WorkbenchNotificationSettings";
 import { getPreferences, setPreferences, usePreference } from "../usePreferences.ts";
 import { serializePreferences, type PreferenceKey, type Preferences } from "../preferences.ts";
 import { parsePreferences } from "../preferenceSchema.ts";
-import { Segmented, SettingBlock, SettingRow, SettingSection, Switch } from "../controls/index.ts";
+import { Segmented, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
 /** Restores the preferences a file names; values that do not validate keep their current setting. */
@@ -77,8 +77,8 @@ export default function GeneralPage(props: SettingsPageProps) {
       </SettingSection>
 
       {window.beichen?.notifications ? (
-        <SettingSection title={zh ? "通知" : "Notifications"}>
-          <SettingBlock id="general.notifications"><WorkbenchNotificationSettings locale={locale} /></SettingBlock>
+        <SettingSection title={notificationSettingsCopy(locale).title} description={notificationSettingsCopy(locale).description}>
+          <WorkbenchNotificationSettings locale={locale} id="general.notifications" />
         </SettingSection>
       ) : null}
 

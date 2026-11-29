@@ -3,11 +3,12 @@ import type { ContextPolicy } from "../../types";
 import type { WorkbenchPermissionMode } from "../../permissionTypes";
 import { permissionModeLabel } from "../../projectEnvironmentCopy";
 import { WorkbenchSafetySettings } from "../../WorkbenchSafetySettings";
+import { safetyStatement } from "../../safetyCopy";
 import { formatTokenCount } from "../../app/appFormat";
-import { Segmented, Select, SettingBlock, SettingRow, SettingSection, Switch } from "../controls/index.ts";
+import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
-// Web tools were an inspector tab; their home is Settings › Agent now.
+// Web tools were an inspector tab; their home is Settings › Permissions & safety now.
 const WebToolsSettings = lazy(() => import("../../WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) => ({ default: WorkbenchWebToolsSettings })));
 
 const CONTEXT_TARGETS = [0, 4096, 8192, 16384, 32768, 65536, 131072, 262144];
@@ -43,6 +44,10 @@ export default function AgentPage(props: SettingsPageProps) {
   const safety = window.beichen?.safety;
   const target = props.config.contextTargetTokens;
   const targets = CONTEXT_TARGETS.includes(target) ? CONTEXT_TARGETS : [...CONTEXT_TARGETS, target].sort((one, two) => one - two);
+  const openComposerMenu = () => {
+    props.onClose();
+    window.setTimeout(() => document.querySelector<HTMLButtonElement>(".wb-composer-add")?.click(), 120);
+  };
   const mode = props.permissionMode && REMEMBERED.includes(props.permissionMode) ? props.permissionMode : undefined;
   return (
     <>
@@ -56,15 +61,22 @@ export default function AgentPage(props: SettingsPageProps) {
           </SettingRow>
         ) : null}
         {props.onComposerSuggestions ? (
+          // Next-step suggestions have one home, the + menu beside the composer; this row only points to it.
           <SettingRow id="agent.suggestions" locale={locale}>
-            <Switch checked={props.composerSuggestions === true} disabled={props.busy} onChange={props.onComposerSuggestions} />
+            <button type="button" className="wb-button" onClick={openComposerMenu}>{zh ? "打开 + 菜单" : "Open the + menu"}</button>
           </SettingRow>
         ) : null}
       </SettingSection>
 
+      <SettingSection title={zh ? "安全边界" : "What protects you"}>
+        <SettingBlock id="agent.safety">
+          <div className="wb-safety-statement">{safetyStatement(locale).map((sentence) => <p key={sentence}>{sentence}</p>)}</div>
+        </SettingBlock>
+      </SettingSection>
+
       {safety ? (
-        <SettingSection title={zh ? "安全" : "Safety"} description={zh ? "这些设置对这台电脑上的所有项目生效。" : "These settings apply to every project on this computer."}>
-          <SettingBlock id="agent.safety"><WorkbenchSafetySettings api={safety} locale={locale} /></SettingBlock>
+        <SettingSection title={zh ? "安全控制" : "Safety controls"} description={zh ? "这些设置对这台电脑上的所有项目生效。" : "These settings apply to every project on this computer."}>
+          <SettingBlock id="agent.controls"><WorkbenchSafetySettings api={safety} locale={locale} /></SettingBlock>
         </SettingSection>
       ) : null}
 

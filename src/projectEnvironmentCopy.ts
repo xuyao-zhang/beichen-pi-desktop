@@ -59,7 +59,7 @@ export function projectEnvironmentText(locale: Locale): ProjectEnvironmentText {
 
 const permissionLabels: Record<Locale, Record<WorkbenchPermissionMode, string>> = {
   zh: { manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批" },
-  en: { manual: "Manual", "accept-edits": "Accept Edits", plan: "Plan", auto: "Auto", bypass: "Bypass Permissions" },
+  en: { manual: "Manual", "accept-edits": "Accept edits", plan: "Plan", auto: "Auto", bypass: "Bypass permissions" },
 };
 export function permissionModeLabel(locale: Locale, mode: WorkbenchPermissionMode) { return permissionLabels[locale][mode] ?? mode; }
 

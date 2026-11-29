@@ -120,7 +120,7 @@ void (async () => {
       })()`), Boolean, "security notice", 30_000);
       assert.deepEqual({ role: dialog.role, modal: dialog.modal, title: dialog.title },
         { role: "dialog", modal: "true", title: "Understand the security boundary" });
-      assert.match(dialog.description, /^Beichen Pi Agent mode is not a security sandbox/);
+      assert.match(dialog.description, /^Commands \(the PowerShell the agent runs/);
       web.focus();
       assert.equal((await until(focusInfo, (value) => value.inside, "focus moved into the dialog")).inside, true);
       const visited = [];

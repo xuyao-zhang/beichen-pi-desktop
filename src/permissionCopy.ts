@@ -1,5 +1,6 @@
 import type { Locale } from "./types";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
+import { BYPASS_SHORT } from "./safetyCopy.ts";
 
 export const PERMISSION_MODES: WorkbenchPermissionMode[] = ["manual", "accept-edits", "plan", "auto", "bypass"];
 
@@ -14,7 +15,7 @@ export const permissionCopy = {
       "accept-edits": "Workspace edits apply at once. Commands and sensitive files still ask.",
       plan: "Read-only planning. Edits and commands are blocked until you approve the plan.",
       auto: "Safe in-scope actions run. Risky commands and sensitive files still ask.",
-      bypass: "No approval prompts. Your deny and ask rules, the workspace limits and the command sandbox still apply.",
+      bypass: BYPASS_SHORT.en,
     } as Record<WorkbenchPermissionMode, string>,
     shell: "Native PowerShell", unavailable: "Native PowerShell unavailable", managed: "Managed checkout",
     approve: "Allow once", deny: "Deny", request: "Approval requested", announce: "Approval requested:",
@@ -38,7 +39,7 @@ export const permissionCopy = {
     } as Record<string, string>,
     planNotice: "Plan mode is read-only. Review the plan, then approve it to let the agent edit.",
     approvePlan: "Approve plan and accept edits", approveStepwise: "Approve, ask for each step",
-    bypassBanner: "Bypass permissions is on: actions in the worktree run without asking. It ends when Beichen restarts.",
+    bypassBanner: "Bypass permissions is on: actions in the worktree run without asking. It ends when 北辰 Pi restarts.",
     bypassLeave: "Return to Manual",
     bypassLocked: "Bypass permissions is locked. Unlock it in Settings → Permissions & safety first.",
     settled: {
@@ -77,7 +78,7 @@ export const permissionCopy = {
       "accept-edits": "工作区编辑直接生效，命令和敏感文件仍需审批。",
       plan: "只读规划。批准计划前，编辑和命令都会被拦截。",
       auto: "范围内的安全操作直接执行，风险命令和敏感文件仍需审批。",
-      bypass: "不再逐项询问。拒绝和询问规则、工作区限制和命令沙箱仍然有效。",
+      bypass: BYPASS_SHORT.zh,
     } as Record<WorkbenchPermissionMode, string>,
     shell: "原生 PowerShell", unavailable: "原生 PowerShell 不可用", managed: "受管理的工作树",
     approve: "仅允许一次", deny: "拒绝", request: "等待审批", announce: "等待审批：",

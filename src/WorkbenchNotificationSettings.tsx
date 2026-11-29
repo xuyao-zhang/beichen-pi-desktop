@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Locale } from "./types";
-import "./workbenchNotificationSettings.css";
+import { SettingRow, Switch } from "./settings/controls/index.ts";
 
 type Prefs = { finished: boolean; waiting: boolean; failed: boolean };
 type Kind = keyof Prefs;
@@ -8,20 +8,20 @@ type Kind = keyof Prefs;
 const copy = {
   en: {
     title: "Notifications",
-    description: "Notify me when a session in a background window needs me.",
-    finished: "A session finishes",
-    waiting: "A session waits for an approval or answer",
-    failed: "A session fails",
+    description: "Show a Windows notification when 北辰 Pi is not the window in front.",
+    finished: "When a session finishes",
+    waiting: "When a session needs you",
+    failed: "When a session fails",
     loading: "Loading notification settings…",
     failedToLoad: "Notification settings are unavailable.",
     failedToSave: "The notification setting could not be saved.",
   },
   zh: {
     title: "通知",
-    description: "后台窗口中的会话需要我时发送系统通知。",
-    finished: "会话完成",
-    waiting: "会话等待批准或回答",
-    failed: "会话失败",
+    description: "北辰 Pi 不在最前面时，用 Windows 通知提醒你。",
+    finished: "会话完成时",
+    waiting: "会话需要你时",
+    failed: "会话失败时",
     loading: "正在读取通知设置…",
     failedToLoad: "通知设置不可用。",
     failedToSave: "通知设置未能保存。",
@@ -32,11 +32,14 @@ export function notificationSettingsCopy(locale: Locale) { return copy[locale]; 
 
 const KINDS: Kind[] = ["finished", "waiting", "failed"];
 
-/** Settings → General: which background session events raise an OS notification. */
-export function WorkbenchNotificationSettings({ locale }: { locale: Locale }) {
+/**
+ * Settings → General → Notifications: one switch row per background event that raises an OS notification. The rows
+ * are the group's children (the page wraps them in a SettingSection); the first carries the catalog id so search and
+ * the old links land on it.
+ */
+export function WorkbenchNotificationSettings({ locale, id }: { locale: Locale; id: string }) {
   const api = window.beichen.notifications;
   const text = copy[locale];
-  const heading = useId();
   const [prefs, setPrefs] = useState<Prefs>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState<Kind>();
@@ -58,15 +61,15 @@ export function WorkbenchNotificationSettings({ locale }: { locale: Locale }) {
       setSaving(undefined);
     }
   };
-  return <div className="setting-row wb-notification-settings" role="group" aria-labelledby={heading}>
-    <div><strong id={heading}>{text.title}</strong><span>{text.description}</span></div>
-    <div className="wb-notification-options">
-      {prefs ? KINDS.map((kind) => <label key={kind}>
-        <input type="checkbox" checked={prefs[kind]} disabled={saving !== undefined}
-          onChange={(event) => void change(kind, event.currentTarget.checked)} />
-        <span>{text[kind]}</span>
-      </label>) : !error ? <small role="status">{text.loading}</small> : null}
-      {error ? <small role="alert" className="wb-error">{error}</small> : null}
-    </div>
-  </div>;
+  if (!prefs) {
+    return <SettingRow id={id} locale={locale} label={text.title} description="" aside={error ? <span role="alert" className="wb-setting-error">{error}</span> : <span role="status">{text.loading}</span>} />;
+  }
+  return <>
+    {KINDS.map((kind, index) => (
+      <SettingRow key={kind} id={index === 0 ? id : `${id}.${kind}`} locale={locale} label={text[kind]} description=""
+        aside={index === KINDS.length - 1 && error ? <span role="alert" className="wb-setting-error">{error}</span> : undefined}>
+        <Switch checked={prefs[kind]} disabled={saving !== undefined} onChange={(value) => void change(kind, value)} />
+      </SettingRow>
+    ))}
+  </>;
 }
