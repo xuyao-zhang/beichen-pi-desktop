@@ -98,33 +98,30 @@
 .pl-icon-48 { width: 48px; height: 48px; border-radius: var(--wb-radius-lg, 12px); }
 .pl-icon img { display: block; object-fit: contain; pointer-events: none; }
 .pl-monogram { color: var(--wb-muted); font-weight: 600; }
+.pl-icon-mask { display: block; background: var(--wb-muted); -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.pl-icon-32 .pl-icon-mask { width: 20px; height: 20px; }
+.pl-icon-48 .pl-icon-mask { width: 28px; height: 28px; }
 .pl-icon-48 .pl-monogram { font-size: var(--wb-text-lg, 16px); }
 
 .pl-badge {
   display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: var(--wb-radius-xs, 4px);
   background: var(--wb-hover); color: var(--wb-muted); font-size: var(--wb-text-sm, 12px); white-space: nowrap; flex: none;
 }
-.pl-row.is-selected .pl-badge:not(.is-executable), .pl-row:hover .pl-badge:not(.is-executable) { background: var(--wb-canvas); }
-.pl-badge.is-latin { font-weight: 600; }
-.pl-badge.is-executable { background: color-mix(in srgb, var(--wb-wait) 14%, transparent); color: var(--wb-wait); }
+
+.pl-badge { font-weight: 400; }
+.pl-badge.is-executable { background: var(--wb-wait-soft, color-mix(in srgb, var(--wb-wait) 14%, transparent)); color: var(--wb-wait); }
 .pl-status { display: inline-flex; align-items: center; gap: 4px; font-size: var(--wb-text-sm, 12px); white-space: nowrap; }
 .pl-status.is-wait { color: var(--wb-wait); }
 .pl-status.is-fail { color: var(--wb-fail); }
 .pl-status.is-meta { color: var(--wb-meta); }
 
-.pl-switch {
-  position: relative; width: 36px; height: 20px; flex: none; padding: 0; border: 1px solid var(--wb-strong-border); border-radius: 999px;
-  background: transparent; cursor: pointer; transition: background var(--wb-motion-fast, 120ms) var(--wb-ease-move, ease);
+/* The switch is Settings' one neutral switch (src/settings/controls/Switch.tsx); it reads these outside the settings layer. */
+.pl-manager {
+  --wb-st-thumb: var(--wb-switch-thumb, var(--wb-canvas));
+  --wb-st-thumb-off: var(--wb-switch-thumb-off, var(--wb-meta));
+  --wb-st-fast: var(--wb-motion-fast, 120ms);
 }
-.pl-switch-thumb {
-  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 999px; background: var(--wb-switch-thumb-off, var(--wb-strong-border));
-  transition: transform var(--wb-motion-fast, 120ms) var(--wb-ease-move, ease);
-}
-/* Switches are neutral: on = text-coloured track with a canvas thumb (accent stays for focus and primary actions). */
-.pl-switch.is-on { background: var(--wb-text); border-color: var(--wb-text); }
-.pl-switch.is-on .pl-switch-thumb { top: 1px; width: 16px; height: 16px; transform: translateX(15px); background: var(--wb-canvas); }
 .pl-switch-label { color: var(--wb-muted); font-size: var(--wb-text-sm, 12px); }
-.pl-switch:disabled { opacity: .5; cursor: default; }
 
 .pl-details {
   min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 24px; box-sizing: border-box;
@@ -152,6 +149,11 @@
 .pl-kind-icon { color: var(--wb-meta); flex: none; }
 .pl-inventory-label { color: var(--wb-text); flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-inventory-kind { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); flex: none; }
+.pl-keycaps { display: inline-flex; gap: 2px; flex: none; }
+.pl-keycaps kbd {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: var(--wb-radius-xs, 4px);
+  background: var(--wb-hover); color: var(--wb-meta); font-family: var(--wb-font-ui); font-size: var(--wb-text-sm, 12px); line-height: 1;
+}
 .pl-inventory .pl-path { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 50%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; }
 .pl-body {
   margin: 4px 0 8px 20px; padding: 8px 12px; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -208,8 +210,22 @@
 
 @keyframes pl-dialog-in { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: none; } }
 [data-motion="reduce"] .pl-dialog { animation: none; }
-[data-motion="reduce"] :is(.pl-switch, .pl-switch-thumb, .pl-chevron, .pl-button) { transition: none; }
+[data-motion="reduce"] :is(.pl-chevron, .pl-button) { transition: none; }
 @media (forced-colors: active) {
-  .pl-switch.is-on { background: Highlight; border-color: Highlight; }
   .pl-badge, .pl-executable { border: 1px solid CanvasText; }
 }
+
+.pl-bullet { width: 6px; height: 6px; margin: 0 4px; border-radius: 999px; background: var(--wb-meta); flex: none; }
+.pl-dialog-body .pl-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); }
+
+/* Confirmation toast (design direction §3.20): bottom centre, raised, 4 s. */
+.pl-toast-region { position: fixed; left: 0; right: 0; bottom: 96px; z-index: 1100; display: flex; justify-content: center; pointer-events: none; }
+.pl-toast {
+  display: inline-flex; align-items: center; gap: 12px; height: 40px; padding: 0 16px 0 14px; box-sizing: border-box;
+  background: var(--wb-raised); color: var(--wb-text); border: 1px solid var(--wb-border); border-radius: var(--wb-radius-md, 8px);
+  box-shadow: var(--wb-shadow-2, var(--wb-shadow-pop)); font-family: var(--wb-font-ui); font-size: var(--wb-font-size-ui, 13px);
+  animation: pl-toast-in var(--wb-motion-base, 180ms) var(--wb-ease-enter, ease);
+}
+.pl-toast svg { color: var(--wb-good); }
+@keyframes pl-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+[data-motion="reduce"] .pl-toast { animation: none; }

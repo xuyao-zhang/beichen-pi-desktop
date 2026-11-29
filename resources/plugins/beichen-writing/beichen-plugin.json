@@ -1,13 +1,23 @@
 {
   "schemaVersion": 1,
   "id": "beichen-writing",
-  "version": "1.0.0",
-  "name": "Writing · 文档写作",
-  "description": "A skill for clear READMEs, guides and reference docs in Chinese and English. 用中英文写出清晰的 README、指南与参考文档的技能。",
-  "author": { "name": "北辰 Pi" },
+  "version": "1.1.0",
+  "name": {
+    "en": "Writing",
+    "zh": "文档写作"
+  },
+  "description": {
+    "en": "A skill for clear READMEs, guides and reference docs in Chinese and English.",
+    "zh": "用中英文写出清晰的 README、指南与参考文档的技能。"
+  },
+  "author": {
+    "name": "北辰 Pi"
+  },
   "icon": "icon.svg",
   "hostVersion": ">=1.9.0 <3.0.0",
   "contributes": {
-    "skills": ["skills"]
+    "skills": [
+      "skills"
+    ]
   }
 }

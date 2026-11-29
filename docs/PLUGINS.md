@@ -39,8 +39,8 @@ my-kit/                      ← 文件夹名必须等于 id
 | `schemaVersion` | 是 | 必须为 `1` |
 | `id` | 是 | `^[a-z0-9][a-z0-9-]{1,63}$`；`beichen-` 前缀保留给内置插件；必须等于文件夹名；跨所有范围唯一（重复的第二个报错） |
 | `version` | 是 | 语义化版本 `x.y.z`（可带预发布标签） |
-| `name` | 是 | 1–80 字符 |
-| `description` | 是 | 1–280 字符 |
+| `name` | 是 | 1–80 字符；可本地化（§2.0） |
+| `description` | 是 | 1–280 字符；可本地化 |
 | `author` | 否 | `{ "name": "…", "url": "https://…" }` |
 | `homepage` | 否 | 必须是 `https://` 地址 |
 | `icon` | 否 | 相对路径，`.png` 或 `.svg` |
@@ -56,10 +56,25 @@ my-kit/                      ← 文件夹名必须等于 id
 | `commands` | `[{ id, title, description?, argumentHint?, file }]` | 斜杠命令 `/<pluginId>:<id>`；正文中的 `$ARGUMENTS` 替换为命令后的文字 |
 | `promptTemplates` | `string[]`（文件夹） | 以 `--prompt-template <folder>` 交给 Pi |
 | `skills` | `string[]`（文件夹） | 以 `--skill <folder>` 交给 Pi |
-| `keybindings` | `[{ command, key }]` | `command` 必须是本插件的命令 id；`key` 如 `"ctrl+alt+r"` |
+| `keybindings` | `[{ command, key }]` | `command` 必须是本插件的命令 id；`key` 如 `"ctrl+shift+u"` |
 | `settings` | `[{ key, type: "string"\|"number"\|"boolean"\|"enum", title, description?, default, enum?, sensitive? }]` | 在插件详情页显示设置表单，值由宿主保存为 `<pluginId>.<key>` |
 | `extensions` | `[{ id, entry, tools? }]` | **可执行**：以 `--extension <entry>` 交给 Pi；`tools` 列出扩展注册的工具名，宿主把它们加入 Pi 的 `--tools` 白名单 |
 | `mcpServers` | `[{ id, command, args?, env? }]` | **可执行**：以 `<pluginId>.<serverId>` 注册到现有的 MCP 网关 |
+
+### 2.0 本地化文字 / Localized text
+
+`name`、`description`、命令的 `title` / `description`、设置的 `title` / `description` 和主题的 `label` 可以是一个字符串，
+也可以是 `{ "en": "…", "zh": "…" }`。只允许 `en` 和 `zh` 两个键，值必须是非空字符串，至少提供一个。界面按当前语言显示：
+先用当前语言，没有就用英文，再没有就用中文；切换语言立即生效，无需重新加载。不要把两种语言拼进同一个字符串（例如 "Git helpers · Git 助手"）。
+
+Display fields accept a string or `{ "en": "…", "zh": "…" }` (only en/zh, non-empty, at least one). The UI shows the current
+language, falling back to English, then Chinese; a language switch applies at once. The snapshot keeps English-first strings and
+an `i18n` map; `localizeSnapshot()` in `src/plugins/localize.ts` resolves it.
+
+```json
+"name": { "en": "Git helpers", "zh": "Git 助手" },
+"contributes": { "themes": [{ "id": "linen", "label": { "en": "Linen", "zh": "亚麻" }, "mode": "light", "tokens": { "--wb-canvas": "#fbf8f3" } }] }
+```
 
 ### 2.1 完整示例 / Full example
 
@@ -68,8 +83,8 @@ my-kit/                      ← 文件夹名必须等于 id
   "schemaVersion": 1,
   "id": "night-ink",
   "version": "1.2.0",
-  "name": "Night Ink",
-  "description": "A dark theme, review prompts and a read-only Git MCP server.",
+  "name": { "en": "Night Ink", "zh": "夜墨" },
+  "description": { "en": "A dark theme, review prompts and a read-only Git MCP server.", "zh": "深色主题、审查提示和只读的 Git MCP 服务器。" },
   "author": { "name": "Example", "url": "https://example.com" },
   "homepage": "https://example.com/night-ink",
   "icon": "icon.svg",
@@ -82,7 +97,7 @@ my-kit/                      ← 文件夹名必须等于 id
     }],
     "commands": [{ "id": "review", "title": "Review the diff", "argumentHint": "[path]", "file": "commands/review.md" }],
     "skills": ["skills"],
-    "keybindings": [{ "command": "review", "key": "ctrl+alt+i" }],
+    "keybindings": [{ "command": "review", "key": "ctrl+shift+u" }],
     "settings": [
       { "key": "tone", "type": "enum", "enum": ["neutral", "formal"], "default": "neutral", "title": "Tone" },
       { "key": "token", "type": "string", "default": "", "title": "API token", "sensitive": true }
@@ -113,6 +128,7 @@ my-kit/                      ← 文件夹名必须等于 id
 ### 2.4 快捷键 / Keybindings
 
 - 只能绑定本插件的命令。按键必须含 Ctrl 或 Alt（功能键 F1–F12 除外）。
+- 使用 Ctrl+Alt 会得到警告：在波兰语、德语等键盘布局上它等于 AltGr，输入字符时也会触发。请用 Ctrl+Shift。内置插件不带 Ctrl+Alt 快捷键。
 - 受保护的按键永远不能绑定：Esc、Enter、Ctrl+C/V/X/Z/A/Y/W/Q/R、Ctrl+K、Ctrl+Shift+M、Ctrl+Shift+Z、Ctrl+Shift+I、F5、F6、Shift+F6、F11、F12、Alt+F4。
 - 与内置快捷键、你的自定义快捷键（Settings › Keyboard）或更早加载的插件冲突的绑定会被忽略，并在插件详情页「快捷键冲突」中列出。用户永远优先。
 
@@ -151,9 +167,9 @@ my-kit/                      ← 文件夹名必须等于 id
 
 - **声明式**（主题、命令、只含 Markdown 的技能与提示模板、快捷键、设置）：无需批准。
 - **可执行**（Pi 扩展、stdio MCP 服务器、带脚本的技能文件夹）：启用时弹出披露对话框，逐项列出入口文件或命令行、声明的能力（用平实的句子），并明确写出
-  「在沙箱之外以你的用户权限运行」。默认按钮是「取消」。批准记录清单的 SHA-256、**整个文件夹的树哈希**（排序后的相对路径 + 每个文件内容的 SHA-256）和能力列表。
-- 每次加载、启用和启动 Pi 时都会从文件内容重新计算哈希（不依赖时间戳）。任何文件变化（包括入口引用的兄弟模块、新增文件）都会让插件回到「需重新审核」，代码不再运行。
-- **受限模式**（Customize › Plugins 顶部）：关闭所有可执行内容，不论是否已批准；声明式内容继续生效。
+  「在沙箱之外以你的用户权限运行」。默认按钮是「取消」。批准记录清单的 SHA-256、**整个文件夹的树哈希**（排序后的相对路径 + 每个文件内容的 SHA-256）和能力列表。启用时必须带上对话框显示的树哈希（`filesSha256`），并且必须与此刻磁盘上的内容一致，否则拒绝（`plugin_approval_incomplete` / `plugin_approval_mismatch`），插件保持关闭。对话框还显示插件文件夹路径、「未经北辰 Pi 验证」，以及「受限模式会关闭以上全部内容」。
+- 每次加载、启用和启动 Pi 时都会从文件内容重新计算哈希，没有按路径、大小或时间戳的缓存（这些都可以伪造）。任何文件变化（包括入口引用的兄弟模块、新增文件）都会让插件回到「需重新审核」，代码不再运行。
+- **受限模式**（Customize › Plugins 顶部）：关闭所有可执行内容，不论是否已批准；声明式内容继续生效。被阻止的插件开关显示为关闭且不可用，并注明「受限模式已阻止」。
 - 能力词汇（capabilities）：`fs.read.workspace`、`fs.write.workspace`、`fs.read.outside`、`exec.process`、`mcp.stdio`、`mcp.http`、`net.host:<host>`、`env.read:<NAME>`。
   能力是插件作者的 **声明**，用于披露；Pi 扩展和 MCP 进程本身不在沙箱内，宿主不能强制它们只做声明的事。请只安装你信任的插件。
 - Pi 始终以 `--no-approve` 启动（项目自己的 `.pi` 设置和扩展不会运行），插件内容只通过上面列出的明确参数传入。
@@ -200,7 +216,7 @@ my-kit/                      ← 文件夹名必须等于 id
 | id | 内容 |
 |---|---|
 | `beichen-themes-classic` | 两套主题：「子夜高对比」Midnight Contrast（深色、高对比）和「亚麻」Linen（柔和浅色），所有文字对比度 ≥ 4.5:1 |
-| `beichen-git-helpers` | 命令 `/beichen-git-helpers:review-diff`（审查当前改动，Ctrl+Alt+R）、`:commit-message`（撰写 Conventional Commits 提交说明）、`:explain-test`（解释失败的测试）；双语提示 |
+| `beichen-git-helpers` | 命令 `/beichen-git-helpers:review-diff`（审查当前改动）、`:commit-message`（撰写 Conventional Commits 提交说明）、`:explain-test`（解释失败的测试）；双语提示 |
 | `beichen-writing` | 技能 `docs-writing`：撰写 README、指南、参考文档和更新日志 |
 
 ## 9. 接口 / IPC surface (`window.beichen.plugins`)
@@ -209,7 +225,7 @@ my-kit/                      ← 文件夹名必须等于 id
 |---|---|
 | `list()` | 当前窗口（含其工作区的项目插件）的 `PluginSnapshot` |
 | `describe(id)` | 披露内容：`manifestSha256`、`filesSha256`、`capabilities`、`executables` |
-| `setEnabled(id, enabled, approval?)` | 可执行插件需要与 `describe` 结果一致的 `approval` |
+| `setEnabled(id, enabled, approval?)` | 可执行插件需要与 `describe` 结果一致的 `approval`，包括 `filesSha256` |
 | `installFromFolder(options?)` | 弹出文件夹选择；返回 `{snapshot, installed}`、`{downgrade}`（再以 `{ confirmDowngrade: token }` 调用确认）或 `null` |
 | `uninstall(id, { keepData }?)` | 仅用户插件 |
 | `setSetting(key, value)` | `key` 为 `<pluginId>.<key>`；敏感值加密保存 |

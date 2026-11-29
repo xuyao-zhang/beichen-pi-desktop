@@ -8,6 +8,10 @@
  * servers) are disclosed and approved before they run.
  */
 
+/** Display text from a manifest: one string, or one per language. The snapshot strings are English-first; i18n holds the map. */
+export type LocalizedText = string | { en?: string; zh?: string };
+type I18n<K extends string> = { i18n?: Partial<Record<K, LocalizedText>> };
+
 export type PluginScope = "builtin" | "user" | "project";
 export type PluginStatus = "enabled" | "disabled" | "needs-approval" | "error" | "incompatible" | "untrusted-workspace";
 export type PluginCapability =
@@ -32,7 +36,7 @@ export interface PluginContributionCounts {
   mcpServers: number;
 }
 
-export interface PluginSummary {
+export interface PluginSummary extends I18n<"name" | "description"> {
   id: string;
   name: string;
   version: string;
@@ -60,7 +64,7 @@ export interface PluginSummary {
   executables?: PluginExecutable[];
 }
 
-export interface PluginInventoryItem {
+export interface PluginInventoryItem extends I18n<"label"> {
   kind: "theme" | "command" | "skill" | "promptTemplate" | "keybinding" | "setting" | "extension" | "mcp" | "executableFiles";
   id: string;
   label: string;
@@ -70,6 +74,9 @@ export interface PluginInventoryItem {
   body?: string;
   /** Non-Markdown files of an executable skill folder. */
   files?: string[];
+  /** Keybinding rows: the chord ("ctrl+alt+r") and the local command id it runs. */
+  key?: string;
+  command?: string;
 }
 
 export interface PluginExecutable {
@@ -78,7 +85,7 @@ export interface PluginExecutable {
   detail: string;
 }
 
-export interface PluginThemeContribution {
+export interface PluginThemeContribution extends I18n<"label"> {
   /** "plugin:<pluginId>/<themeId>", the value stored in appearance.theme. */
   id: `plugin:${string}`;
   pluginId: string;
@@ -88,7 +95,7 @@ export interface PluginThemeContribution {
   tokens: Record<string, string>;
 }
 
-export interface PluginCommandContribution {
+export interface PluginCommandContribution extends I18n<"title" | "description"> {
   pluginId: string;
   /** Slash name without the slash, namespaced "<pluginId>:<command>". */
   name: string;
@@ -106,7 +113,7 @@ export interface PluginKeybindingContribution {
   key: string;
 }
 
-export interface PluginSettingContribution {
+export interface PluginSettingContribution extends I18n<"title" | "description"> {
   pluginId: string;
   /** Namespaced "<pluginId>.<key>". */
   key: string;

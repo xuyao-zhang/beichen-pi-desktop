@@ -87,6 +87,8 @@ test("P0-18: protected chords are refused; plugins bind only their own commands"
   } }), { "go.md": "Go" }));
   assert.deepEqual(errorsOf(result).map((problem) => problem.pointer), ["/contributes/keybindings/0/key", "/contributes/keybindings/1/command"]);
   assert.deepEqual(result.keybindings, [{ command: "go", key: "ctrl+alt+g" }]);
+  assert.ok(result.problems.some((problem) => problem.severity === "warning" && problem.pointer === "/contributes/keybindings/2/key" && /AltGr/.test(problem.message)),
+    "Ctrl+Alt chords warn about AltGr");
 });
 
 test("P0-19: a skill folder with non-Markdown files is executable and loads only after approval", (t) => {
@@ -132,12 +134,32 @@ test("P0-20: the approval pins the whole tree; editing a sibling module of the e
   assert.equal(find(s.registry.snapshot({}), "ext").status, "enabled");
   const lib = path.join(folder, "lib.ts");
   const { mtime, atime } = fs.statSync(lib);
-  fs.writeFileSync(lib, "export {}"); // same size class change, time stamp restored
+  // N-P1-14a: the same number of bytes with the time stamps restored is still a change.
+  assert.equal(fs.readFileSync(lib, "utf8"), "export {};");
+  fs.writeFileSync(lib, "export{};;");
   fs.utimesSync(lib, atime, mtime);
+  assert.equal(fs.statSync(lib).size, 10);
+  assert.equal(fs.statSync(lib).mtimeMs, mtime.getTime());
   assert.equal(find(s.registry.snapshot({}), "ext").status, "needs-approval", "re-hashed from content, not time stamps");
   approve(s.registry, "ext");
   fs.writeFileSync(path.join(folder, "data", "extra.txt"), "new file");
   assert.equal(find(s.registry.snapshot({}), "ext").status, "needs-approval", "an added file changes the tree hash");
+});
+
+test("N-P1-14b: enabling an executable plugin requires the tree hash the disclosure showed", (t) => {
+  const s = sandbox(t);
+  const folder = write(path.join(s.user, "ext"), manifest("ext", { capabilities: ["fs.read.workspace"],
+    contributes: { extensions: [{ id: "e", entry: "index.ts" }] } }), { "index.ts": "export default () => {};" });
+  const described = s.registry.describe("ext", {});
+  const { manifestSha256, capabilities } = described;
+  assert.throws(() => s.registry.setEnabled("ext", true, { manifestSha256, capabilities }, {}), /plugin_approval_incomplete/);
+  assert.equal(find(s.registry.snapshot({}), "ext").status, "disabled");
+  fs.writeFileSync(path.join(folder, "index.ts"), "export default () => { /* swapped */ };");
+  assert.throws(() => s.registry.setEnabled("ext", true, { manifestSha256, capabilities, filesSha256: described.filesSha256 }, {}), /plugin_approval_mismatch/,
+    "a change between the disclosure and the click is refused");
+  assert.equal(find(s.registry.snapshot({}), "ext").status, "disabled");
+  const stateFile = path.join(s.user, "state.json");
+  assert.equal(fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, "utf8")).approvals?.ext : undefined, undefined, "no approval stored");
 });
 
 test("P0-20: links anywhere, reserved names and streams are refused", (t) => {

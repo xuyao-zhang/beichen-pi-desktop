@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check, ChevronRight, CircleAlert, Command, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, RefreshCw,
-  Search, Settings2, ShieldAlert, Sparkles, Trash2, TriangleAlert, X,
+  BookOpen, Check, ChevronRight, CircleAlert, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, Plug, RefreshCw,
+  Search, Settings2, ShieldAlert, Slash, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { usePreference } from "../settings/usePreferences.ts";
 import { pluginApi, usePluginSnapshot } from "./usePlugins.ts";
 import { resolvePluginKeybindings } from "./pluginCommands.ts";
+import { localizeSnapshot } from "./localize.ts";
 import { capabilitySentence, inventoryKindLabel, pluginCopy, pluginErrorText, type PluginCopy } from "./pluginCopy.ts";
 import type {
   PluginApi, PluginCapability, PluginContributionCounts, PluginDowngrade, PluginExecutable, PluginInventoryItem, PluginSettingContribution,
   PluginSnapshot, PluginSummary,
 } from "./pluginTypes.ts";
+import { Switch } from "../settings/controls/Switch.tsx";
+import "../settings/settings.css";
 import "./plugins.css";
 
 type Filter = "all" | "enabled" | "builtin" | "user" | "project";
@@ -26,13 +29,21 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   const copy = pluginCopy(props.locale);
   const api = pluginApi();
   const live = usePluginSnapshot();
-  const [snapshot, setSnapshot] = useState<PluginSnapshot>(live);
+  const [current, setSnapshot] = useState<PluginSnapshot>(live);
+  // Host replies carry { en, zh } text maps; resolving is idempotent, so live and direct replies render the same.
+  const snapshot = useMemo(() => localizeSnapshot(current, props.locale), [current, props.locale]);
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "info" | "fail"; text: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const [disclosure, setDisclosure] = useState<Disclosure | null>(null);
   const [uninstalling, setUninstalling] = useState<PluginSummary | null>(null);
   const [downgrade, setDowngrade] = useState<PluginDowngrade | null>(null);
@@ -80,7 +91,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
       apply(result.snapshot);
       setSelectedId(result.installed);
       const plugin = result.snapshot.plugins.find((item) => item.id === result.installed);
-      setNotice({ tone: "info", text: copy.installed(plugin?.name ?? result.installed) });
+      setToast(copy.installed(plugin?.name ?? result.installed));
     });
   }
 
@@ -122,8 +133,8 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
               <strong>{copy.restricted}</strong>
               <span>{copy.restrictedDescription}</span>
             </div>
-            <Switch label={copy.restricted} checked={snapshot.restricted} disabled={busy}
-              onChange={(value) => void act((plugins) => plugins.setRestricted(value), apply)} />
+            <Switch label={copy.restricted} checked={snapshot.restricted}
+              onChange={(value) => { if (!busy) void act((plugins) => plugins.setRestricted(value), apply); }} />
           </div>
 
           <div className="pl-toolbar">
@@ -159,6 +170,8 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
       </div>
 
 
+      {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
+      <div className="pl-toast-region" role="status" aria-live="polite">{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{toast}</div> : null}</div>
       {disclosure ? (
         <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}
           onCancel={() => setDisclosure(null)}
@@ -188,11 +201,17 @@ function PluginIcon({ plugin, size }: { plugin: PluginSummary; size: 32 | 48 }) 
   const monogram = (plugin.name.match(/[\p{L}\p{N}]/gu) ?? ["?"]).slice(0, size === 48 ? 2 : 1).join("").toUpperCase();
   return (
     <span className={`pl-icon pl-icon-${size}`} aria-hidden="true">
-      {plugin.icon ? <img src={plugin.icon} alt="" width={size === 48 ? 40 : 24} height={size === 48 ? 40 : 24} draggable={false} />
+      {/* Built-in icons are monochrome: the image is only a mask over the muted text colour. User icons keep their colours. */}
+      {plugin.icon && plugin.scope === "builtin" ? <span className="pl-icon-mask" style={{ WebkitMaskImage: `url("${plugin.icon}")`, maskImage: `url("${plugin.icon}")` }} />
+        : plugin.icon ? <img src={plugin.icon} alt="" width={size === 48 ? 40 : 24} height={size === 48 ? 40 : 24} draggable={false} />
         : <span className="pl-monogram">{monogram}</span>}
     </span>
   );
 }
+
+/** An enabled plugin whose code restricted mode keeps off. */
+const blockedByRestricted = (plugin: PluginSummary, restricted: boolean) => restricted && plugin.enabled && plugin.executable && plugin.scope !== "project";
+const switchOn = (plugin: PluginSummary, restricted: boolean) => plugin.enabled && plugin.status !== "needs-approval" && !blockedByRestricted(plugin, restricted);
 
 function statusOf(plugin: PluginSummary, restricted: boolean, copy: PluginCopy): { tone: "wait" | "fail" | "meta"; text: string } | undefined {
   const errors = plugin.problems.filter((problem) => problem.severity === "error").length;
@@ -200,7 +219,7 @@ function statusOf(plugin: PluginSummary, restricted: boolean, copy: PluginCopy):
   if (plugin.status === "incompatible") return { tone: "fail", text: copy.incompatible };
   if (plugin.status === "error" || errors) return { tone: "fail", text: copy.problems(Math.max(1, errors)) };
   if (plugin.status === "untrusted-workspace") return { tone: "meta", text: copy.untrusted };
-  if (restricted && plugin.enabled && plugin.executable && plugin.scope !== "project") return { tone: "meta", text: copy.restrictedOff };
+  if (blockedByRestricted(plugin, restricted)) return { tone: "meta", text: copy.restrictedOff };
   return undefined;
 }
 
@@ -228,29 +247,29 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
           <span className={`pl-status is-${status.tone}`}>{status.tone === "wait" ? <TriangleAlert size={12} aria-hidden="true" /> : null}{status.text}</span>
         ) : (
           <>
-            {badges.slice(0, 3).map((key) => <ContributionBadge key={key} kind={key} copy={copy} />)}
+            {badges.slice(0, 3).map((key) => <ContributionBadge key={key} kind={key} copy={copy} runsScripts={plugin.executables?.some((item) => item.kind === "skill")} />)}
             {badges.length > 3 ? <span className="pl-badge">+{badges.length - 3}</span> : null}
           </>
         )}
       </span>
-      <Switch label={copy.enable(plugin.name)} checked={plugin.enabled && plugin.status !== "needs-approval"} disabled={busy || !canToggle}
-        onChange={onToggle} />
+      <Switch label={blockedByRestricted(plugin, restricted) ? `${plugin.name}: ${copy.restrictedOff}` : copy.enable(plugin.name)}
+        checked={switchOn(plugin, restricted)} disabled={busy || !canToggle || blockedByRestricted(plugin, restricted)} onChange={onToggle} />
     </li>
   );
 }
 
-function ContributionBadge({ kind, copy }: { kind: keyof PluginContributionCounts; copy: PluginCopy }) {
-  const executable = EXECUTABLE_BADGES.has(kind);
+function ContributionBadge({ kind, copy, runsScripts }: { kind: keyof PluginContributionCounts; copy: PluginCopy; runsScripts?: boolean }) {
+  const executable = EXECUTABLE_BADGES.has(kind) || Boolean(runsScripts && (kind === "skills" || kind === "promptTemplates"));
   return (
-    <span className={`pl-badge${executable ? " is-executable" : ""}${/^[A-Za-z]/.test(copy.badges[kind]) ? " is-latin" : ""}`}>
+    <span className={`pl-badge${executable ? " is-executable" : ""}`}>
       {executable ? <Cpu size={10} aria-hidden="true" /> : null}{copy.badges[kind]}
     </span>
   );
 }
 
 const KIND_ICONS: Record<PluginInventoryItem["kind"], typeof Palette> = {
-  theme: Palette, command: Command, skill: Sparkles, promptTemplate: FileText, keybinding: Keyboard, setting: Settings2,
-  extension: Cpu, mcp: Cpu, executableFiles: Cpu,
+  theme: Palette, command: Slash, skill: BookOpen, promptTemplate: FileText, keybinding: Keyboard, setting: Settings2,
+  extension: Cpu, mcp: Plug, executableFiles: Cpu,
 };
 
 function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen, onReload, onUninstall, onSetting }: {
@@ -280,8 +299,10 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
             <span> · {copy.scope[plugin.scope]}</span>
           </p>
         </div>
-        <span className="pl-switch-label" aria-hidden="true">{plugin.status === "enabled" ? copy.on : copy.off}</span>
-        <Switch label={copy.enable(plugin.name)} checked={plugin.enabled && plugin.status !== "needs-approval"} disabled={busy || !canToggle} onChange={onToggle} />
+        <span className="pl-switch-label" aria-hidden="true">{blockedByRestricted(plugin, snapshot.restricted) ? copy.restrictedOff
+          : switchOn(plugin, snapshot.restricted) ? copy.on : copy.off}</span>
+        <Switch label={blockedByRestricted(plugin, snapshot.restricted) ? `${plugin.name}: ${copy.restrictedOff}` : copy.enable(plugin.name)}
+          checked={switchOn(plugin, snapshot.restricted)} disabled={busy || !canToggle || blockedByRestricted(plugin, snapshot.restricted)} onChange={onToggle} />
         <div className="pl-menu-anchor">
           <button type="button" className="pl-icon-button" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}><MoreHorizontal size={16} strokeWidth={1.75} /></button>
@@ -302,12 +323,15 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
           <ul className="pl-inventory">
             {inventory.map((item, index) => {
               const Icon = KIND_ICONS[item.kind];
+              // A shortcut row reads as keycaps plus the command it runs; JSON pointers stay in Problems.
+              const target = item.kind === "keybinding" ? inventory.find((other) => other.kind === "command" && other.id === item.command)?.label ?? item.command : undefined;
               const row = (
                 <>
                   <Icon size={14} aria-hidden="true" className="pl-kind-icon" />
-                  <span className="pl-inventory-label">{item.label}</span>
+                  {item.kind === "keybinding" && item.key ? <Keycaps chord={item.key} /> : null}
+                  <span className="pl-inventory-label">{target ?? item.label}</span>
                   <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
-                  <code className="pl-path" title={item.path}>{item.path}</code>
+                  {item.path.includes("#/") ? null : <code className="pl-path" title={item.path}>{item.path}</code>}
                 </>
               );
               return (
@@ -371,6 +395,12 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
   );
 }
 
+/** "ctrl+alt+r" as separate keycaps: Ctrl · Alt · R. */
+function Keycaps({ chord }: { chord: string }) {
+  const name = (part: string) => part === "ctrl" ? "Ctrl" : part === "alt" ? "Alt" : part === "shift" ? "Shift" : part.toUpperCase();
+  return <span className="pl-keycaps" aria-label={chord.split("+").map(name).join("+")}>{chord.split("+").map((part) => <kbd key={part}>{name(part)}</kbd>)}</span>;
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="pl-section"><h4>{title}</h4>{children}</section>;
 }
@@ -389,7 +419,7 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
   );
   let control: ReactNode;
   if (setting.type === "boolean") {
-    control = <Switch id={id} label={setting.title} checked={setting.value === true} disabled={busy} onChange={onChange} />;
+    control = <Switch label={setting.title} checked={setting.value === true} disabled={busy} onChange={onChange} />;
   } else if (setting.type === "enum") {
     control = (
       <select id={id} className="pl-input" value={String(setting.value)} disabled={busy} onChange={(event) => onChange(event.target.value)}>
@@ -420,14 +450,6 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
   return <div className="pl-setting">{label}{control}</div>;
 }
 
-function Switch({ checked, onChange, label, disabled, id }: { checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean; id?: string }) {
-  return (
-    <button type="button" id={id} role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
-      className={`pl-switch${checked ? " is-on" : ""}`} onClick={() => onChange(!checked)}>
-      <span className="pl-switch-thumb" />
-    </button>
-  );
-}
 
 function Menu({ items, onClose }: { items: Array<{ label: string; icon: ReactNode; run: () => void; danger?: boolean }>; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -508,11 +530,12 @@ function DisclosureDialog({ disclosure, copy, locale, busy, onCancel, onAllow }:
         ))}
       </ul>
       <p className="pl-unsandboxed"><ShieldAlert size={14} aria-hidden="true" />{copy.unsandboxed}</p>
+      <p className="pl-source"><span>{copy.unverified}</span><code className="pl-path" title={disclosure.plugin.path}>{disclosure.plugin.path}</code></p>
       {disclosure.capabilities.length ? (
         <>
           <p className="pl-meta">{copy.capabilitiesTitle}</p>
           <ul className="pl-capabilities">
-            {disclosure.capabilities.map((capability) => <li key={capability}><Check size={14} aria-hidden="true" />{capabilitySentence(capability, locale)}</li>)}
+            {disclosure.capabilities.map((capability) => <li key={capability}><span className="pl-bullet" aria-hidden="true" />{capabilitySentence(capability, locale)}</li>)}
           </ul>
         </>
       ) : null}
@@ -522,7 +545,7 @@ function DisclosureDialog({ disclosure, copy, locale, busy, onCancel, onAllow }:
           {texts.map((item) => <div key={item.path}><code className="pl-path">{item.path}</code><pre className="pl-body">{item.body}</pre></div>)}
         </details>
       ) : null}
-      <p className="pl-footnote">{copy.footnote}</p>
+      <p className="pl-footnote">{copy.restrictedNote} {copy.footnote}</p>
     </Dialog>
   );
 }

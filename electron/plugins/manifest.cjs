@@ -176,7 +176,7 @@ function unsafeName(name) {
  * reparse points), device names or names that differ only by case; each is reported as an escape.
  * Limits keep a hostile folder from stalling the host.
  */
-function scanTree(root, { hash = false, cache } = {}) {
+function scanTree(root, { hash = false } = {}) {
   const files = [];
   const links = [];
   const escapes = [];
@@ -211,11 +211,8 @@ function scanTree(root, { hash = false, cache } = {}) {
       bytes += info.size;
       if (bytes > LIMITS.treeBytes) { overflow = "bytes"; return; }
       const entry = { path: relative, size: info.size, mtimeMs: info.mtimeMs };
-      if (hash) {
-        const key = location + "\0" + info.size + "\0" + info.mtimeMs;
-        entry.sha256 = cache?.get(key) ?? sha256(fs.readFileSync(location));
-        cache?.set(key, entry.sha256);
-      }
+      // Always from the bytes: no cache keyed by path, size or time stamps, all of which can be forged.
+      if (hash) entry.sha256 = sha256(fs.readFileSync(location));
       files.push(entry);
     }
   };
@@ -228,7 +225,7 @@ function treeDigest(scan) {
   return sha256(scan.files.map((file) => file.path + "\0" + file.sha256).join("\n"));
 }
 
-function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCache } = {}) {
+function validateManifest(folder, { scope = "user", appVersion = "0.0.0" } = {}) {
   const problems = [];
   const error = (parts, message) => problems.push({ severity: "error", pointer: pointerOf(parts), message });
   const warning = (parts, message) => problems.push({ severity: "warning", pointer: pointerOf(parts), message });
@@ -284,6 +281,20 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
       return undefined;
     }
     return value.trim();
+  };
+  // Display text: a string, or { "en": "…", "zh": "…" } with at least one non-empty language (resolved per locale in the UI).
+  const localized = (value, parts, { required = false, max = 200, label = "This value" } = {}) => {
+    if (value === undefined || typeof value === "string") return text(value, parts, { required, max, label });
+    if (!isRecord(value)) { error(parts, `${label} must be text or { "en": "…", "zh": "…" }.`); return undefined; }
+    const keys = Object.keys(value);
+    for (const key of keys) if (key !== "en" && key !== "zh") error([...parts, key], `Only "en" and "zh" are allowed in ${label}.`);
+    const out = {};
+    for (const key of ["en", "zh"].filter((item) => keys.includes(item))) {
+      const item = text(value[key], [...parts, key], { required: true, max, label: `${label}.${key}` });
+      if (item) out[key] = item;
+    }
+    if (!keys.some((key) => key === "en" || key === "zh")) { error(parts, `${label} needs "en" or "zh".`); return undefined; }
+    return Object.keys(out).length && keys.every((key) => key === "en" || key === "zh") ? out : undefined;
   };
   const list = (value, parts, max) => {
     if (value === undefined) return [];
@@ -351,8 +362,8 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
   if (!id || !PLUGIN_ID.test(id)) error(["id"], "id must match ^[a-z0-9][a-z0-9-]{1,63}$.");
   else if (scope !== "builtin" && id.startsWith(RESERVED_PREFIX)) error(["id"], `The "${RESERVED_PREFIX}" prefix is reserved for built-in plugins.`);
   if (!parseVersion(manifest.version)) error(["version"], "version must be a semantic version such as 1.0.0.");
-  text(manifest.name, ["name"], { required: true, max: 80, label: "name" });
-  text(manifest.description, ["description"], { required: true, max: 280, label: "description" });
+  result.name = localized(manifest.name, ["name"], { required: true, max: 80, label: "name" });
+  result.description = localized(manifest.description, ["description"], { required: true, max: 280, label: "description" });
   if (manifest.author !== undefined) {
     if (!isRecord(manifest.author)) error(["author"], "author must be an object with a name.");
     else {
@@ -399,7 +410,7 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
     strictKeys(theme, KEYS.theme, at);
     const valid = typeof theme.id === "string" && LOCAL_ID.test(theme.id);
     if (!valid) error([...at, "id"], "Theme id must match ^[a-z0-9][a-z0-9-]{0,47}$.");
-    const label = text(theme.label, [...at, "label"], { required: true, max: 60, label: "label" });
+    const label = localized(theme.label, [...at, "label"], { required: true, max: 60, label: "label" });
     if (theme.mode !== "light" && theme.mode !== "dark") error([...at, "mode"], 'mode must be "light" or "dark".');
     const tokens = {};
     if (!isRecord(theme.tokens) || !Object.keys(theme.tokens).length) error([...at, "tokens"], "tokens must be an object of --wb-* colours.");
@@ -429,8 +440,8 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
     strictKeys(command, KEYS.command, at);
     const valid = typeof command.id === "string" && LOCAL_ID.test(command.id);
     if (!valid) error([...at, "id"], "Command id must match ^[a-z0-9][a-z0-9-]{0,47}$.");
-    const title = text(command.title, [...at, "title"], { required: true, max: 80, label: "title" });
-    const description = text(command.description, [...at, "description"], { max: 200, label: "description" });
+    const title = localized(command.title, [...at, "title"], { required: true, max: 80, label: "title" });
+    const description = localized(command.description, [...at, "description"], { max: 200, label: "description" });
     const argumentHint = text(command.argumentHint, [...at, "argumentHint"], { max: 60, label: "argumentHint" });
     if (command.file === undefined) error([...at, "file"], "file is required.");
     const file = command.file === undefined ? undefined
@@ -499,9 +510,11 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
     const key = normalizeKey(binding.key);
     if (!key) error([...at, "key"], 'key must be a chord with Ctrl or Alt, such as "ctrl+alt+r" (or a function key).');
     else if (PROTECTED_KEYS.has(key)) error([...at, "key"], `"${key}" is a protected key and cannot be bound by a plugin.`);
+    // Ctrl+Alt is AltGr on many layouts (Polish, German, …): such a chord also fires while typing characters.
+    else if (key.startsWith("ctrl+alt+")) warning([...at, "key"], `"${key}" uses Ctrl+Alt, which is AltGr on many keyboard layouts; prefer Ctrl+Shift.`);
     if (commandIds.has(commandId) && key && !PROTECTED_KEYS.has(key) && unique(keys, key, [...at, "key"], "key")) {
       result.keybindings.push({ command: commandId, key });
-      result.inventory.push({ kind: "keybinding", id: key, label: `${key} → ${commandId}`, path: `${MANIFEST}#/contributes/keybindings/${index}` });
+      result.inventory.push({ kind: "keybinding", id: key, label: key, key, command: commandId, path: `${MANIFEST}#/contributes/keybindings/${index}` });
     }
   });
 
@@ -512,8 +525,8 @@ function validateManifest(folder, { scope = "user", appVersion = "0.0.0", hashCa
     strictKeys(setting, KEYS.setting, at);
     const valid = typeof setting.key === "string" && SETTING_KEY.test(setting.key);
     if (!valid) error([...at, "key"], "key must match ^[a-zA-Z][a-zA-Z0-9_-]{0,47}$.");
-    const title = text(setting.title, [...at, "title"], { required: true, max: 80, label: "title" });
-    const description = text(setting.description, [...at, "description"], { max: 200, label: "description" });
+    const title = localized(setting.title, [...at, "title"], { required: true, max: 80, label: "title" });
+    const description = localized(setting.description, [...at, "description"], { max: 200, label: "description" });
     const type = setting.type;
     if (!["string", "number", "boolean", "enum"].includes(type)) error([...at, "type"], 'type must be "string", "number", "boolean" or "enum".');
     let options;
