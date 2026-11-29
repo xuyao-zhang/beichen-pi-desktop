@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const crypto = require("node:crypto");
@@ -212,6 +214,8 @@ void (async () => {
   }, index), Boolean, "overview turn control");
   const settle = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
 
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => snapshot(anchorKey), (value) => value?.focus === anchorKey && Math.abs(value.offset) < 1.5, "exact turn jump and keyboard focus");
   await settle();
@@ -230,6 +234,8 @@ void (async () => {
   assert(afterTool.mounted < 65);
   await clickOutline(3960);
   await until(() => snapshot(anchorKey), (value) => value.offset === null, "old rows evicted during a distant jump");
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => evaluate((selector) => Boolean(document.querySelector(selector + " .wb-tool-group[open] .wb-tool-step[open] pre")), toolSelector),
     Boolean, "virtual eviction preserves actual tool disclosures");
@@ -296,7 +302,7 @@ void (async () => {
     const rect = document.querySelector(".wb-virtual-transcript").getBoundingClientRect();
     return { x: Math.round(rect.left + 32), y: Math.round(rect.top + 160) };
   });
-  const wheelUp = async () => webContents.sendInputEvent({ type: "mouseWheel", ...await wheelPoint(), deltaX: 0, deltaY: 500, canScroll: true });
+  const wheelUp = async () => { const point = await wheelPoint(); report.history.wheelTarget = await js(`document.elementFromPoint(${point.x}, ${point.y})?.className?.toString().slice(0, 80)`); webContents.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 500, canScroll: true }); };
   webContents.focus();
   await focusViewport();
   sendKey("End");
@@ -476,6 +482,8 @@ void (async () => {
   await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), (value) => !value, "normal renderer settled");
   await until(snapshot, (value) => value?.total === String(totalRows), "post-run refresh reread the actual unmodified native history");
   await settle();
+  // Round 4: the prompt list (formerly the Overview tab) lives in Session details.
+  await js(shellUi.openPanel("Session details"));
   await clickOutline(2000);
   await until(() => snapshot(anchorKey), (value) => value.focus === anchorKey, "virtual reveal before native arbitrary-node fork");
   const node = await evaluate(async (timestamp) => {

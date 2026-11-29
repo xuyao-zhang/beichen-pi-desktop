@@ -1383,19 +1383,20 @@ function scratchFolder() {
   return folder;
 }
 
-// If the scratch folder cannot be created, the home folder and then the temp folder stand in for it.
+// If the scratch folder cannot be created, a scratch folder under the temp directory stands in for it.
+// Never the home folder: that is a far broader tree than the agent should start in.
 function defaultWorkingFolder() {
-  try {
-    const folder = scratchFolder();
-    if (fs.statSync(folder).isDirectory()) return folder;
-  } catch {
-    // Fall back below.
-  }
-  try {
-    const folder = app.getPath("home");
-    if (folder && fs.statSync(folder).isDirectory()) return folder;
-  } catch {
-    // Fall back to the temp folder.
+  for (const candidate of [() => scratchFolder(), () => {
+    const folder = path.join(os.tmpdir(), "beichen-pi-scratch");
+    fs.mkdirSync(folder, { recursive: true });
+    return folder;
+  }]) {
+    try {
+      const folder = candidate();
+      if (fs.statSync(folder).isDirectory()) return folder;
+    } catch {
+      // Try the next candidate.
+    }
   }
   return os.tmpdir();
 }
@@ -1405,10 +1406,10 @@ function createInitialConfig(overrides = {}) {
   const piDefaults = getPiDefaults();
   const stored = appSettings.defaults || {};
   // createInitialConfig is only called from createWindow after app.whenReady(),
-  // so Electron's platform-aware Documents path is available here.
-  const documentsCwd = defaultWorkingFolder();
-  const requestedCwd = overrides.cwd || stored.cwd || documentsCwd;
-  let cwd = documentsCwd;
+  // so Electron's userData path is available here.
+  const defaultCwd = defaultWorkingFolder();
+  const requestedCwd = overrides.cwd || stored.cwd || defaultCwd;
+  let cwd = defaultCwd;
   if (typeof requestedCwd === "string" && requestedCwd.trim()) {
     try {
       if (fs.statSync(requestedCwd).isDirectory()) cwd = requestedCwd;
@@ -1455,8 +1456,12 @@ function createWindow(overrides = {}) {
     height: bounds.height,
     minWidth: 980,
     minHeight: 660,
-    frame: false,
-    backgroundColor: "#050505",
+    // Round 4: native Windows caption buttons (Snap Layouts, high contrast) over the renderer's own title bar.
+    // The renderer recolours the overlay per theme through window:set-title-bar-overlay.
+    ...(process.platform === "win32"
+      ? { titleBarStyle: "hidden", titleBarOverlay: { color: "#1c1c1b", symbolColor: "#bfbcb5", height: 44 } }
+      : { frame: false }),
+    backgroundColor: "#1c1c1b",
     title: "北辰 Pi",
     icon: ICON_PATH,
     show: false,
@@ -3789,6 +3794,17 @@ ipcMain.handle("window:toggle-maximize", (event) => {
   return win.isMaximized();
 });
 ipcMain.handle("window:close", (event) => recordForEvent(event).window.close());
+const OVERLAY_COLOR = /^#[0-9a-f]{6}$/i;
+ipcMain.handle("window:set-title-bar-overlay", (event, input) => {
+  const win = recordForEvent(event).window;
+  if (process.platform !== "win32" || typeof win.setTitleBarOverlay !== "function") return false;
+  const color = typeof input?.color === "string" && OVERLAY_COLOR.test(input.color) ? input.color : undefined;
+  const symbolColor = typeof input?.symbolColor === "string" && OVERLAY_COLOR.test(input.symbolColor) ? input.symbolColor : undefined;
+  const height = Number.isInteger(input?.height) && input.height >= 32 && input.height <= 64 ? input.height : undefined;
+  if (!color || !symbolColor || !height) return false;
+  win.setTitleBarOverlay({ color, symbolColor, height });
+  return true;
+});
 
 // --- r2-safety: Settings → Safety (Bypass unlock, settings file health) ---
 require("./workbench/safety-ipc.cjs").registerSafetyIpc({

@@ -69,6 +69,15 @@ void (async () => {
   }
   await until(() => js("Boolean(document.querySelector('.wb-virtual-transcript'))"), Boolean, "virtual transcript ready");
   await until(() => harness.frames.log.length, (count) => count > 0, "shared-texture frames");
+  // Round 4: the quiet chrome has no always-running animation (the old title-bar star twinkled forever), so an
+  // offscreen compositor only produces a frame when something changes, and 500 deltas/s leave some 120 Hz frames
+  // without damage. A 1 px probe animation keeps the compositor ticking, as the star did, so the cadence measured
+  // is the renderer's, not the idle compositor's.
+  await js(`(() => { const probe = document.createElement('i'); probe.id = 'compositor-probe';
+    probe.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;background:currentColor;pointer-events:none';
+    document.body.append(probe);
+    probe.animate([{ opacity: 0.4, transform: 'rotate(0deg)' }, { opacity: 1, transform: 'rotate(90deg)' }], { duration: 400, iterations: Infinity, direction: 'alternate' });
+    return true; })()`);
 
   for (const rate of [60, 120]) {
     web.setFrameRate(rate);

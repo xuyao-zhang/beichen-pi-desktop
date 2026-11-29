@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for delegate_task. Real Electron, the real main
 // session's Pi RPC with the delegate extension, a real read-only Mission
 // worker in its own managed checkout, and a counted loopback scripted provider.
@@ -106,7 +108,7 @@ void (async () => {
   report.gpu = gpu.auxAttributes.glRenderer;
   if (process.argv.includes("--require-RTX5080")) assert.match(report.gpu, /NVIDIA GeForce RTX 5080/);
 
-  await click(".wb-view-switch button", "Code");
+  await js(shellUi.openView("Code"));
   await until(() => evaluate(() => {
     const field = document.querySelector("main.wb-conversation textarea");
     if (!field || field.disabled) return false;
@@ -127,7 +129,7 @@ void (async () => {
   report.mainResult = mainRequests[1].lastToolResult;
 
   // Mission Control lists the delegation with its structured result.
-  await click(".wb-view-switch button", "Mission Control");
+  await js(shellUi.openView("Mission Control"));
   const card = await until(() => evaluate(() => {
     const select = document.querySelector(".wb-mission-plan-picker select");
     const option = select && [...select.options].find((item) => item.textContent === "Delegated · Map the exports");

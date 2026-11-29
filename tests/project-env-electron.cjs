@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Production desktop acceptance for the Code composer run context (W14), the
 // explicit Windows network policy and its execution audit (E05) and
 // outside-Worktree file approvals (E06, E07).
@@ -187,7 +189,10 @@ void (async () => {
     return Boolean(element);
   }, selector, text ?? null), Boolean, "click " + label);
   const text = (selector) => evaluate((query) => [...document.querySelectorAll(query)].map((item) => item.textContent).join("\n"), selector);
-  const chips = () => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) => {
+  let stripOn = false;
+  // Round 4: the chips moved to the title-bar environment popover; the strip above the composer is the interface.runContext preference.
+  const chips = async () => { if (!stripOn) stripOn = await js(shellUi.setPreference("interface.runContext", true)); return chipRows(); };
+  const chipRows = () => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) => {
     const label = item.querySelector(".wb-run-chip-label")?.textContent ?? "";
     return [label, { value: item.querySelector(".wb-run-chip-value")?.textContent ?? "", title: item.querySelector("[title]")?.getAttribute("title") ?? "",
       tone: item.dataset.tone ?? "" }];
@@ -497,14 +502,14 @@ void (async () => {
   step("stop-cancels");
 
   // Theme: parchment rendering of the header and a pending card.
-  await click(".theme-toggle", null, "theme toggle");
+  await js(shellUi.toggleTone());
   await until(() => evaluate(() => document.body.dataset.workbenchTone ?? document.documentElement.dataset.workbenchTone ?? ""), () => true, "tone");
   pending = fileTool.call("beichen_outside_file", { action: "read", path: second });
   await awaitCard("parchment card");
   await capture(".composer-zone", "composer-parchment.png");
   await decide("Deny");
   await assert.rejects(pending, /denied/);
-  await click(".theme-toggle", null, "theme toggle back");
+  await js(shellUi.toggleTone());
 
   // A -> B -> A: a session switch cancels pending approvals and the old broker scope.
   pending = fileTool.call("beichen_outside_file", { action: "read", path: notes });
@@ -550,7 +555,8 @@ void (async () => {
   step("cross-project-isolated");
 
   // Bilingual rendering of the same live context.
-  await click(".locale-toggle", null, "switch to Chinese");
+  await js(shellUi.setPreference("interface.runContext", true));
+  await js(shellUi.setLocale("zh"));
   const zh = await until(() => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) =>
     [item.querySelector(".wb-run-chip-label")?.textContent ?? "", item.querySelector(".wb-run-chip-value")?.textContent ?? ""]))),
   (value) => value["环境"] && value["网络"] && value["角色"] && value["思考"], "Chinese run context");
@@ -559,7 +565,7 @@ void (async () => {
   assert.equal(zh["权限"], "自动");
   report.headerZh = zh;
   await capture(".composer", "composer-header-zh.png");
-  await click(".locale-toggle", null, "switch back to English");
+  await js(shellUi.setLocale("en"));
 
   assert.equal(report.providerRequests, 0);
   assert.deepEqual(report.forbidden, []);

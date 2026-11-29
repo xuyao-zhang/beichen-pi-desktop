@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 // Windows desktop acceptance for /generative_ui (O12). Real Electron, the real
 // main session's Pi RPC, and a counted loopback scripted provider. Proves: the
 // command reaches the model as one ordinary tracked prompt; the Agent's
@@ -114,7 +116,7 @@ void (async () => {
   assert.equal(app.getGPUFeatureStatus().gpu_compositing, "enabled");
 
   // 1. The slash menu offers the command; sending it is one ordinary tracked prompt.
-  await click(".wb-view-switch button", "Code");
+  await js(shellUi.openView("Code"));
   const setDraft = (value) => until(() => evaluate((text) => {
     const field = document.querySelector("main.wb-conversation textarea");
     if (!field || field.disabled) return false;
@@ -141,7 +143,7 @@ void (async () => {
   report.refused = third.lastToolResult.slice(0, 200);
 
   // 2. The Artifacts panel mounts the controls; inputs update the views.
-  await click(".wb-inspector-tabs button", "Artifacts");
+  await js(shellUi.openPanel("Artifacts"));
   const metric = () => js("document.querySelector('.wb-artifact-metric')?.textContent ?? ''");
   const rows = () => js("document.querySelectorAll('.wb-artifact-table tbody tr').length");
   const bars = () => js("document.querySelectorAll('.wb-artifact-bars li').length");
@@ -194,7 +196,7 @@ void (async () => {
   report.contrast = {};
   for (const tone of ["charcoal", "parchment"]) {
     if (await js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone") !== tone) {
-      await js("document.querySelector('.theme-toggle').click()");
+      await js(shellUi.toggleTone());
       await until(() => js("document.querySelector('[data-workbench-tone]')?.dataset.workbenchTone"), (value) => value === tone, tone);
       await delay(250);
     }

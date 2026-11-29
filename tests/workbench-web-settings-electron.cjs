@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
 const fs = require("node:fs");
@@ -217,15 +219,15 @@ void (async () => {
   }, selector, value);
   assert.equal(await js("Boolean(document.querySelector('.wb-artifact-panel'))"), false);
   assert.equal(await js("Boolean(document.querySelector('.wb-browser-preview'))"), false);
-  await clickText(".wb-inspector-tabs button", "Browser");
+  await js(shellUi.openPanel("Browser"));
   await until(() => js("Boolean(document.querySelector('.wb-browser-preview input'))"), Boolean, "existing Browser preview opens on demand");
   assert.equal(await js("window.beichen.getWorkbenchPreview()"), null);
-  await clickText(".wb-inspector-tabs button", "Artifacts");
+  await js(shellUi.openPanel("Artifacts"));
   await until(() => js("Boolean(document.querySelector('.wb-artifact-panel .wb-empty'))"), Boolean, "existing Artifacts panel opens on demand");
   report.artifactsStillOpenOnDemand = true;
   // Round 4: Web tools live in Settings › Agent; the command center entry (and the old "web" tab id) opens them there.
   await until(() => evaluate(() => {
-    if (!document.querySelector("dialog[open].wb-command-center")) document.querySelector(".wb-command-trigger")?.click();
+    if (!document.querySelector("dialog[open].wb-command-center")) document.querySelector(".shell-command-button")?.click();
     const option = [...document.querySelectorAll(".wb-command-option")].find((item) => item.querySelector("strong")?.textContent.trim() === "Web evidence");
     option?.click();
     return Boolean(option);

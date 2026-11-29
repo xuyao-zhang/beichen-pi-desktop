@@ -24,7 +24,7 @@
 .wb-skill-library > header strong, .wb-skill-library button { display: inline-flex; align-items: center; gap: 5px; }
 .wb-skill-library :is(ul, p, pre) { margin: 0; }
 .wb-skill-library ul { padding-inline-start: 17px; }
-.wb-skill-library small { color: var(--wb-meta); font-size: 11px; }
+.wb-skill-library small { color: var(--wb-meta); font-size: 12px; }
 .wb-skill-library .wb-skill-list { display: grid; gap: 6px; padding: 0; list-style: none; }
 .wb-skill-library .wb-skill-failure { color: var(--wb-fail); }
 .wb-skill-actions, .wb-skill-policy > span { justify-content: flex-start; flex-wrap: wrap; }

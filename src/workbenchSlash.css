@@ -21,7 +21,7 @@
 .wb-slash-heading {
   padding: 4px 7px 3px;
   color: var(--wb-meta);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: .02em;
 }
@@ -57,9 +57,9 @@
   color: var(--wb-meta);
   border: 1px solid var(--wb-border);
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 12px;
 }
-.wb-slash-menu > p { margin: 4px 7px 2px; color: var(--wb-meta); font-size: 11px; }
+.wb-slash-menu > p { margin: 4px 7px 2px; color: var(--wb-meta); font-size: 12px; }
 .wb-slash-menu > p[role="status"] { font-size: var(--wb-size); }
 
 @media (prefers-reduced-motion: reduce) {

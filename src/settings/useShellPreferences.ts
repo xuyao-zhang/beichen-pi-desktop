@@ -26,7 +26,7 @@ export function useShellPreferences(pluginThemes: readonly PluginThemeContributi
 
 function baseTheme(chosen: string, plugin?: PluginThemeContribution): VisualTheme {
   if (!chosen.startsWith("plugin:")) return chosen as VisualTheme;
-  return plugin?.mode === "light" ? "cream" : "codex";
+  return plugin?.mode === "light" ? "paper" : "codex";
 }
 
 const systemIsDark = () => typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);

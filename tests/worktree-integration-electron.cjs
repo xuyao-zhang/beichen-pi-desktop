@@ -1,5 +1,7 @@
 "use strict";
 
+const shellUi = require("./fixtures/shell-ui.cjs");
+
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -169,8 +171,8 @@ async function verify() {
   assert.match(composing, /^enabled/);
 
   const inspectorOpen = await window.webContents.executeJavaScript("Boolean(document.querySelector('#wb-inspector') && !document.querySelector('#wb-inspector').hidden)");
-  if (!inspectorOpen) await click("button", "Show inspector");
-  await click(".wb-inspector-tabs button", "Worktrees");
+  void inspectorOpen;
+  await window.webContents.executeJavaScript(shellUi.openPanel("Worktrees"));
   const selectedWorktree = await until(() => window.webContents.executeJavaScript(`
     document.querySelector('.wb-lifecycle select[aria-label="Select a Worktree"]')?.value === ${JSON.stringify(worktree.workspaceId)}`),
     "Registered Worktree visible in normal UI");

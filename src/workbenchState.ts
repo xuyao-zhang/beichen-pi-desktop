@@ -5,8 +5,12 @@ import { firstDockGroup, groupForPane, revealDockPane, type DockLayout } from ".
 import { defaultInspectorDock, parseInspectorDock } from "./workbench-dock/inspectorDock.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "overview" | "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "rules" | "skills" | "ecosystem" | "web" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish" | "project";
-export type WorkbenchView = "code" | "mission" | "workflow" | "automation";
+export type InspectorTab = "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish" | "project";
+/** Configuration that used to be inspector tabs; their entries open Customize or Settings (spec §4.5). */
+export type ConfigureTab = "rules" | "skills" | "ecosystem" | "web";
+export const CONFIGURE_TABS: readonly ConfigureTab[] = ["rules", "skills", "ecosystem", "web"];
+export const isConfigureTab = (tab: string): tab is ConfigureTab => (CONFIGURE_TABS as readonly string[]).includes(tab);
+export type WorkbenchView = "code" | "mission" | "workflow" | "automation" | "customize";
 export const WORKBENCH_PANE_DRAG = "application/x-beichen-pane";
 
 export const PANEL_BOUNDS = {
@@ -22,22 +26,25 @@ export interface WorkbenchLayout {
   inspectorSide: "start" | "end";
   density: "comfortable" | "compact";
   closed: Array<"navigation" | InspectorTab>;
-  /** Inspector panel arrangement; absent until the first change, which keeps the default single tab group. */
+  /** Inspector panel arrangement; absent until the first pane opens. Only open panes are placed. */
   dock?: DockLayout;
+  /** Layout schema of the round-4 shell (closed-by-default inspector, open-panes tab strip). */
+  shell?: 4;
 }
 
 export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
   navigation: true,
-  inspector: "overview",
-  navigationWidth: 238,
-  inspectorWidth: 274,
+  inspector: null,
+  navigationWidth: 248,
+  inspectorWidth: 360,
   inspectorSide: "end",
   density: "comfortable",
   closed: [],
+  shell: 4,
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
-const INSPECTOR_TABS: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules", "skills", "ecosystem", "web", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish", "project"];
+const INSPECTOR_TABS: InspectorTab[] = ["details", "worktrees", "files", "documents", "changes", "index", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish", "project"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];
@@ -54,19 +61,27 @@ export function workbenchLayoutKey(workspace: string) {
 export function parseWorkbenchLayout(serialized: string | null): WorkbenchLayout {
   if (!serialized) return DEFAULT_WORKBENCH_LAYOUT;
   try {
-    const value: Partial<WorkbenchLayout> | null = JSON.parse(serialized);
+    const value: (Partial<Omit<WorkbenchLayout, "inspector" | "closed">> & { inspector?: string | null; closed?: string[] }) | null = JSON.parse(serialized);
     if (!value) return DEFAULT_WORKBENCH_LAYOUT;
+    // Round 4: layouts saved by earlier builds had the inspector open on "Overview" by default and every
+    // pane as a tab. They migrate once: Overview (the old default) closes the inspector, and the tab strip
+    // starts again from the open pane only.
+    const legacy = value.shell !== 4;
+    const inspector = value.inspector === null || value.inspector === undefined ? null
+      : INSPECTOR_TABS.includes(value.inspector as InspectorTab) ? value.inspector as InspectorTab : null;
+    const saved: Partial<WorkbenchLayout> = { inspector, dock: legacy ? undefined : value.dock };
     return {
       navigation: value.navigation !== false,
-      inspector: value.inspector === null || (value.inspector && INSPECTOR_TABS.includes(value.inspector)) ? value.inspector : "overview",
+      inspector,
       navigationWidth: clampPaneWidth("navigation", Number(value.navigationWidth ?? NaN)),
       inspectorWidth: clampPaneWidth("inspector", Number(value.inspectorWidth ?? NaN)),
       inspectorSide: value.inspectorSide === "start" ? "start" : "end",
       density: value.density === "compact" ? "compact" : "comfortable",
       closed: Array.isArray(value.closed)
-        ? value.closed.filter((pane) => pane === "navigation" || INSPECTOR_TABS.includes(pane)).slice(-7)
+        ? value.closed.filter((pane): pane is "navigation" | InspectorTab => pane === "navigation" || INSPECTOR_TABS.includes(pane as InspectorTab)).slice(-7)
         : [],
-      ...parsedInspectorDock(value),
+      shell: 4,
+      ...parsedInspectorDock(saved),
     };
   } catch {
     return DEFAULT_WORKBENCH_LAYOUT;
@@ -85,6 +100,12 @@ export function setWorkbenchInspector(layout: WorkbenchLayout, inspector: Inspec
   const closed = layout.closed.filter((pane) => pane !== inspector && pane !== layout.inspector);
   if (!inspector && layout.inspector) closed.push(layout.inspector);
   return { ...layout, inspector, closed, ...revealedInspectorDock(layout, inspector) };
+}
+
+/** Opens the inspector on the pane it showed last (or Session details when nothing is placed yet). */
+export function openWorkbenchInspector(layout: WorkbenchLayout): WorkbenchLayout {
+  const placed = layout.dock ? firstDockGroup(layout.dock.tree)?.active as InspectorTab | undefined : undefined;
+  return setWorkbenchInspector(layout, placed && INSPECTOR_TABS.includes(placed) ? placed : "details");
 }
 
 export function restoreWorkbenchPanel(layout: WorkbenchLayout): WorkbenchLayout {
@@ -200,31 +221,29 @@ export function organizeWorkbenchToolRuns(messages: AgentMessage[], live: ToolRu
 }
 
 // ---- Inspector dock: flexible panel arrangement saved with the workspace layout ----
-// Tab order of the default single group; tabs added later join the end, so a saved arrangement is never reset.
-const INSPECTOR_DOCK_ORDER: InspectorTab[] = ["overview", "details", "worktrees", "files", "documents", "changes", "index", "rules",
-  "ecosystem", "archives", "rewind", "browser", "browser-verification", "operator", "web", "artifacts", "side-chat", "terminal"];
-const inspectorDockPanes = (): InspectorTab[] => [...INSPECTOR_DOCK_ORDER, ...INSPECTOR_TABS.filter((tab) => !INSPECTOR_DOCK_ORDER.includes(tab))];
+// Every pane the dock may hold. Only opened panes are placed; the rest are offered by the "+" launcher.
+const inspectorDockPanes = (): InspectorTab[] => [...INSPECTOR_TABS];
 
 const defaultInspectorDocks = new Map<string, DockLayout>();
-/** The saved inspector arrangement, or the default single group that keeps every panel as a tab. */
+/** The saved inspector arrangement, or a single group holding just the current pane. */
 export function workbenchInspectorDock(layout: WorkbenchLayout): DockLayout {
   if (layout.dock) return layout.dock;
-  const active = layout.inspector ?? "overview";
+  const active = layout.inspector ?? "";
   let dock = defaultInspectorDocks.get(active);
-  if (!dock) defaultInspectorDocks.set(active, dock = defaultInspectorDock(inspectorDockPanes(), active));
+  if (!dock) defaultInspectorDocks.set(active, dock = defaultInspectorDock(active ? [active] : [], active || undefined));
   return dock;
 }
 
 function revealedInspectorDock(layout: WorkbenchLayout, pane: InspectorTab | null): Partial<WorkbenchLayout> {
-  if (!pane || !layout.dock) return {};
-  const dock = revealDockPane(layout.dock, pane).layout;
+  if (!pane) return {};
+  const dock = revealDockPane(workbenchInspectorDock(layout), pane).layout;
   return dock === layout.dock ? {} : { dock };
 }
 
 function parsedInspectorDock(value: Partial<WorkbenchLayout>): Partial<WorkbenchLayout> {
   if (value.dock === undefined || value.dock === null) return {};
   const inspector = value.inspector && INSPECTOR_TABS.includes(value.inspector) ? value.inspector : undefined;
-  const dock = parseInspectorDock(value.dock, inspectorDockPanes(), inspector);
+  const dock = parseInspectorDock(value.dock, inspectorDockPanes(), inspector, inspector ? [inspector] : []);
   if (value.inspector === null || !inspector || groupForPane(dock.tree, inspector)) return { dock };
   // A saved inspector tab that is no longer docked hands focus to the first docked panel.
   const first = firstDockGroup(dock.tree)?.active as InspectorTab | undefined;

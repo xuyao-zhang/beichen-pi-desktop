@@ -184,7 +184,7 @@ function typographyAudit() {
   return {
     ui: [".wb-conversation .message-content p", ".wb-navigation .wb-session-row", ".wb-view-switch button", ".composer textarea", ".wb-inspector"].map(read),
     code: [".message-content pre", ".message-content .inline-code", ".wb-tool-step > summary code", ".wb-tool-detail"].map(read),
-    numerals: [".wb-tool-counts strong", ".wb-tool-group time", ".token-dock-summary strong", ".context-ring > span", ".message-content td", ".wb-session-row time, .wb-session-row small"].map(read),
+    numerals: [".wb-tool-counts strong", ".shell-changes", ".message-content td", ".wb-session-row time, .wb-session-row small"].map(read),
   };
 }
 

@@ -1,0 +1,73 @@
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import type { ShellMenuItem } from "./ShellMenu";
+
+/** The open menu (loaded on first use, off the entry bundle). See ShellMenu.tsx for the contract. */
+export function ShellMenuList({ items, label, onClose, className = "", autoFocus = true, header }: {
+  items: ShellMenuItem[];
+  label: string;
+  onClose: (refocus: boolean) => void;
+  className?: string;
+  autoFocus?: boolean;
+  header?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const typed = useRef({ text: "", at: 0 });
+  const close = useRef(onClose);
+  close.current = onClose;
+  useLayoutEffect(() => {
+    if (!autoFocus) return;
+    const first = ref.current?.querySelector<HTMLButtonElement>("[role^=menuitem]:not(:disabled)");
+    first?.focus({ preventScroll: true });
+  }, [autoFocus]);
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const host = ref.current?.closest(".shell-menu-host") ?? ref.current;
+      if (host && !host.contains(event.target as Node)) close.current(false);
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, []);
+  return <div ref={ref} role="menu" aria-label={label} className={`shell-menu ${className}`} data-workbench-overlay=""
+    onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing) return;
+      const target = event.target as HTMLElement;
+      if (target instanceof HTMLInputElement && !["ArrowDown", "ArrowUp", "Escape", "Tab"].includes(event.key)) return;
+      const entries = [...(ref.current?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]:not(:disabled)") ?? [])];
+      const index = entries.indexOf(document.activeElement as HTMLButtonElement);
+      const move = (next: number) => { event.preventDefault(); entries[(next + entries.length) % entries.length]?.focus(); };
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close.current(true); }
+      else if (event.key === "Tab") close.current(false);
+      else if (event.key === "ArrowDown") move(index + 1);
+      else if (event.key === "ArrowUp") move(index < 0 ? entries.length - 1 : index - 1);
+      else if (event.key === "Home") move(0);
+      else if (event.key === "End") move(entries.length - 1);
+      else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !(target instanceof HTMLInputElement)) {
+        const now = performance.now();
+        typed.current = { text: (now - typed.current.at > 700 ? "" : typed.current.text) + event.key.toLocaleLowerCase(), at: now };
+        const start = Math.max(0, index);
+        const ordered = [...entries.slice(start + (typed.current.text.length === 1 ? 1 : 0)), ...entries.slice(0, start + 1)];
+        const hit = ordered.find((entry) => (entry.dataset.label ?? "").toLocaleLowerCase().startsWith(typed.current.text));
+        if (hit) { event.preventDefault(); hit.focus(); }
+      }
+    }}>
+    {header}
+    {items.map((item) => <MenuEntry key={item.id} item={item} onChosen={() => close.current(true)} />)}
+  </div>;
+}
+
+function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: () => void }) {
+  const role = item.checked === undefined ? "menuitem" : item.radio ? "menuitemradio" : "menuitemcheckbox";
+  return <>
+    {item.separatorBefore ? <hr className="shell-menu-separator" /> : null}
+    {item.heading ? <p className="shell-menu-heading" role="presentation">{item.heading}</p> : null}
+    <button type="button" role={role} className={`shell-menu-item${item.danger ? " is-danger" : ""}`} data-menu-item={item.id}
+      data-label={item.label} aria-checked={item.checked === undefined ? undefined : item.checked} disabled={item.disabled}
+      tabIndex={-1} onClick={() => { onChosen(); item.onSelect(); }}>
+      <span className="shell-menu-icon" aria-hidden="true">{item.checked ? <Check size={14} /> : item.icon}</span>
+      <span className="shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
+      {item.shortcut ? <kbd className="shell-menu-shortcut">{item.shortcut}</kbd> : null}
+    </button>
+  </>;
+}
+

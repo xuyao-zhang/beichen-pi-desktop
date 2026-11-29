@@ -14,10 +14,10 @@ export function defaultInspectorDock(panes: readonly string[], active?: string):
  * Restores a saved inspector arrangement. Maximize is a transient window state, so a saved value is dropped;
  * panels introduced after the layout was saved join the first group.
  */
-export function parseInspectorDock(raw: unknown, panes: readonly string[], active?: string): DockLayout {
+export function parseInspectorDock(raw: unknown, panes: readonly string[], active?: string, ensure: readonly string[] = panes): DockLayout {
   const restored = raw === undefined || raw === null ? undefined : validateDockLayout(raw, panes);
-  const layout = restored ? { ...restored, maximized: undefined } : defaultInspectorDock(panes, active);
-  const complete = ensureDockPanes(layout, panes, INSPECTOR_DOCK_GROUP);
+  const layout = restored ? { ...restored, maximized: undefined } : defaultInspectorDock([...ensure], active);
+  const complete = ensureDockPanes(layout, ensure, INSPECTOR_DOCK_GROUP);
   return active && groupForPane(complete.tree, active) ? revealDockPane(complete, active).layout : complete;
 }
 

@@ -34,8 +34,8 @@
 .wb-outside-approval li { justify-content: space-between; margin-top: 4px; }
 .wb-outside-approval :is(p, dd, dl, ul) { margin: 0; }
 .wb-outside-approval ul { padding: 3px 0 3px 10px; }
-.wb-outside-approval small, .wb-outside-approval dt { color: var(--wb-meta); font-size: 11px; }
-.wb-outside-approval code { font: 11px var(--wb-mono); }
+.wb-outside-approval small, .wb-outside-approval dt { color: var(--wb-meta); font-size: 12px; }
+.wb-outside-approval code { font: 12px var(--wb-mono); }
 .wb-outside-approval summary { cursor: pointer; }
 .wb-outside-approval .wb-outside-error { color: var(--wb-fail); }
 .wb-outside-approval .wb-outside-stopping { color: var(--wb-wait); }
@@ -55,7 +55,7 @@
 .wb-outside-approval[data-placement="composer"] { max-height: 34vh; border-color: var(--wb-strong-border); }
 .wb-outside-approval[data-placement="composer"] article { border-inline-start: 3px solid var(--wb-wait); }
 .wb-outside-approval[data-placement="panel"] { max-height: none; overflow: visible; padding: 0; border: 0; background: transparent; }
-.wb-outside-empty { margin: 0; color: var(--wb-meta); font-size: 11px; }
+.wb-outside-empty { margin: 0; color: var(--wb-meta); font-size: 12px; }
 @media (prefers-reduced-motion: no-preference) {
   .wb-outside-approval[data-placement="composer"] article[data-state="pending"] { animation: wb-outside-enter var(--wb-motion, 160ms ease-out); }
 }

@@ -1,5 +1,5 @@
 .wb-index-panel { display: grid; gap: 8px; }
-.wb-index-status { margin: 0; color: var(--wb-meta); font-size: 11px; }
+.wb-index-status { margin: 0; color: var(--wb-meta); font-size: 12px; }
 .wb-index-search { display: flex; align-items: stretch; gap: 5px; }
 .wb-index-search :is(select, input, button) {
   min-width: 0; padding: 4px 6px; border: 1px solid var(--wb-border); border-radius: 5px;
@@ -12,5 +12,5 @@
 .wb-index-results li > span { display: block; margin: 4px 0; color: var(--wb-meta); overflow-wrap: anywhere; }
 .wb-index-open { display: grid; width: 100%; gap: 3px; padding: 5px; border: 0; text-align: start; color: var(--wb-text); background: transparent; }
 .wb-index-open:hover { background: var(--wb-hover); }
-.wb-index-open code, .wb-index-branch code { color: var(--wb-meta); font: 11px var(--wb-mono); overflow-wrap: anywhere; }
+.wb-index-open code, .wb-index-branch code { color: var(--wb-meta); font: 12px var(--wb-mono); overflow-wrap: anywhere; }
 .wb-index-branch { display: grid; gap: 5px; padding: 6px; border: 1px solid var(--wb-border); border-radius: 5px; }
