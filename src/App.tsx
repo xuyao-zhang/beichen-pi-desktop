@@ -26,10 +26,12 @@ import {
   Command,
   CornerDownLeft,
   FileCode2,
+  GitCommitHorizontal,
   GitFork,
   MessageSquare,
   Paperclip,
   Plus,
+  Search,
   Settings,
   Sparkles,
   Square,
@@ -956,7 +958,7 @@ export default function App() {
   }, [sessionStats?.sessionId]);
   const browser = { title: paneTitles[locale].browser, verificationTitle: paneTitles[locale].browserVerification };
   const artifacts = { title: paneTitles[locale].artifacts };
-  const codeReviewTitle = locale === "zh" ? "代码审查" : "Code Review";
+  const codeReviewTitle = locale === "zh" ? "代码审查" : "Code review";
   const showRewind = useCallback(() => {
     setWorkbenchView("code");
     setMaxPane(null);
@@ -3358,7 +3360,7 @@ export default function App() {
         ) : null}
 
         <FailedTurnActions.Provider value={failedTurnActions}>
-        <main className={`workspace wb-pane wb-conversation`}
+        <main className={`workspace wb-pane wb-conversation`} data-empty={empty ? "true" : undefined}
           data-workbench-pane="conversation" aria-label={wb.conversation}
           hidden={!conversationVisible}
         >
@@ -3367,21 +3369,11 @@ export default function App() {
                 <div className="empty-state">
                   <div className="empty-logo"><BrandMark size={32} /></div>
                   <h1>{workbench ? shell.emptyTitle : shell.chatEmptyTitle}</h1>
-                  {workbench ? <div className="shell-empty-context">
-                    {breadcrumb?.environment ? <button type="button" onClick={() => setEnvironmentOpen(true)}>{breadcrumb.environment}</button> : null}
-                    <button type="button" title={config.cwd} disabled={busy} onClick={() => void pickDirectory()}>{workspaceLabel(config.cwd)}<ChevronDown size={13} aria-hidden="true" /></button>
-                    {canCreateManaged ? <button type="button" disabled={busy} onClick={requestManagedSession}><GitFork size={13} aria-hidden="true" />{shell.newWorktreeSession}</button> : null}
-                  </div> : null}
+                  {workbench ? <button type="button" className="shell-empty-meta" title={config.cwd} aria-haspopup="dialog" aria-expanded={environmentOpen}
+                    onClick={() => setEnvironmentOpen((open) => !open)}>
+                    {[workspaceLabel(config.cwd), breadcrumb?.branch, breadcrumb?.environment].filter(Boolean).join(" · ")}</button> : null}
                   {!modelReady ? <button type="button" className="shell-empty-primary" onClick={() => openSettingsTab("models")}>
                     {locale === "zh" ? "连接模型" : "Connect a model"}</button> : null}
-                  {prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
-                    {suggestions.map((suggestion) => (
-                      <button key={suggestion} type="button" onClick={() => setInput(suggestion)}>
-                        {workbench ? <FileCode2 size={16} strokeWidth={1.75} aria-hidden="true" /> : <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />}
-                        <span>{suggestion}</span>
-                      </button>
-                    ))}
-                  </div> : null}
                 </div>
             ) : null;
             // r2-safety: a transcript rendering failure is contained; the composer and the Agent keep working.
@@ -3572,6 +3564,14 @@ export default function App() {
               {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <Suspense fallback={null}><DeferredShellRestriction status={permissionStatus} locale={locale}
                 busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} quietShell /></Suspense> : null}
             </div>
+            {empty && prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
+              {suggestions.map((suggestion) => (
+                <button key={suggestion} type="button" onClick={() => { setInput(suggestion); focusComposer(); }}>
+                  {workbench ? <FileCode2 size={16} strokeWidth={1.75} aria-hidden="true" /> : <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />}
+                  <span>{suggestion}</span>
+                </button>
+              ))}
+            </div> : null}
           </div>
         </main>
         </FailedTurnActions.Provider>

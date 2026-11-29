@@ -547,7 +547,7 @@ async function mainPhase() {
   await wait(() => js("document.querySelector('#wb-review-tab-changes')?.getAttribute('aria-selected') === 'true'"), "finding opens the Diff");
   await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff-segment[data-mark=focus] code")).some((code) => code.textContent === ${JSON.stringify(findings[0].quote)})`), "finding line highlighted");
   report.g18.openSource = { highlighted: findings[0].quote, screenshot: await shot("g18-finding-in-diff") };
-  await clickText(".wb-review-tabs button", "Code Review");
+  await clickText(".wb-review-tabs button", "Code review");
   await clickWhere(".wb-code-review-findings li button", "(node) => node.textContent.includes('Add as line comment')", "attach finding");
   await wait(() => js("Array.from(document.querySelectorAll('.wb-code-review-findings li small')).some((node) => node.textContent === 'Added to Diff')"), "finding attached");
   const attached = sqlite(userDb("review-comments.sqlite"), "SELECT display_path AS path, line, side, line_text AS lineText, body FROM review_comments WHERE body LIKE '[medium]%'");

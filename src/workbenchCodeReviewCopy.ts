@@ -1,5 +1,5 @@
 const en = {
-  title: "Code Review", refresh: "Refresh reviews", source: "Diff to capture", paths: "Limit to files",
+  title: "Code review", refresh: "Refresh reviews", source: "Diff to capture", paths: "Limit to files",
   pathHint: "One changed path per line", capture: "Capture Diff", history: "Captured reviews",
   all: "Staged and unstaged", staged: "Staged", unstaged: "Unstaged", load: "Loading reviews…",
   empty: "Capture the changes you want to review.", start: "Start review", stop: "Cancel review",
@@ -24,7 +24,7 @@ const en = {
     worker_failed: "The native reviewer stopped with an error.",
     native_unavailable: "The native reviewer is unavailable.", cancel_unavailable: "The review is no longer waiting or running.",
   },
-  failure: "Code Review could not complete this action.",
+  failure: "Code review could not complete this action.",
 };
 
 const zh: typeof en = {

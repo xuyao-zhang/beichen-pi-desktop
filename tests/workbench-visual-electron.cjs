@@ -34,6 +34,10 @@ report.syntax = {};
 let failed = null;
 app.on("will-quit", () => { if (failed) app.exit(1); });
 
+const L_BY = {
+  en: { code: "Code", agents: "Agents" },
+  zh: { code: "编码", agents: "代理任务" },
+};
 const L = locale === "zh"
   ? { agents: "代理任务", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝", details: "会话详情", customize: "自定义" }
   : { agents: "Agents", code: "Code", changes: "Changes", files: "Files", sideChat: "Side Chat", settings: "Settings", deny: "Deny", details: "Session details", customize: "Customize" };
@@ -407,7 +411,11 @@ void (async () => {
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return { found: true, top: Boolean(hit && (hit === node || node.contains(hit))), hit: hit?.className?.toString().slice(0, 60) ?? null };
     })()`);
-    for (const width of [1242, 1280, 1440]) {
+    // 1242, 1280 and 1440 px in English, then 1242 px again in Chinese (the longest button labels).
+    for (const [width, lang] of [[1242, "en"], [1280, "en"], [1440, "en"], [1242, "zh"], [1024, "en"], [1024, "zh"]]) {
+      await setPreference("general.locale", lang);
+      await until(() => js("document.documentElement.lang"), (value) => value === (lang === "zh" ? "zh-CN" : "en"), "hit language " + lang);
+      const tag = lang === "zh" ? width + "-zh" : String(width);
       s.win.setContentSize(width, 860);
       await until(() => js("innerWidth"), (value) => Math.abs(value - width) <= 2, "window width " + width);
       if (await js("document.querySelector('#wb-inspector')?.hidden !== false")) await inspectorTab(L.details);
@@ -416,23 +424,232 @@ void (async () => {
         const rect = (selector) => { const node = document.querySelector(selector); if (!node || !node.getClientRects().length) return null; const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; };
         return { inspector: rect('#wb-inspector'), composer: rect('.wb-conversation .composer'), transcript: rect('.wb-conversation .transcript-inner, .wb-conversation .wb-transcript-rows') };
       })()`);
-      assert(layout.inspector, width + " inspector shown");
-      assert(layout.composer.right <= layout.inspector.left + 1, width + " composer clear of the inspector " + JSON.stringify(layout));
-      s.emit({ type: "extension_ui_request", id: "hit-approval-" + width, method: "confirm", title: "Allow PowerShell command?",
-        message: "npm test\nWorking directory: project" });
-      await until(() => js("Boolean(document.querySelector('.wb-approval-dock button'))"), Boolean, "approval dock " + width);
+      // Below 1100 px the inspector may overlay the page (the column checks apply from there up).
+      if (width >= 1100) {
+        assert(layout.inspector, width + " inspector shown");
+        assert(layout.composer.right <= layout.inspector.left + 1, width + " composer clear of the inspector " + JSON.stringify(layout));
+      }
+      s.emit({ type: "extension_ui_request", id: "hit-approval-" + tag, method: "confirm", title: lang === "zh" ? "允许运行 PowerShell 命令？" : "Allow PowerShell command?",
+        message: "npm run test:visual -- --grep settings\nWorking directory: C:\\dev\\project" });
+      await until(() => js("Boolean(document.querySelector('.wb-approval-dock button'))"), Boolean, "approval dock " + tag);
       await delay(200);
       const allow = await topmost(".wb-approval-dock button", "^(Allow once|仅允许一次)$");
       const deny = await topmost(".wb-approval-dock button", "^(Deny|拒绝)$");
-      await shot("hit-" + width);
-      assert(allow.found && allow.top, width + " Allow once is topmost " + JSON.stringify(allow));
-      assert(deny.found && deny.top, width + " Deny is topmost " + JSON.stringify(deny));
-      assert(await clickText(".wb-approval-dock button", "^" + L.deny + "$"), "deny " + width);
-      await until(() => js("!document.querySelector('.wb-approval-dock')"), Boolean, "approval answered " + width);
+      const card = await js(`(() => {
+        const dock = document.querySelector('.wb-approval-dock');
+        const rect = dock.getBoundingClientRect();
+        const zone = document.querySelector('.composer-zone').getBoundingClientRect();
+        const foot = dock.querySelector('.wb-approval-foot').getBoundingClientRect();
+        const head = dock.querySelector('.wb-approval-head');
+        return { clipped: dock.scrollWidth > dock.clientWidth + 1, footHeight: Math.round(foot.height), insideZone: rect.left >= zone.left - 1 && rect.right <= zone.right + 1,
+          buttons: [...dock.querySelectorAll('.wb-review-actions button')].map((button) => Math.round(button.getBoundingClientRect().height)),
+          mode: dock.querySelector('.wb-approval-mode')?.textContent, headWraps: head.getBoundingClientRect().height > 32,
+          keys: dock.querySelector('.wb-approval-keys')?.textContent };
+      })()`);
+      report.approvalCard = report.approvalCard || {};
+      report.approvalCard[tag] = card;
+      assert.equal(card.clipped, false, tag + " approval card is not clipped");
+      assert.equal(card.footHeight, 30, tag + " approval footer is one 30 px row " + JSON.stringify(card));
+      assert(card.buttons.every((height) => height === 30), tag + " approval buttons are 30 px");
+      assert.equal(card.insideZone, true, tag + " approval card stays inside the composer column");
+      assert.equal(card.headWraps, false, tag + " approval title row does not wrap");
+      assert.match(card.mode, lang === "zh" ? /模式 · 需要确认$/ : / mode · needs confirmation$/, tag + " mode label");
+      await shot("hit-" + tag);
+      assert(allow.found && allow.top, tag + " Allow once is topmost " + JSON.stringify(allow));
+      assert(deny.found && deny.top, tag + " Deny is topmost " + JSON.stringify(deny));
+      assert(await clickText(".wb-approval-dock button", "^(Deny|拒绝)$"), "deny " + tag);
+      await until(() => js("!document.querySelector('.wb-approval-dock')"), Boolean, "approval answered " + tag);
       const send = await topmost(".wb-conversation .send-button");
-      assert(send.found && send.top, width + " Send is topmost " + JSON.stringify(send));
-      report.hitTests[width] = { layout, allow, deny, send };
+      assert(send.found && send.top, tag + " Send is topmost " + JSON.stringify(send));
+      report.hitTests[tag] = { layout, allow, deny, send };
     }
+    await setPreference("general.locale", locale);
+    await until(() => js("document.documentElement.lang"), (value) => value === (locale === "zh" ? "zh-CN" : "en"), "language restored after hit tests");
+  }
+
+  // Round B evidence (N-P1-20): the states a reviewer asks for first, in English and Chinese. Each is captured with the
+  // palette of the moment and audited for contrast; the Chinese pass also checks that no English interface string is left.
+  if (run("evidence")) {
+    await setTone("charcoal");
+    report.evidence = {};
+    const ENGLISH_UI = /^(Settings|Customize|Agents|New session|Search|Code|Chat|Sessions|Today|Yesterday|Retry|Restart|Deny|Allow once|Describe a task|Find|No results|Changes|Files|Side chat|Session details|Starting|Could not start|Copy diagnostics|Open logs)\b/;
+    const leaks = () => js(`(() => {
+      const re = ${ENGLISH_UI.toString()};
+      const skip = '.message-content, .wb-session-title, pre, code, textarea, [data-session-title], .shell-session-title, .wb-session-row-title';
+      const found = [];
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.nodeValue.trim();
+        const parent = node.parentElement;
+        if (!text || !parent || !parent.getClientRects().length || parent.closest(skip)) continue;
+        if (re.test(text)) found.push(text.slice(0, 60));
+      }
+      return found;
+    })()`);
+    const useLocale = async (target) => {
+      await setPreference("general.locale", target);
+      await until(() => js("document.documentElement.lang"), (value) => value === (target === "zh" ? "zh-CN" : "en"), "language " + target);
+      await s.settle();
+    };
+    const shotOf = async (name, localeName, opts = {}) => {
+      const file = await shot(`${name}-${localeName}`);
+      report.screens[`${name}-${localeName}`] = path.basename(file);
+      const audit = await page(contrastAudit, opts.scope || ".app-shell");
+      report.contrast[`${name}-${localeName}`] = { measured: audit.measured, minimum: audit.minimum, failures: audit.failures.slice(0, 8) };
+      if (!opts.allowContrast) assert.deepEqual(audit.failures, [], `${name} ${localeName} contrast`);
+      if (localeName === "zh" && !opts.allowEnglish) {
+        const found = await leaks();
+        report.evidence[`${name}-zh-english`] = found;
+        assert.deepEqual(found, [], `${name} zh shows English interface text`);
+      }
+      return audit;
+    };
+    const resize = async (width, height) => {
+      s.win.setContentSize(width, height);
+      await until(() => js("innerWidth"), (value) => Math.abs(value - width) <= 2, `window ${width}`);
+      await delay(250);
+    };
+    await resize(1280, 800);
+
+    for (const localeName of ["en", "zh"]) {
+      await useLocale(localeName);
+      await view(L_BY[localeName].code);
+
+      // Ctrl+F over the seeded transcript.
+      await js("document.querySelector('.wb-conversation textarea')?.focus()");
+      keyCombo("F", ["control"]);
+      await until(() => js("Boolean(document.querySelector('.wb-find-bar input'))"), Boolean, "find bar " + localeName);
+      await typeText("tests");
+      await until(() => js("document.querySelector('.wb-find-count')?.textContent"), (value) => localeName === "zh" ? /^\d+ \/ \d+$/.test(value) : /^\d+ of \d+$/.test(value), "find count " + localeName);
+      await shotOf("find-bar", localeName);
+      keyCombo("Escape");
+      await until(() => js("!document.querySelector('.wb-find-bar')"), Boolean, "find bar closed");
+
+      // One art theme inside the Polaris shell (tokens plus the background art; no glass, blur or glow).
+      await setPreference("appearance.theme", "wuxia");
+      await until(tone, (value) => value === "charcoal" && true, "art theme tone");
+      await until(() => js("document.querySelector('.app-shell').classList.contains('theme-wuxia')"), Boolean, "wuxia theme applied");
+      await s.settle();
+      const art = await js(`(() => {
+        const shell = document.querySelector('.app-shell');
+        const composer = getComputedStyle(document.querySelector('.wb-conversation .composer'));
+        const stack = [...document.querySelectorAll('.app-shell *')].filter((node) => { const c = getComputedStyle(node); return c.backdropFilter !== 'none' && c.backdropFilter !== ''; }).length;
+        return { art: getComputedStyle(shell).getPropertyValue('--wb-art').trim().slice(0, 40), blurred: stack, composerBackground: composer.backgroundColor, composerShadow: composer.boxShadow.slice(0, 60) };
+      })()`);
+      report.evidence[`art-${localeName}`] = art;
+      assert(art.art.includes("theme-wuxia"), "the art theme supplies its background art through --wb-art " + JSON.stringify(art));
+      assert.equal(art.blurred, 0, "no element in the shell uses backdrop-filter");
+      await shotOf("art-theme", localeName);
+      await setPreference("appearance.theme", "codex");
+      await until(() => js("document.querySelector('.app-shell').classList.contains('theme-codex')"), Boolean, "obsidian restored");
+      await s.settle();
+
+      // Failed turn with Retry (a provider error, its plain-language explanation and the retry actions).
+      const stamp = Date.now() + (localeName === "zh" ? 5 : 0);
+      const failedMessage = { role: "assistant", content: [], timestamp: stamp, stopReason: "error", errorMessage: "429 Too Many Requests: rate limit",
+        api: "openai-completions", provider: "fixture", model: "visual", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { total: 0 } } };
+      // The run settles first (the composer is idle again), then the provider error lands as the last message of the turn.
+      s.emit({ type: "agent_start" }, { type: "agent_settled" });
+      await delay(900);
+      s.emit({ type: "message_start", message: { ...failedMessage, stopReason: undefined, errorMessage: undefined } }, { type: "message_end", message: failedMessage });
+      await until(() => js("Boolean(document.querySelector('.wb-failed-turn button'))"), Boolean, "failed turn actions " + localeName);
+      await js("document.querySelector('.wb-failed-turn')?.scrollIntoView({ block: 'center' })");
+      await delay(250);
+      report.evidence[`failed-${localeName}`] = await js("document.querySelector('.wb-failed-turn')?.innerText");
+      assert.match(report.evidence[`failed-${localeName}`], localeName === "zh" ? /重试/ : /Retry/, "Retry is offered");
+      await shotOf("failed-turn", localeName);
+
+      // Connection card: the agent stopped, the draft is kept, Restart.
+      await js("(() => { const area = document.querySelector('.wb-conversation textarea'); area.focus(); return true; })()");
+      s.web.send("backend:status", { state: "stopped", message: localeName === "zh" ? "代理进程已退出（代码 1）" : "The agent exited with code 1" });
+      await until(() => js("Boolean(document.querySelector('.shell-connection-card'))"), Boolean, "connection card " + localeName);
+      await delay(250);
+      await shotOf("connection-card", localeName);
+      s.web.send("backend:status", { state: "ready" });
+      await until(() => js("!document.querySelector('.shell-connection-card')"), Boolean, "connection card cleared");
+    }
+
+    // Sizes: 1024x700 (the sidebar collapses, nothing overflows) and 2560x1440 (the reading column stays 760).
+    for (const localeName of ["en", "zh"]) {
+      await useLocale(localeName);
+      await resize(1024, 700);
+      const small = await js(`(() => ({ overflow: document.documentElement.scrollWidth - innerWidth, composer: document.querySelector('.wb-conversation .composer').getBoundingClientRect().right,
+        titlebarWrap: document.querySelector('.shell-titlebar').scrollHeight > document.querySelector('.shell-titlebar').clientHeight + 1 }))()`);
+      report.evidence[`size-1024-${localeName}`] = small;
+      assert(small.overflow <= 0, "no horizontal overflow at 1024 " + JSON.stringify(small));
+      assert(small.composer <= 1024, "composer inside the window at 1024");
+      assert.equal(small.titlebarWrap, false, "title bar does not wrap at 1024");
+      await shotOf("size-1024x700", localeName);
+      await resize(2560, 1440);
+      const large = await js(`(() => { const rect = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
+        return { composer: rect('.wb-conversation .composer'), inner: rect('.transcript-inner'), main: rect('.wb-conversation') }; })()`);
+      report.evidence[`size-2560-${localeName}`] = large;
+      assert(large.composer.width <= 761, "the composer stays at the reading width at 2560 " + JSON.stringify(large));
+      await shotOf("size-2560x1440", localeName);
+      await resize(1280, 800);
+    }
+
+    // Forced colours: the system palette replaces ours; controls keep a visible boundary.
+    await useLocale("en");
+    s.web.debugger.attach("1.3");
+    try {
+      await s.web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+      await delay(400);
+      const forced = await js(`(() => ({ matches: matchMedia('(forced-colors: active)').matches,
+        send: getComputedStyle(document.querySelector('.wb-conversation .send-button')).borderTopWidth,
+        composerBorder: getComputedStyle(document.querySelector('.wb-conversation .composer')).borderTopStyle }))()`);
+      report.evidence.forcedColors = forced;
+      assert.equal(forced.matches, true, "forced-colors emulation is active");
+      await shotOf("forced-colors", "en", { allowContrast: true });
+      await useLocale("zh");
+      await shotOf("forced-colors", "zh", { allowContrast: true });
+      await useLocale("en");
+    } finally {
+      await s.web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] }).catch(() => undefined);
+      s.web.debugger.detach();
+    }
+
+    // Boot timeout: the main process never answers the bootstrap request; after ten seconds the boot screen offers Retry.
+    {
+      const { ipcMain } = require("electron");
+      const original = ipcMain._invokeHandlers?.get("app:bootstrap");
+      assert(original, "bootstrap handler found");
+      ipcMain.removeHandler("app:bootstrap");
+      ipcMain.handle("app:bootstrap", () => new Promise(() => undefined));
+      try {
+        s.web.reload();
+        await until(() => js("Boolean(document.querySelector('.shell-boot'))"), Boolean, "boot screen", 20_000);
+        await until(() => js("Boolean(document.querySelector('.shell-boot-actions'))"), Boolean, "boot timeout actions", 20_000);
+        await delay(250);
+        report.evidence.boot = { en: await js("document.querySelector('.shell-boot').innerText") };
+        await shotOf("boot-timeout", "en");
+        await useLocale("zh");
+        await delay(250);
+        report.evidence.boot.zh = await js("document.querySelector('.shell-boot').innerText");
+        assert.match(report.evidence.boot.zh, /重试/, "boot timeout is Chinese");
+        await shotOf("boot-timeout", "zh", { allowEnglish: true });
+      } finally {
+        ipcMain.removeHandler("app:bootstrap");
+        ipcMain.handle("app:bootstrap", original);
+        s.web.reload();
+      }
+      await until(() => js("Boolean(document.querySelector('.wb-view-switch'))"), Boolean, "workbench back after boot test", 30_000);
+      await useLocale(locale);
+    }
+
+    // Empty session: a new session in each language.
+    for (const localeName of ["en", "zh"]) {
+      await useLocale(localeName);
+      await js("document.querySelector('.wb-new-session')?.click()");
+      await until(() => js("Boolean(document.querySelector('.empty-state'))"), Boolean, "empty session " + localeName, 30_000);
+      await delay(300);
+      await shotOf("empty-session", localeName);
+      if (localeName === "en") report.evidence.emptyState = await js("document.querySelector('.empty-state').innerText");
+    }
+    // Back to the seeded session for the audits that follow.
+    await js(`document.querySelector('[data-session-id="${s.seeded.id}"] .wb-session-open')?.click()`);
+    await until(() => js("Boolean(document.querySelector('.message-content table'))"), Boolean, "seeded session reopened", 30_000);
+    await useLocale(locale);
   }
 
   if (focus.length) { report.passed = true; report.focus = focus; return; }
