@@ -583,7 +583,8 @@ void (async () => {
     const planCard = () => evaluate(() => {
       const node = document.querySelector(".wb-plan-card");
       return node ? { title: node.querySelector("header strong")?.textContent, revision: node.querySelector(".wb-plan-card-revision")?.textContent ?? null,
-        body: node.querySelector(".wb-plan-card-body")?.textContent, artifact: node.dataset.planArtifact ?? null,
+        body: node.querySelector(".wb-plan-card-body")?.textContent, heading: node.querySelector(".wb-plan-card-body h1, .wb-plan-card-body h2")?.textContent ?? null,
+        resize: getComputedStyle(node.querySelector("textarea")).resize, keycaps: node.querySelectorAll(".wb-plan-card-keys .wb-keycap").length, artifact: node.dataset.planArtifact ?? null,
         buttons: [...node.querySelectorAll("button")].map((button) => button.textContent),
         region: node.querySelector("[role=region]")?.getAttribute("aria-label") } : null;
     });
@@ -591,7 +592,12 @@ void (async () => {
     const submitted = await tool("beichen_submit_plan", { plan: firstPlan });
     const shownPlan = await until(planCard, Boolean, "plan card");
     assert.equal(shownPlan.title, labels.planCard);
-    assert.equal(shownPlan.body, firstPlan);
+    // N-P2-6: the plan renders as Markdown (no literal "#"), the feedback box has no resize grip and the shortcut is drawn as keycaps.
+    assert.ok(shownPlan.heading, "the plan heading is rendered");
+    assert.doesNotMatch(shownPlan.body, /#{1,3} \w/, "no raw Markdown markers in the plan card");
+    assert.match(shownPlan.body, /Rename the export[\s\S]*Grep for the new name/);
+    assert.equal(shownPlan.resize, "none");
+    assert.equal(shownPlan.keycaps, 2);
     assert.match(shownPlan.revision ?? "", new RegExp(labels.revision));
     assert.ok(shownPlan.artifact, "the plan is stored as an artifact");
     assert.deepEqual(shownPlan.buttons.slice(-1), [labels.approveEdits]);

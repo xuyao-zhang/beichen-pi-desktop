@@ -105,7 +105,7 @@ const zh = {
 const en: typeof zh = {
   hideSidebar: "Hide sidebar",
   showSidebar: "Show sidebar",
-  meteor: "Beichen meteor",
+  meteor: "Meteor",
   meteorHint: "Double-click for a meteor",
   renameSession: "Session name",
   renameHint: "Click to rename",

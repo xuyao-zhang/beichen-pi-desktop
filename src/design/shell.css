@@ -168,6 +168,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .shell-breadcrumb[aria-expanded="true"] { color: var(--wb-muted); background: var(--wb-hover); }
 .shell-breadcrumb:disabled { opacity: 1; cursor: default; }
 .shell-breadcrumb > span { overflow: hidden; text-overflow: ellipsis; }
+/* The environment segment is a short word ("Local"): it never shrinks; the project and branch ellipsize instead. */
+.shell-breadcrumb > :is(span:last-child, span:has(+ [data-warning])):not(.shell-breadcrumb-project), .shell-breadcrumb > .shell-breadcrumb-warning { flex: none; }
 .shell-breadcrumb-sep { flex: none; color: var(--wb-meta); }
 .shell-breadcrumb-warning { max-width: 220px; overflow: hidden; }
 .shell-titlebar-actions { display: flex; align-items: center; gap: var(--wb-space-2); padding: 0 var(--wb-space-4); }
@@ -917,7 +919,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .shell-connection-card p { flex: 1; margin: 0; }
 .shell-connection-details { margin-top: var(--wb-space-2); color: var(--wb-meta); font-size: var(--wb-text-sm); }
-.shell-connection-details summary { width: fit-content; cursor: pointer; }
+.shell-connection-details summary { width: fit-content; }
 .shell-connection-details small { display: block; margin-top: var(--wb-space-2); overflow-wrap: anywhere; }
 
 /* ---------- Inspector (§4.5) ---------- */

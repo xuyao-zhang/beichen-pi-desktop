@@ -115,7 +115,7 @@ const workbenchCopy = {
     starting: "Connecting",
     completed: "Completed",
     failed: "Failed",
-    cancelled: "Cancelled",
+    cancelled: "Canceled",
     attachments: "Attachments",
     toolWork: "Tool activity",
     requested: "Requested",

@@ -210,6 +210,16 @@ void (async () => {
       await delay(200);
       const environment = await capture(toneName, "environment-popover");
       assert.deepEqual(environment.failures, [], toneName + " environment popover contrast");
+      // N-P2-12: all action rows carry a 16 px icon and share one text column; N-P2-7: the environment segment is never cut.
+      const popover = await js(`(() => {
+        const rows = [...document.querySelectorAll('.shell-environment-actions .wb-menu-item')];
+        const crumb = document.querySelector('.shell-breadcrumb > span:last-child');
+        return { rows: rows.length, icons: rows.filter((row) => row.querySelector('.wb-menu-icon svg')).length,
+          textX: [...new Set(rows.map((row) => Math.round(row.querySelector('.wb-menu-label').getBoundingClientRect().left)))],
+          crumbCut: crumb ? crumb.scrollWidth > crumb.clientWidth + 1 : false };
+      })()`);
+      assert(popover.rows >= 2 && popover.icons === popover.rows && popover.textX.length === 1, toneName + " environment actions share one icon column " + JSON.stringify(popover));
+      assert.equal(popover.crumbCut, false, toneName + " breadcrumb environment segment is not truncated");
       keyCombo("Escape");
       await until(() => js("!document.querySelector('.shell-environment')"), Boolean, "environment popover closed");
     }
@@ -219,6 +229,15 @@ void (async () => {
     await delay(150);
     const addMenu = await capture(toneName, "composer-menu");
     assert.deepEqual(addMenu.failures, [], toneName + " composer menu contrast");
+    // N-P1-1: the menu rows keep the kit grid (a legacy composer rule once centered them): start-aligned, one icon x, one label x.
+    const addRows = await js(`(() => [...document.querySelectorAll('.shell-menu .wb-menu-item')].map((row) => {
+      const style = getComputedStyle(row);
+      return { display: style.display, align: style.textAlign, icon: Math.round(row.querySelector('.wb-menu-icon').getBoundingClientRect().left),
+        label: Math.round(row.querySelector('.wb-menu-label').getBoundingClientRect().left), color: style.color };
+    }))()`);
+    assert(addRows.length >= 3 && addRows.every((row) => row.display === "grid" && row.align === "start"), toneName + " composer menu rows use the kit grid " + JSON.stringify(addRows));
+    assert.equal(new Set(addRows.map((row) => row.icon)).size, 1, toneName + " composer menu icons share one x " + JSON.stringify(addRows));
+    assert.equal(new Set(addRows.map((row) => row.label)).size, 1, toneName + " composer menu labels share one x " + JSON.stringify(addRows));
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "composer menu closed");
 
@@ -384,6 +403,15 @@ void (async () => {
     await delay(200);
     const sheet = await capture(toneName, "shortcut-sheet", { contrastScope: "dialog[open].wb-shortcut-sheet" });
     assert(sheet.measured >= 40, toneName + " shortcut sheet text measured (" + sheet.measured + ")");
+    // N-P2-11: group headings start at one height and only one element scrolls.
+    const sheetLayout = await js(`(() => {
+      const dialog = document.querySelector('dialog[open].wb-shortcut-sheet');
+      const tops = [...dialog.querySelectorAll('.wb-shortcut-group h3')].map((node) => Math.round(node.getBoundingClientRect().top));
+      const scrollers = [dialog, ...dialog.querySelectorAll('*')].filter((node) => { const o = getComputedStyle(node).overflowY; return (o === 'auto' || o === 'scroll') && node.scrollHeight > node.clientHeight + 1; }).map((node) => node.tagName + '.' + node.className);
+      return { firstRowTops: tops.slice(0, 2), scrollers };
+    })()`);
+    assert(sheetLayout.firstRowTops.length < 2 || sheetLayout.firstRowTops[0] === sheetLayout.firstRowTops[1], toneName + " shortcut headings share a top " + JSON.stringify(sheetLayout));
+    assert(sheetLayout.scrollers.length <= 1, toneName + " one scroller in the shortcut sheet " + JSON.stringify(sheetLayout));
     assert.deepEqual(sheet.failures, [], toneName + " shortcut sheet contrast");
     keyCombo("Escape");
     await until(() => js("!document.querySelector('dialog[open].wb-shortcut-sheet')"), Boolean, "shortcut sheet closed");
@@ -688,6 +716,15 @@ void (async () => {
       })()`);
       report.evidence[`running-${localeName}`] = running;
       assert(running.composer === 1 && running.input === 1 && !running.inputDisabled, "the composer is not dimmed while a turn runs " + JSON.stringify(running));
+      // A4-P2-1: the dock ⋯ is not drawn lit when no menu is open and the pointer is elsewhere.
+      const moreState = await js(`(() => {
+        const more = document.querySelector('#wb-inspector .wb-dock-actions button.wb-dock-action[aria-haspopup=menu]');
+        if (!more) return null;
+        const style = getComputedStyle(more);
+        return { expanded: more.getAttribute('aria-expanded'), hover: more.matches(':hover'), focus: more.matches(':focus'), pressed: more.getAttribute('aria-pressed'), bg: style.backgroundColor };
+      })()`);
+      report.evidence["dock-more-" + localeName] = moreState;
+      if (moreState && moreState.expanded !== "true" && !moreState.hover) assert.match(moreState.bg, /^rgba\(0, 0, 0, 0\)|transparent$/, localeName + " dock more button is not lit " + JSON.stringify(moreState));
       await shotOf("running-turn", localeName);
       s.emit({ type: "agent_settled" });
       await delay(400);

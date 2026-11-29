@@ -64,6 +64,7 @@ export const DeferredReferenceChips = lazy(() => import("../WorkbenchMentionView
 export const DeferredFindBar = lazy(() => import("../shell/FindBar").then((module) => ({ default: module.FindBar })));
 export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) => ({ default: module.TokenDrawer })));
 // The in-session Plan card (r3-safety); prefetched when idle so a submitted plan shows at once.
+export const DeferredConnectionCard = lazy(() => import("../shell/ConnectionCard"));
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));
 
 const PREFETCH: Array<() => Promise<unknown>> = [loadCommandCenter, loadShortcutSheet, loadSettings, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals, loadPlanApproval];

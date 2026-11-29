@@ -27,7 +27,7 @@ const copy = {
     stopping: "Stopping: approvals for this run are frozen and no file will be read or changed.",
     bytes: "bytes", expected: "Current SHA-256", replacement: "Replacement SHA-256",
     scope: "Project approval covers this exact file and action. You can revoke it here.",
-    requested: "Requested", approved: "Approved", completed: "Completed", denied: "Denied", expired: "Expired", cancelled: "Cancelled",
+    requested: "Requested", approved: "Approved", completed: "Completed", denied: "Denied", expired: "Expired", cancelled: "Canceled",
     "grant-revoked": "Grant revoked", "recovery-required": "Recovery required", recovered: "Recovered", failedState: "Not completed",
     expires: (seconds: number) => `Expires in ${seconds}s`,
     pendingElsewhere: (count: number) => `${count} pending ${count === 1 ? "request is" : "requests are"} shown above the composer.`,

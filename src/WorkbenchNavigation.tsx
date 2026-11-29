@@ -192,7 +192,8 @@ export function WorkbenchNavigation({
       {views?.length ? <nav className="shell-views wb-view-switch" aria-label={copy.views}>
         {views.map((view) => <div className="shell-view" key={view.id} data-view={view.id}>
           <button type="button" className="shell-row wb-selectable" aria-pressed={view.active && (!page || (page === "agents" && view.id === "agents"))}
-            disabled={view.disabled} onClick={view.onSelect}
+            aria-disabled={view.disabled} title={view.disabled ? busyTitle : undefined}
+            onClick={view.disabled ? () => setBlockedHint(true) : view.onSelect}
             aria-describedby={view.badge ? `shell-view-badge-${view.id}` : undefined}>{view.icon}{view.label}</button>
           {view.badge ? <span className="wb-badge wb-badge--wait shell-badge" id={`shell-view-badge-${view.id}`}>{view.badge}</span> : null}
         </div>)}
@@ -231,7 +232,9 @@ export function WorkbenchNavigation({
           const current = session.id === sessionId && sessionContext;
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
-          const status = statusFor?.(session.id);
+          // The session working in the foreground shows the running cue too (waiting still wins).
+          const known = statusFor?.(session.id);
+          const status = busy && session.id === sessionId && known !== "waiting" ? "running" : known;
           const menu = rowMenu(session);
           return <div key={session.id} className="shell-session-item">
             {heading ? <h3 className="shell-group-heading">{heading}</h3> : null}

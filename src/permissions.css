@@ -302,25 +302,20 @@
   border-radius: var(--wb-radius-xs);
   font-size: 12px;
   line-height: 1.55;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
 }
+.wb-plan-card-body :is(h1, h2, h3, h4) { margin: 12px 0 4px; font: 600 13px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-plan-card-body :is(p, ul, ol) { margin: 0 0 6px; }
+.wb-plan-card-plain { margin: 0; white-space: pre-wrap; }
+.wb-plan-card-body > :first-child { margin-top: 0; }
+.wb-plan-card-body > :last-child { margin-bottom: 0; }
+.wb-plan-card-keys { display: inline-flex; flex: 1 1 auto; align-items: center; gap: 6px; color: var(--wb-meta); font-size: 12px; }
 .wb-plan-card-body:focus-visible,
 .wb-plan-card textarea:focus-visible,
 .wb-plan-card button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-plan-card-feedback { display: grid; gap: 3px; color: var(--wb-meta); font-size: 12px; }
-.wb-plan-card-feedback textarea {
-  min-height: 40px;
-  resize: vertical;
-  padding: 5px 7px;
-  color: var(--wb-text);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  font: inherit;
-  font-size: 12px;
-}
+.wb-plan-card-feedback textarea { min-height: 40px; font-size: 12px; }
 .wb-plan-card-feedback textarea::placeholder { color: var(--wb-meta); opacity: 1; }
 .wb-plan-card-feedback small { color: var(--wb-meta); font-size: 12px; }
 .wb-plan-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }

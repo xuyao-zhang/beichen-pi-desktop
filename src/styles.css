@@ -975,7 +975,7 @@ select:focus {
   flex: 1;
 }
 
-.composer-actions button {
+.composer-actions button:not(.wb-menu-item) {
   display: flex;
   height: 30px;
   align-items: center;
@@ -988,7 +988,7 @@ select:focus {
   border-radius: var(--wb-radius-md);
 }
 
-.composer-actions button:hover {
+.composer-actions button:not(.wb-menu-item):hover {
   color: var(--wb-text);
   background: var(--wb-hover);
 }
