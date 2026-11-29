@@ -96,12 +96,15 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
         event.preventDefault();
         void respond(false);
       }}>
-      <ShieldAlert size={17} aria-hidden="true" />
-      <div className="wb-approval-body">
+      <header className="wb-approval-head">
+        <ShieldAlert size={16} strokeWidth={1.75} aria-hidden="true" />
         <strong id={titleId}>{request.label}</strong>
-        {mode ? <span className="wb-approval-mode">{text[mode]}</span> : null}
+        {mode ? <span className="wb-approval-mode">{text.modeNeedsConfirmation(text[mode])}</span> : null}
+      </header>
+      <div className="wb-approval-body">
         <span className="wb-visually-hidden" aria-live="polite">{`${text.announce} ${request.label}`}</span>
-        {request.summary ? <pre>{request.summary}</pre> : null}
+        {request.summary ? <pre className="wb-approval-command">{request.summary.split("\n").map((line, index, lines) =>
+          <span key={index} data-line={index ? "rest" : "first"}>{line}{index < lines.length - 1 ? "\n" : ""}</span>)}</pre> : null}
         {request.sensitive.length ? <ul className="wb-approval-sensitive" aria-label={text.sensitive}>
           {request.sensitive.map((item) => <li key={item.path}>
             <FileWarning size={12} aria-hidden="true" /><code>{item.path}</code><span>{item.label}</span>
@@ -124,16 +127,18 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
           <small id={noteHintId}>{text.denyNoteHint}</small>
         </div> : null}
         {failed ? <p className="wb-approval-error" role="alert">{failed}</p> : null}
-        <small className="wb-approval-keys">{text.keys}</small>
       </div>
-      <div className="wb-review-actions">
+      <footer className="wb-approval-foot">
+        <span className="wb-approval-keys" aria-label={text.keys}><kbd>Enter</kbd>{text.keyAllow}<kbd>Esc</kbd>{text.keyDeny}</span>
+        <div className="wb-review-actions">
         {onDenyWithNote ? (noting
-          ? <button type="button" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
-          : <button type="button" disabled={pending}
+          ? <button type="button" className="wb-approval-ghost" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
+          : <button type="button" className="wb-approval-ghost" disabled={pending}
             onClick={() => { setNoting(true); window.requestAnimationFrame(() => noteField.current?.focus()); }}>{text.denyNote}</button>) : null}
         <button type="button" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
         <button type="button" className="wb-approval-allow" disabled={pending} onClick={() => void respond(true)}>{text.approve}</button>
-      </div>
+        </div>
+      </footer>
     </section>
   );
 }

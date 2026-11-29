@@ -1,4 +1,5 @@
 import type { Locale } from "./types";
+import { paneTitles } from "./shell/paneTitles.ts";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
 
 const text = {
@@ -8,7 +9,7 @@ const text = {
     wsl: "WSL 2", container: "容器", ssh: "SSH", verified: "已核验", unverified: "未核验", references: (count: number) => `+${count} 个引用目录`,
     folders: (count: number) => count === 1 ? "1 个目录" : `${count} 个目录`,
     blocked: "已阻止", internetClient: "Internet 客户端", unavailable: "运行上下文暂不可读", retry: "重试", loading: "正在读取运行上下文…",
-    open: "打开项目与环境", panelTitle: "项目与环境", executionTitle: "执行与权限", effective: "实际生效",
+    open: "打开项目与环境", panelTitle: paneTitles.zh.projectEnvironment, executionTitle: "执行与权限", effective: "实际生效",
     nativePolicy: "受控权限扩展", nativeShell: "原生隔离 PowerShell", available: "可用", notAvailable: "不可用",
     networkTitle: "网络访问", networkScope: "仅作用于此会话与此工作树中的隔离 PowerShell。回环地址与局域网仍被阻止，系统防火墙不会改动。",
     allowNetwork: "允许 Internet 客户端访问…", blockNetwork: "阻止网络", confirmNetworkTitle: "允许此会话访问 Internet？",
@@ -28,16 +29,16 @@ const text = {
   },
   en: {
     runContext: "Run context", environment: "Environment", project: "Project", worktree: "Worktree", permission: "Permission", network: "Network",
-    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "No managed Worktree", noModel: "No model selected", local: "Local",
+    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "No managed worktree", noModel: "No model selected", local: "Local",
     wsl: "WSL 2", container: "Container", ssh: "SSH", verified: "Verified", unverified: "Not verified", references: (count: number) => `+${count} reference${count === 1 ? "" : "s"}`,
     folders: (count: number) => count === 1 ? "1 folder" : `${count} folders`,
     blocked: "Blocked", internetClient: "Internet client", unavailable: "Run context is unavailable", retry: "Retry", loading: "Reading run context…",
-    open: "Open project and environment", panelTitle: "Project and environment", executionTitle: "Execution and permissions", effective: "In effect",
+    open: "Open project and environment", panelTitle: paneTitles.en.projectEnvironment, executionTitle: "Execution and permissions", effective: "In effect",
     nativePolicy: "Managed permission extension", nativeShell: "Isolated native PowerShell", available: "Available", notAvailable: "Unavailable",
     networkTitle: "Network access", networkScope: "Applies only to isolated PowerShell in this session and Worktree. Loopback and private networks stay blocked, and the system firewall is unchanged.",
     allowNetwork: "Allow Internet client access…", blockNetwork: "Block network", confirmNetworkTitle: "Allow Internet access for this session?",
     confirmNetwork: "The managed PowerShell AppContainer token gains only the Internet client capability (S-1-15-3-1). It applies from the next run and can be revoked at any time.",
-    confirm: "Allow", cancel: "Cancel", networkNeedsWorktree: "A managed Git Worktree is required to set the network policy.", networkPlan: "Plan mode keeps the network blocked.",
+    confirm: "Allow", cancel: "Cancel", networkNeedsWorktree: "A managed Git worktree is required to set the network policy.", networkPlan: "Plan mode keeps the network blocked.",
     networkGranted: "Granted", networkNative: "Native token", auditTitle: "Execution audit", auditEmpty: "No native commands have run in this session yet.",
     networkEvents: "Network policy history", granted: "Internet client granted", revoked: "Network grant revoked", exit: "Exit code", capabilities: "Capability SIDs",
     running: "Running", completed: "Completed", failed: "Failed", cancelled: "Stopped", refused: "Refused", interrupted: "Interrupted",
@@ -50,7 +51,7 @@ const text = {
     refLimit: "Up to 6 reference excerpts can be attached.", refAttached: "Reference excerpt attached to the composer.", folderProject: "Multi-folder project",
     grantsTitle: "Grants and revocation", environmentsTitle: "Execution environments",
     envOnlyLocal: "This build routes commands to Local only. WSL 2, containers and SSH can be verified but cannot be selected as targets.",
-    networkSupport: "Network policy applies only to managed Worktrees on Windows x64.", networkPending: "Updating network policy…",
+    networkSupport: "Network policy applies only to managed worktrees on Windows x64.", networkPending: "Updating network policy…",
   },
 } as const;
 
@@ -59,7 +60,7 @@ export function projectEnvironmentText(locale: Locale): ProjectEnvironmentText {
 
 const permissionLabels: Record<Locale, Record<WorkbenchPermissionMode, string>> = {
   zh: { manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批" },
-  en: { manual: "Manual", "accept-edits": "Accept Edits", plan: "Plan", auto: "Auto", bypass: "Bypass Permissions" },
+  en: { manual: "Manual", "accept-edits": "Accept edits", plan: "Plan", auto: "Auto", bypass: "Bypass permissions" },
 };
 export function permissionModeLabel(locale: Locale, mode: WorkbenchPermissionMode) { return permissionLabels[locale][mode] ?? mode; }
 
@@ -79,7 +80,7 @@ const issues: Record<string, { zh: string; en: string }> = {
   authorization_required: { zh: "此操作需要明确授权。", en: "This action needs explicit authorization." },
   route_unavailable: { zh: "此环境只能核验，命令尚不能路由到该目标。", en: "This environment can be verified, but commands cannot be routed to it yet." },
   native_probe_required: { zh: "请先运行原生核验。", en: "Run the native verification first." },
-  managed_worktree_required: { zh: "需要受管 Git 工作树。", en: "A managed Git Worktree is required." },
+  managed_worktree_required: { zh: "需要受管 Git 工作树。", en: "A managed Git worktree is required." },
   plan_read_only: { zh: "规划模式只允许读取。", en: "Plan mode is read-only." },
   native_unavailable: { zh: "此宿主无法生成 Internet 客户端令牌。", en: "This host cannot produce an Internet client token." },
   native_shell_unavailable: { zh: "原生隔离 PowerShell 暂不可用。请重新构建 Windows 隔离组件或重启北辰。", en: "Isolated native PowerShell is unavailable. Rebuild the Windows isolation helper or restart Beichen." },
@@ -104,10 +105,8 @@ const issues: Record<string, { zh: string; en: string }> = {
   busy: { zh: "另一项核验正在进行。", en: "Another verification is in progress." },
 };
 
-export function issueCode(reason: unknown) {
-  const raw = reason instanceof Error ? reason.message : String(reason ?? "");
-  return /(?:project_environment|network_policy|escalation|environment|project_set)_[a-z_]+/.exec(raw)?.[0] ?? "";
-}
+export { issueCode } from "./issueCode.ts";
+import { issueCode } from "./issueCode.ts";
 
 export function friendlyIssue(locale: Locale, reason: unknown, fallback: { zh: string; en: string } | string) {
   const code = issueCode(reason);

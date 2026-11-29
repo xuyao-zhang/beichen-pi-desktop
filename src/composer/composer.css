@@ -1,19 +1,22 @@
 /* Undo notice and queued-message actions (r3-ux composer). */
-.wb-undo-region { position: fixed; left: 50%; bottom: 0; z-index: 410; width: 0; height: 0; overflow: visible; }
+/* The region sits on the top edge of the composer zone; the notice floats above it. */
+.wb-undo-region { position: absolute; inset: auto 0 100%; z-index: 40; height: 0; overflow: visible; pointer-events: none; }
 .wb-undo-notice {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: 22px;
+  bottom: var(--wb-space-4, 8px);
   transform: translateX(-50%);
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
   max-width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
   padding: 8px 10px 8px 14px;
   color: var(--wb-text, #ede6dc);
   background: var(--wb-raised, #26221d);
   border: 1px solid var(--wb-strong-border, #4a4238);
-  border-radius: 8px;
+  border-radius: var(--wb-radius-md);
   box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
   font-size: 13px;
 }
@@ -26,7 +29,7 @@
   color: var(--wb-text, #ede6dc);
   background: var(--wb-panel, #1d1a16);
   border: 1px solid var(--wb-strong-border, #4a4238);
-  border-radius: 6px;
+  border-radius: var(--wb-radius-sm);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -50,7 +53,7 @@
   color: var(--wb-meta);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--wb-radius-sm);
   cursor: pointer;
 }
 .wb-steer-item-actions button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }

@@ -333,9 +333,6 @@
   transition: none !important;
 }
 
-/* Geometry never depends on the palette: legacy theme rules give the composer different padding. */
-.workbench-shell .wb-conversation .composer { padding: 7px 8px 8px; }
-
 /* Neither palette uses the legacy themes' frosted glass: a backdrop blur over the titlebar, toolbar
    and composer costs a GPU render pass on every repaint and stalled the first frame after a switch. */
 .workbench-shell :is(.titlebar, .workspace-toolbar, .composer, .composer-zone) { backdrop-filter: none; }
@@ -343,10 +340,9 @@
 /* Selection, caret and scrollbars follow the palette. */
 .workbench-shell ::selection { color: inherit; background: var(--wb-selection); }
 .workbench-shell :is(textarea, input) { caret-color: var(--wb-accent); }
-.workbench-shell :is(input, textarea, select):focus {
-  border-color: var(--wb-accent);
-  box-shadow: 0 0 0 3px var(--wb-focus-halo);
-}
+/* Inputs use the token focus ring (no halo). */
+.workbench-shell :is(input, textarea, select):focus { border-color: var(--wb-accent); box-shadow: none; }
+.workbench-shell :is(input, textarea, select):focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
 .workbench-shell .composer textarea:focus,
 .workbench-shell .wb-session-search input:focus,
 .workbench-shell .wb-command-input input:focus { box-shadow: none; }
@@ -554,41 +550,6 @@
   font: 12px var(--wb-font-mono);
   white-space: nowrap;
 }
-
-/* Approval layer: a warm, clearly bounded request docked above the composer. */
-.workbench-shell .wb-approval-dock {
-  align-items: center;
-  padding: 10px 10px 10px 12px;
-  background: color-mix(in srgb, var(--wb-wait) 7%, var(--wb-raised));
-  border-color: color-mix(in srgb, var(--wb-wait) 38%, var(--wb-border));
-  border-inline-start: 3px solid var(--wb-wait);
-  border-radius: var(--wb-radius-md);
-  box-shadow: var(--wb-shadow-pop);
-  animation: wb-layer-in var(--wb-duration) var(--wb-ease);
-}
-.workbench-shell .wb-approval-dock pre {
-  margin-top: 5px;
-  padding: 6px 8px;
-  color: var(--wb-code-text);
-  background: var(--wb-code-bg);
-  border: 1px solid var(--wb-code-border);
-  border-radius: var(--wb-radius-sm);
-}
-.workbench-shell .wb-approval-dock .wb-review-actions { display: flex; gap: 6px; }
-.workbench-shell .wb-approval-dock .wb-review-actions button {
-  min-height: 30px;
-  padding: 0 11px;
-  color: var(--wb-text);
-  background: var(--wb-panel);
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-sm);
-}
-.workbench-shell .wb-approval-dock .wb-review-actions button:last-child {
-  color: var(--wb-accent-ink);
-  background: var(--wb-accent);
-  border-color: var(--wb-accent);
-}
-.workbench-shell .wb-approval-dock .wb-review-actions button:hover:not(:disabled) { filter: brightness(1.06); }
 
 /* Tool activity: one summary line, one row per step with its real target. */
 .workbench-shell .wb-tool-group > summary { min-height: 32px; }

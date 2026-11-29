@@ -1,8 +1,9 @@
 import type { Locale } from "./types";
+import { paneTitles } from "./shell/paneTitles.ts";
 
 const strings = {
   en: {
-    title: "Artifacts", empty: "No artifacts saved for this session.", refresh: "Refresh",
+    title: paneTitles.en.artifacts, empty: "No artifacts saved for this session.", refresh: "Refresh",
     plan: "Plan", architecture: "Architecture", interactive: "Interactive", verification: "Verification",
     overview: "Overview", revision: "Revision", dependencies: "Depends on", source: "Open source",
     checks: "Verification steps", commands: "Commands the Executor may run (frozen when the plan is adopted)", ask: "Add comment", selected: "Comment on selected lines", section: "Comment on section",
@@ -24,7 +25,7 @@ const strings = {
     compareUnchanged: "Unchanged", compareNew: "New section", compareDeleted: "Removed section", compareChanged: "Changed",
   },
   zh: {
-    title: "交付物", empty: "此会话没有已保存的交付物。", refresh: "刷新",
+    title: paneTitles.zh.artifacts, empty: "此会话没有已保存的交付物。", refresh: "刷新",
     plan: "实施计划", architecture: "架构", interactive: "交互视图", verification: "验收",
     overview: "概览", revision: "版本", dependencies: "依赖", source: "查看源码",
     checks: "验收步骤", commands: "执行者可直接运行的命令（采用计划时固定）", ask: "添加批注", selected: "批注所选行", section: "批注此节",

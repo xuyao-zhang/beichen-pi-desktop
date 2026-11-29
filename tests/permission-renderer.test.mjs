@@ -17,7 +17,7 @@ test("every permission mode has a label and a plain-language hint in both langua
   assert.deepEqual(Object.keys(permissionCopy.en.tools).sort(), Object.keys(permissionCopy.zh.tools).sort());
   assert.deepEqual(Object.keys(permissionCopy.en.reasons).sort(), Object.keys(permissionCopy.zh.reasons).sort());
   for (const value of [...Object.values(permissionCopy.zh.modeHint), permissionCopy.zh.planNotice]) assert.match(value, /[一-鿿]/);
-  assert.match(permissionCopy.en.modeHint.bypass, /sandbox still blocks writes outside the Worktree/);
+  assert.match(permissionCopy.en.modeHint.bypass, /command sandbox still apply/);
 });
 
 test("the approval card reads the permission extension layout and keeps unknown requests verbatim", () => {

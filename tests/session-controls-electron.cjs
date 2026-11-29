@@ -896,7 +896,7 @@ async function runPhase() {
     assert(!main.finishedAt && !main.closedAt, "main provider response still open while Side Chat answered");
     assert(await js("Boolean(document.querySelector('.composer.streaming'))"), "main composer still streaming");
     assert.equal(sha256(carry.rootFile), duringHash, "Side Chat wrote nothing to the main session");
-    await domClick('.wb-sidechat button[aria-label="Close Side Chat"]');
+    await domClick('.wb-dock-tab:has([data-dock-tab="side-chat"]) .wb-dock-tab-close');
     await until(() => js("!document.querySelector('.wb-sidechat')"), Boolean, "side chat closed");
     gates.get("t8").release();
     await until(() => main.finishedAt, Boolean, "main task finished");

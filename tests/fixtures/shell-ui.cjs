@@ -40,6 +40,21 @@ function setPreference(key, value) {
   })()`;
 }
 
+/**
+ * Switches the language and resolves once the shell shows it: the document language, the .locale-xx class and two
+ * painted frames. The Chinese screenshots of the Polaris shell must be taken after this, not right after the write.
+ */
+function setLanguage(locale) {
+  const lang = locale === "zh" ? "zh-CN" : "en";
+  return `(async () => {
+    ${waitFor}
+    ${setPreference("general.locale", locale)};
+    await waitFor(() => document.documentElement.lang === ${quote(lang)} && document.querySelector(".app-shell")?.classList.contains("locale-${locale}"), "language ${locale}");
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return true;
+  })()`;
+}
+
 /** Theme by tone: "charcoal" = Obsidian, "parchment" = Paper. */
 const setTone = (tone) => setPreference("appearance.theme", tone === "parchment" ? "paper" : "codex");
 const setLocale = (locale) => setPreference("general.locale", locale);
@@ -161,4 +176,4 @@ function openPanes(ids) {
   })()`;
 }
 
-module.exports = { openPanes, composerMenu, setPreference, setTone, setLocale, tone, toggleTone, toggleLocale, openPanel, openView, currentView, sessionMenu, showArchived };
+module.exports = { setLanguage, openPanes, composerMenu, setPreference, setTone, setLocale, tone, toggleTone, toggleLocale, openPanel, openView, currentView, sessionMenu, showArchived };

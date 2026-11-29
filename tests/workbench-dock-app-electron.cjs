@@ -228,7 +228,7 @@ void (async () => {
     const more = await rect(`#wb-inspector [data-dock-group="${group.id}"] .wb-dock-actions [aria-haspopup=menu]`);
     await click(more.cx, more.cy);
     const item = await until(() => page((text) => {
-      const button = [...document.querySelectorAll(".wb-dock-menu [role=menuitem]")].find((node) => node.textContent.trim() === text);
+      const button = [...document.querySelectorAll(".wb-dock-menu [role=menuitem]")].find((node) => text.endsWith("*") ? node.textContent.trim().startsWith(text.slice(0, -1)) : node.textContent.trim() === text);
       if (!button) return null;
       const box = button.getBoundingClientRect();
       return { cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
@@ -423,8 +423,9 @@ void (async () => {
       await until(() => preview.executeJavaScript("document.getElementById('probe').value"), (value) => value === "kept", "typed into preview");
       const viewNormal = view().getBounds();
       const browserGroup = groupOf(await dock(), "browser");
-      const maximize = await rect(`#wb-inspector [data-dock-group="${browserGroup.id}"] .wb-dock-actions button[aria-pressed]`);
-      await click(maximize.cx, maximize.cy);
+      // Round 4: maximize lives in the group's ⋯ menu; only the Restore control is a visible button while maximized.
+      void browserGroup;
+      await groupMenu("browser", "Maximize*");
       await until(dock, (state) => state.maxPane === "inspector" && state.groups.length === 1 && state.groups[0].active === "browser", "browser maximized");
       const viewMax = await until(() => view()?.getBounds(), (bounds) => bounds && bounds.width > viewNormal.width + 200, "preview follows maximize");
       const browserShot = await shot("dock-browser-maximized.png");
@@ -500,8 +501,8 @@ void (async () => {
       await until(() => Promise.all([paneShows("publish"), paneShows("project")]), ([publish, project]) => publish && !project, "publish replaces project in its group");
       await activate("project");
       const projectGroup = groupOf(await dock(), "project");
-      const projectMax = await rect(`#wb-inspector [data-dock-group="${projectGroup.id}"] .wb-dock-actions button[aria-pressed]`);
-      await click(projectMax.cx, projectMax.cy);
+      void projectGroup;
+      await groupMenu("project", "Maximize*");
       await until(dock, (state) => state.maxPane === "inspector" && state.groups.length === 1 && state.groups[0].active === "project", "project maximized");
       await until(() => paneShows("project"), Boolean, "project content while maximized");
       const projectRestore = await rect("#wb-inspector .wb-dock-actions button[aria-pressed=true]");

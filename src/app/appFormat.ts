@@ -1,4 +1,3 @@
-import type { Locale, ProfileId } from "../types";
 
 // Formatting helpers shared by the first-paint shell (App.tsx) and the lazily loaded Settings panel.
 export function formatTokenCount(value: number | null | undefined) {

@@ -41,7 +41,7 @@ const labels = {
   en: { deny: "Deny", allow: "Allow once", write: "Write file", manual: "Manual", secrets: "Secrets or credentials",
     instructions: "Agent instructions", approvePlan: "Approve plan and accept edits", gate: "Plan mode is read-only",
     planCard: "Plan ready for review", keepPlanning: "Keep planning", approveEdits: "Approve and accept edits", revision: "Revision",
-    acceptEdits: "Accept Edits", rules: "Effective rules", viewRules: "View effective rules", runs: "Runs", asks: "Asks", blocked: "Blocked",
+    acceptEdits: "Accept edits", rules: "Effective rules", viewRules: "View effective rules", runs: "Runs", asks: "Asks", blocked: "Blocked",
     defaultBadge: "Default", networkBlocked: "Blocked: commands run without network access.", denyNote: "Deny with a note" },
   zh: { deny: "拒绝", allow: "仅允许一次", write: "写入文件", manual: "手动审批", secrets: "密钥或凭据",
     instructions: "Agent 指令", approvePlan: "批准计划并接受编辑", gate: "规划模式只读",
@@ -398,7 +398,7 @@ void (async () => {
     const deniedWrite = await askAndAnswer("write", { path: "src/denied.ts", content: "denied\n" }, false, "manual-write-approval");
     assert.equal(deniedWrite.shown.tool, "write");
     assert.equal(deniedWrite.shown.title, labels.write);
-    assert.equal(deniedWrite.shown.mode, labels.manual);
+    assert.equal(deniedWrite.shown.mode, `${labels.manual} mode · needs confirmation`);
     assert.equal(deniedWrite.shown.summary, "src/denied.ts");
     // Manual cards show the exact change, not just the path.
     assert.match(deniedWrite.shown.diff ?? "", /\+denied/);
@@ -631,7 +631,7 @@ void (async () => {
     const releasedReply = await pendingWrite.reply;
     assert.match(releasedReply.result?.content?.[0]?.text ?? JSON.stringify(releasedReply), /Successfully wrote/);
     await until(dock, (value) => !value, "the settled card closes");
-    const settledToast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /Accept Edits|接受编辑/.test(value),
+    const settledToast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /Accept edits|接受编辑/i.test(value),
       "settled notice");
     current = await awaitMode("accept-edits", "available");
     assert.equal(routes.at(-1), planRoute);

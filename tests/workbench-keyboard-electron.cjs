@@ -218,7 +218,7 @@ void (async () => {
     const originalBranch = git(dirs.project, "rev-parse", "--abbrev-ref", "HEAD");
     await press("K", ["control"]);
     await until(commandCenterOpen, Boolean, "Ctrl+K for Worktree checkout");
-    await typeChars("Check out Worktree");
+    await typeChars("Check out worktree");
     const entry = await until(() => js(`(() => {
       const option = document.querySelector('.wb-command-option[aria-selected=true]');
       return option ? { text: option.textContent, heading: option.closest('.wb-command-group')?.querySelector('.wb-command-heading')?.textContent } : null;

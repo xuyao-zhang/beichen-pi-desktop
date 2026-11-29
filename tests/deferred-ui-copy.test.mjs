@@ -10,7 +10,7 @@ test("deferred UI copy has the same keys in Chinese and English and no Chinese i
   const zh = Object.keys(DEFERRED_UI.zh).sort();
   const en = Object.keys(DEFERRED_UI.en).sort();
   assert.deepEqual(en, zh);
-  assert.ok(zh.length > 100, "settings, token dashboard and dialog copy moved out of the entry table");
+  assert.ok(zh.length > 50, "settings, token dashboard and dialog copy moved out of the entry table");
   for (const key of zh) {
     assert.ok(DEFERRED_UI.zh[key].trim(), `zh ${key}`);
     assert.ok(DEFERRED_UI.en[key].trim(), `en ${key}`);

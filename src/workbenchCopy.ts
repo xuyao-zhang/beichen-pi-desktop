@@ -30,7 +30,7 @@ const workbenchCopy = {
     find: "Search sessions and commands",
     commands: "Command center",
     commandActions: "Actions",
-    checkoutWorktree: "Check out Worktree",
+    checkoutWorktree: "Check out worktree",
     commandHint: "↑↓ move · Enter run · Esc close",
     noMatches: "No matching sessions or commands.",
     noSessions: "No saved sessions in this view.",

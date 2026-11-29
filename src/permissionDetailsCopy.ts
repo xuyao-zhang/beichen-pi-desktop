@@ -22,7 +22,7 @@ export const permissionDetailsCopy = {
       actions: { read: "Read files", search: "Search", edit: "Edit workspace files", "protected-edit": "Edit protected files",
         "read-only-command": "Read-only commands", command: "Other commands", web: "Web fetch and search", mcp: "MCP tool calls" } as Record<string, string>,
       protectedIntro: (behavior: string) => behavior === "denied" ? "Blocked in Plan." : behavior === "allowed" ? "Bypass does not ask for them." :
-        "Edits to these always ask, even in Accept Edits and Auto.",
+        "Edits to these always ask, even in Accept edits and Auto.",
       git: "Git metadata (.git) is never writable.",
       reasons: { secrets: "Secrets", instructions: "Agent instructions", configuration: "Tool configuration", dependencies: "Dependency lockfiles",
         automation: "CI automation" } as Record<string, string>,

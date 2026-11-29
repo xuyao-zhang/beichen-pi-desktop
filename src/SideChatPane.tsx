@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, RotateCw, Square, X } from "lucide-react";
+import { ArrowUp, RotateCw, Square } from "lucide-react";
 import type { SideChatEvent, SideChatQuestion, SideChatStatus, SideChatTarget } from "../electron/side-chat/contracts";
-import { WorkbenchIconButton } from "./WorkbenchControls";
 import { acceptSideChatStatus, applySideChatEvent } from "./sideChatState";
 import { sideChatText } from "./sideChatCopy";
 import type { Locale } from "./types";
@@ -130,38 +129,18 @@ export function SideChatPane({ api, open, visible, scope, locale, initialQuestio
     finally { if (context.current === owner) setStopping(false); }
   };
 
-  const close = async () => {
-    const owner = context.current;
-    if (closing) return;
-    if (!owner?.status) { dismiss(); return; }
-    setClosing(true);
-    setFailure("");
-    try {
-      await api.close({ id: owner.status.id });
-      owner.closed = true;
-      if (context.current === owner) dismiss();
-    } catch (error) {
-      if (context.current === owner) setFailure(message(error));
-    } finally {
-      if (context.current === owner) setClosing(false);
-    }
-  };
-
   if (!open) return null;
   const issue = failure || status?.issue;
   const issueKey = issue?.match(/side_chat_[a-z_]+/)?.[0];
   const reason = issueKey ? text.issue[issueKey] ?? text.failed : issue ? text.failed : undefined;
   return (
     <section className="wb-sidechat" aria-label={text.title}>
-      <header>
-        <div><strong>{text.title}</strong><span role="status">{closing ? text.closing : text[state]}</span></div>
-        <WorkbenchIconButton label={text.close} onClick={() => void close()}><X size={15} /></WorkbenchIconButton>
-      </header>
-      {status?.model ? <p className="wb-sidechat-context">
-        <code>{status.model.modelId}</code>
-        {typeof status.inheritedMessageCount === "number" ? <span>{text.inherited(status.inheritedMessageCount)}</span> : null}
-        {status.omittedUnsettledToolBatch ? <span>{text.settled}</span> : null}
-      </p> : null}
+      {/* One close control: the tab's ×. The status line says what the side chat knows, with the real count. */}
+      <p className="wb-sidechat-context" role="status" title={status?.model?.modelId}>
+        <span>{closing ? text.closing : state === "ready" && typeof status?.inheritedMessageCount === "number" ?
+          text.inherited(status.inheritedMessageCount) : text[state]}</span>
+        {status?.omittedUnsettledToolBatch ? <span>{text.settled}</span> : null}
+      </p>
       <div ref={transcript} className="wb-sidechat-transcript" onScroll={(event) => {
         const target = event.currentTarget;
         followEnd.current = target.scrollHeight - target.clientHeight - target.scrollTop < 32;
@@ -184,17 +163,19 @@ export function SideChatPane({ api, open, visible, scope, locale, initialQuestio
         </button>
       ) : (
         <form className="wb-sidechat-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea ref={editor} aria-label={text.question} rows={2} value={draft} maxLength={MAX_QUESTION_BYTES}
+          <textarea ref={editor} aria-label={text.question} placeholder={text.question} rows={2} value={draft} maxLength={MAX_QUESTION_BYTES}
             onChange={(event) => setDraft(event.currentTarget.value)} onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 void send();
               }
             }} />
-          {busy(state) ? <button type="button" aria-label={text.stop} disabled={closing || stopping || state === "stopping"} onClick={() => void stop()}>
-            <Square size={14} />
-          </button> : <button type="submit" aria-label={text.ask} disabled={closing || sending || state !== "ready" || !draft.trim() ||
-            new TextEncoder().encode(draft).length > MAX_QUESTION_BYTES}><ArrowUp size={16} /></button>}
+          <div className="wb-sidechat-actions">
+            {busy(state) ? <button type="button" className="wb-sidechat-send" aria-label={text.stop} disabled={closing || stopping || state === "stopping"} onClick={() => void stop()}>
+              <Square size={14} />
+            </button> : <button type="submit" className="wb-sidechat-send" aria-label={text.ask} disabled={closing || sending || state !== "ready" || !draft.trim() ||
+              new TextEncoder().encode(draft).length > MAX_QUESTION_BYTES}><ArrowUp size={16} /></button>}
+          </div>
         </form>
       )}
     </section>

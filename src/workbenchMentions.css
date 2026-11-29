@@ -12,7 +12,7 @@
   color: var(--wb-text);
   background: var(--wb-raised);
   border: 1px solid var(--wb-strong-border);
-  border-radius: 9px;
+  border-radius: var(--wb-radius-md);
   box-shadow: 0 8px 30px rgba(0, 0, 0, .18);
 }
 
@@ -24,7 +24,7 @@
   gap: 8px;
   min-height: 34px;
   padding: 4px 7px;
-  border-radius: 5px;
+  border-radius: var(--wb-radius-sm);
   cursor: pointer;
 }
 .wb-mention-options > [role="option"]:hover,
@@ -36,7 +36,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.wb-mention-options strong { font-size: var(--wb-size); font-weight: 560; }
+.wb-mention-options strong { font-size: var(--wb-size); font-weight: 600; }
 .wb-mention-options small { color: var(--wb-meta); font: 12px var(--wb-mono); }
 .wb-mention-popup > p { margin: 5px 6px; color: var(--wb-meta); font-size: var(--wb-size); }
 
@@ -56,7 +56,7 @@
   color: var(--wb-text);
   background: var(--wb-raised);
   border: 1px solid var(--wb-border);
-  border-radius: 5px;
+  border-radius: var(--wb-radius-sm);
   font-size: 12px;
 }
 .wb-reference-chips button:hover { background: var(--wb-hover); }

@@ -1,30 +1,68 @@
+/* Side chat: lives in the inspector's content padding; one close control (the tab's ×); the mini composer matches the main one. */
 .wb-sidechat {
   display: flex;
-  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
   min-height: 340px;
   max-height: 100%;
-  gap: 8px;
+  flex-direction: column;
+  gap: var(--wb-space-5);
+  padding: var(--wb-space-6);
   color: var(--wb-text);
-  font-size: var(--wb-size);
+  font-size: var(--wb-font-size-ui);
 }
-.wb-sidechat > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.wb-sidechat > header div { display: grid; gap: 4px; }
-.wb-sidechat > header strong { font-size: 13px; font-weight: 640; }
-.wb-sidechat > header span, .wb-sidechat-context, .wb-sidechat-meta { color: var(--wb-meta); font-size: 12px; }
-.wb-sidechat-context { display: flex; flex-wrap: wrap; gap: 4px 9px; margin: 0; overflow-wrap: anywhere; }
+.wb-sidechat-context, .wb-sidechat-meta { color: var(--wb-meta); font-size: var(--wb-text-xs); }
+.wb-sidechat-context { display: flex; flex-wrap: wrap; gap: var(--wb-space-2) var(--wb-space-5); margin: 0; overflow-wrap: anywhere; }
 .wb-sidechat-context code, .wb-sidechat-meta code { font-family: var(--wb-mono); }
 .wb-sidechat-transcript { min-height: 80px; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.wb-sidechat-transcript article + article { margin-top: 14px; }
-.wb-sidechat-question { width: fit-content; max-width: 95%; margin: 0 0 6px auto; padding: 6px 8px; border: 1px solid var(--wb-border); border-radius: 7px; }
+.wb-sidechat-transcript article + article { margin-top: var(--wb-space-6); }
+.wb-sidechat-question { width: fit-content; max-width: 95%; margin: 0 0 var(--wb-space-3) auto; padding: var(--wb-space-3) var(--wb-space-5); background: var(--wb-bubble, var(--wb-raised)); border: 0; border-radius: var(--wb-radius-lg); }
 .wb-sidechat-question, .wb-sidechat-answer, .wb-sidechat-meta { overflow-wrap: anywhere; }
-.wb-sidechat-answer { line-height: 1.55; }
-.wb-sidechat-answer > p { margin: 6px 0; }
-.wb-sidechat-answer pre { white-space: pre; overflow: auto; padding: 6px; background: var(--wb-hover); border-radius: 5px; }
+.wb-sidechat-answer { font-size: var(--wb-font-size-body); line-height: 1.6; }
+.wb-sidechat-answer > p { margin: var(--wb-space-3) 0; }
+.wb-sidechat-answer pre { white-space: pre; overflow: auto; padding: var(--wb-space-4) var(--wb-space-5); background: var(--wb-code-bg); border-radius: var(--wb-radius-md); }
 .wb-sidechat-answer a { color: var(--wb-accent-fg, var(--wb-accent)); }
-.wb-sidechat-meta { margin: 5px 0; }
-.wb-sidechat-composer { display: flex; align-items: end; gap: 6px; padding: 6px; border: 1px solid var(--wb-border); border-radius: 7px; background: var(--wb-panel); }
-.wb-sidechat-composer:focus-within { border-color: var(--wb-accent); }
-.wb-sidechat-composer textarea { min-width: 0; flex: 1; resize: vertical; padding: 4px; border: 0; outline: none; color: var(--wb-text); background: transparent; font: inherit; }
-.wb-sidechat-composer button, .wb-sidechat-retry { display: inline-flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid var(--wb-border); border-radius: 5px; color: var(--wb-accent-fg, var(--wb-accent)); background: var(--wb-hover); }
-.wb-sidechat-retry { align-self: flex-start; }
-.wb-sidechat-composer button:disabled { color: var(--wb-meta); opacity: .5; }
+.wb-sidechat-meta { margin: var(--wb-space-3) 0; }
+.wb-sidechat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  box-sizing: border-box;
+  gap: var(--wb-space-3);
+  padding: var(--wb-space-5) var(--wb-space-5) var(--wb-space-4) var(--wb-space-6);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-xl);
+  box-shadow: var(--wb-elevation-1);
+}
+.wb-sidechat-composer:focus-within { border-color: var(--wb-border-hover, var(--wb-strong-border)); }
+.wb-sidechat-composer textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 160px;
+  padding: 0;
+  resize: none;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  color: var(--wb-text);
+  background: transparent;
+  font: inherit;
+  font-size: var(--wb-font-size-body);
+  line-height: 1.6;
+  field-sizing: content;
+}
+.wb-sidechat-composer textarea::placeholder { color: var(--wb-meta); opacity: 1; }
+.wb-sidechat-actions { display: flex; justify-content: flex-end; }
+.wb-sidechat-send, .wb-sidechat-retry {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  color: var(--wb-accent-text);
+  background: var(--wb-accent);
+}
+.wb-sidechat-send { width: 32px; height: 32px; padding: 0; border-radius: var(--wb-radius-pill); }
+.wb-sidechat-send:hover:not(:disabled) { background: var(--wb-accent-hover); }
+.wb-sidechat-send:disabled { color: var(--wb-meta); background: var(--wb-selected); opacity: 1; }
+.wb-sidechat-retry { display: inline-flex; gap: var(--wb-space-3); align-self: flex-start; padding: 0 var(--wb-space-5); height: var(--wb-h-button); border-radius: var(--wb-radius-sm); }

@@ -29,7 +29,8 @@ export const permissionCopy = {
       large: "The file is too large to show a diff.",
       "replacement-character": "The new content contains U+FFFD replacement characters, which usually means text was already damaged.",
     } as Record<PreviewNote, string>,
-    keys: "Enter allows · Esc denies",
+    keys: "Enter allows · Esc denies", keyAllow: "Allow", keyDeny: "Deny",
+    modeNeedsConfirmation: (mode: string) => `${mode} mode · needs confirmation`,
     tools: {
       read: "Read file", write: "Write file", edit: "Edit file", apply_patch: "Apply patch", multi_edit: "Exact edits",
       PowerShell: "Run PowerShell", grep: "Search contents", find: "Find files", ls: "List folder",
@@ -92,7 +93,8 @@ export const permissionCopy = {
       large: "文件过大，无法显示差异。",
       "replacement-character": "新内容含有 U+FFFD 替换字符，通常说明文本已经损坏。",
     } as Record<PreviewNote, string>,
-    keys: "Enter 允许 · Esc 拒绝",
+    keys: "Enter 允许 · Esc 拒绝", keyAllow: "允许", keyDeny: "拒绝",
+    modeNeedsConfirmation: (mode: string) => `${mode.endsWith("模式") ? mode : `${mode}模式`} · 需要确认`,
     tools: {
       read: "读取文件", write: "写入文件", edit: "编辑文件", apply_patch: "应用补丁", multi_edit: "精确编辑",
       PowerShell: "运行 PowerShell", grep: "检索内容", find: "查找文件", ls: "列出目录",
@@ -161,20 +163,7 @@ const DIFF = "差异 · Diff:";
 const TRUNCATED = /^… 差异已截断 · Diff truncated \((\d+)\)$/;
 const APPROVAL = /^审批 · Approval: ([a-f0-9]{24})$/;
 const RULE_LINE = /^规则 · Rule: ask (.+)$/;
-export const PLAN_TITLE = "北辰计划 · Plan";
-
-/** A plan card's title → the stored plan artifact it shows ("北辰计划 · Plan · <id>#<revision>"). */
-export function parsePlanCard(title: string | undefined) {
-  if (!title?.startsWith(PLAN_TITLE)) return undefined;
-  const match = /^ · ([A-Za-z\d][A-Za-z\d._-]{0,127})#(\d{1,9})$/.exec(title.slice(PLAN_TITLE.length));
-  return { artifact: match ? { id: match[1], revision: Number(match[2]) } : null };
-}
-
-/** "settled <name> <allow|deny> <mode>" from the permission extension, or undefined. */
-export function parseSettledApproval(text: unknown) {
-  const match = typeof text === "string" ? /^settled ([a-f0-9]{24}) (allow|deny) ([a-z-]+)$/.exec(text) : null;
-  return match ? { approvalId: match[1], decision: match[2] as "allow" | "deny", mode: match[3] as WorkbenchPermissionMode } : undefined;
-}
+export { PLAN_TITLE, parsePlanCard, parseSettledApproval } from "./permissionParse.ts";
 
 const ERROR_PREFIX = /^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/;
 /** A permission-mode or plan-decision failure from the main process in the window's language. */
