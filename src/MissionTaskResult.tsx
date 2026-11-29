@@ -5,23 +5,23 @@ import "./missionResult.css";
 
 const copy = {
   en: {
-    result: "Task result", noResult: "No structured result was reported.", rejected: "The reported result was invalid and was not recorded.",
-    checks: "Checks", verified: "Verified", claimed: "Claimed — no recorded evidence", contradicted: "Contradicted by its tool call",
-    exit: "exit {code}", files: "Files changed (host-measured)", fileCount: "{n} files changed", fileOne: "1 file changed", noFiles: "No files changed.",
+    result: "Task result", noResult: "The worker did not write a summary.", rejected: "The worker's report was not valid and was not kept.",
+    checks: "Checks", verified: "Verified", claimed: "Reported, not verified", contradicted: "Does not match what it ran",
+    exit: "exit code {code}", files: "Files changed", fileCount: "{n} files changed", fileOne: "1 file changed", noFiles: "No files changed.",
     issues: "Open issues", handoff: "Handoff", truncated: "Only the first changes are listed.",
     passed: "passed", failed: "failed", skipped: "skipped", added: "added", modified: "modified", deleted: "deleted", reverted: "reverted",
     verifiedCount: "{bound} of {total} checks verified",
-    ownCheckout: "Own checkout", joined: "Started from {n} joined steps", joinStopped: "Join stopped before the worker started",
+    ownCheckout: "Own worktree", joined: "Started from {n} merged tasks", joinStopped: "Stopped before the worker started: earlier tasks changed the same files",
     joinConflict: "{path} was changed by {from}", and: " and ",
   },
   zh: {
-    result: "任务结果", noResult: "未报告结构化结果。", rejected: "报告的结果无效，未被记录。",
-    checks: "检查", verified: "已验证", claimed: "仅声明 · 没有记录的证据", contradicted: "与其工具调用结果矛盾",
-    exit: "退出码 {code}", files: "改动的文件（主机测量）", fileCount: "改动了 {n} 个文件", fileOne: "改动了 1 个文件", noFiles: "没有改动文件。",
+    result: "子任务结果", noResult: "执行者没有写出总结。", rejected: "执行者的报告无效，未被保留。",
+    checks: "检查", verified: "已验证", claimed: "已报告，未验证", contradicted: "与它实际运行的不符",
+    exit: "退出码 {code}", files: "改动的文件", fileCount: "改动了 {n} 个文件", fileOne: "改动了 1 个文件", noFiles: "没有改动文件。",
     issues: "未解决的问题", handoff: "交接说明", truncated: "仅列出前面的改动。",
     passed: "通过", failed: "失败", skipped: "跳过", added: "新增", modified: "修改", deleted: "删除", reverted: "已还原",
     verifiedCount: "{total} 项检查中 {bound} 项已验证",
-    ownCheckout: "独立检出", joined: "从 {n} 个步骤的合并结果开始", joinStopped: "合并冲突，工作进程未启动",
+    ownCheckout: "独立工作树", joined: "从 {n} 个子任务的合并结果开始", joinStopped: "未能开始：前面的子任务改动了相同的文件",
     joinConflict: "{path} 同时被 {from} 修改", and: " 和 ",
   },
 } satisfies Record<Locale, Record<string, string>>;

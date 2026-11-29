@@ -169,6 +169,11 @@ void (async () => {
     element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
     return element.value === text;
   }, selector, value), Boolean, "set " + selector);
+  // A kit select is a button that opens the one menu: click it, then the option's menu row.
+  const pick = async (buttonSelector, optionId) => {
+    await click(buttonSelector);
+    await click("[data-menu-item='option:" + optionId + "']");
+  };
   const capture = async (name) => {
     await evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); });
     await window.webContents.capturePage();
@@ -209,42 +214,57 @@ void (async () => {
     assert.deepEqual(header.primary, ["New mission"], "New mission is the one primary header button");
     assert.equal(header.summary, "", "counters appear only when they are not zero");
     assert(header.tabsGap < 48, "no large gap under the tabs (" + header.tabsGap + " px)");
-    assert.equal(await js("document.querySelectorAll('.wb-mission-shell .wb-empty').length"), 1, "one empty state");
-    report.agentsHeader = header;
-    await choose("deck");
-    await until(() => js("Boolean(document.querySelector('.wb-mission-filters'))"), Boolean, "all tasks list");
+    // The empty state: an icon, one title, one sentence and the primary action, centred.
+    const empty = await js("(() => { const node = document.querySelector('.wb-mission-shell .wb-mission-empty'); if (!node) return null; const box = node.getBoundingClientRect(); const host = document.querySelector('.wb-mission-shell').getBoundingClientRect(); return { title: node.querySelector('h2')?.textContent, sentences: node.querySelectorAll('p').length, button: node.querySelector('.wb-mission-new')?.textContent.trim(), centre: Math.round(box.left + box.width / 2 - (host.left + host.width / 2)), buttonCentre: Math.round(node.querySelector('.wb-mission-new').getBoundingClientRect().left + node.querySelector('.wb-mission-new').getBoundingClientRect().width / 2 - (box.left + box.width / 2)) }; })()");
+    assert.equal(empty?.sentences, 1, "the empty state has one sentence");
+    assert.equal(empty.button, "New mission");
+    assert(Math.abs(empty.centre) <= 2, "the empty state is centred (" + empty.centre + " px off)");
+    assert(Math.abs(empty.buttonCentre) <= 2, "the primary action is centred under the sentence (" + empty.buttonCentre + " px off)");
+    assert.equal(await js("document.querySelectorAll('.wb-mission-shell .wb-empty').length"), 0, "no plain sentence next to the empty state");
+    report.agentsHeader = { ...header, empty };
 
     // Scheduler limits through the real dialog.
     await choose("parallel");
-    const inputs = ".wb-mission-scheduler .wb-mission-form-row label";
+    const inputs = ".wb-mission-scheduler .wb-form-row label";
     await setValue(inputs + ":nth-of-type(1) input", "3");
     await setValue(inputs + ":nth-of-type(2) input", "3");
     await click(".wb-mission-scheduler button[type=submit]", "Apply");
-    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Scheduler limits applied."), "limits applied");
+    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Limits applied."), "limits applied");
     await click(".wb-mission-scheduler button", "Close");
     assert.deepEqual(await js("window.beichen.missionControl.scheduler()"), { concurrency: 3, localModelConcurrency: 3 });
 
     // Create a three-task mission in the real draft form with per-role models.
     await click(".wb-mission-new");
-    await setValue(".wb-mission-draft form > label input", "Deck of three");
+    await setValue(".wb-mission-draft [data-field=mission-title]", "Deck of three");
+    // The dialog is on the kit: no native select, no fieldset legend in accent, no resize grip, no focus halo.
+    const kit = await js("(() => { const dialog = document.querySelector('.wb-mission-draft'); const legend = dialog.querySelector('legend'); const area = dialog.querySelector('textarea'); const field = dialog.querySelector('[data-field=mission-title]'); field.focus(); return { selects: dialog.querySelectorAll('select').length, legendColor: getComputedStyle(legend).color, textColor: getComputedStyle(dialog).color, resize: getComputedStyle(area).resize, halo: getComputedStyle(field).boxShadow, close: Boolean(dialog.querySelector('.wb-form-header .wb-icon-btn')), footer: [...dialog.querySelectorAll('.wb-form-footer button')].map((node) => node.textContent.trim()) }; })()");
+    assert.equal(kit.selects, 0, "no native select in the New mission dialog");
+    assert.equal(kit.legendColor, kit.textColor, "legends are text colour, not accent");
+    assert.equal(kit.resize, "none", "no resize grip");
+    assert.equal(kit.halo, "none", "no focus halo on inputs");
+    assert.equal(kit.close, true, "a close button in the header");
+    assert.deepEqual(kit.footer, ["Cancel", "Create mission"]);
+    report.draftKit = kit;
     const tasks = [
       { key: "task-1", title: "Plan the change", role: "planner", text: "[[script:deck-plan]] Plan the change and publish a blueprint.", checkout: "plan", model: "planner-model", thinking: "high" },
       { key: "task-2", title: "Apply the change", role: "executor", text: "[[script:deck-exec]] Apply the change under src/.", checkout: "build", model: "executor-model", thinking: "low" },
       { key: "task-3", title: "Review scope", role: "reviewer", text: "[[script:decision]] Confirm the review scope with the owner.", checkout: "review", model: "executor-model", thinking: "medium" },
     ];
     for (const [index, task] of tasks.entries()) {
-      if (index) await click(".wb-mission-draft button", "Add task");
+      if (index) await click(".wb-mission-draft button", "Add a task");
       const field = `.wb-mission-draft fieldset[data-task-key="${task.key}"]`;
-      await setValue(field + " div:nth-of-type(1) input", task.title);
-      await setValue(field + " div:nth-of-type(1) select", task.role);
-      await setValue(field + " > label textarea", task.text);
-      await setValue(field + " div:nth-of-type(2) input", task.checkout);
-      await setValue(field + " div:nth-of-type(2) label:nth-of-type(2) select", JSON.stringify(["fixture", task.model]));
-      await setValue(field + " div:nth-of-type(2) label:nth-of-type(3) select", task.thinking);
+      await setValue(field + " [data-field=title]", task.title);
+      await pick(field + " [data-field=role]", task.role);
+      await setValue(field + " [data-field=text]", task.text);
+      await pick(field + " [data-field=model]", JSON.stringify(["fixture", task.model]));
+      await pick(field + " [data-field=thinking]", task.thinking);
+      // The worktree name lives under Advanced.
+      await evaluate((query) => { document.querySelector(query + " details.wb-disclosure").open = true; }, field);
+      await setValue(field + " [data-field=checkout]", task.checkout);
     }
     await capture("mission-draft.png");
-    await click(".wb-mission-draft button[type=submit]", "Save mission draft");
-    await until(() => js("document.querySelector('.wb-project-missions [role=status]')?.textContent"), (text) => /Mission draft saved/.test(text ?? ""), "draft saved");
+    await click(".wb-mission-draft button[type=submit]", "Create mission");
+    await until(() => js("document.querySelector('.wb-project-missions [role=status]')?.textContent"), (text) => /Mission created/.test(text ?? ""), "draft saved");
     const [draft] = await js("window.beichen.listWorkbenchMissions()");
     assert.equal(draft.title, "Deck of three");
     assert.deepEqual(draft.tasks.map(({ role, model }) => [role, model.modelId, model.thinkingLevel]),
@@ -253,12 +273,12 @@ void (async () => {
 
     // Live deck sampler.
     await js(`window.__deck = { samples: [], timer: setInterval(() => {
-      const cards = [...document.querySelectorAll('.wb-mission-tasks .wb-mission-task[data-task-id]')].map((card) => ({
+      const cards = [...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((card) => ({
         id: card.dataset.taskId, state: card.dataset.missionState,
         tool: card.querySelector('.wb-mission-active-tool')?.textContent ?? null,
-        calls: Number(card.querySelector('.wb-mission-telemetry')?.dataset.toolCalls ?? 0),
-        turns: Number(card.querySelector('.wb-mission-telemetry')?.dataset.turns ?? 0),
-        model: card.querySelector('.wb-mission-assignment')?.textContent ?? null }));
+        calls: Number(card.dataset.toolCalls ?? 0),
+        turns: Number(card.dataset.turns ?? 0),
+        meta: card.querySelector('.wb-row-meta')?.innerText ?? null }));
       const summary = document.querySelector('.wb-mission-deck-summary')?.dataset ?? {};
       window.__deck.samples.push({ t: Date.now(), visible: Boolean(document.querySelector('.wb-mission-deck')), cards,
         running: Number(summary.running ?? 0), waiting: Number(summary.waiting ?? 0), answers: document.querySelectorAll('.wb-mission-answer').length });
@@ -268,11 +288,32 @@ void (async () => {
     await until(() => js("window.__deck.samples.at(-1)"), (sample) => sample?.running + sample?.waiting >= 3, "three live workers", 40_000);
     report.three.allLiveAfterMs = Date.now() - clickedStart;
     await until(() => js("window.__deck.samples.at(-1)"), (sample) => sample?.cards.some((card) => card.tool), "an active tool on the deck", 20_000);
+    // Human rows: a status glyph, the title, one meta line; no raw ids, role pills or tool names; actions that never wrap.
+    const human = await js(`(() => [...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((row) => {
+      const main = row.querySelector('.wb-mission-task-main'); const control = row.querySelector('.wb-row-control'); const box = main.getBoundingClientRect();
+      const actions = [...control.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+      return { height: Math.round(box.height), glyph: Boolean(row.querySelector('.wb-mission-glyph')), title: row.querySelector('.wb-row-title')?.textContent, meta: row.querySelector('.wb-row-meta')?.innerText,
+        raw: /planner-model|executor-model|publish_artifact|apply_patch|request_decision|task-\\d|\\bhigh\\b|\\blow\\b/.test(main.innerText), mono: [...main.querySelectorAll('*')].some((node) => /mono|Cascadia|Consolas/i.test(getComputedStyle(node).fontFamily)),
+        oneRow: actions.length === 0 || new Set(actions.map((rect) => Math.round(rect.top))).size === 1, tops: actions.map((rect) => Math.round(rect.top)),
+        detailsClosed: row.querySelector('details.wb-mission-details')?.open === false, answers: row.querySelectorAll('.wb-mission-answer').length };
+    }))()`);
+    assert(human.length >= 3, "every task is one row");
+    for (const row of human) {
+      assert(row.glyph && row.title, "status glyph and title");
+      assert.equal(row.raw, false, "no raw ids or role pills on the row: " + row.meta);
+      assert.equal(row.mono, false, "no monospace text on the row");
+      assert.equal(row.oneRow, true, "the actions stay on one line " + row.tops);
+      assert.equal(row.detailsClosed, true, "Details is collapsed");
+      assert.match(row.meta ?? "", /(Queued|Starting|Running|Needs input|Done)/);
+    }
+    report.three.humanRows = human;
+    const ids = await js("[...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((row) => row.dataset.taskId)");
+    assert.equal(new Set(ids).size, ids.length, "each task is listed once");
     await capture("deck-three-live.png");
 
     // O04 mid-run: Code keeps its session and draft, Mission Control keeps selection, filter and run state.
     await evaluate(() => [...document.querySelectorAll(".wb-mission-filters button")].find((button) => button.textContent.startsWith("In progress"))?.click());
-    const beforeSwitch = await js("({ plan: document.querySelector('.wb-mission-plan-picker select')?.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })");
+    const beforeSwitch = await js("({ plan: document.querySelector('.wb-mission-plan-picker .wb-select')?.dataset.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })");
     await shortcut();
     await until(view, (value) => value === "Code", "back to Code", 5000).catch(async () => { await js(shellUi.openView("Code")); await until(view, (value) => value === "Code", "Code"); });
     const inCode = await state();
@@ -281,7 +322,7 @@ void (async () => {
     await delay(400);
     await shortcut();
     await until(view, (value) => value === "Mission Control", "back to Mission Control", 5000).catch(async () => { await js(shellUi.openView("Mission Control")); await until(view, (value) => value === "Mission Control", "Mission"); });
-    const afterSwitch = await until(() => js("({ plan: document.querySelector('.wb-mission-plan-picker select')?.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })"),
+    const afterSwitch = await until(() => js("({ plan: document.querySelector('.wb-mission-plan-picker .wb-select')?.dataset.value, filter: document.querySelector('.wb-mission-filters [aria-pressed=true]')?.textContent })"),
       (value) => Boolean(value.plan), "restored selection");
     report.switch = { ...report.switch, sessionKept: inCode.sessionId === main.sessionId, messagesInCode: inCode.messageCount, draftKept: draftValue === "Draft kept across Mission Control",
       planKept: afterSwitch.plan === beforeSwitch.plan, filterKept: afterSwitch.filter === beforeSwitch.filter, filter: afterSwitch.filter, tasksWhileInCode: inCodeTasks };
@@ -356,7 +397,8 @@ void (async () => {
     assert.equal(report.three.deckPeakLive, 3);
 
     // Task card opens the artifact its Planner published.
-    await click(`.wb-mission-tasks .wb-mission-task[data-task-id="${rows[0].task.id}"] .wb-mission-artifacts-button`, null);
+    await click(`.wb-mission-task[data-task-id="${rows[0].task.id}"] .wb-mission-row-menu`, null);
+    await click('[data-menu-item="documents"]');
     await until(() => js("document.querySelector('.wb-mission-artifacts [role=tablist]')?.innerText"), (text) => /Deck blueprint/.test(text ?? ""), "artifact tabs");
     await until(() => js("document.querySelector('.wb-mission-artifact-body')?.innerText"), (text) => /Core module/.test(text ?? ""), "artifact body");
     await capture("deck-artifact.png");
@@ -375,7 +417,7 @@ void (async () => {
     await setValue(inputs + ":nth-of-type(1) input", "10");
     await setValue(inputs + ":nth-of-type(2) input", "10");
     await click(".wb-mission-scheduler button[type=submit]", "Apply");
-    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Scheduler limits applied."), "ten limits applied");
+    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Limits applied."), "ten limits applied");
     await click(".wb-mission-scheduler button", "Close");
     const ten = await js(`window.beichen.createWorkbenchMission({ title: "Deck of ten", tasks: Array.from({ length: 10 }, (_, index) => {
       const key = "k-" + String(index + 1).padStart(2, "0");
@@ -386,7 +428,7 @@ void (async () => {
         model: { provider: "fixture", modelId: index % 2 ? "executor-model" : "planner-model", thinkingLevel: index % 2 ? "low" : "medium" } };
     }) })`);
     report.ten = { missionId: ten.id };
-    await setValue(".wb-mission-plan-picker select", ten.id);
+    await pick(".wb-mission-plan-picker .wb-select", ten.id);
     await until(() => js("Array.from(document.querySelectorAll('.wb-project-missions button')).some((button) => button.textContent === 'Start mission')"), Boolean, "ten draft shown");
     await js("window.__deck.samples = []; true");
     const tenStart = Date.now();
@@ -397,7 +439,8 @@ void (async () => {
     // Stop one worker mid-run and prove no later request comes from it.
     const victim = (await js("window.beichen.listWorkbenchMissions()")).find((plan) => plan.id === ten.id).tasks.find(({ key }) => key === "k-07").task;
     await evaluate((key) => [...document.querySelectorAll(".wb-mission-plan-tasks li")].find((row) => row.dataset.taskKey === key)
-      ?.querySelector(".wb-mission-observed button:not(.wb-icon-btn)")?.click(), "k-07");
+      ?.querySelector(".wb-mission-row-menu")?.click(), "k-07");
+    await click('[data-menu-item="cancel"]');
     const cancelSeen = await until(() => nativeEvents(ten.id).find((event) => event.task_id === victim.id && event.kind === "cancel_requested"), Boolean, "cancel recorded");
     const tenDone = await until(() => js("window.beichen.listWorkbenchMissions()"), (plans) => plans.find((plan) => plan.id === ten.id).tasks
       .every(({ task }) => task && ["completed", "failed", "cancelled", "blocked", "interrupted"].includes(task.state)), "ten settle", 120_000);
@@ -439,27 +482,32 @@ void (async () => {
     await js(shellUi.openView("Mission Control"));
     await click(".wb-mission-more");
     await until(() => js("document.querySelector('[data-menu-item=\"parallel\"]')?.textContent"), (text) => /Run up to 10 tasks in parallel/.test(text ?? ""), "persisted limits");
-    await click('[data-menu-item="deck"]');
-    await until(() => js("Boolean(document.querySelector('.wb-mission-filters'))"), Boolean, "all tasks list after restart");
+    await click(".wb-mission-more");
     const plans = await js("window.beichen.listWorkbenchMissions()");
     report.reopen = { plans: plans.map((plan) => ({ title: plan.title, states: plan.tasks.map(({ task }) => task?.state), toolCalls: plan.tasks.map(({ task }) => task?.run?.toolCalls) })) };
     assert.deepEqual(plans.map((plan) => plan.title).sort(), ["Deck of ten", "Deck of three"]);
     const three = plans.find((plan) => plan.title === "Deck of three");
-    await setValue(".wb-mission-plan-picker select", three.id);
+    await pick(".wb-mission-plan-picker .wb-select", three.id);
     await evaluate(() => { const log = document.querySelector(".wb-mission-run-log"); log.open = true; log.dispatchEvent(new Event("toggle")); });
     await until(() => js("document.querySelectorAll('.wb-mission-run-log li[data-kind=started]').length"), (count) => count === 3, "reopened run log");
     report.reopen.runLogStarted = await js("[...document.querySelectorAll('.wb-mission-run-log li[data-kind=started]')].map((row) => row.innerText.replace(/\\s+/g, ' '))");
+    await capture("deck-reopen.png");
+    // Every task of every mission is one menu choice away, in the same rows.
+    await click(".wb-mission-more");
+    await click('[data-menu-item="deck"]');
+    await until(() => js("Boolean(document.querySelector('.wb-mission-tasks'))"), Boolean, "all tasks list after restart");
+    assert.equal(await js("Boolean(document.querySelector('.wb-mission-plan-tasks'))"), false, "the missions list is replaced, not repeated");
     report.reopen.deckCards = await js("document.querySelectorAll('.wb-mission-tasks .wb-mission-task[data-task-id]').length");
     assert.equal(report.reopen.deckCards, 13);
-    await capture("deck-reopen.png");
+    await capture("deck-all-tasks.png");
     // Chinese, written natively; the plans alone, and with every task listed.
     await js(shellUi.toggleLocale());
-    await until(() => js("document.querySelector('.wb-mission-new')?.textContent.trim()"), (text) => text === "新建计划", "Agents header in Chinese");
+    await until(() => js("document.querySelector('.wb-mission-new')?.textContent.trim()"), (text) => text === "新建任务", "Agents header in Chinese");
     assert.equal(await js("document.querySelector('.wb-mission-inbox')"), null, "no inbox in Chinese either");
     await capture("agents-tasks-zh.png");
     await click(".wb-mission-more");
     await click('[data-menu-item="deck"]');
-    await until(() => js("!document.querySelector('.wb-mission-filters')"), Boolean, "plans only");
+    await until(() => js("!document.querySelector('.wb-mission-tasks') && Boolean(document.querySelector('.wb-mission-plan-tasks'))"), Boolean, "plans only");
     await capture("agents-plans-zh.png");
     await js(shellUi.toggleLocale());
   }

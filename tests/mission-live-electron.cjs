@@ -120,13 +120,16 @@ void (async () => {
   await js(shellUi.openView("Mission Control"));
   const mission = await js(`window.beichen.createWorkbenchMission({ title: "Live survey", tasks: [{ key: "survey", title: "Survey the exports",
     role: "executor", text: "[[script:live]] Survey the exports.", model: { provider: "fixture", modelId: "worker-model", thinkingLevel: "off" } }] })`);
-  await until(() => evaluate((id) => {
-    const select = document.querySelector(".wb-mission-plan-picker select");
-    if (!select || ![...select.options].some((option) => option.value === id)) return false;
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, id);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-    return select.value === id;
-  }, mission.id), Boolean, "select the mission");
+  // The mission picker is a kit select: open its menu, choose the row.
+  await until(() => evaluate((id, label) => {
+    const button = document.querySelector(".wb-mission-plan-picker .wb-select");
+    if (!button) return false;
+    if (button.dataset.value === id) return true;
+    const item = [...document.querySelectorAll("[data-menu-item^='option:']")].find((node) => node.dataset.label === label);
+    if (item) item.click();
+    else if (button.getAttribute("aria-expanded") !== "true") button.click();
+    return false;
+  }, mission.id, "Live survey"), Boolean, "select the mission");
   await click(".wb-project-missions button", "Start mission");
 
   // The running row offers Live output; opening it shows the streamed text and the tool start.

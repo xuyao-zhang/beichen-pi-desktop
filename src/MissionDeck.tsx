@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FileText } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Ban, Check, Clock, FileText, MoreHorizontal, TriangleAlert, X } from "lucide-react";
+import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { ArtifactDocument } from "./ArtifactDocument";
 import { artifactText } from "./artifactCopy";
 import { missionText, type MissionText } from "./missionCopy";
-import { formatMissionElapsed, formatMissionTokens, missionSchedulerIssue } from "./missionState";
+import { missionSchedulerIssue } from "./missionState";
+import { missionActivity, missionRowMeta, missionTone } from "./missionRowText";
 import type {
-  MissionApproval, MissionApprovalReply, MissionEvent, MissionInboxItem, MissionRun, MissionSchedulerLimits,
+  MissionApproval, MissionApprovalReply, MissionEvent, MissionInboxItem, MissionSchedulerLimits, MissionTaskResult, MissionWait, MissionRun,
 } from "./missionTypes";
 import type { ArtifactMetadata, ArtifactRecord } from "../electron/artifacts/contracts";
 import type { Locale } from "./types";
@@ -24,36 +26,6 @@ export function useMissionClock(active: boolean, interval = 1000) {
     return () => window.clearInterval(timer);
   }, [active, interval]);
   return now;
-}
-
-const plural = new Map<Locale, Intl.PluralRules>();
-const count = (value: number, locale: Locale, one: string, other: string) => {
-  if (!plural.has(locale)) plural.set(locale, new Intl.PluralRules(locale === "zh" ? "zh-CN" : "en"));
-  return `${value} ${plural.get(locale)!.select(value) === "one" ? one : other}`;
-};
-
-export function MissionTelemetry({ run, state, activeTool, startedAt, finishedAt, now, locale, assignment = true }: {
-  run?: MissionRun; state: string; activeTool?: string; startedAt?: number; finishedAt?: number; now: number; locale: Locale;
-  /** Plan rows already show the assignment next to the task title. */
-  assignment?: boolean;
-}) {
-  const text = missionText(locale);
-  const live = state === "running" || state === "awaiting_input" || state === "cancelling";
-  const elapsed = startedAt ? (finishedAt ?? (live ? now : undefined) ?? startedAt) - startedAt : undefined;
-  return (
-    <span className="wb-mission-telemetry" data-tool-calls={run?.toolCalls ?? 0} data-turns={run?.turns ?? 0}>
-      {assignment && run?.model ? <span className="wb-mission-assignment" title={`${run.model.provider}/${run.model.modelId}`}>
-        {run.role ? <b>{text[run.role]}</b> : null}{run.model.modelId}<em>{run.model.thinkingLevel}</em>
-      </span> : null}
-      {activeTool ? <span className="wb-mission-active-tool" title={text.activeTool}><i aria-hidden="true" />{activeTool}</span>
-        : run?.lastTool ? <span className="wb-mission-last-tool" title={text.lastTool}>{run.lastTool}</span> : null}
-      {run ? <span className="wb-mission-counters">
-        {count(run.toolCalls, locale, text.toolCall, text.toolCalls)} · {count(run.turns, locale, text.turn, text.turns)}
-        {run.tokens.input + run.tokens.output > 0 ? ` · ${formatMissionTokens(run.tokens.input + run.tokens.output, locale)} ${text.tokens}` : ""}
-      </span> : null}
-      {elapsed !== undefined && elapsed >= 0 ? <time className="wb-mission-elapsed" title={text.elapsed}>{formatMissionElapsed(elapsed)}</time> : null}
-    </span>
-  );
 }
 
 export function MissionApprovalDialog({ approval, text, close, send }: {
@@ -78,33 +50,37 @@ export function MissionApprovalDialog({ approval, text, close, send }: {
   };
   return (
     <WorkbenchDialog label={approval.title} className="wb-mission-decision" close={() => { if (!pending) close(); }}>
-      <form className="wb-session-editor" onSubmit={(event) => {
+      <form className="wb-form" onSubmit={(event) => {
         event.preventDefault();
         void submit(approval.method === "confirm" ? { confirmed: true } : { value });
       }}>
-        <h2>{approval.title}</h2>
-        {approval.message ? <p className="wb-mission-request-text">{approval.message}</p> : null}
-        {approval.method === "input" ? <label>{text.response}<input autoFocus value={value}
-          onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
-        {approval.method === "editor" ? <label>{text.response}<textarea autoFocus rows={6} value={value}
-          onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
-        {approval.method === "select" ? <fieldset className="wb-mission-choices">
-          <legend>{text.response}</legend>
-          {approval.options?.map((option, index) => <label key={index} className="wb-check">
-            <input type="radio" name="mission-decision" autoFocus={index === 0} checked={value === option}
-              onChange={() => setValue(option)} />{option}
-          </label>)}
-        </fieldset> : null}
-        {error ? <p className="wb-error" role="alert">{error}</p> : null}
-        <div className="wb-modal-actions">
-          <button className="wb-btn" type="button" disabled={pending} onClick={close}>{text.close}</button>
-          <button className="wb-btn" type="button" disabled={pending || approval.state !== "pending"} onClick={() => void submit(
+        <header className="wb-form-header">
+          <h2>{approval.title}</h2>
+          <button type="button" className="wb-icon-btn" aria-label={text.close} title={text.close} disabled={pending} onClick={close}><X size={16} aria-hidden="true" /></button>
+        </header>
+        <div className="wb-form-body">
+          {approval.message ? <p className="wb-mission-request-text">{approval.message}</p> : null}
+          {approval.method === "input" ? <label className="wb-field">{text.response}<input className="wb-input" autoFocus value={value}
+            onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
+          {approval.method === "editor" ? <label className="wb-field">{text.response}<textarea className="wb-textarea" autoFocus rows={6} value={value}
+            onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
+          {approval.method === "select" ? <fieldset className="wb-card wb-mission-choices">
+            <legend>{text.response}</legend>
+            {approval.options?.map((option, index) => <label key={index} className="wb-check-row">
+              <input type="radio" name="mission-decision" autoFocus={index === 0} checked={value === option}
+                onChange={() => setValue(option)} />{option}
+            </label>)}
+          </fieldset> : null}
+          {error ? <p className="wb-error" role="alert">{error}</p> : null}
+        </div>
+        <footer className="wb-form-footer">
+          <button className="wb-btn wb-btn--ghost" type="button" disabled={pending || approval.state !== "pending"} onClick={() => void submit(
             approval.method === "confirm" ? { confirmed: false } : { cancelled: true },
           )}>{approval.method === "confirm" ? text.deny : text.dismissRequest}</button>
           <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || approval.state !== "pending" || (approval.method === "select" && !value)}>
             {approval.method === "confirm" ? text.approve : text.submit}
           </button>
-        </div>
+        </footer>
       </form>
     </WorkbenchDialog>
   );
@@ -208,42 +184,44 @@ export function MissionArtifactsDialog({ taskId, title, locale, close }: {
   }, [selected, taskId]);
   return (
     <WorkbenchDialog label={`${text.artifacts} · ${title}`} className="wb-mission-artifacts" close={close}>
-      <div className="wb-session-editor">
-        <h2><FileText size={16} aria-hidden="true" />{text.artifacts} · {title}</h2>
+      <div className="wb-form">
+        <header className="wb-form-header">
+          <h2><FileText size={16} aria-hidden="true" />{text.artifacts} · {title}</h2>
+          <button type="button" className="wb-icon-btn" aria-label={text.close} title={text.close} onClick={close}><X size={16} aria-hidden="true" /></button>
+        </header>
+        <div className="wb-form-body">
         {items === null ? <p className="wb-empty" role="status">{text.loadingArtifacts}</p> : null}
         {items?.length === 0 && !error ? <p className="wb-empty" role="status">{text.noArtifacts}</p> : null}
         {items?.length ? <div className="wb-tabs wb-mission-artifact-tabs" role="tablist" aria-label={text.artifacts}>
           {items.map((item) => <button type="button" role="tab" className="wb-tab" key={item.id} aria-selected={item.id === selected}
             onClick={() => setSelected(item.id)}>
-            {item.title}<small>{item.kind} · {text.artifactRevision} {item.revision}</small>
+            {item.title}
           </button>)}
         </div> : null}
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         {artifact ? <div className="wb-mission-artifact-body" role="tabpanel">
           <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={artifactText(locale)} locale={locale} current />
         </div> : null}
-        <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{text.close}</button></div>
+        </div>
+        <footer className="wb-form-footer"><button className="wb-btn" type="button" onClick={close}>{text.close}</button></footer>
       </div>
     </WorkbenchDialog>
   );
 }
 
+/** The words after an event's label: the worker's role for a start, what it is doing for a tool; ids, models and exit codes stay out. */
 function eventDetail(event: MissionEvent, text: MissionText, locale: Locale) {
   const data = event.data;
   if (!data) return "";
-  if (event.kind === "started" && data.modelId) {
-    return [data.role ? text[data.role] : "", `${data.provider}/${data.modelId}`, data.thinkingLevel].filter(Boolean).join(" · ");
-  }
-  if (event.kind === "tool" && data.activeTool) return `${data.activeTool}${data.toolCalls ? ` · #${data.toolCalls}` : ""}`;
-  if (event.kind === "turn") return `#${data.turn ?? ""} · ${formatMissionTokens((data.input ?? 0) + (data.output ?? 0), locale)} ${text.tokens}`;
-  if (data.exitCode !== undefined) return `exit ${data.exitCode}`;
+  if (event.kind === "started" && data.role) return text[data.role];
+  if (event.kind === "tool" && data.activeTool) return missionActivity(text, locale, data.activeTool);
   return "";
 }
 
 const RUN_LOG_LIMIT = 1200;
 
 /** The native event log of one Mission, including each worker's actual role and model. */
-export function MissionRunLog({ missionId, locale, revision }: { missionId: string; locale: Locale; revision: number }) {
+export function MissionRunLog({ missionId, locale, revision, titles = {} }: { missionId: string; locale: Locale; revision: number; titles?: Record<string, string> }) {
   const text = missionText(locale);
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState<{ missionId: string; events: MissionEvent[]; truncated: boolean } | null>(null);
@@ -292,7 +270,7 @@ export function MissionRunLog({ missionId, locale, revision }: { missionId: stri
   }, [missionId, open, revision, again]);
   const clock = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit", second: "2-digit" });
   return (
-    <details className="wb-mission-run-log" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="wb-disclosure wb-mission-run-log" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{text.runLog}{events?.length ? ` · ${events.length}` : ""}</summary>
       {open && events === null && !error ? <p className="wb-empty" role="status">{text.loadingRunLog}</p> : null}
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
@@ -302,7 +280,7 @@ export function MissionRunLog({ missionId, locale, revision }: { missionId: stri
         {events.map((event) => {
           const label = (text as Record<string, string>)[`event_${event.kind}`] ?? event.kind;
           return <li key={event.sequence} data-kind={event.kind}>
-            <time>{clock.format(event.at)}</time><code>{event.taskKey}</code><span>{label}</span><small>{eventDetail(event, text, locale)}</small>
+            <time>{clock.format(event.at)}</time><b>{titles[event.taskKey] ?? ""}</b><span>{label}</span><small>{eventDetail(event, text, locale)}</small>
           </li>;
         })}
       </ol> : null}
@@ -344,7 +322,7 @@ export function MissionSchedulerDialog({ locale, close, onApplied }: { locale: L
   if (!api) return null;
   return (
     <WorkbenchDialog label={text.scheduler} close={() => { if (!busy) close(); }}>
-      <form className="wb-session-editor wb-mission-scheduler" onSubmit={async (event) => {
+      <form className="wb-form wb-mission-scheduler" onSubmit={async (event) => {
         event.preventDefault();
         const next = { concurrency: Number(draft.concurrency), localModelConcurrency: Number(draft.localModelConcurrency) };
         const issue = missionSchedulerIssue(next);
@@ -358,22 +336,157 @@ export function MissionSchedulerDialog({ locale, close, onApplied }: { locale: L
         } catch (failure) { setError(errorText(failure)); }
         finally { setBusy(false); }
       }}>
-        <h2>{text.scheduler}</h2>
-        <p className="wb-empty">{text.schedulerHelp}</p>
-        <div className="wb-mission-form-row">
-          <label>{text.concurrency}<input type="number" min={1} max={10} step={1} required value={draft.concurrency} disabled={loading}
+        <header className="wb-form-header">
+          <h2>{text.scheduler}</h2>
+          <button type="button" className="wb-icon-btn" aria-label={text.close} title={text.close} disabled={busy} onClick={close}><X size={16} aria-hidden="true" /></button>
+        </header>
+        <div className="wb-form-body">
+        <p className="wb-mission-help">{text.schedulerHelp}</p>
+        <div className="wb-form-row">
+          <label className="wb-field">{text.concurrency}<input className="wb-input" type="number" min={1} max={10} step={1} required value={draft.concurrency} disabled={loading}
             onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, concurrency: value })); }} /></label>
-          <label>{text.localSlots}<input type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency} disabled={loading}
+          <label className="wb-field">{text.localSlots}<input className="wb-input" type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency} disabled={loading}
             onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, localModelConcurrency: value })); }} /></label>
         </div>
         {loading ? <p className="wb-empty" role="status">{text.schedulerLoading}</p> : null}
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
-        <div className="wb-modal-actions">
+        </div>
+        <footer className="wb-form-footer">
           <button className="wb-btn" type="button" disabled={busy} onClick={close}>{text.close}</button>
           <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || loading}>{text.apply}</button>
-        </div>
+        </footer>
       </form>
     </WorkbenchDialog>
   );
+}
+
+// ---- Rows, filters and the status line of the Agents page (one module with the dialogs, so the page loads one shared chunk) ----
+
+/** The 16 px status slot of a row: a pulsing dot while it runs, a tick, a warning, a clock; colour is never the only signal. */
+function StatusGlyph({ state }: { state: string }) {
+  const tone = missionTone(state);
+  return <span className="wb-mission-glyph" data-tone={tone} aria-hidden="true">
+    {tone === "done" ? <Check size={14} strokeWidth={2} />
+      : tone === "fail" ? <TriangleAlert size={14} strokeWidth={1.75} />
+      : tone === "running" ? <i />
+      : tone === "wait" ? <i />
+      : state === "cancelled" ? <Ban size={14} strokeWidth={1.75} />
+      : <Clock size={14} strokeWidth={1.75} />}
+  </span>;
+}
+
+export interface MissionRowAction { id: string; label: string; icon?: ReactNode; danger?: boolean; disabled?: boolean; onSelect: () => void }
+
+/**
+ * One task of a mission, as a human row (kit `.wb-row`): a status glyph, the title, one meta line, and on the right the
+ * single action that needs you plus a ⋯ menu. Role, model, worktree and counters sit behind a collapsed "Details".
+ */
+export function MissionRow({ text, locale, state, title, now, startedAt, finishedAt, activeTool, wait, result, reason, run, answer,
+  actions, details, live, extra, onOpen, when }: {
+  text: MissionText;
+  locale: Locale;
+  state: string;
+  title: string;
+  now: number;
+  startedAt?: number;
+  finishedAt?: number;
+  activeTool?: string;
+  wait?: MissionWait;
+  result?: MissionTaskResult;
+  reason?: string;
+  run?: MissionRun;
+  /** The Answer button, when the task waits for a decision. */
+  answer?: ReactNode;
+  actions: MissionRowAction[];
+  /** [label, value] pairs for the Details disclosure; the usage line and the reason are added from the task. */
+  details: Array<[string, ReactNode]>;
+  /** Live output (running tasks) rendered under the row. */
+  live?: ReactNode;
+  /** Extra content inside Details, such as the structured result. */
+  extra?: ReactNode;
+  /** Makes the title a button (a saved session that opens on click). */
+  onOpen?: () => void;
+  /** A date to show when the task has no run time of its own (a saved session). */
+  when?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const liveState = state === "running" || state === "awaiting_input" || state === "cancelling";
+  const elapsed = startedAt ? (finishedAt ?? (liveState ? now : undefined) ?? startedAt) - startedAt : undefined;
+  const meta = missionRowMeta({ text, locale, state, elapsed, activeTool, wait, result, reason });
+  const items: ShellMenuItem[] = actions.map((action) => ({ id: action.id, label: action.label, icon: action.icon, danger: action.danger,
+    disabled: action.disabled, onSelect: action.onSelect }));
+  return (
+    <>
+      <div className="wb-row wb-selectable wb-mission-task-main" data-selected={open ? "true" : undefined}>
+        <StatusGlyph state={state} />
+        <div className="wb-row-text">
+          {onOpen ? <button type="button" className="wb-row-title wb-mission-title-button" title={title} onClick={onOpen}>{title}</button>
+            : <span className="wb-row-title" title={title}>{title}</span>}
+          <span className="wb-row-meta wb-mission-meta" data-tool-calls={run?.toolCalls ?? 0} data-turns={run?.turns ?? 0}>
+            <span className="wb-mission-state" data-tone={missionTone(state)}>{meta.label}</span>
+            {meta.time ? <time>{` · ${meta.time}`}</time> : when ? <time>{` · ${when}`}</time> : null}
+            {meta.next ? <span className={state === "running" ? "wb-mission-active-tool" : "wb-mission-next"}>{` · ${meta.next}`}</span> : null}
+          </span>
+        </div>
+        <div className="wb-row-control">
+          {answer}
+          {items.length ? <ShellMenuButton label={`${text.rowActions} · ${title}`} className="wb-icon-btn wb-mission-row-menu" align="end" items={() => items}>
+            <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+          </ShellMenuButton> : null}
+        </div>
+      </div>
+      <div className="wb-mission-extras">
+        {live}
+        <details className="wb-disclosure wb-mission-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
+          <summary>{text.details}</summary>
+          <dl className="wb-mission-facts">
+            {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+          {extra}
+        </details>
+      </div>
+    </>
+  );
+}
+
+/** Sent by the missions panel while the project has no mission yet: its empty state then carries New mission, and the header does not. */
+export const MISSIONS_EMPTY_EVENT = "beichen:missions-empty";
+
+export type MissionFilter = "all" | "active" | "waiting" | "finished";
+export const MISSION_FILTERS: MissionFilter[] = ["all", "active", "waiting", "finished"];
+export const isMissionFilter = (value: unknown): value is MissionFilter => MISSION_FILTERS.includes(value as MissionFilter);
+
+/** Whether a task in `state` belongs to a filter of the segmented control above the list. */
+export function inMissionFilter(state: string, filter: MissionFilter) {
+  if (filter === "all") return true;
+  if (filter === "waiting") return state === "awaiting_input";
+  if (filter === "active") return state === "running" || state === "queued" || state === "starting" || state === "cancelling";
+  return state === "completed" || state === "failed" || state === "cancelled" || state === "blocked" || state === "interrupted";
+}
+
+/** All / In progress / Needs input / Finished: one segmented control over the one list; counts show only when not zero. */
+export function MissionFilters({ text, value, onChange, states }: {
+  text: MissionText; value: MissionFilter; onChange: (filter: MissionFilter) => void; states: string[];
+}) {
+  const labels: Record<MissionFilter, string> = { all: text.filterAll, active: text.filterActive, waiting: text.filterWaiting, finished: text.filterFinished };
+  return <div className="wb-segmented wb-mission-filters" role="group" aria-label={text.tasks}>
+    {MISSION_FILTERS.map((filter) => {
+      const count = states.filter((state) => inMissionFilter(state, filter)).length;
+      return <button type="button" className="wb-segment" key={filter} aria-pressed={filter === value} onClick={() => onChange(filter)}>
+        {labels[filter]}{count ? <span>{count}</span> : null}
+      </button>;
+    })}
+  </div>;
+}
+
+/** The state word, elapsed time and next step of one task as a single plain line (the workflow steps use it). */
+export function MissionStatusLine({ text, locale, state, now, startedAt, finishedAt, activeTool, wait, result, reason }: {
+  text: MissionText; locale: Locale; state: string; now: number; startedAt?: number; finishedAt?: number; activeTool?: string;
+  wait?: MissionWait; result?: MissionTaskResult; reason?: string;
+}) {
+  const liveState = state === "running" || state === "awaiting_input" || state === "cancelling";
+  const elapsed = startedAt ? (finishedAt ?? (liveState ? now : undefined) ?? startedAt) - startedAt : undefined;
+  const meta = missionRowMeta({ text, locale, state, elapsed, activeTool, wait, result, reason });
+  return <span className="wb-mission-statusline">{[meta.label, meta.time, meta.next].filter(Boolean).join(" · ")}</span>;
 }

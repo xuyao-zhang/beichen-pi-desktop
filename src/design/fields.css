@@ -1,0 +1,83 @@
+/*
+ * Form fields of the control kit (docs/DESIGN_SYSTEM.md, "Fields"): the text input, the textarea, the select button,
+ * the field label, the grouped card and the disclosure. Loaded with the dialogs that use them (MenuSelect.tsx), not on
+ * the first-paint path. Tokens only; focus is the token ring, never a halo; no resize grip.
+ */
+.wb-field { display: grid; min-width: 0; gap: var(--wb-space-2); color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-field > small { color: var(--wb-meta); font: 400 12px/1.5 var(--wb-font-ui); }
+.wb-input, .wb-textarea, .wb-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--wb-text);
+  font: 400 13px/1.4 var(--wb-font-ui);
+  letter-spacing: 0;
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-sm);
+  box-shadow: none;
+}
+.wb-input, .wb-select { height: 32px; padding: 0 var(--wb-space-5); }
+.wb-textarea { min-height: 72px; padding: var(--wb-space-4) var(--wb-space-5); resize: none; field-sizing: content; }
+.wb-input::placeholder, .wb-textarea::placeholder { color: var(--wb-meta); }
+.wb-input:focus-visible, .wb-textarea:focus-visible, .wb-select:focus-visible,
+.wb-input:focus, .wb-textarea:focus { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: -1px; box-shadow: none; }
+.wb-input:disabled, .wb-textarea:disabled, .wb-select:disabled { opacity: .4; }
+.wb-select { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--wb-space-4); text-align: start; cursor: pointer; }
+.wb-select:hover:not(:disabled) { background: var(--wb-hover); }
+.wb-select > svg { flex: none; color: var(--wb-meta); }
+.wb-select-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-menu-host:has(> .wb-select) { display: flex; min-width: 0; width: 100%; }
+.shell-menu-host > .wb-select + .shell-menu-anchor { min-width: 100%; }
+.wb-select-menu { width: max-content; min-width: 100%; max-width: min(360px, 80vw); max-height: 240px; overflow: auto; }
+
+/* A group of fields: a 1 px card, radius 8, 12 px padding, 8 px gap; its heading is 13/600 in the text colour. */
+.wb-card { display: grid; gap: var(--wb-space-4); margin: 0; padding: var(--wb-space-5); border: 1px solid var(--wb-border); border-radius: var(--wb-radius-md); }
+.wb-card > legend, .wb-card-title { padding: 0 var(--wb-space-2); color: var(--wb-text); font: 600 13px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-card-title { padding: 0; }
+
+/* A disclosure: a chevron that turns 90 degrees, 12/400 meta label, no native triangle. */
+.wb-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--wb-space-2);
+  min-height: 28px;
+  color: var(--wb-meta);
+  font: 400 12px/1.4 var(--wb-font-ui);
+  letter-spacing: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.wb-disclosure > summary::-webkit-details-marker { display: none; }
+.wb-disclosure > summary::before {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background: currentColor;
+  content: "";
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 14px no-repeat;
+  transition: transform var(--wb-motion-fast) var(--wb-ease-enter);
+}
+.wb-disclosure[open] > summary::before { transform: rotate(90deg); }
+.wb-disclosure > summary:hover { color: var(--wb-text); }
+.wb-disclosure > summary:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; border-radius: var(--wb-radius-xs); }
+
+/* A dialog laid out on the kit: header with a close button, a scrolling body, a sticky footer. */
+.wb-form { display: grid; gap: var(--wb-space-6); padding: 0; }
+.wb-form-header { display: flex; align-items: center; justify-content: space-between; gap: var(--wb-space-5); padding: var(--wb-space-6) var(--wb-space-6) 0; }
+.wb-form-header h2 { margin: 0; color: var(--wb-text); font: 600 16px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-form-body { display: grid; gap: var(--wb-space-5); padding: 0 var(--wb-space-6); }
+.wb-form-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wb-space-4);
+  padding: var(--wb-space-5) var(--wb-space-6);
+  background: var(--wb-raised);
+  border-top: 1px solid var(--wb-border);
+}
+.wb-form-row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--wb-space-4); }
+.wb-form-row > .wb-field { flex: 1 1 160px; }
+.wb-check-row { display: flex; align-items: center; gap: var(--wb-space-4); min-height: 28px; color: var(--wb-text); font: 400 13px/1.4 var(--wb-font-ui); }
+.wb-check-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--wb-text); }
