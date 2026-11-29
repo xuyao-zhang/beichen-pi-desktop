@@ -154,9 +154,10 @@
   cursor: col-resize;
   touch-action: none;
 }
+/* The grab zone reaches 2 px past the line on each side, so it never covers more than a quarter of a neighbouring 8 px scrollbar. */
 .wb-separator::before {
   position: absolute;
-  inset: 0 -4px;
+  inset: 0 -2px;
   content: "";
 }
 .wb-separator:hover,
