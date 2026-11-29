@@ -3,6 +3,7 @@ import { Lightbulb } from "lucide-react";
 import type { Locale } from "./types";
 import type { ComposerAssistApi, ComposerAssistView, ComposerSuggestion } from "./composerAssistTypes";
 import "./workbenchComposerAssist.css";
+import { Keycaps } from "./design/Keycaps.tsx";
 
 function selectedDocumentText() {
   const selection = document.getSelection();
@@ -107,7 +108,7 @@ export function WorkbenchComposerSuggestion({ value, locale, anchor }: {
   if (!value) return null;
   const keys = locale === "zh" ? "按 Tab 或右方向键填入输入框，按 Esc 忽略" : "Press Tab or Right Arrow to add this to the draft, or Escape to dismiss it";
   return <span ref={ghost} className={`wb-composer-ghost${anchor ? " wb-composer-ghost-anchored" : ""}`} role="status" aria-label={`${value.text}. ${keys}`}>
-    <span>{value.text}</span><kbd aria-hidden="true">Tab</kbd>
+    <span>{value.text}</span><Keycaps chord="Tab" hidden />
   </span>;
 }
 

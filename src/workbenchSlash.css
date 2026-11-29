@@ -40,7 +40,7 @@
 .wb-slash-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--wb-accent); }
 .wb-slash-option code {
   color: var(--wb-text);
-  font: 560 12px/1.4 var(--wb-font-mono, var(--wb-mono));
+  font: 600 12px/1.4 var(--wb-font-mono, var(--wb-mono));
   white-space: nowrap;
 }
 .wb-slash-option code span { color: var(--wb-meta); font-weight: 400; }

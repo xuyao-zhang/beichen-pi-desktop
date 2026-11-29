@@ -129,7 +129,7 @@ export default function LayoutPage(props: SettingsPageProps) {
 
       <SettingSection title={zh ? "重置" : "Reset"}>
         <SettingRow id="layout.reset" locale={locale}>
-          <button type="button" className="wb-button" onClick={() => {
+          <button type="button" className="wb-btn" onClick={() => {
             setPreferences(Object.fromEntries(INTERFACE_KEYS.map((key) => [key, DEFAULT_PREFERENCES[key]])) as Partial<Preferences>);
             props.onResetLayout?.();
           }}><RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "恢复默认" : "Reset"}</button>

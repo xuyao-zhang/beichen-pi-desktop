@@ -46,9 +46,6 @@
   border: 1px solid var(--wb-border);
   border-radius: 4px;
 }
-.wb-diff .wb-diff-segmented button { border: 0; border-radius: 0; }
-.wb-diff .wb-diff-segmented button + button { border-inline-start: 1px solid var(--wb-border); }
-.wb-diff .wb-diff-segmented button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
 
 .wb-diff .wb-diff-danger-quiet:not(:disabled):hover { color: var(--wb-fail); border-color: color-mix(in srgb, var(--wb-fail) 55%, var(--wb-border)); }
 .wb-diff .wb-diff-danger {
@@ -133,24 +130,7 @@
   min-height: 0;
   flex-direction: column;
 }
-.wb-review-tabs {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  padding: 6px var(--wb-space) 0;
-  border-bottom: 1px solid var(--wb-border);
-}
-.wb-review-tabs button {
-  padding: 5px 9px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  font-size: 12px;
-}
-.wb-review-tabs button:hover { color: var(--wb-text); }
-.wb-review-tabs button[aria-selected="true"] { color: var(--wb-text); border-bottom-color: var(--wb-accent); }
-.wb-review-tabs button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
+.wb-review-tabs { flex: none; padding: 0 var(--wb-space); }
 .wb-review-tabpanel:not([hidden]) {
   display: flex;
   flex: 1;
@@ -178,20 +158,7 @@
 
 /* Review scope: "This turn" (app checkpoints) next to the uncommitted Git tree. */
 .wb-diff[hidden] { display: none; }
-.wb-diff-scope {
-  display: inline-flex;
-  flex: none;
-  align-self: flex-start;
-  overflow: hidden;
-  border: 1px solid var(--wb-border);
-  border-radius: 4px;
-}
-/* The scope bar sits outside .wb-diff, so it states its own button look instead of the browser default. */
-.wb-diff-scope button { border: 0; border-radius: 0; padding: 3px 9px; color: var(--wb-text); background: var(--wb-panel); font: inherit; font-size: 12px; cursor: pointer; }
-.wb-diff-scope button:not([aria-pressed="true"]):hover { background: var(--wb-hover); }
-.wb-diff-scope button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
-.wb-diff-scope button + button { border-inline-start: 1px solid var(--wb-border); }
-.wb-diff-scope button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); box-shadow: inset 0 -2px var(--wb-accent); }
+.wb-diff-scope, .wb-diff-side { align-self: flex-start; }
 .wb-turn-spacer { flex: 1; }
 .wb-turn-state {
   display: inline-flex;
@@ -234,39 +201,6 @@
 .wb-review-panel.wb-diff { gap: 8px; padding: 12px; font-size: var(--wb-text-sm, 12px); }
 
 /* Segmented controls (the review scope and Unstaged | Staged): 28 px, no outline, the active segment is raised. */
-.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) {
-  display: inline-flex;
-  flex: none;
-  align-self: flex-start;
-  height: 28px;
-  padding: 2px;
-  gap: 2px;
-  box-sizing: border-box;
-  overflow: visible;
-  background: var(--wb-hover);
-  border: 0;
-  border-radius: var(--wb-radius-sm, 6px);
-}
-.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button {
-  height: 24px;
-  padding: 0 10px;
-  color: var(--wb-muted);
-  background: transparent;
-  border: 0;
-  border-radius: var(--wb-radius-xs, 4px);
-  box-shadow: none;
-  font: inherit;
-  font-size: var(--wb-text-sm, 12px);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button + button { border: 0; }
-.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--wb-text); }
-.wb-review-panel.wb-diff :is(.wb-diff-scope, .wb-diff-side) button[aria-pressed="true"] {
-  color: var(--wb-text);
-  background: var(--wb-raised);
-  box-shadow: var(--wb-shadow-1, none);
-}
 
 /* The one summary row: "3 files +12 -6", the ghost action of the view, and the more menu. It never wraps. */
 .wb-review-panel.wb-diff .wb-diff-summary {

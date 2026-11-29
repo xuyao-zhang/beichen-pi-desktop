@@ -78,19 +78,10 @@
   flex: none;
   align-items: center;
   max-width: 188px;
+  padding: 0;
   border-radius: var(--wb-radius-sm) var(--wb-radius-sm) 0 0;
   transition: background var(--wb-dock-motion), opacity var(--wb-dock-motion);
 }
-.wb-dock-tab::after {
-  position: absolute;
-  inset: auto 6px -1px;
-  height: 2px;
-  border-radius: var(--wb-radius-xs);
-  content: "";
-  background: transparent;
-  transition: background var(--wb-dock-motion);
-}
-.wb-dock-tab[data-active="true"]::after { background: var(--wb-accent); }
 .wb-dock-tab:hover { background: var(--wb-hover); }
 .wb-dock-tab[data-dragging="true"] { opacity: .45; }
 .wb-dock-tab > [role="tab"] {
@@ -139,19 +130,16 @@
   gap: 0;
 }
 .wb-dock-actions .wb-pane-controls { gap: 0; }
-.wb-dock-action,
-.wb-dock-actions .wb-icon-button {
+.wb-dock-action {
   display: grid;
-  width: 24px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex: none;
   place-items: center;
   padding: 0;
   border: 0;
   border-radius: var(--wb-radius-sm);
   color: var(--wb-meta);
-  background: transparent;
-  transition: background var(--wb-dock-motion), color var(--wb-dock-motion);
 }
 .wb-dock-action:hover,
 .wb-dock-action[aria-expanded="true"],
@@ -191,33 +179,8 @@
   top: calc(var(--wb-dock-rail) - 2px);
   right: 6px;
   display: grid;
-  min-width: 176px;
-  padding: 4px;
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-sm);
-  background: var(--wb-raised);
-  box-shadow: 0 10px 26px rgb(0 0 0 / .22);
   animation: wb-dock-menu-in var(--wb-dock-motion) both;
 }
-.wb-dock-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 28px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: var(--wb-radius-xs);
-  color: var(--wb-text);
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  text-align: start;
-}
-.wb-dock-menu button:hover:not(:disabled),
-.wb-dock-menu button:focus-visible { background: var(--wb-hover); outline: none; }
-.wb-dock-menu button:disabled { color: var(--wb-meta); opacity: .55; }
-.wb-dock-menu svg { flex: none; color: var(--wb-meta); }
-.wb-dock-menu hr { width: 100%; height: 1px; margin: 3px 0; border: 0; background: var(--wb-border); }
 @keyframes wb-dock-menu-in {
   from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: none; }

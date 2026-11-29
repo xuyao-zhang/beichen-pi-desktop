@@ -236,21 +236,21 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
       </div>
       <p>{text.approval}</p>
       {models ? (models.length ? null : <p role="status">{text.noModels}</p>) : !notice ? <p role="status">{text.pending}</p> : null}
-      <button type="submit" disabled={!editable || !selected}>{pending === "prepare" ? text.preparing : text.prepare}</button>
+      <button className="wb-btn wb-btn--primary" type="submit" disabled={!editable || !selected}>{pending === "prepare" ? text.preparing : text.prepare}</button>
     </form> : <p role="status">{text.plan}</p>}
     {notice ? <p className={notice === "denied" ? "" : "wb-error"} role={notice === "denied" ? "status" : "alert"}>{text[notice]}</p> : null}
     {role ? <div className="wb-browser-verification-run">
       <div role="status"><strong>{text.phase[role.phase]}</strong> <code>{role.origin + role.startPath}</code></div>
-      {role.phase === "prepared" ? <button type="button" disabled={Boolean(pending)} onClick={() => change("start")}>{text.start}</button> : null}
-      {active ? <button type="button" disabled={pending === "cancel"} onClick={() => change("cancel")}>{text.stop}</button> : null}
+      {role.phase === "prepared" ? <button className="wb-btn" type="button" disabled={Boolean(pending)} onClick={() => change("start")}>{text.start}</button> : null}
+      {active ? <button className="wb-btn" type="button" disabled={pending === "cancel"} onClick={() => change("cancel")}>{text.stop}</button> : null}
       {role.issue ? <p className="wb-error" role="alert">{text.failure}</p> : null}
-      {role.report ? <button type="button" onClick={() => openReport(role.report!.id)}>
+      {role.report ? <button className="wb-btn" type="button" onClick={() => openReport(role.report!.id)}>
         {text.read} · {text.result[role.report.result]}</button> : null}
     </div> : null}
     <section className="wb-browser-verification-run" aria-label={text.reports}>
-      <button type="button" onClick={loadReports}>{reports ? text.refresh : text.reports}</button>
+      <button className="wb-btn" type="button" onClick={loadReports}>{reports ? text.refresh : text.reports}</button>
       {reports?.length ? <ul>{reports.map((report) => <li key={report.id}>
-        <button type="button" onClick={() => openReport(report.id)}>
+        <button className="wb-btn" type="button" onClick={() => openReport(report.id)}>
           {text.result[report.result]}{report.diagnostics && report.diagnostics.consoleErrors + report.diagnostics.networkFailures
             ? " · " + errorSummary(text, report.diagnostics) : ""} · {report.origin + report.startPath} · {new Date(report.createdAt).toLocaleString(locale)}
         </button>
@@ -261,13 +261,13 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
       <ol>{details.results.map((step) => <li key={step.index}>
         <div>{text.action[step.type]} · <code>{step.path}</code> · {step.passed ? text.result.passed : text.result.failed}
           {step.errors && step.errors.console + step.errors.network ? <small className="wb-error"> · {text.stepErrors.replace("{n}", String(step.errors.console + step.errors.network))}</small> : null}</div>
-        {step.screenshot ? <button type="button" onClick={() => openScreenshot(step.screenshot!.id)}>{text.screenshot}</button> : null}
+        {step.screenshot ? <button className="wb-btn" type="button" onClick={() => openScreenshot(step.screenshot!.id)}>{text.screenshot}</button> : null}
       </li>)}</ol>
       {details.diagnostics ? <VerificationErrors text={text} diagnostics={details.diagnostics}
         steps={details.report.result === "failed" && details.results.every((step) => step.passed)} /> : null}
       {image ? <figure>
         <img alt={text.image} src={image.dataUrl} />
-        <button type="button" onClick={() => { screenshots.current++; setImage(undefined); }}>{text.closeImage}</button>
+        <button className="wb-btn" type="button" onClick={() => { screenshots.current++; setImage(undefined); }}>{text.closeImage}</button>
       </figure> : null}
     </section> : null}
   </section>;

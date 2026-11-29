@@ -353,7 +353,7 @@
 .workbench-shell summary:focus-visible { outline-offset: -2px; border-radius: var(--wb-radius-sm); }
 
 /* Typography: one UI stack, one code stack, tabular numerals everywhere numbers line up. */
-.workbench-shell :is(code, pre, kbd, samp, .inline-code, .wb-diff-segment code, .wb-file-editor, .xterm) { font-family: var(--wb-font-mono); }
+.workbench-shell :is(code, pre, samp, .inline-code, .wb-diff-segment code, .wb-file-editor, .xterm) { font-family: var(--wb-font-mono); }
 .workbench-shell :is(.token-dock-summary strong, .context-ring > span, time, progress, .wb-tool-counts, .token-rate, .live-token-rate) {
   font-family: var(--wb-font-ui);
   font-variant-numeric: tabular-nums;
@@ -510,17 +510,6 @@
 .workbench-shell .settings-panel .provider-grid > button.active { background: var(--wb-hover); border-color: var(--wb-accent); }
 .workbench-shell .settings-panel .provider-mark { color: var(--wb-text); background: var(--wb-panel); border-color: var(--wb-border); }
 .workbench-shell .settings-panel .provider-ready { color: var(--wb-good); }
-.workbench-shell .settings-panel :is(.primary-button, .apply-model-button) {
-  color: var(--wb-accent-ink);
-  background: var(--wb-accent);
-  border: 1px solid var(--wb-accent);
-  box-shadow: none;
-}
-.workbench-shell .settings-panel :is(.primary-button, .apply-model-button):hover:not(:disabled) { filter: brightness(1.06); }
-.workbench-shell .settings-panel :is(.primary-button, .apply-model-button):disabled { color: var(--wb-meta); background: var(--wb-hover); border-color: var(--wb-border); }
-.workbench-shell .settings-panel .outline-button { color: var(--wb-text); background: var(--wb-panel); border: 1px solid var(--wb-strong-border); }
-.workbench-shell .settings-panel .outline-button:hover:not(:disabled) { background: var(--wb-hover); }
-.workbench-shell .settings-panel .outline-button.danger,
 .workbench-shell .settings-panel .danger { color: var(--wb-fail); }
 .workbench-shell .settings-panel :is(.custom-api-presets button, .custom-api-actions button) { color: var(--wb-text); background: var(--wb-panel); border-color: var(--wb-strong-border); }
 .workbench-shell .settings-panel .custom-api-icon { color: var(--wb-accent-fg, var(--wb-accent)); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); }
@@ -541,15 +530,6 @@
 .workbench-shell .wb-command-group + .wb-command-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--wb-border); }
 .workbench-shell .wb-command-heading { padding: 5px 9px 3px; color: var(--wb-meta); font-size: 12px; font-weight: 600; }
 .workbench-shell .wb-command-hint { margin: 0; padding: 6px 12px 8px; color: var(--wb-meta); border-top: 1px solid var(--wb-border); font-size: 12px; }
-.workbench-shell .wb-command-option kbd {
-  padding: 1px 6px;
-  color: var(--wb-meta);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  font: 12px var(--wb-font-mono);
-  white-space: nowrap;
-}
 
 /* Tool activity: one summary line, one row per step with its real target. */
 .workbench-shell .wb-tool-group > summary { min-height: 32px; }

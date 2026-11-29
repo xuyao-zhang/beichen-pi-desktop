@@ -215,16 +215,6 @@
   color: var(--wb-fail);
   font-size: 12px;
 }
-.wb-plan-gate .wb-plan-approve {
-  color: var(--wb-accent-ink);
-  background: var(--wb-accent);
-  border-color: var(--wb-accent);
-}
-.wb-plan-gate button:focus-visible,
-.wb-approval-dock button:focus-visible {
-  outline: 2px solid var(--wb-accent);
-  outline-offset: 1px;
-}
 .wb-plan-gate {
   display: flex;
   flex-wrap: wrap;
@@ -238,16 +228,6 @@
 .wb-plan-gate > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-plan-gate > span { flex: 1 1 220px; min-width: 0; }
 .wb-plan-gate-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.wb-plan-gate button {
-  min-height: 24px;
-  padding: 2px 8px;
-  color: var(--wb-text);
-  background: var(--wb-panel);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  font-size: 12px;
-}
-.wb-plan-gate button:disabled { opacity: 0.55; }
 /* r2-safety: Bypass keeps a persistent warm-amber warning while it is on. */
 .wb-permission-control[data-mode="bypass"] > svg,
 .wb-permission-control[data-mode="bypass"] select { color: var(--wb-wait); border-color: var(--wb-wait); }
@@ -356,19 +336,6 @@
 .wb-plan-card-feedback textarea::placeholder { color: var(--wb-meta); opacity: 1; }
 .wb-plan-card-feedback small { color: var(--wb-meta); font-size: 12px; }
 .wb-plan-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.wb-plan-card-actions button {
-  min-height: 28px;
-  padding: 4px 10px;
-  color: var(--wb-text);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-strong-border);
-  border-radius: var(--wb-radius-sm);
-  font-size: 12px;
-}
-.wb-plan-card-actions button:hover:not(:disabled) { background: var(--wb-hover); }
-.wb-plan-card-actions .wb-plan-approve { color: var(--wb-accent-ink); background: var(--wb-accent); border-color: var(--wb-accent); }
-.wb-plan-card-actions .wb-plan-approve:hover:not(:disabled) { color: var(--wb-accent-ink); background: var(--wb-accent); filter: brightness(1.06); }
-.wb-plan-card-actions button:disabled { opacity: 0.6; }
 /* r3-safety: deny an approval with a note for the agent. */
 .wb-approval-note-field { display: grid; flex: 1 0 100%; gap: 3px; margin-top: 6px; color: var(--wb-meta); font-size: 12px; }
 .wb-approval-note-field textarea {

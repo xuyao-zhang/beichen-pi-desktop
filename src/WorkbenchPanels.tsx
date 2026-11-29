@@ -72,7 +72,7 @@ function InspectorLauncher({ locale, entries, side, onDock }: {
       icon: side === "end" ? <PanelLeft size={14} /> : <PanelRight size={14} />, onSelect: onDock });
     return result;
   };
-  return <ShellMenuButton label={copy.openPanel} className="wb-icon-button wb-inspector-launcher" align="end" menuClassName="shell-launcher-menu"
+  return <ShellMenuButton label={copy.openPanel} className="wb-icon-btn wb-inspector-launcher" align="end" menuClassName="shell-launcher-menu"
     onOpenChange={(open) => { if (!open) setQuery(""); }}
     header={<label className="shell-menu-search"><Search size={14} aria-hidden="true" />
       <input autoFocus aria-label={copy.searchPanels} placeholder={copy.searchPanels} value={query}

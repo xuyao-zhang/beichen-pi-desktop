@@ -305,10 +305,10 @@ export function WorkbenchDiff(props: WorkbenchDiffProps) {
   const focusId = props.focus?.requestId;
   useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
   const { text } = props;
-  const switcher = turnAvailable || branchAvailable ? <span className="wb-diff-scope" role="group" aria-label={text.scope}>
-    {turnAvailable ? <button type="button" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
-    <button type="button" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
-    {branchAvailable ? <button type="button" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
+  const switcher = turnAvailable || branchAvailable ? <span className="wb-segmented wb-diff-scope" role="group" aria-label={text.scope}>
+    {turnAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "turn"} onClick={() => choose("turn")}>{text.scopeTurn}</button> : null}
+    <button type="button" className="wb-segment" aria-pressed={scope === "worktree"} onClick={() => choose("worktree")}>{text.scopeWorktree}</button>
+    {branchAvailable ? <button type="button" className="wb-segment" aria-pressed={scope === "branch"} onClick={() => choose("branch")}>{text.scopeBranch}</button> : null}
   </span> : null;
   return <>
     <WorktreeDiff {...props} active={props.active && scope === "worktree"} hidden={scope !== "worktree"} scopeSwitch={switcher} />
@@ -642,10 +642,10 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
         <>
           <div className="wb-diff-filebar">
             <strong title={diff?.previousPath ? `${diff.previousPath} → ${selected}` : selected}>{selected}</strong>
-            <span className="wb-diff-side" role="group" aria-label={text.sideLabel}>
-              <button type="button" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
+            <span className="wb-segmented wb-diff-side" role="group" aria-label={text.sideLabel}>
+              <button type="button" className="wb-segment" aria-pressed={!staged} disabled={pending} title={sideStats(false).trim() || undefined}
                 onClick={() => { setDraft(null); setConfirm(null); setStaged(false); }}>{text.unstaged}</button>
-              <button type="button" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
+              <button type="button" className="wb-segment" aria-pressed={staged} disabled={pending} title={sideStats(true).trim() || undefined}
                 onClick={() => { setDraft(null); setConfirm(null); setStaged(true); }}>{text.staged}</button>
             </span>
           </div>

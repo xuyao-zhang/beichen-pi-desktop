@@ -94,7 +94,7 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
 
   return (
     <SettingRow id="appearance.customTheme" locale={locale} stack>
-      {open ? null : <button type="button" className="wb-button" onClick={() => setOpen(true)}>{text.create}</button>}
+      {open ? null : <button type="button" className="wb-btn" onClick={() => setOpen(true)}>{text.create}</button>}
       {open ? (
         <div className="wb-builder">
           <div className="wb-builder-form">
@@ -112,8 +112,8 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
               : <p className="wb-setting-note"><Check size={14} aria-hidden="true" />{text.passes}</p>}
             {adjusted ? <p className="wb-setting-warning" role="status"><TriangleAlert size={14} aria-hidden="true" />{text.adjusted(accent, adjusted)}</p> : null}
             <div className="wb-builder-actions">
-              <button type="button" className="wb-button is-ghost" onClick={() => setOpen(false)}>{text.close}</button>
-              <button type="button" className="wb-button is-primary" disabled={failures.length > 0} onClick={save}>{text.save}</button>
+              <button type="button" className="wb-btn wb-btn--ghost" onClick={() => setOpen(false)}>{text.close}</button>
+              <button type="button" className="wb-btn wb-btn--primary" disabled={failures.length > 0} onClick={save}>{text.save}</button>
             </div>
           </div>
           <div className="wb-builder-import">
@@ -123,7 +123,7 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
               onChange={(event) => { setPasted(event.currentTarget.value); setImportMessage(undefined); }} />
             <div className="wb-builder-actions">
               {importMessage ? <p className={importMessage.ok ? "wb-setting-note" : "wb-setting-error"} role="status">{importMessage.text}</p> : null}
-              <button type="button" className="wb-button" disabled={!pasted.trim()} onClick={runImport}><Upload size={14} aria-hidden="true" />{text.importButton}</button>
+              <button type="button" className="wb-btn" disabled={!pasted.trim()} onClick={runImport}><Upload size={14} aria-hidden="true" />{text.importButton}</button>
             </div>
           </div>
         </div>
@@ -136,10 +136,10 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
               <li key={theme.id}>
                 <span className="wb-builder-dot" style={{ background: theme.tokens["--wb-canvas"], borderColor: theme.tokens["--wb-accent"] }} aria-hidden="true" />
                 <span className="wb-builder-saved-name">{theme.label}</span>
-                <button type="button" className="wb-button is-ghost" onClick={() => apply(theme)}>{text.use}</button>
-                <button type="button" className="wb-icon-button" aria-label={`${text.export} · ${theme.label}`} title={text.export} onClick={() => void copy(theme)}>
+                <button type="button" className="wb-btn wb-btn--ghost" onClick={() => apply(theme)}>{text.use}</button>
+                <button type="button" className="wb-icon-btn" aria-label={`${text.export} · ${theme.label}`} title={text.export} onClick={() => void copy(theme)}>
                   {copied === theme.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
-                <button type="button" className="wb-icon-button" aria-label={`${text.remove} · ${theme.label}`} title={text.remove} onClick={() => remove(theme)}>
+                <button type="button" className="wb-icon-btn" aria-label={`${text.remove} · ${theme.label}`} title={text.remove} onClick={() => remove(theme)}>
                   <Trash2 size={14} aria-hidden="true" /></button>
               </li>
             ))}

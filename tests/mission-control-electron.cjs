@@ -397,7 +397,7 @@ void (async () => {
     // Stop one worker mid-run and prove no later request comes from it.
     const victim = (await js("window.beichen.listWorkbenchMissions()")).find((plan) => plan.id === ten.id).tasks.find(({ key }) => key === "k-07").task;
     await evaluate((key) => [...document.querySelectorAll(".wb-mission-plan-tasks li")].find((row) => row.dataset.taskKey === key)
-      ?.querySelector(".wb-mission-observed button:not(.wb-icon-button)")?.click(), "k-07");
+      ?.querySelector(".wb-mission-observed button:not(.wb-icon-btn)")?.click(), "k-07");
     const cancelSeen = await until(() => nativeEvents(ten.id).find((event) => event.task_id === victim.id && event.kind === "cancel_requested"), Boolean, "cancel recorded");
     const tenDone = await until(() => js("window.beichen.listWorkbenchMissions()"), (plans) => plans.find((plan) => plan.id === ten.id).tasks
       .every(({ task }) => task && ["completed", "failed", "cancelled", "blocked", "interrupted"].includes(task.state)), "ten settle", 120_000);

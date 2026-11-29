@@ -93,12 +93,12 @@ export default function CustomizePage(props: {
         {/* Page actions of the active tab (the plugin manager puts Install from folder… here). */}
         <div className="cz-actions" ref={setActionsSlot} />
       </header>
-      <div className="cz-tabs" role="tablist" aria-label={copy.title}>
+      <div className="wb-tabs cz-tabs" role="tablist" aria-label={copy.title}>
         {TABS.map((tab) => (
           <button key={tab} id={`${id}-tab-${tab}`} type="button" role="tab" aria-selected={tab === active} aria-controls={`${id}-panel`}
-            tabIndex={tab === active ? 0 : -1} className={tab === active ? "is-active" : ""} onClick={() => props.onTab(tab)} onKeyDown={onTabKey}>
+            tabIndex={tab === active ? 0 : -1} className="wb-tab" onClick={() => props.onTab(tab)} onKeyDown={onTabKey}>
             {copy.tabs[tab]}
-            {counts[tab] ? <span className="cz-count">{counts[tab]}</span> : null}
+            {counts[tab] ? <small>{counts[tab]}</small> : null}
           </button>
         ))}
       </div>
@@ -144,10 +144,10 @@ function CommandList({ rows, copy, onInsert }: { rows: CommandRow[]; copy: (type
       <li key={item.key} className="cz-command" data-command={item.name}>
         <Icon size={16} strokeWidth={1.75} aria-hidden="true" className="cz-command-icon" />
         <span className="cz-command-text">
-          <span className="cz-command-name"><code>/{item.name}</code><span className="cz-source">{copy.sources[item.source] ?? item.source}</span></span>
+          <span className="cz-command-name"><code>/{item.name}</code><span className="wb-badge">{copy.sources[item.source] ?? item.source}</span></span>
           {item.description ? <span className="cz-command-description">{item.description}</span> : null}
         </span>
-        {onInsert ? <button type="button" className="cz-button" aria-label={`${copy.insert} /${item.name}`} onClick={() => onInsert(item.text)}>{copy.insert}</button> : null}
+        {onInsert ? <button type="button" className="wb-btn" aria-label={`${copy.insert} /${item.name}`} onClick={() => onInsert(item.text)}>{copy.insert}</button> : null}
       </li>
     );
   };

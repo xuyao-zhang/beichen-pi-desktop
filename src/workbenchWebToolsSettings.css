@@ -25,16 +25,4 @@
 .wb-web-settings p { margin: 0; overflow-wrap: anywhere; }
 .wb-web-settings .wb-web-settings-check { display: flex; align-items: center; gap: 6px; }
 .wb-web-settings .wb-web-settings-grant + .wb-web-settings-grant { padding-block-start: 6px; border-block-start: 1px solid var(--wb-border); }
-
-.wb-web-settings :is(input:not([type="checkbox"]), select, button) {
-  min-width: 0;
-  padding: 6px 8px;
-  color: var(--wb-text);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: 5px;
-  font: inherit;
-}
-
-.wb-web-settings button { justify-self: start; text-align: start; }
-.wb-web-settings :is(button, select):disabled { color: var(--wb-meta); }
+.wb-web-settings :is(select):disabled { color: var(--wb-meta); }

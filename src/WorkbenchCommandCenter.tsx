@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Keycaps } from "./design/Keycaps.tsx";
+import { KeyHints } from "./design/KeyHints.tsx";
 import { FileText, Search, Settings2 } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { copyOf, PAGE_COPY, searchSettings } from "./settings/catalog.ts";
@@ -139,9 +141,9 @@ export function WorkbenchCommandCenter({
           }}
         />
       </div>
-      <div className="wb-command-scopes" role="radiogroup" aria-label={keys.scopeLabel}>
+      <div className="wb-segmented wb-command-scopes" role="radiogroup" aria-label={keys.scopeLabel}>
         {COMMAND_SCOPES.map((item) => (
-          <button key={item} type="button" role="radio" aria-checked={scope === item} tabIndex={-1} data-scope={item}
+          <button key={item} type="button" role="radio" className="wb-segment" aria-checked={scope === item} tabIndex={-1} data-scope={item}
             onMouseDown={(event) => event.preventDefault()} onClick={() => changeScope(item)}>
             {keys.scopes[item]}
           </button>
@@ -155,19 +157,19 @@ export function WorkbenchCommandCenter({
             {group.items.map(({ entry, index }) => (
               <div
                 key={entry.id} id={`wb-command-${index}`} role="option" aria-selected={selectedIndex === index}
-                className="wb-command-option" onPointerMove={() => setActiveId(entry.id)}
+                className="wb-command-option wb-selectable" onPointerMove={() => setActiveId(entry.id)}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => choose(entry)}
               >
                 <span className="wb-command-icon" aria-hidden="true">{entry.scope === "files" ? <FileText size={16} />
                   : entry.scope === "settings" ? <Settings2 size={16} /> : null}</span>
                 <span><strong>{entry.label}</strong>{entry.detail ? <small>{entry.detail}</small> : null}</span>
-                {entry.shortcut ? <kbd>{entry.shortcut}</kbd> : <em className="wb-command-category">{entry.group}</em>}
+                {entry.shortcut ? <Keycaps chord={entry.shortcut} /> : <em className="wb-command-category">{entry.group}</em>}
               </div>
             ))}
           </div>
         ))}
       </div>
-      {entries.length ? <p className="wb-command-hint" aria-hidden="true">{keys.commandHint}</p> : null}
+      {entries.length ? <p className="wb-command-hint" aria-hidden="true"><KeyHints text={keys.commandHint} /></p> : null}
       {busy || !entries.length ? <p className="wb-empty" role="status">{busy && inScope("sessions") ? text.loadingSessions : text.noMatches}</p> : null}
     </WorkbenchDialog>
   );

@@ -1,5 +1,4 @@
 import { useRowIds } from "./SettingRow.tsx";
-import "./switchState.css";
 
 /**
  * An on/off switch (role=switch, aria-checked). Space and Enter toggle it, as for any button.

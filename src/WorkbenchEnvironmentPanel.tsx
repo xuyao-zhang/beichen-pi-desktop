@@ -118,7 +118,7 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
   const distributions = cap?.wsl.distributions?.filter(({ version }) => version === 2) ?? [];
 
   return <section className="wb-environment-panel" aria-label={text.title}>
-    <header><strong>{text.title}</strong><button type="button" aria-label={text.refresh} title={text.refresh} disabled={pending}
+    <header><strong>{text.title}</strong><button className="wb-icon-btn" type="button" aria-label={text.refresh} title={text.refresh} disabled={pending}
       onClick={() => { setError(undefined); refresh(); }}><RefreshCw size={14} /></button></header>
     {problem ? <p className="wb-environment-error" role="alert" title={problem}>{friendlyIssue(locale, problem, problem).message}</p> : null}
     {!cap && !problem ? <p role="status">{text.loading}</p> : null}
@@ -134,7 +134,7 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
             <span>{localNetwork === "internet-client" ? text.internet : text.net}{data.selection.id === "local" ? ` · ${text.selected}` : ""}</span></div> : null}
         </div>)}
       </dl>
-      {data.selection.id !== "local" ? <button type="button" disabled={pending || !cap.local.verified}
+      {data.selection.id !== "local" ? <button className="wb-btn" type="button" disabled={pending || !cap.local.verified}
         onClick={() => void mutate(() => api.activate({ id: "local" }))}>{text.useLocal}</button> : null}
       {data.profiles.length ? <div className="wb-environment-profiles" aria-label={text.profiles}>
         {data.profiles.map((profile) => {
@@ -155,11 +155,11 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
               {profile.kind === "ssh" && !data.remoteScopeSupported ? <small>{text.noRemote}</small> : null}
               {data.nonLocalExecution === false ? <small>{text.routeOnly}</small> : null}
               <div className="wb-environment-actions">
-                {profile.kind === "ssh" ? <button type="button" disabled={pending || cap.ssh.state !== "detected"}
+                {profile.kind === "ssh" ? <button className="wb-btn" type="button" disabled={pending || cap.ssh.state !== "detected"}
                   onClick={() => void mutate(() => api.verifyConfig({ id: profile.id, revision: profile.revision }))}>{text.config}</button> : null}
-                <button type="button" disabled={pending || !canProbe} title={profile.kind === "ssh" && !data.remoteScopeSupported ? text.noRemote : undefined}
+                <button className="wb-btn" type="button" disabled={pending || !canProbe} title={profile.kind === "ssh" && !data.remoteScopeSupported ? text.noRemote : undefined}
                   onClick={() => setConfirmation({ scope: scopeKey, profile })}>{profile.kind === "ssh" ? text.connect : text.verify}</button>
-                <button type="button" disabled={pending || !profile.verifiedNow || selected || data.nonLocalExecution === false}
+                <button className="wb-btn" type="button" disabled={pending || !profile.verifiedNow || selected || data.nonLocalExecution === false}
                   title={data.nonLocalExecution === false ? text.routeOnly : undefined}
                   onClick={() => void mutate(() => api.activate({ id: profile.id, revision: profile.revision }))}>{text.active}</button>
               </div>
@@ -169,8 +169,8 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
       </div> : null}
       {checked ? <div className="wb-environment-confirm">
         <strong>{checked.label}</strong><p>{checked.kind === "ssh" ? text.confirmHost : text.toolsOnly}</p>
-        <div className="wb-environment-actions"><button type="button" disabled={pending} onClick={() => setConfirmation(undefined)}>{text.cancel}</button>
-          <button type="button" disabled={pending} onClick={() => void mutate(() => api.verify({ id: checked.id, revision: checked.revision,
+        <div className="wb-environment-actions"><button className="wb-btn" type="button" disabled={pending} onClick={() => setConfirmation(undefined)}>{text.cancel}</button>
+          <button className="wb-btn" type="button" disabled={pending} onClick={() => void mutate(() => api.verify({ id: checked.id, revision: checked.revision,
             consent: checked.kind === "ssh" ? "connect-trusted-host" : "run-native-probe" }), () => setConfirmation(undefined))}>{text.approve}</button></div>
       </div> : null}
       {form ? <form className="wb-environment-form" onSubmit={submit}>
@@ -197,9 +197,9 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
           <label>{text.hostKey}<textarea required rows={2} maxLength={12_000} value={form.hostKey} onChange={(event) => setForm({ ...form, hostKey: event.currentTarget.value })} /></label>
           <label>{text.identity}<input required autoComplete="off" value={form.identityFile} onChange={(event) => setForm({ ...form, identityFile: event.currentTarget.value })} /></label>
         </> : null}
-        <div className="wb-environment-actions"><button type="button" disabled={pending} onClick={() => setForm(undefined)}>{text.cancel}</button>
-          <button type="submit" disabled={pending || (form.kind === "wsl" && !distributions.length)}>{text.save}</button></div>
-      </form> : <button type="button" disabled={pending} onClick={() => setForm(blank())}>{text.add}</button>}
+        <div className="wb-environment-actions"><button className="wb-btn" type="button" disabled={pending} onClick={() => setForm(undefined)}>{text.cancel}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || (form.kind === "wsl" && !distributions.length)}>{text.save}</button></div>
+      </form> : <button className="wb-btn" type="button" disabled={pending} onClick={() => setForm(blank())}>{text.add}</button>}
     </> : null}
   </section>;
 }

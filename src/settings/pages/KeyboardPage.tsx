@@ -54,7 +54,7 @@ export default function KeyboardPage(props: SettingsPageProps) {
           <input type="search" role="searchbox" value={query} placeholder={zh ? "按名称或按键搜索" : "Search by name or key"}
             aria-label={zh ? "搜索快捷键" : "Search shortcuts"} onChange={(event) => setQuery(event.currentTarget.value)} />
         </label>
-        <button type="button" className="wb-button" disabled={!changed} data-setting="keyboard.reset" onClick={() => write({})}>
+        <button type="button" className="wb-btn" disabled={!changed} data-setting="keyboard.reset" onClick={() => write({})}>
           <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "全部恢复默认" : "Reset all"}
         </button>
       </div>

@@ -32,7 +32,7 @@
   .wb-attention { border: 1px solid CanvasText; }
   :focus-visible { outline: 2px solid Highlight !important; outline-offset: 2px; }
   .send-button,
-  .primary-button { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
+  .wb-btn--primary { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
 }
 
 /* A dialog card receives focus only as a landing point; its controls show the focus ring. */

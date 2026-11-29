@@ -109,7 +109,7 @@ export function ColorSwatches({ value, swatches, themeAccent, background, dark, 
       {invalid ? <p className="wb-setting-warning" role="alert">{text.invalid}</p> : null}
       {warnings.map((warning) => <p key={warning} className="wb-setting-warning" role="status"><TriangleAlert size={14} aria-hidden="true" />{warning}</p>)}
       {adjusted && adjusted !== value.toLowerCase() ? (
-        <button type="button" className="wb-button is-ghost wb-swatch-adjusted" onClick={() => onChange(adjusted)}>
+        <button type="button" className="wb-btn wb-btn--ghost wb-swatch-adjusted" onClick={() => onChange(adjusted)}>
           <span className="wb-swatch is-small" style={{ background: adjusted }} aria-hidden="true" />{text.useAdjusted(adjusted)}
         </button>
       ) : null}

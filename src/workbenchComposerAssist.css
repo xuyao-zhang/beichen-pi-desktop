@@ -14,13 +14,6 @@
 }
 
 .wb-composer-ghost > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-composer-ghost kbd {
-  padding: 1px 4px;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-  background: var(--wb-raised);
-  font: 12px var(--wb-mono);
-}
 
 .wb-quoteable-message { min-width: 0; }
 .wb-inline-quote {
@@ -44,7 +37,6 @@
 /* Integrated composer: the ghost aligns with the sibling textarea's first line. */
 .composer:has(> .wb-composer-ghost-anchored) { position: relative; }
 .wb-composer-ghost-anchored { z-index: 1; font-family: inherit; }
-.wb-composer-ghost-anchored kbd { flex: none; }
 
 .wb-composer-suggestion-toggle {
   display: inline-flex;

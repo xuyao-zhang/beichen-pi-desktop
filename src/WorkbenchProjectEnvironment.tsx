@@ -110,14 +110,14 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
   return <section aria-labelledby={titleId + "-heading"} className="wb-project-env-network">
     <h3 id={titleId + "-heading"}>{text.networkTitle}</h3>
     <div className="wb-network-state">
-      <span className="wb-network-badge" data-policy={context.network.policy} role="status">
+      <span className={`wb-badge${internet ? " wb-badge--wait" : ""} wb-network-badge`} data-policy={context.network.policy} role="status">
         {internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />}
         {text.effective}: {networkName(text, context.network.policy)}
       </span>
       {granted && !internet ? <small title={context.network.detail}>{text.networkGranted} · {friendlyIssue(locale, context.network.reason, text.notAvailable).message}</small> : null}
-      {internet ? <button ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
+      {internet ? <button className="wb-btn" ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
         <WifiOff size={13} aria-hidden="true" />{text.blockNetwork}</button> :
-        <button ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}
+        <button className="wb-btn" ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}
           onClick={() => setConfirming(scopeKey)}><Globe size={13} aria-hidden="true" />{text.allowNetwork}</button>}
     </div>
     <small>{text.networkScope}</small>
@@ -132,8 +132,8 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
       <p>{text.confirmNetwork}</p>
       <small>{text.loopback}</small>
       <div>
-        <button ref={cancel} type="button" disabled={busy} onClick={close}>{text.cancel}</button>
-        <button type="button" disabled={busy} onClick={() => void apply("internet-client")}>
+        <button className="wb-btn" ref={cancel} type="button" disabled={busy} onClick={close}>{text.cancel}</button>
+        <button className="wb-btn" type="button" disabled={busy} onClick={() => void apply("internet-client")}>
           <ShieldCheck size={13} aria-hidden="true" />{text.confirm}</button>
       </div>
     </div> : null}
@@ -225,7 +225,7 @@ export function WorkbenchProjectEnvironmentPanel({ runContext, projectSet, envir
   return <div className="wb-project-env" aria-label={text.panelTitle} role="region">
     <header>
       <strong>{text.panelTitle}</strong>
-      <button type="button" aria-label={text.refresh} title={text.refresh} onClick={refresh}><RefreshCw size={13} aria-hidden="true" /></button>
+      <button className="wb-icon-btn" type="button" aria-label={text.refresh} title={text.refresh} onClick={refresh}><RefreshCw size={13} aria-hidden="true" /></button>
     </header>
     <section aria-label={text.executionTitle}>
       <h3>{text.executionTitle}</h3>

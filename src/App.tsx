@@ -3153,8 +3153,8 @@ export default function App() {
   const agentsHeader = (current: "mission" | "workflow" | "automation") => <header className="shell-agents-tabs">
     <h1>{shell.agents}</h1>
     <p>{shell.agentsDescription[current]}</p>
-    <div className="shell-tabs" role="tablist" aria-label={shell.agents}>
-      {agentTabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === current}
+    <div className="wb-tabs" role="tablist" aria-label={shell.agents}>
+      {agentTabs.map((tab) => <button key={tab.id} type="button" role="tab" className="wb-tab" aria-selected={tab.id === current}
         tabIndex={tab.id === current ? 0 : -1} data-agents-tab={tab.id} onClick={() => setView(tab.id)}
         onKeyDown={(event) => {
           const index = agentTabs.findIndex((item) => item.id === tab.id);
@@ -3397,7 +3397,7 @@ export default function App() {
             {isTerminalBackendStatus(backendStatus.state) && !switching ? <div className="shell-connection-card" role="alert">
               <p><strong>{locale === "zh" ? "代理已停止，你的草稿还在。" : "The agent stopped. Your draft is kept."}</strong>
                 {backendStatus.message ? <small>{backendStatus.message}</small> : null}</p>
-              <button type="button" onClick={() => void restartWith({})}>{locale === "zh" ? "重新启动" : "Restart"}</button>
+              <button type="button" className="wb-btn wb-btn--primary" onClick={() => void restartWith({})}>{locale === "zh" ? "重新启动" : "Restart"}</button>
             </div> : null}
             {dockedApproval ? <Suspense fallback={null}><WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension}

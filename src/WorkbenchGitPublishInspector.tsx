@@ -37,14 +37,14 @@ function ScopedInspector({ scopeKey, locale, api, currentModel, repairModels, on
       onOpenWorkflow={onOpenWorkflow} onOpenLink={(url) => setLink(url)} />
     {link ? <aside className="wb-git-publish-link-confirm" role="dialog" aria-modal="false" aria-label={copy.linkTitle}>
       <header><strong>{copy.linkTitle}</strong>
-        <button type="button" className="wb-git-publish-icon" aria-label={copy.dismissLink} title={copy.dismissLink}
+        <button type="button" className="wb-icon-btn wb-git-publish-icon" aria-label={copy.dismissLink} title={copy.dismissLink}
           onClick={() => setLink(undefined)}><X size={14} /></button></header>
       <code>{link}</code>
       <small>{target ? copy.linkHint : copy.linkUnsupported}</small>
       <div className="wb-git-publish-actions">
-        {target ? <a className="wb-git-publish-open-link" href={target} target="_blank" rel="noopener noreferrer"
+        {target ? <a className="wb-btn wb-btn--primary wb-git-publish-open-link" href={target} target="_blank" rel="noopener noreferrer"
           onClick={() => setLink(undefined)}><ExternalLink size={14} />{copy.openLink}</a> : null}
-        <button type="button" onClick={() => setLink(undefined)}>{copy.dismissLink}</button>
+        <button className="wb-btn" type="button" onClick={() => setLink(undefined)}>{copy.dismissLink}</button>
       </div>
     </aside> : null}
   </div>;

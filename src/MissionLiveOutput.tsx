@@ -69,7 +69,7 @@ export function MissionLiveOutput({ taskId, title, locale }: { taskId: string; t
     {message && live?.running !== false ? <form className="wb-mission-live-message" onSubmit={(event) => void submit(event)}>
       <label htmlFor={inputId}>{text.message}</label>
       <input id={inputId} value={draft} maxLength={2000} onChange={(event) => setDraft(event.currentTarget.value)} />
-      <button type="submit" disabled={sending || !draft.trim()}><Send size={13} aria-hidden="true" />{text.send}</button>
+      <button className="wb-btn wb-btn--primary" type="submit" disabled={sending || !draft.trim()}><Send size={13} aria-hidden="true" />{text.send}</button>
     </form> : null}
     {live?.pending ? <p className="wb-mission-live-note" role="status">{text.pending.replace("{n}", String(live.pending))}</p>
       : notice ? <p className="wb-mission-live-note" role="status">{notice}</p> : null}

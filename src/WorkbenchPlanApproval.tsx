@@ -73,10 +73,10 @@ export function WorkbenchPlanApproval({ dialog, locale, onDecide }: {
       </label>
       {error ? <p className="wb-approval-error" role="alert">{error}</p> : null}
       <div className="wb-plan-card-actions">
-        <button type="button" disabled={pending !== null} onClick={() => void decide("keep-planning")}>{text.keepPlanning}</button>
-        <button type="button" disabled={pending !== null} title={text.approveManualHint} aria-describedby={`${planId}-manual`}
+        <button type="button" className="wb-btn" disabled={pending !== null} onClick={() => void decide("keep-planning")}>{text.keepPlanning}</button>
+        <button type="button" className="wb-btn" disabled={pending !== null} title={text.approveManualHint} aria-describedby={`${planId}-manual`}
           onClick={() => void decide("manual")}>{text.approveManual}</button>
-        <button type="button" className="wb-plan-approve" disabled={pending !== null} title={text.approveEditsHint}
+        <button type="button" className="wb-btn wb-btn--primary" disabled={pending !== null} title={text.approveEditsHint}
           aria-describedby={`${planId}-edits`} onClick={() => void decide("accept-edits")}>{text.approveEdits}</button>
         <span id={`${planId}-manual`} className="wb-visually-hidden">{text.approveManualHint}</span>
         <span id={`${planId}-edits`} className="wb-visually-hidden">{text.approveEditsHint}</span>

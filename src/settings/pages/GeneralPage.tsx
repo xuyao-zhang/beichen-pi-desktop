@@ -66,10 +66,10 @@ export default function GeneralPage(props: SettingsPageProps) {
       <SettingSection title={zh ? "工作区与窗口" : "Workspace and windows"}>
         <SettingRow id="general.workspace" locale={locale}
           description={<code className="wb-setting-path" title={props.config.cwd}>{props.config.cwd}</code>}>
-          <button type="button" className="wb-button" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "更改…" : "Change…"}</button>
+          <button type="button" className="wb-btn" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "更改…" : "Change…"}</button>
         </SettingRow>
         <SettingRow id="general.newWindow" locale={locale}>
-          <button type="button" className="wb-button" onClick={props.onNewWindow}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开新窗口" : "Open a new window"}</button>
+          <button type="button" className="wb-btn" onClick={props.onNewWindow}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开新窗口" : "Open a new window"}</button>
         </SettingRow>
         {window.beichen?.setPreventSleep ? (
           <SettingRow id="general.preventSleep" locale={locale}><Switch checked={preventSleep} onChange={setPreventSleep} /></SettingRow>
@@ -85,14 +85,14 @@ export default function GeneralPage(props: SettingsPageProps) {
       <SettingSection title={zh ? "设置与备份" : "Setup and backup"}>
         {props.onRunSetup ? (
           <SettingRow id="general.setup" locale={locale}>
-            <button type="button" className="wb-button" onClick={props.onRunSetup}>{zh ? "重新运行设置" : "Run setup again"}</button>
+            <button type="button" className="wb-btn" onClick={props.onRunSetup}>{zh ? "重新运行设置" : "Run setup again"}</button>
           </SettingRow>
         ) : null}
         <SettingRow id="general.backup" locale={locale}
           aside={backupNote ? <span className={backupNote.ok ? "wb-setting-note" : "wb-setting-error"} role="status">{backupNote.text}</span> : undefined}>
           <div className="wb-inline-controls">
-            <button type="button" className="wb-button" onClick={exportFile}><Download size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "导出" : "Export"}</button>
-            <button type="button" className="wb-button" onClick={() => file.current?.click()}><Upload size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "导入…" : "Import…"}</button>
+            <button type="button" className="wb-btn" onClick={exportFile}><Download size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "导出" : "Export"}</button>
+            <button type="button" className="wb-btn" onClick={() => file.current?.click()}><Upload size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "导入…" : "Import…"}</button>
             <input ref={file} type="file" accept="application/json,.json" hidden onChange={(event) => { void importFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
           </div>
         </SettingRow>

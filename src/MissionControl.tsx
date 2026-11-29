@@ -86,9 +86,9 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
           {summary.queued ? <span data-tone="queued">{summary.queued} {copy.queuedCount}</span> : null}
         </p>
         <div className="wb-mission-deck-actions">
-          {canCreate ? <button type="button" className="wb-mission-new" onClick={() => window.dispatchEvent(new CustomEvent(NEW_MISSION_EVENT))}>
+          {canCreate ? <button type="button" className="wb-btn wb-btn--primary wb-mission-new" onClick={() => window.dispatchEvent(new CustomEvent(NEW_MISSION_EVENT))}>
             <Plus size={14} strokeWidth={1.75} aria-hidden="true" />{copy.newPlan}</button> : null}
-          <ShellMenuButton label={copy.more} className="wb-mission-more" align="end" items={() => [
+          <ShellMenuButton label={copy.more} className="wb-icon-btn wb-mission-more" align="end" items={() => [
             { id: "refresh", label: copy.refresh, icon: <RefreshCw size={14} strokeWidth={1.75} />, onSelect: () => {
               window.dispatchEvent(new CustomEvent(REFRESH_MISSIONS_EVENT));
               onRetry();
@@ -103,15 +103,15 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
       {planPanel}
       {deckVisible ? <>
       {planPanel ? <h2 className="wb-mission-deck-title">{copy.allTasksTitle}</h2> : null}
-      <div className="wb-mission-filters" role="group" aria-label={text.tasks}>
+      <div className="wb-segmented wb-mission-filters" role="group" aria-label={text.tasks}>
         {TASK_FILTERS.map((category) => (
-          <button type="button" key={category} aria-pressed={category === filter} onClick={() => setFilter(category)}>
+          <button type="button" className="wb-segment" key={category} aria-pressed={category === filter} onClick={() => setFilter(category)}>
             {labels[category]} <span>{tasks.filter((task) => inTaskFilter(task, category)).length}</span>
           </button>
         ))}
       </div>
       {error || openError ? <p className="wb-error" role="alert">{error || openError}
-        {error ? <button type="button" onClick={onRetry}>{text.retry}</button> : null}</p> : null}
+        {error ? <button className="wb-btn" type="button" onClick={onRetry}>{text.retry}</button> : null}</p> : null}
       {visible.length ? (
         <ol className="wb-mission-tasks" aria-live="off">
           {visible.map((task) => {
@@ -151,7 +151,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
                   {Number.isFinite(task.updatedAt) ? <time dateTime={new Date(task.updatedAt).toISOString()}>{date.format(task.updatedAt)}</time> : null}
                   {native && task.state === "awaiting_input" ? <MissionAnswerButton taskId={task.id} locale={locale} /> : null}
                   {ownedArtifacts && window.beichen.missionControl ? (
-                    <button type="button" className="wb-mission-artifacts-button" aria-label={`${copy.openArtifacts} · ${task.title}`}
+                    <button type="button" className="wb-icon-btn wb-mission-artifacts-button" aria-label={`${copy.openArtifacts} · ${task.title}`}
                       title={copy.openArtifacts} onClick={() => setArtifacts({ taskId: task.id, title: task.title })}>
                       <FileText size={14} aria-hidden="true" />
                     </button>

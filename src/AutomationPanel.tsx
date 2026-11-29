@@ -158,8 +158,8 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
       </fieldset>
       {error || issue ? <p className="wb-error" role="alert">{error || issue}</p> : null}
       <p className="wb-automation-meta">{copy.newHelp}</p>
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.cancel}</button>
-        <button type="submit" disabled={busy || !selection}>{copy.save}</button></div>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !selection}>{copy.save}</button></div>
     </form>
   </WorkbenchDialog>;
 }
@@ -182,18 +182,18 @@ function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close
         <p>{copy.tokenOnce}</p>
         {revealed ? <code className="wb-automation-value">{secret.token}</code> : null}
         <div className="wb-automation-actions">
-          <button type="button" onClick={() => setRevealed((value) => !value)}>{revealed ? copy.conceal : copy.reveal}</button>
-          {revealed ? <button type="button" onClick={async () => {
+          <button className="wb-btn" type="button" onClick={() => setRevealed((value) => !value)}>{revealed ? copy.conceal : copy.reveal}</button>
+          {revealed ? <button className="wb-btn" type="button" onClick={async () => {
             setError(false);
             try { await navigator.clipboard.writeText(secret.token); setCopied(true); } catch { setError(true); }
           }}>{copied ? copy.copied : copy.copy}</button> : null}
         </div>
-      </> : <button type="button" className="wb-automation-token-create" disabled={busy} onClick={async () => {
+      </> : <button type="button" className="wb-btn wb-automation-token-create" disabled={busy} onClick={async () => {
         const result = await rotate();
         if (result) setSecret(result);
       }}>{copy.createToken}</button>}
       {error || issue ? <p className="wb-error" role="alert">{issue ?? copy.error}</p> : null}
-      <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.close}</button></div>
+      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button></div>
     </div>
   </WorkbenchDialog>;
 }
@@ -230,11 +230,11 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review, 
         {merged.applied ? <ul>{merged.files.map((file) => <li key={file.path}><code>{file.path}</code> <span>+{file.added} −{file.removed}</span></li>)}</ul> : null}
       </section> : null}
       <div className="wb-modal-actions">
-        <button type="button" onClick={close}>{copy.close}</button>
-        {item.state === "pending" ? <button type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
-        {canApproveAutomation(item) ? <button type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
+        <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        {item.state === "pending" ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
+        {canApproveAutomation(item) ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
         {merge && item.state === "approved" && item.diff && !item.diff.truncated && item.diff.changes > 0
-          ? <button type="button" disabled={busy} onClick={() => void merge()}>{copy.merge}</button> : null}
+          ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void merge()}>{copy.merge}</button> : null}
       </div>
     </div>
   </WorkbenchDialog>;
@@ -313,13 +313,13 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
       </div>
       <div className="wb-automation-actions">
         <WorkbenchIconButton label={copy.refresh} onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></WorkbenchIconButton>
-        <button type="button" className="wb-automation-primary" onClick={() => { setError(undefined); setDialog({ kind: "edit" }); }}>
+        <button type="button" className="wb-btn wb-btn--primary wb-automation-primary" onClick={() => { setError(undefined); setDialog({ kind: "edit" }); }}>
           <Plus size={15} />{copy.create}
         </button>
       </div>
     </header>
-    <nav aria-label={copy.heading} className="wb-automation-tabs">
-      {(["jobs", "runs", "inbox"] as const).map((key) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
+    <nav aria-label={copy.heading} className="wb-segmented wb-automation-tabs">
+      {(["jobs", "runs", "inbox"] as const).map((key) => <button type="button" className="wb-segment" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>
         {key === "inbox" ? <Inbox size={14} /> : null}{copy[key]}{tabCounts[key] ? <span>{tabCounts[key]}</span> : null}
       </button>)}
     </nav>
@@ -345,14 +345,14 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
           {job.watchIssues?.map((code) => <p className="wb-automation-meta" key={code}>{issueText(copy, code)}</p>)}
         </div>
         <div className="wb-automation-actions">
-          <button type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "edit", job }); }}>{copy.edit}</button>
+          <button className="wb-btn" type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "edit", job }); }}>{copy.edit}</button>
           {job.triggers.webhook ? <WorkbenchIconButton label={copy.rotate} onClick={() => { setError(undefined); setDialog({ kind: "webhook", job }); }}>
             <Webhook size={15} /></WorkbenchIconButton> : null}
           {job.enabled ? <>
-            <button type="button" className="wb-icon-button" title={copy.pause} aria-label={copy.pause} disabled={busy} onClick={() => void action(() => api.enable({ id: job.id, revision: job.revision, enabled: false }))}>
+            <button type="button" className="wb-icon-btn" title={copy.pause} aria-label={copy.pause} disabled={busy} onClick={() => void action(() => api.enable({ id: job.id, revision: job.revision, enabled: false }))}>
               <Pause size={15} /></button>
-            <button type="button" disabled={busy} onClick={() => void startNow(job)}><Play size={13} />{copy.run}</button>
-          </> : <button type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "enable", job }); }}>{copy.enable}</button>}
+            <button className="wb-btn" type="button" disabled={busy} onClick={() => void startNow(job)}><Play size={13} />{copy.run}</button>
+          </> : <button className="wb-btn" type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "enable", job }); }}>{copy.enable}</button>}
         </div>
       </li>)}
       {loaded && !snapshot.jobs.length ? <li className="wb-automation-empty">{copy.emptyJobs}</li> : null}
@@ -368,9 +368,9 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
           {receipt.trigger.kind === "schedule" && receipt.trigger.coalescedFrom ? <p className="wb-automation-meta">{copy.restored}</p> : null}
         </div>
         <div className="wb-automation-actions">
-          {canCancelAutomation(receipt) ? <button type="button" className="wb-icon-button" title={copy.stop} aria-label={copy.stop} disabled={busy}
+          {canCancelAutomation(receipt) ? <button type="button" className="wb-icon-btn" title={copy.stop} aria-label={copy.stop} disabled={busy}
             onClick={() => void action(() => api.cancel({ receiptId: receipt.id }))}><Square size={15} /></button> : null}
-          {snapshot.triage.some((item) => item.receipt.id === receipt.id) ? <button type="button"
+          {snapshot.triage.some((item) => item.receipt.id === receipt.id) ? <button className="wb-btn" type="button"
             onClick={() => { setError(undefined); setDialog({ kind: "review", receiptId: receipt.id }); }}>{copy.details}<ChevronRight size={15} /></button> : null}
         </div>
       </li>)}
@@ -383,7 +383,7 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
           <div className="wb-automation-sources"><span>{copy[item.state]}</span>
             {item.diff ? <span>{item.diff.changes} {copy.changes}</span> : null}</div>
         </div>
-        <button type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", receiptId: item.receipt.id }); }}>
+        <button className="wb-btn" type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", receiptId: item.receipt.id }); }}>
           {copy.details}<ChevronRight size={15} /></button>
       </li>)}
       {loaded && !snapshot.triage.length ? <li className="wb-automation-empty">{copy.emptyInbox}</li> : null}
@@ -400,8 +400,8 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
         <h2>{copy.enableTitle}</h2><p>{copy.enableHelp}</p>
         <code className="wb-automation-value">{dialog.job.selection.provider} / {dialog.job.selection.modelId} · {dialog.job.selection.thinkingLevel}</code>
         {inspectionError}
-        <div className="wb-modal-actions"><button type="button" onClick={close}>{copy.cancel}</button>
-          <button type="button" disabled={busy} onClick={async () => {
+        <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>
+          <button className="wb-btn" type="button" disabled={busy} onClick={async () => {
             if (await action(() => api.enable({ id: dialog.job.id, revision: dialog.job.revision, enabled: true }))) close();
           }}>{copy.enable}</button></div>
       </div>

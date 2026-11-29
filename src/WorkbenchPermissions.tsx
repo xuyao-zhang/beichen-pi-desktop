@@ -44,8 +44,8 @@ export function WorkbenchShellRestriction({ status, locale, busy = false, onMode
       <ClipboardCheck size={13} aria-hidden="true" />
       <span>{text.planNotice}</span>
       <div className="wb-plan-gate-actions">
-        <button type="button" disabled={busy} onClick={() => onMode("manual")}>{text.approveStepwise}</button>
-        <button type="button" className="wb-plan-approve" disabled={busy} onClick={() => onMode("accept-edits")}>{text.approvePlan}</button>
+        <button type="button" className="wb-btn" disabled={busy} onClick={() => onMode("manual")}>{text.approveStepwise}</button>
+        <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => onMode("accept-edits")}>{text.approvePlan}</button>
       </div>
     </div>;
   }
@@ -54,7 +54,7 @@ export function WorkbenchShellRestriction({ status, locale, busy = false, onMode
     return <div className="wb-bypass-banner" id="wb-shell-restriction" role="note">
       <ShieldAlert size={13} aria-hidden="true" />
       <span>{text.bypassBanner}</span>
-      {onMode ? <button type="button" disabled={busy} onClick={() => onMode("manual")}>{text.bypassLeave}</button> : null}
+      {onMode ? <button type="button" className="wb-btn" disabled={busy} onClick={() => onMode("manual")}>{text.bypassLeave}</button> : null}
     </div>;
   }
   if (status.shell.available) return null;

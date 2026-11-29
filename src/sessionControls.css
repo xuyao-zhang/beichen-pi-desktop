@@ -175,16 +175,6 @@
   background: var(--wb-wait);
   border-radius: var(--wb-radius-md);
 }
-.wb-steer-queue header button {
-  min-height: 22px;
-  padding: 0 7px;
-  color: var(--wb-text);
-  font-size: 12px;
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-xs);
-}
-.wb-steer-queue header button:hover:not(:disabled) { border-color: var(--wb-accent); }
 .wb-steer-queue ol {
   display: grid;
   gap: 3px;

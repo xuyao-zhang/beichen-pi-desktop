@@ -97,11 +97,11 @@ export function MissionApprovalDialog({ approval, text, close, send }: {
         </fieldset> : null}
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" disabled={pending} onClick={close}>{text.close}</button>
-          <button type="button" disabled={pending || approval.state !== "pending"} onClick={() => void submit(
+          <button className="wb-btn" type="button" disabled={pending} onClick={close}>{text.close}</button>
+          <button className="wb-btn" type="button" disabled={pending || approval.state !== "pending"} onClick={() => void submit(
             approval.method === "confirm" ? { confirmed: false } : { cancelled: true },
           )}>{approval.method === "confirm" ? text.deny : text.dismissRequest}</button>
-          <button type="submit" disabled={pending || approval.state !== "pending" || (approval.method === "select" && !value)}>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || approval.state !== "pending" || (approval.method === "select" && !value)}>
             {approval.method === "confirm" ? text.approve : text.submit}
           </button>
         </div>
@@ -163,7 +163,7 @@ export function MissionAnswerButton({ taskId, locale }: { taskId: string; locale
   return (
     <>
       {question ? (
-        <button type="button" className="wb-mission-answer" data-request={question.id}
+        <button type="button" className="wb-btn wb-mission-answer" data-request={question.id}
           disabled={!question.connected || !window.beichen.replyWorkbenchMissionApproval}
           title={!question.connected ? text.answeredElsewhere : question.title} onClick={() => { setNotice(""); setAsking(question.id); }}>{text.answer}</button>
       ) : null}
@@ -212,17 +212,17 @@ export function MissionArtifactsDialog({ taskId, title, locale, close }: {
         <h2><FileText size={16} aria-hidden="true" />{text.artifacts} · {title}</h2>
         {items === null ? <p className="wb-empty" role="status">{text.loadingArtifacts}</p> : null}
         {items?.length === 0 && !error ? <p className="wb-empty" role="status">{text.noArtifacts}</p> : null}
-        {items?.length ? <div className="wb-mission-artifact-tabs" role="tablist" aria-label={text.artifacts}>
-          {items.map((item) => <button type="button" role="tab" key={item.id} aria-selected={item.id === selected}
+        {items?.length ? <div className="wb-tabs wb-mission-artifact-tabs" role="tablist" aria-label={text.artifacts}>
+          {items.map((item) => <button type="button" role="tab" className="wb-tab" key={item.id} aria-selected={item.id === selected}
             onClick={() => setSelected(item.id)}>
-            <strong>{item.title}</strong><small>{item.kind} · {text.artifactRevision} {item.revision}</small>
+            {item.title}<small>{item.kind} · {text.artifactRevision} {item.revision}</small>
           </button>)}
         </div> : null}
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         {artifact ? <div className="wb-mission-artifact-body" role="tabpanel">
           <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={artifactText(locale)} locale={locale} current />
         </div> : null}
-        <div className="wb-modal-actions"><button type="button" onClick={close}>{text.close}</button></div>
+        <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{text.close}</button></div>
       </div>
     </WorkbenchDialog>
   );
@@ -370,8 +370,8 @@ export function MissionSchedulerDialog({ locale, close, onApplied }: { locale: L
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
         {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
         <div className="wb-modal-actions">
-          <button type="button" disabled={busy} onClick={close}>{text.close}</button>
-          <button type="submit" disabled={busy || loading}>{text.apply}</button>
+          <button className="wb-btn" type="button" disabled={busy} onClick={close}>{text.close}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || loading}>{text.apply}</button>
         </div>
       </form>
     </WorkbenchDialog>

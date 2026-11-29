@@ -96,18 +96,18 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
               <code className="wb-setting-path" title={props.config.cwd}>{props.config.cwd}</code>
             </div>
             <div className="wb-inline-controls wb-first-run-folder-actions">
-              <button type="button" className="wb-button" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{text.choose}</button>
-              <button type="button" className="wb-button" onClick={props.onScratch}><FolderPlus size={14} strokeWidth={1.75} aria-hidden="true" />{text.scratch}</button>
+              <button type="button" className="wb-btn" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{text.choose}</button>
+              <button type="button" className="wb-btn" onClick={props.onScratch}><FolderPlus size={14} strokeWidth={1.75} aria-hidden="true" />{text.scratch}</button>
             </div>
           </div>
         )}
 
         <footer className="wb-first-run-actions">
-          <button type="button" className="wb-button is-ghost" onClick={finish}>{text.later}</button>
+          <button type="button" className="wb-btn wb-btn--ghost" onClick={finish}>{text.later}</button>
           <span className="wb-first-run-spacer" />
-          {step > 1 ? <button type="button" className="wb-button" onClick={() => setStep(step - 1)}>{text.back}</button> : null}
-          {step < 3 ? <button type="button" className="wb-button is-primary" onClick={() => setStep(step + 1)}>{text.next}</button>
-            : <button type="button" className="wb-button is-primary" onClick={finish}>{text.finish}</button>}
+          {step > 1 ? <button type="button" className="wb-btn" onClick={() => setStep(step - 1)}>{text.back}</button> : null}
+          {step < 3 ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => setStep(step + 1)}>{text.next}</button>
+            : <button type="button" className="wb-btn wb-btn--primary" onClick={finish}>{text.finish}</button>}
         </footer>
         <span className="wb-visually-hidden">{text.title}</span>
       </section>

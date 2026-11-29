@@ -193,7 +193,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
 
   return <section className="wb-skill-library" aria-label={text.title} aria-busy={Boolean(task)}>
     <header><strong><BookOpen size={16} aria-hidden="true" />{text.title}</strong>
-      <button type="button" aria-label={text.refresh} title={text.refresh} disabled={Boolean(task)} onClick={() => { setMessage(undefined); refresh(); }}>
+      <button className="wb-icon-btn" type="button" aria-label={text.refresh} title={text.refresh} disabled={Boolean(task)} onClick={() => { setMessage(undefined); refresh(); }}>
         <RefreshCw size={14} aria-hidden="true" />
       </button>
     </header>
@@ -216,9 +216,9 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
         <small>{text.discovery}</small>
       </label>
       {data.sharingAvailable ? <div className="wb-skill-actions">
-        <button type="button" disabled={Boolean(task)} onClick={() => void invoke("import", api.previewImport,
+        <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("import", api.previewImport,
           (value) => setPack(value ? { scope: scopeKey, value } : undefined))}><Upload size={13} aria-hidden="true" />{text.import}</button>
-        <button type="button" disabled={Boolean(task) || !choices.length} title={choices.length ? undefined : text.none}
+        <button className="wb-btn" type="button" disabled={Boolean(task) || !choices.length} title={choices.length ? undefined : text.none}
           onClick={() => void invoke("export", () => api.export({ choices }), (saved) => {
             if (saved) setMessage({ scope: scopeKey, value: { text: `${text.saved} · ${saved.filename} · ${size(saved.bytes, locale)}` } });
           })}><Download size={13} aria-hidden="true" />{text.export}</button>
@@ -231,9 +231,9 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
           {skill.description ? <small>{skill.description}</small> : null}
         </li>)}</ul>
         <div className="wb-skill-actions">
-          <button type="button" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.cancelImport({ token: imported.token }),
+          <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.cancelImport({ token: imported.token }),
             () => setPack(undefined))}>{text.cancel}</button>
-          <button type="button" className="wb-skill-primary" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.import({ token: imported.token }), () => {
+          <button type="button" className="wb-btn wb-btn--primary wb-skill-primary" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.import({ token: imported.token }), () => {
             setPack(undefined);
             setMessage({ scope: scopeKey, value: { text: text.imported } });
             refresh();
@@ -250,7 +250,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
           <p>{item.description}</p>
           <small>{text[item.kind]}{item.kind === "agents" || item.kind === "claude" ? ` · ${item.source}` : ""}</small>
           {item.effective === false ? <small className="wb-skill-shadowed">{text.overshadowed}</small> : null}
-          {item.userInvocable ? <button type="button" data-skill-preview={item.id} disabled={Boolean(task)}
+          {item.userInvocable ? <button className="wb-btn" type="button" data-skill-preview={item.id} disabled={Boolean(task)}
             aria-expanded={inspected?.skill.id === item.id} onClick={() => void invoke("update", () => api.open(choice(item)), (value) => {
               returnFocus.current = item.id;
               setPreview({ scope: scopeKey, value });
@@ -262,7 +262,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
       {data.imports.length ? <details className="wb-skill-box"><summary>{text.imports}</summary>
         <ul className="wb-skill-list">{data.imports.map(({ id, title, revision, source }) => <li key={id} className="wb-skill-row">
           <span>{title} <small>{source}</small></span>
-          <button type="button" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.adopt({ id, revision }), refresh)}>{text.adopt}</button>
+          <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.adopt({ id, revision }), refresh)}>{text.adopt}</button>
         </li>)}</ul>
       </details> : null}
       {data.issues.length ? <details className="wb-skill-box"><summary>{text.discoveryIssues} ({data.issues.length})</summary>
@@ -270,7 +270,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
       </details> : null}
       {inspected ? <section className="wb-skill-box wb-skill-preview" aria-label={inspected.skill.name}>
         <div className="wb-skill-row"><strong ref={previewHeading} tabIndex={-1}>{inspected.skill.name}</strong>
-          <button type="button" aria-label={text.close} title={text.close} disabled={task === "run"} onClick={closePreview}><X size={14} aria-hidden="true" /></button>
+          <button className="wb-icon-btn" type="button" aria-label={text.close} title={text.close} disabled={task === "run"} onClick={closePreview}><X size={14} aria-hidden="true" /></button>
         </div>
         <pre>{inspected.body}</pre>
         {inspected.resources.length ? <details><summary>{text.resources} ({inspected.resources.length})</summary>
@@ -284,10 +284,10 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
             onChange={(event) => setQuestion({ scope: scopeKey, value: event.currentTarget.value })} /></label>
           <small id="wb-skill-question-hint" className={tooLong ? "wb-skill-failure" : undefined}>{tooLong ? text.tooLong : text.shortcut}</small>
           <div className="wb-skill-actions">
-            <button type="button" className="wb-skill-primary" disabled={Boolean(task) || !query.trim() || tooLong} onClick={() => run(inspected.skill)}>
+            <button type="button" className="wb-btn wb-btn--primary wb-skill-primary" disabled={Boolean(task) || !query.trim() || tooLong} onClick={() => run(inspected.skill)}>
               <Play size={13} aria-hidden="true" />{text.run}</button>
             {task === "run" ? <><small role="status">{text.running}</small>
-              <button type="button" onClick={() => { void api.stop().catch(() => {}); }}><Square size={12} aria-hidden="true" />{text.stop}</button></> : null}
+              <button className="wb-btn" type="button" onClick={() => { void api.stop().catch(() => {}); }}><Square size={12} aria-hidden="true" />{text.stop}</button></> : null}
           </div>
         </> : <small>{text.unavailable}</small>}
         {result ? <div ref={answer} className="wb-skill-result" role="region" aria-label={text.result}><strong>{text.result}</strong><pre>{result}</pre></div> : null}

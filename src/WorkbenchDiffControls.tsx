@@ -56,7 +56,7 @@ export function DiffSummary({ text, lead, files, added, removed, label, menu, ch
         <span className="wb-diff-add">+{added ?? 0}</span><span className="wb-diff-remove">−{removed ?? 0}</span>
       </span> : <span className="wb-diff-totals" />}
       <span className="wb-diff-summary-actions">{children}</span>
-      <ShellMenuButton label={text.more} className="shell-icon-button wb-diff-more" align="end" items={() => menu}>
+      <ShellMenuButton label={text.more} className="wb-icon-btn wb-diff-more" align="end" items={() => menu}>
         <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
       </ShellMenuButton>
     </div>

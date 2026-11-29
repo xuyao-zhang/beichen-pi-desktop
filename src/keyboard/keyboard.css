@@ -16,7 +16,7 @@
 .workbench-shell .wb-shortcut-filter:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .workbench-shell .wb-shortcut-groups { overflow: auto; padding: 0 12px 12px; columns: 2 300px; column-gap: 20px; }
 .workbench-shell .wb-shortcut-group { break-inside: avoid; margin-bottom: 12px; }
-.workbench-shell .wb-shortcut-group h3 { margin: 6px 0 4px; color: var(--wb-meta); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.workbench-shell .wb-shortcut-group h3 { margin: 6px 0 4px; color: var(--wb-meta); font-size: 12px; font-weight: 600; }
 .workbench-shell .wb-shortcut-group dl { margin: 0; }
 .workbench-shell .wb-shortcut-row {
   display: flex;
@@ -29,34 +29,5 @@
 .workbench-shell .wb-shortcut-row dt { color: var(--wb-text); font-size: 13px; line-height: 1.35; }
 .workbench-shell .wb-shortcut-row dt small { display: block; color: var(--wb-meta); font-size: 12px; }
 .workbench-shell .wb-shortcut-row dd { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin: 0; white-space: nowrap; }
-.workbench-shell .wb-shortcut-row dd > kbd { display: inline-flex; gap: 2px; padding: 0; border: 0; background: none; }
-.workbench-shell .wb-shortcut-row dd kbd kbd {
-  min-width: 20px;
-  padding: 1px 6px;
-  color: var(--wb-text);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-border);
-  border-radius: 4px;
-  font-size: 12px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
 .workbench-shell .wb-shortcut-or { color: var(--wb-meta); font-size: 12px; }
 .workbench-shell .wb-shortcut-then { width: 2px; }
-
-.workbench-shell .wb-command-scopes { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--wb-border); }
-.workbench-shell .wb-command-scopes button {
-  padding: 2px 9px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: 999px;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.workbench-shell .wb-command-scopes button:hover { color: var(--wb-text); background: var(--wb-hover); }
-.workbench-shell .wb-command-scopes button[aria-checked="true"] { color: var(--wb-text); background: var(--wb-raised); border-color: var(--wb-strong-border); }
-@media (forced-colors: active) {
-  .workbench-shell .wb-command-scopes button[aria-checked="true"] { outline: 2px solid CanvasText; }
-}

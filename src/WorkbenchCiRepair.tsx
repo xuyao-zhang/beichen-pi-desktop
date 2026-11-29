@@ -134,7 +134,7 @@ function ScopedRepair({ checks, failed, locale, api, models, openWorkflow }: {
 
   const selectedPaths = requestedPaths(scopeText);
   const aligned = evidence?.checkIds.length === checkIds.length && evidence.checkIds.every((id) => checkIds.includes(id));
-  const primary = (name: string, label: string, action: () => void) => <button type="button" className="wb-git-publish-primary"
+  const primary = (name: string, label: string, action: () => void) => <button type="button" className="wb-btn wb-btn--primary wb-git-publish-primary"
     disabled={busy.includes(name)} onClick={action}>{label}</button>;
   const submittedSource = workflow?.issue === "workflow_ci_base_changed" ? "git_publish_ci_base_changed" : workflow?.issue;
 
@@ -155,28 +155,28 @@ function ScopedRepair({ checks, failed, locale, api, models, openWorkflow }: {
         <span>{check.name}</span>
       </label>)}
     </fieldset>
-    <button type="button" disabled={!checkIds.length || busy.includes("preview")} onClick={() => void run("preview",
+    <button className="wb-btn" type="button" disabled={!checkIds.length || busy.includes("preview")} onClick={() => void run("preview",
       () => api.preview({ checksId: checks.id, checksFingerprint: checks.fingerprint, checkIds }), picked)}>{copy.review}</button>
     {evidence ? <article className="wb-git-publish-record">
       <header><h3>{copy.evidence}</h3><span role="status" data-state={evidence.status}>{common.states[evidence.status]}</span></header>
       <div className="wb-ci-fact"><span>{copy.sha}</span><code>{evidence.commit}</code></div>
       <div className="wb-ci-fact"><span>{copy.sourceRef}</span><code>{evidence.sourceRef}</code></div>
       {evidence.issue ? <p className="wb-git-publish-error" role="alert">{publicationIssue(common, evidence.issue)}</p> : null}
-      {evidence.status === "preview" ? <button type="button" className="wb-git-publish-primary"
+      {evidence.status === "preview" ? <button type="button" className="wb-btn wb-btn--primary wb-git-publish-primary"
         disabled={!aligned || busy.includes("confirm")} onClick={() => void run("confirm", () => api.confirm(approval(evidence)), picked)}>{copy.collect}</button> : null}
       {evidence.receipt ? <>
         {evidence.receipt.data.groups.map(({ check, annotations, discarded }) => <section key={check.id} className="wb-ci-annotations">
           <h4>{check.name}</h4>
           {discarded ? <small>{copy.discarded(discarded)}</small> : null}
           {annotations.length ? <ul>{annotations.map((line, index) => <li key={line.path + ":" + line.startLine + ":" + index}>
-            <button type="button" onClick={() => void run("source", () => api.source({
+            <button className="wb-btn" type="button" onClick={() => void run("source", () => api.source({
               ...approval(evidence), checkId: check.id, path: line.path, line: line.startLine,
             }), setSource)}><code>{line.path}:{line.startLine}</code></button>
             <p>{line.message}</p>
           </li>)}</ul> : <p>{copy.noAnchors}</p>}
         </section>)}
         {source ? <section className="wb-ci-source">
-          <header><h4>{copy.source}</h4><button type="button" onClick={() => setSource(undefined)}>{copy.closeSource}</button></header>
+          <header><h4>{copy.source}</h4><button className="wb-btn" type="button" onClick={() => setSource(undefined)}>{copy.closeSource}</button></header>
           <code>{source.path}:{source.line} · {source.commit}</code>
           <pre>{source.lines.map((line) => <span key={line.line} data-anchor={line.line === source.line}>
             {line.line} {" "}{line.text}{line.truncated ? "…" : ""}{"\n"}
@@ -194,7 +194,7 @@ function ScopedRepair({ checks, failed, locale, api, models, openWorkflow }: {
           <label>{copy.focus}<input value={focus} maxLength={1200} placeholder={copy.optional} onChange={(event) => setFocus(event.currentTarget.value)} /></label>
           <small>{copy.role.executor} · {modelLabel(models.executor)}</small>
           <small>{copy.role.reviewer} · {modelLabel(models.reviewer)}</small>
-          <button type="submit" disabled={!selectedPaths.length || busy.includes("draft")}>{copy.repairDraft}</button>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={!selectedPaths.length || busy.includes("draft")}>{copy.repairDraft}</button>
         </form> : null}
       </> : null}
     </article> : null}
@@ -212,9 +212,9 @@ function ScopedRepair({ checks, failed, locale, api, models, openWorkflow }: {
       <div className="wb-git-publish-actions">
         {workflow.state === "draft" ? primary("approve", copy.approve, () => void run("approve", () => api.approve(decision(workflow)), saveWorkflow)) : null}
         {workflow.state === "approved" ? primary("start", copy.start, () => void run("start", () => api.start(decision(workflow)), saveWorkflow)) : null}
-        {["starting", "active", "awaiting_input"].includes(workflow.state) ? <button type="button" disabled={busy.includes("cancel")}
+        {["starting", "active", "awaiting_input"].includes(workflow.state) ? <button className="wb-btn" type="button" disabled={busy.includes("cancel")}
           onClick={() => void run("cancel", () => api.cancel(decision(workflow)), saveWorkflow)}>{copy.cancel}</button> : null}
-        {openWorkflow ? <button type="button" onClick={() => void run("open-workflow", async () => openWorkflow(workflow.id), () => {})}>{copy.open}</button> : null}
+        {openWorkflow ? <button className="wb-btn" type="button" onClick={() => void run("open-workflow", async () => openWorkflow(workflow.id), () => {})}>{copy.open}</button> : null}
       </div>
     </article> : null}
   </section>;

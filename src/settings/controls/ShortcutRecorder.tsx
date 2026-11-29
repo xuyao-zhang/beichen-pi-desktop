@@ -4,6 +4,7 @@ import type { Locale } from "../../types.ts";
 import { chordKeys, type Chord, type ShortcutBinding } from "../../keyboard/workbenchKeymap.ts";
 import { compactKeys, type KeyAlternatives } from "../../keyboard/compactKeys.ts";
 import { chordFromEvent, conflictsFor, formatChord, REFERENCE_SHORTCUTS, reservedChord, SHORTCUT_COPY } from "../../keyboard/keymapTools.ts";
+import { Keycaps } from "../../design/Keycaps.tsx";
 import { useRowIds } from "./SettingRow.tsx";
 
 const COPY = {
@@ -32,17 +33,13 @@ export function shortcutName(id: string, locale: Locale) {
     ?? REFERENCE_SHORTCUTS.find((reference) => reference.id === id)?.label[locale] ?? id;
 }
 
-export function Keycaps({ chord, mac }: { chord: Chord; mac: boolean }) {
-  return <span className="wb-keycaps">{chordKeys(chord, mac).map((cap, index) => <kbd key={index}>{cap}</kbd>)}</span>;
-}
-
 /** A shortcut's keys, each alternative once (identical captions collapse, digit runs become a range), as one keycap column. */
 export function KeycapList({ alternatives }: { alternatives: KeyAlternatives }) {
   return <>{compactKeys(alternatives).map((sequence, index) => (
     <Fragment key={index}>
       {index ? <span className="wb-shortcut-or" aria-hidden="true">/</span> : null}
       <span className="wb-keycap-sequence">
-        {sequence.map((chord, step) => <span key={step} className="wb-keycaps">{chord.map((cap, position) => <kbd key={position}>{cap}</kbd>)}</span>)}
+        {sequence.map((chord, step) => <Keycaps key={step} keys={chord} />)}
       </span>
     </Fragment>
   ))}</>;
@@ -132,9 +129,9 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
         )}
         <span className="wb-shortcut-tail">
           {fixed ? <ShortcutLock label={text.fixed} /> : null}
-          {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-button is-remove" aria-label={`${text.remove} · ${name}`}
+          {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-btn is-remove" aria-label={`${text.remove} · ${name}`}
             title={text.remove} onClick={() => onSet(null)}><X size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
-          {overridden && !recording && !captured ? <button type="button" className="wb-icon-button" aria-label={`${text.reset} · ${name}`}
+          {overridden && !recording && !captured ? <button type="button" className="wb-icon-btn" aria-label={`${text.reset} · ${name}`}
             title={text.reset} onClick={onReset}><RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
         </span>
       </div>
@@ -144,9 +141,9 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
           {captured.references.length ? <p className="wb-setting-error" role="alert">{text.cannotTake(names(captured.references))}</p>
             : captured.ids.length ? <p className="wb-setting-error" role="alert">{text.usedBy(names(captured.ids))}</p> : null}
           <div className="wb-shortcut-capture-actions">
-            {captured.references.length ? null : <button ref={saveButton} type="button" className="wb-button is-ghost" onClick={save}>
+            {captured.references.length ? null : <button ref={saveButton} type="button" className="wb-btn wb-btn--ghost" onClick={save}>
               {captured.ids.length ? text.replace : text.save}</button>}
-            <button type="button" className="wb-button is-ghost" onClick={cancel}>{text.cancel}</button>
+            <button type="button" className="wb-btn wb-btn--ghost" onClick={cancel}>{text.cancel}</button>
           </div>
         </div>
       ) : conflictWith.length ? <p className="wb-setting-error" role="status">{text.conflict(names(conflictWith))}</p> : null}

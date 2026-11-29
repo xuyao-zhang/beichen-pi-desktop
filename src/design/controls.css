@@ -1,0 +1,320 @@
+/*
+ * The control kit (docs/DESIGN_SYSTEM.md). Every button, switch, keycap, tab, segmented control, badge, menu row,
+ * settings row and selection mark in the app is one of these classes. Other stylesheets may position a control
+ * (margin, flex, grid placement) but never restyle it: tests/design-kit.test.mjs fails when switch-track or keycap
+ * rules appear anywhere else.
+ *
+ * Tokens only (src/design/tokens.css and src/workbenchTheme.css). Type: 12/13 px, weights 400 and 600,
+ * letter-spacing 0. One accent colour; switches and tabs are neutral. Imported once, on the first-paint path.
+ */
+
+/* ---------- Buttons ---------- */
+/* Height: 28 px by default, 32 px with .wb-btn--lg, and 32 px inside settings, dialogs and the first-run page. */
+.wb-settings-layer, .wb-modal, .wb-dialog, .pl-dialog, .wb-first-run { --wb-btn-h: 32px; }
+.wb-btn {
+  display: inline-flex;
+  height: var(--wb-btn-h, 28px);
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  color: var(--wb-text);
+  font: 400 13px/1 var(--wb-font-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-decoration: none;
+  background: var(--wb-hover);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-sm);
+  transition: background-color var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+.wb-btn--sm { --wb-btn-h: 28px; }
+.wb-btn { justify-self: start; }
+.wb-btn[aria-pressed="true"] { background: var(--wb-selected); }
+.wb-btn--lg { --wb-btn-h: 32px; }
+.wb-btn > svg { width: 16px; height: 16px; flex: none; }
+.wb-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--wb-selected); }
+.wb-btn:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(.5px); }
+.wb-btn:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); }
+.wb-btn:disabled, .wb-btn[aria-disabled="true"] { opacity: .4; cursor: default; }
+.wb-btn--secondary { /* the default look, named so call sites can say what they mean */ }
+.wb-btn--primary { color: var(--wb-accent-text); font-weight: 600; background: var(--wb-accent); border-color: var(--wb-accent); }
+.wb-btn--primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--wb-accent-hover, var(--wb-accent)); border-color: var(--wb-accent-hover, var(--wb-accent)); }
+.wb-btn--ghost { color: var(--wb-muted); background: transparent; border-color: transparent; }
+.wb-btn--ghost:hover:not(:disabled, [aria-disabled="true"]) { color: var(--wb-text); background: var(--wb-hover); }
+.wb-btn--danger { color: var(--wb-fail); background: transparent; border-color: transparent; }
+.wb-btn--danger:hover:not(:disabled, [aria-disabled="true"]) { background: var(--wb-hover); }
+/* The confirm step of a destructive action (dialogs only). */
+.wb-btn--danger-solid { color: var(--wb-canvas); font-weight: 600; background: var(--wb-fail); border-color: var(--wb-fail); }
+.wb-btn--danger-solid:hover:not(:disabled, [aria-disabled="true"]) { background: var(--wb-fail); filter: brightness(1.08); }
+
+.wb-icon-btn {
+  display: inline-grid;
+  width: var(--wb-h-icon, 28px);
+  height: var(--wb-h-icon, 28px);
+  box-sizing: border-box;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  transition: background-color var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+.wb-icon-btn > svg { width: 16px; height: 16px; }
+.wb-icon-btn:hover:not(:disabled), .wb-icon-btn[aria-expanded="true"] { color: var(--wb-text); background: var(--wb-hover); }
+.wb-icon-btn[aria-pressed="true"] { color: var(--wb-text); }
+.wb-icon-btn:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); }
+.wb-icon-btn:disabled { opacity: .4; cursor: default; }
+
+/* ---------- Switch (src/settings/controls/Switch.tsx is the only place that renders it) ---------- */
+/* Off: an outline track and a muted thumb. On: a --wb-text track and a canvas thumb that carries a check, so the state is
+   never colour alone. The thumb never changes size; it only slides. */
+.wb-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  box-sizing: border-box;
+  flex: none;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--wb-strong-border);
+  border-radius: 10px;
+  transition: background-color var(--wb-motion-fast) linear, border-color var(--wb-motion-fast) linear;
+}
+.wb-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  background: var(--wb-switch-thumb-off, var(--wb-meta));
+  border-radius: 50%;
+  transition: transform var(--wb-motion-fast) var(--wb-ease-enter), background-color var(--wb-motion-fast) linear;
+}
+.wb-switch-thumb svg { opacity: 0; fill: none; stroke: var(--wb-text); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: opacity var(--wb-motion-fast) linear; }
+.wb-switch[aria-checked="true"] { background: var(--wb-text); border-color: var(--wb-text); }
+.wb-switch[aria-checked="true"] .wb-switch-thumb { background: var(--wb-switch-thumb, var(--wb-canvas)); transform: translateX(16px); }
+.wb-switch[aria-checked="true"] .wb-switch-thumb svg { opacity: 1; }
+.wb-switch:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); }
+.wb-switch:disabled { opacity: .4; cursor: default; }
+[data-motion="reduce"] :is(.wb-switch, .wb-switch-thumb, .wb-switch-thumb svg) { transition: none; }
+@media (forced-colors: active) {
+  .wb-switch { border-color: ButtonText; }
+  .wb-switch[aria-checked="true"] { background: Highlight; border-color: Highlight; }
+  .wb-switch-thumb { background: ButtonText; forced-color-adjust: none; }
+  .wb-switch[aria-checked="true"] .wb-switch-thumb { background: HighlightText; }
+  .wb-switch-thumb svg { stroke: Highlight; }
+}
+
+/* ---------- Keycaps ---------- */
+/* One size, one spelling ("Ctrl", "Shift", "Alt", "Enter", "Esc", "Tab", arrows). A chord is a group with a 4 px gap. */
+.wb-keycap {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  flex: none;
+  place-items: center;
+  padding: 0 5px;
+  color: var(--wb-meta);
+  font: 400 12px/1 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-xs);
+}
+.wb-keycap-group { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.wb-keycap-sep { color: var(--wb-meta); font-size: 12px; }
+@media (forced-colors: active) { .wb-keycap { border: 1px solid CanvasText; } }
+
+/* ---------- Tabs: underline, the selected tab has a 2 px bar in --wb-text ---------- */
+.wb-tabs {
+  display: flex;
+  min-width: 0;
+  height: var(--wb-h-tabstrip, 36px);
+  gap: 4px;
+  overflow: auto hidden;
+  border-bottom: 1px solid var(--wb-border);
+  scrollbar-width: none;
+}
+.wb-tabs::-webkit-scrollbar { display: none; }
+.wb-tab {
+  position: relative;
+  display: inline-flex;
+  height: 100%;
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  font: 400 13px/1 var(--wb-font-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.wb-tab small { color: var(--wb-meta); font: 400 12px/1 var(--wb-font-ui); }
+.wb-tab:hover { color: var(--wb-text); }
+.wb-tab:is([aria-selected="true"], [data-active="true"], .is-selected) { color: var(--wb-text); font-weight: 600; }
+.wb-tab:is([aria-selected="true"], [data-active="true"], .is-selected)::after {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  content: "";
+  background: var(--wb-text);
+}
+.wb-tab:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: -2px; border-radius: var(--wb-radius-sm); }
+@media (forced-colors: active) { .wb-tab:is([aria-selected="true"], [data-active="true"], .is-selected)::after { background: Highlight; } }
+
+/* ---------- Segmented control: a track with one raised segment ---------- */
+.wb-segmented {
+  display: inline-flex;
+  height: 28px;
+  box-sizing: border-box;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  background: var(--wb-hover);
+  border-radius: var(--wb-radius-sm);
+}
+.wb-segment {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  color: var(--wb-muted);
+  font: 400 13px/1 var(--wb-font-ui);
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+}
+.wb-segment:hover:not(:disabled) { color: var(--wb-text); }
+.wb-segment:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .is-selected) { color: var(--wb-text); background: var(--wb-raised); box-shadow: var(--wb-elevation-1); }
+.wb-segment:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
+.wb-segment:disabled { opacity: .4; }
+@media (forced-colors: active) { .wb-segment:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .is-selected) { border: 1px solid Highlight; } }
+
+/* ---------- Badges: neutral by default, tinted for wait, error and success ---------- */
+.wb-badge {
+  display: inline-flex;
+  height: 20px;
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--wb-muted);
+  font: 400 12px/1 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: var(--wb-hover);
+  border-radius: var(--wb-radius-xs);
+}
+.wb-badge > svg { width: 12px; height: 12px; flex: none; }
+.wb-badge--wait { color: var(--wb-wait); background: color-mix(in srgb, var(--wb-wait) 14%, transparent); }
+.wb-badge--error { color: var(--wb-fail); background: color-mix(in srgb, var(--wb-fail) 14%, transparent); }
+.wb-badge--success { color: var(--wb-good); background: color-mix(in srgb, var(--wb-good) 14%, transparent); }
+@media (forced-colors: active) { .wb-badge { border: 1px solid CanvasText; } }
+
+/* ---------- Menus ---------- */
+/* Rows are 30 px: a 16 px icon slot (empty when there is no icon; a checked row shows its check there), the label,
+   and the shortcut right-aligned as keycaps. */
+.wb-menu {
+  min-width: 200px;
+  max-width: 320px;
+  box-sizing: border-box;
+  padding: var(--wb-space-2);
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  box-shadow: var(--wb-elevation-2);
+}
+.wb-menu-item {
+  display: grid;
+  width: 100%;
+  min-height: var(--wb-h-menu-row, 30px);
+  box-sizing: border-box;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  gap: var(--wb-space-4);
+  padding: 0 var(--wb-space-4);
+  color: var(--wb-text);
+  font: 400 13px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+  text-align: start;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+}
+.wb-menu-item:is(:hover, :focus-visible):not(:disabled) { background: var(--wb-hover); outline: none; }
+.wb-menu-item:disabled { opacity: .4; }
+.wb-menu-item.is-danger { color: var(--wb-fail); }
+.wb-menu-item.is-danger .wb-menu-icon { color: var(--wb-fail); }
+.wb-menu-icon { display: grid; width: 16px; height: 16px; place-items: center; color: var(--wb-muted); }
+.wb-menu-icon > svg { width: 16px; height: 16px; }
+.wb-menu-item[aria-checked="true"] .wb-menu-icon { color: var(--wb-text); }
+.wb-menu-label { display: grid; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-menu-label small { overflow: hidden; color: var(--wb-meta); font-size: 12px; text-overflow: ellipsis; }
+.wb-menu-item > .wb-keycap-group { justify-self: end; }
+.wb-menu-separator { height: 1px; margin: var(--wb-space-2) 0; background: var(--wb-border); border: 0; }
+.wb-menu-heading { margin: var(--wb-space-3) 0 var(--wb-space-1); padding: 0 var(--wb-space-4); color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
+@media (forced-colors: active) { .wb-menu { border: 1px solid CanvasText; } .wb-menu-item:focus-visible { outline: 2px solid Highlight; } }
+
+/* ---------- Rows: the anatomy of a settings or list row ---------- */
+.wb-row {
+  display: flex;
+  min-height: 48px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+}
+.wb-row:has(.wb-row-meta) { min-height: 56px; }
+.wb-row-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.wb-row-title { margin: 0; color: var(--wb-text); font: 600 13px/1.4 var(--wb-font-ui); letter-spacing: 0; }
+.wb-row-meta { margin: 0; color: var(--wb-meta); font: 400 12px/1.5 var(--wb-font-ui); letter-spacing: 0; }
+.wb-row-control { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+
+/* ---------- The selection mark: --wb-selected plus a 2 px bar on the leading edge, inset 8 px top and bottom ---------- */
+/* Vertical lists and navigation rows (sidebar, plugin list, command center, rail). Tabs use the underline above;
+   segmented controls use the raised segment. */
+.wb-selectable { position: relative; }
+.wb-selectable:is([aria-selected="true"], [aria-pressed="true"], [aria-current="page"], [aria-current="true"], [data-selected="true"], .is-selected, .current) {
+  background: var(--wb-selected);
+}
+.wb-selectable:is([aria-selected="true"], [aria-pressed="true"], [aria-current="page"], [aria-current="true"], [data-selected="true"], .is-selected, .current)::before {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 2px;
+  content: "";
+  background: var(--wb-accent);
+  border-radius: 1px;
+  pointer-events: none;
+}
+@media (forced-colors: active) { .wb-selectable:is([aria-selected="true"], [aria-pressed="true"], [aria-current="page"], .is-selected, .current)::before { background: Highlight; } }
+
+/* A run of chords ("Ctrl K" then "Ctrl S"): each chord is its own group, 8 px apart. */
+.wb-keycap-sequence { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+
+/* A footer of key hints ("↑ ↓ Select  Enter Open"): keycaps, then the action, 12 px between pairs. */
+.wb-key-hints { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
+.wb-key-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

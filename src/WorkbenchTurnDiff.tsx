@@ -111,7 +111,7 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
         {status.turn.label ? <q>{status.turn.label}</q> : null}
       </p> : null}
       <div className="wb-review-files" role="group" aria-label={text.scopeTurn}>
-        {entries.map((entry) => <button type="button" key={entry.path} title={`${actionLabel(entry)} · ${entry.path}`}
+        {entries.map((entry) => <button className="wb-btn" type="button" key={entry.path} title={`${actionLabel(entry)} · ${entry.path}`}
           aria-current={entry.path === selected ? "true" : undefined} onKeyDown={moveFocus}
           onClick={() => { setError(""); setSelection({ root, path: entry.path }); }}>
           <code aria-label={actionLabel(entry)}>{entry.worktreeStatus}</code><span>{entry.path}</span>

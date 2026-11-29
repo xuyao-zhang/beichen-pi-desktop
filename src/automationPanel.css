@@ -17,7 +17,7 @@
 }
 
 .wb-automation-header { justify-content: space-between; padding-block: 2px 6px; }
-.wb-automation-header h2 { margin: 0 0 4px; font-size: clamp(18px, 2vw, 22px); font-weight: 630; }
+.wb-automation-header h2 { margin: 0 0 4px; font-size: clamp(18px, 2vw, 22px); font-weight: 600; }
 .wb-automation-header p, .wb-automation-meta, .wb-automation-empty {
   margin: 0;
   color: var(--wb-meta);
@@ -27,44 +27,8 @@
 .wb-automation-header p { overflow-wrap: anywhere; }
 .wb-automation-actions { justify-content: flex-end; }
 
-.wb-automation-panel button:not(.wb-icon-button), .wb-automation-dialog button:not(.wb-icon-button) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 5px 8px;
-  min-height: 29px;
-  color: var(--wb-text);
-  background: var(--wb-raised);
-  border: 1px solid var(--wb-border);
-  border-radius: 6px;
-  font-size: var(--wb-size);
-}
-.wb-automation-panel button:not(.wb-icon-button):hover, .wb-automation-dialog button:not(.wb-icon-button):hover {
-  background: var(--wb-hover);
-}
-.wb-automation-panel button:focus-visible, .wb-automation-dialog :is(button, pre):focus-visible {
-  outline: 2px solid var(--wb-accent);
-  outline-offset: 2px;
-}
-.wb-automation-panel button:disabled, .wb-automation-dialog button:disabled { opacity: .55; cursor: default; }
-.wb-automation-panel button.wb-automation-primary:not(.wb-icon-button) {
-  color: var(--wb-accent-ink);
-  background: var(--wb-accent);
-  border-color: var(--wb-accent);
-  font-weight: 600;
-}
-.wb-automation-panel button.wb-automation-primary:not(.wb-icon-button):hover {
-  background: color-mix(in srgb, var(--wb-accent) 91%, var(--wb-hover));
-}
-.wb-automation-panel .wb-automation-tabs {
-  gap: 4px;
-  padding-block: 5px;
-  border-bottom: 1px solid var(--wb-border);
-}
-.wb-automation-tabs button[aria-pressed] { color: var(--wb-meta); border-color: transparent; background: transparent; }
-.wb-automation-tabs button[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-raised); border-color: var(--wb-border); }
-.wb-automation-tabs button span { font-variant-numeric: tabular-nums; color: var(--wb-meta); }
+.wb-automation-panel .wb-automation-tabs { margin-block: 5px; }
+.wb-automation-tabs button span { margin-inline-start: 4px; font-variant-numeric: tabular-nums; color: var(--wb-meta); }
 
 .wb-automation-list { margin: 0; padding: 0; list-style: none; min-width: 0; }
 .wb-automation-list > li {

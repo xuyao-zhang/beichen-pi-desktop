@@ -339,7 +339,7 @@ select:focus {
 .project-button small {
   overflow: hidden;
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -395,7 +395,7 @@ select:focus {
 
 .session-list span {
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -403,7 +403,7 @@ select:focus {
 .session-list small {
   flex: none;
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .workspace {
@@ -459,7 +459,7 @@ select:focus {
   max-width: 175px;
   overflow: hidden;
   font-family: "Segoe UI Variable Display", "Bahnschrift", sans-serif;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   text-overflow: ellipsis;
@@ -565,7 +565,7 @@ select:focus {
   padding: 14px 15px;
   overflow: auto;
   color: var(--wb-text);
-  font: 11px/1.62 "Cascadia Code", Consolas, monospace;
+  font: 12px/1.62 "Cascadia Code", Consolas, monospace;
   background: var(--wb-panel);
   border: 1px solid var(--border);
   border-radius: var(--wb-radius-md);
@@ -609,7 +609,7 @@ select:focus {
 .message-content th,
 .message-content td {
   padding: 7px 9px;
-  font-size: 11px;
+  font-size: 12px;
   text-align: left;
   border: 1px solid var(--border);
 }
@@ -636,20 +636,20 @@ select:focus {
   margin: 0 0 9px;
   padding: 0;
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
   background: transparent;
   border: 0;
 }
 
 .thinking-toggle strong {
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .thinking-toggle > span {
   padding: 2px 6px;
-  font-size: 7px;
+  font-size: 12px;
   letter-spacing: 0;
   border-radius: 999px;
 }
@@ -679,7 +679,7 @@ select:focus {
   overflow: auto;
   padding: 10px 12px;
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -743,7 +743,7 @@ select:focus {
   display: inline-flex;
   padding: 3px 7px;
   color: var(--wb-text);
-  font-size: 8px;
+  font-size: 12px;
   letter-spacing: 0;
   background: var(--wb-hover);
   border-radius: 999px;
@@ -754,7 +754,7 @@ select:focus {
   display: block;
   margin: 7px 0 0;
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
   line-height: 1.55;
 }
 
@@ -763,7 +763,7 @@ select:focus {
   margin: 7px 0 0;
   overflow: auto;
   color: var(--wb-muted);
-  font: 8px/1.55 "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  font: 12px/1.55 "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -813,7 +813,7 @@ select:focus {
   align-items: center;
   gap: 7px;
   padding: 0 10px;
-  font-size: 10px;
+  font-size: 12px;
   list-style: none;
 }
 
@@ -823,7 +823,7 @@ select:focus {
 
 .tool-run summary strong {
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -863,7 +863,7 @@ select:focus {
   padding: 9px;
   overflow: auto;
   color: var(--wb-muted);
-  font: 9px/1.5 "Cascadia Code", Consolas, monospace;
+  font: 12px/1.5 "Cascadia Code", Consolas, monospace;
   white-space: pre-wrap;
   background: var(--wb-panel);
   border-radius: var(--wb-radius-sm);
@@ -1184,7 +1184,7 @@ select:focus {
 .model-submenu button small {
   overflow: hidden;
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1196,7 +1196,7 @@ select:focus {
 .model-submenu > div > p {
   margin: 8px 12px 13px;
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 @keyframes submenuIn {
@@ -1227,7 +1227,7 @@ select:focus {
 
 .model-summary-pill > strong {
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-align: right;
   text-overflow: ellipsis;
@@ -1236,7 +1236,7 @@ select:focus {
 
 .model-summary-pill > span {
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1330,7 +1330,7 @@ select:focus {
 .settings-panel > header span {
   color: var(--wb-meta);
   font-family: "Bahnschrift", sans-serif;
-  font-size: 9px;
+  font-size: 12px;
   letter-spacing: 0;
   text-transform: uppercase;
 }
@@ -1392,7 +1392,7 @@ select:focus {
 .section-kicker {
   color: var(--wb-meta);
   font-family: "Bahnschrift", sans-serif;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -1408,7 +1408,7 @@ select:focus {
 .settings-section > p {
   margin: 0 0 23px;
   color: var(--wb-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.65;
 }
 
@@ -1435,14 +1435,14 @@ select:focus {
 
 .setting-row span {
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .setting-row > button {
   min-width: 64px;
   height: 31px;
   color: var(--wb-text);
-  font-size: 10px;
+  font-size: 12px;
   background: var(--wb-raised);
   border: 1px solid var(--border);
   border-radius: var(--wb-radius-sm);
@@ -1462,55 +1462,16 @@ select:focus {
 }
 
 .setting-row strong {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
-.primary-button,
-.outline-button,
-.plugin-folder-button {
-  display: inline-flex;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 12px;
-  font-size: 10px;
-  border-radius: var(--wb-radius-md);
-}
-
-.primary-button {
-  color: var(--wb-meta);
-  background: var(--wb-selected);
-  border: 1px solid var(--wb-border);
-}
-
-.primary-button:hover {
-  background: var(--wb-selected);
-}
-
-.outline-button,
-.plugin-folder-button {
-  color: var(--wb-muted);
-  background: var(--wb-raised);
-  border: 1px solid var(--border);
-}
-
-.outline-button:hover,
-.plugin-folder-button:hover {
-  color: var(--wb-text);
-  background: var(--wb-selected);
-}
-
-.outline-button.danger {
-  color: var(--wb-muted);
-}
 
 .settings-section select {
   width: 100%;
   height: 38px;
   padding: 0 11px;
-  font-size: 10px;
+  font-size: 12px;
   border-radius: var(--wb-radius-md);
 }
 
@@ -1544,7 +1505,7 @@ select:focus {
 .custom-api-heading small {
   max-width: 430px;
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.55;
 }
 
@@ -1585,7 +1546,7 @@ select:focus {
 
 .custom-api-card strong {
   color: var(--wb-text);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1593,7 +1554,7 @@ select:focus {
 .custom-api-card em {
   overflow: hidden;
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
   font-style: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1609,7 +1570,7 @@ select:focus {
   align-items: center;
   gap: 4px;
   color: var(--wb-meta);
-  font-size: 7px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -1666,7 +1627,7 @@ select:focus {
   margin: 0 0 10px;
   padding: 8px 10px;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.5;
   background: var(--wb-hover);
   border: 1px solid var(--wb-border);
@@ -1702,7 +1663,7 @@ select:focus {
 .custom-form-title strong {
   padding-left: 8px;
   color: var(--wb-text);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .custom-form-grid {
@@ -1724,7 +1685,7 @@ select:focus {
 
 .custom-form-grid label > span {
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1733,7 +1694,7 @@ select:focus {
   width: 100%;
   height: 35px;
   padding: 0 9px;
-  font-size: 9px;
+  font-size: 12px;
   border-radius: var(--wb-radius-md);
 }
 
@@ -1747,7 +1708,7 @@ select:focus {
   gap: 7px;
   margin-top: 10px;
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -1768,7 +1729,7 @@ select:focus {
   align-items: center;
   justify-content: space-between;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
   list-style: none;
 }
@@ -1842,13 +1803,13 @@ select:focus {
 
 .plugin-list strong {
   color: var(--wb-text);
-  font: 10px "Cascadia Code", Consolas, monospace;
+  font: 12px "Cascadia Code", Consolas, monospace;
 }
 
 .plugin-list small {
   overflow: hidden;
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1861,7 +1822,7 @@ select:focus {
   gap: 10px;
   padding: 20px;
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
   text-align: center;
   background: var(--wb-panel);
   border: 1px dashed var(--border);
@@ -1912,19 +1873,19 @@ select:focus {
 
 .profile-setting-card strong {
   font-family: "Bahnschrift", sans-serif;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0;
 }
 
 .profile-setting-card small {
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .profile-setting-card em {
   color: var(--wb-meta);
   font-family: "Bahnschrift", sans-serif;
-  font-size: 7px;
+  font-size: 12px;
   font-style: normal;
   text-transform: uppercase;
 }
@@ -1975,7 +1936,7 @@ select:focus {
 
 .modal-card p {
   color: var(--wb-muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -1984,16 +1945,12 @@ select:focus {
   width: 100%;
   min-height: 40px;
   padding: 9px 11px;
-  font-size: 11px;
+  font-size: 12px;
   border-radius: var(--wb-radius-md);
   user-select: text;
 }
 
-.auth-modal > .primary-button {
-  width: 100%;
-  margin-top: 10px;
-  border: 0;
-}
+.auth-modal > .wb-btn { width: 100%; margin-top: 10px; }
 
 .auth-options {
   display: flex;
@@ -2021,12 +1978,12 @@ select:focus {
 }
 
 .auth-options strong {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .auth-options span {
   color: var(--wb-meta);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .extension-modal textarea {
@@ -2050,10 +2007,6 @@ select:focus {
   border-radius: var(--wb-radius-sm);
 }
 
-.modal-actions > .primary-button {
-  color: var(--wb-meta);
-  background: var(--wb-selected);
-}
 
 .security-notice-backdrop {
   z-index: 500;
@@ -2067,7 +2020,7 @@ select:focus {
   margin: 14px 0 0;
   padding-left: 20px;
   color: var(--wb-muted);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -2110,7 +2063,7 @@ select:focus {
   gap: 8px;
   padding: 9px 13px;
   color: var(--wb-text);
-  font-size: 10px;
+  font-size: 12px;
   background: var(--wb-panel);
   border: 1px solid var(--wb-border);
   border-radius: var(--wb-radius-md);
@@ -2138,7 +2091,7 @@ select:focus {
 .boot-screen p {
   margin: 0;
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .spin {
@@ -2197,7 +2150,7 @@ select:focus {
   gap: 4px;
   color: var(--muted);
   font-family: "Bahnschrift", "Segoe UI", sans-serif;
-  font-size: 9px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2237,7 +2190,7 @@ select:focus {
 
 .context-ring > span {
   color: var(--muted);
-  font: 7px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2248,7 +2201,7 @@ select:focus {
   padding: 0 7px;
   place-items: center;
   color: var(--muted);
-  font: 9px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   background: transparent;
   border: 0;
   border-radius: var(--wb-radius-sm);
@@ -2301,7 +2254,7 @@ select:focus {
 
 .theme-option i:nth-child(2) { width: 50%; }
 .theme-option i:nth-child(3) { width: 64%; }
-.theme-option strong { padding-left: 2px; font-size: 10px; font-weight: 600; }
+.theme-option strong { padding-left: 2px; font-size: 12px; font-weight: 600; }
 .theme-option.active { color: var(--wb-text); border-color: var(--wb-border); box-shadow: none; }
 .theme-preview-ink > span { background: var(--wb-selected); }
 .theme-preview-ink i { background: var(--wb-raised); filter: blur(0.4px); }
@@ -2380,8 +2333,8 @@ select:focus {
 .theme-card-art i:nth-child(2) { width: 48%; }
 .theme-card-art i:nth-child(3) { width: 61%; }
 .theme-card-copy { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
-.theme-card-copy strong { color: inherit; font-size: 11px; font-weight: 600; }
-.theme-card-copy small { color: var(--muted-2); font-size: 8px; line-height: 1.45; }
+.theme-card-copy strong { color: inherit; font-size: 12px; font-weight: 600; }
+.theme-card-copy small { color: var(--muted-2); font-size: 12px; line-height: 1.45; }
 .theme-card-check { display: grid; width: 20px; height: 20px; place-items: center; color: var(--wb-muted); }
 .theme-card-codex .theme-card-art { background: var(--wb-raised); }
 .theme-card-ink .theme-card-art { background-image: linear-gradient(var(--wb-hover), var(--wb-hover)), url("./assets/ink-wash-bg.png"); }
@@ -2467,7 +2420,7 @@ select:focus {
   max-width: 330px;
   overflow: hidden;
   color: var(--wb-meta);
-  font: 8px "Cascadia Code", Consolas, monospace;
+  font: 12px "Cascadia Code", Consolas, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2479,7 +2432,7 @@ select:focus {
   gap: 6px;
   padding: 0 8px;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   background: var(--wb-hover);
   border: 1px solid var(--wb-border);
   border-radius: 99px;
@@ -2556,7 +2509,7 @@ select:focus {
   position: absolute;
   top: 66px;
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .context-number-grid {
@@ -2582,7 +2535,7 @@ select:focus {
 .token-summary-row > span,
 .run-meta-row > span {
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .context-number-grid strong {
@@ -2597,7 +2550,7 @@ select:focus {
   grid-row: 2;
   grid-column: 2;
   color: var(--wb-meta);
-  font-size: 7px;
+  font-size: 12px;
 }
 
 .context-capacity-bar {
@@ -2642,13 +2595,13 @@ select:focus {
 
 .token-section-heading strong {
   color: var(--wb-text);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .token-section-heading > span {
   color: var(--wb-muted);
-  font: 10px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2692,12 +2645,12 @@ select:focus {
 
 .token-legend-grid span {
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .token-legend-grid strong {
   color: var(--wb-muted);
-  font: 9px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2717,7 +2670,7 @@ select:focus {
 .token-summary-row strong,
 .run-meta-row strong {
   color: var(--wb-text);
-  font: 9px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
 }
 
 .latest-usage-grid {
@@ -2740,7 +2693,7 @@ select:focus {
 .latest-usage-grid strong {
   overflow: hidden;
   color: var(--wb-text);
-  font: 11px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
@@ -2759,7 +2712,7 @@ select:focus {
   gap: 3px;
   padding: 6px 7px;
   color: var(--wb-meta);
-  font-size: 7px;
+  font-size: 12px;
   background: var(--wb-hover);
   border-radius: var(--wb-radius-sm);
 }
@@ -2767,7 +2720,7 @@ select:focus {
 .cost-breakdown-grid strong {
   overflow: hidden;
   color: var(--wb-muted);
-  font: 8px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   text-overflow: ellipsis;
 }
 
@@ -2792,13 +2745,13 @@ select:focus {
 
 .run-chart-copy > strong small {
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .run-chart-copy > em {
   color: var(--wb-meta);
-  font: 8px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
   font-style: normal;
 }
 
@@ -2847,12 +2800,12 @@ select:focus {
 }
 
 .activity-grid span {
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .activity-grid strong {
   color: var(--wb-text);
-  font: 10px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
 }
 
 .token-popover-notes {
@@ -2866,7 +2819,7 @@ select:focus {
 .token-popover-notes p {
   margin: 0;
   color: var(--wb-meta);
-  font-size: 7px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -2905,7 +2858,7 @@ select:focus {
 .context-report-counts {
   color: var(--muted);
   font: inherit;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .context-report-metrics {
@@ -2987,7 +2940,7 @@ select:focus {
 
 .mode-comparison-head {
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
   background: var(--wb-hover);
   border-bottom: 1px solid var(--wb-border);
 }
@@ -2995,7 +2948,7 @@ select:focus {
 .mode-comparison-row {
   min-height: 52px;
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
   line-height: 1.45;
   border-bottom: 1px solid var(--wb-border);
 }
@@ -3006,7 +2959,7 @@ select:focus {
 
 .mode-comparison-row strong {
   color: var(--wb-text);
-  font: 10px "Bahnschrift", "Segoe UI", sans-serif;
+  font: 12px "Bahnschrift", "Segoe UI", sans-serif;
   letter-spacing: 0;
 }
 
@@ -3051,7 +3004,7 @@ select:focus {
 
 .mode-guide-index {
   color: var(--wb-meta);
-  font: 9px "Bahnschrift", sans-serif;
+  font: 12px "Bahnschrift", sans-serif;
 }
 
 .mode-guide-title {
@@ -3062,19 +3015,19 @@ select:focus {
 
 .mode-guide-title strong {
   color: var(--wb-text);
-  font: 11px "Bahnschrift", "Segoe UI", sans-serif;
+  font: 12px "Bahnschrift", "Segoe UI", sans-serif;
   letter-spacing: 0;
 }
 
 .mode-guide-title small {
   color: var(--wb-meta);
-  font-size: 8px;
+  font-size: 12px;
 }
 
 .mode-guide-details summary > p {
   margin: 0;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.55;
 }
 
@@ -3112,12 +3065,12 @@ select:focus {
 
 .mode-fact-grid span {
   color: var(--wb-meta);
-  font-size: 7px;
+  font-size: 12px;
 }
 
 .mode-fact-grid strong {
   color: var(--wb-text);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -3135,7 +3088,7 @@ select:focus {
 .mode-guide-columns h5 {
   margin: 0 0 7px;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -3143,7 +3096,7 @@ select:focus {
   margin: 0;
   padding-left: 16px;
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
   line-height: 1.65;
 }
 
@@ -3160,14 +3113,14 @@ select:focus {
 
 .mode-switch-advice span {
   color: var(--wb-muted);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .mode-switch-advice p {
   margin: 4px 0 0;
   color: var(--wb-muted);
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.55;
 }
 

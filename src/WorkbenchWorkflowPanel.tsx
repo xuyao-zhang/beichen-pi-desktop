@@ -198,7 +198,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
       <div><h2>{copy.title}</h2><small title={projectRoot}>{projectRoot.split(/[\\/]/).filter(Boolean).at(-1)}</small></div>
       <div className="wb-workflow-actions">
         <WorkbenchIconButton label={copy.refresh} onClick={() => { setError(undefined); void refresh(); }}><RefreshCw size={15} /></WorkbenchIconButton>
-        <button type="button" className="wb-workflow-primary" onClick={() => { setError(undefined); setDialog({ kind: "create" }); }}>
+        <button type="button" className="wb-btn wb-btn--primary wb-workflow-primary" onClick={() => { setError(undefined); setDialog({ kind: "create" }); }}>
           <Plus size={14} />{copy.create}
         </button>
       </div>
@@ -207,7 +207,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
     {notice && !dialog ? <p className="wb-workflow-meta" role="status">{notice}</p> : null}
     {workflows.length ? <div className="wb-workflow-layout">
       <nav className="wb-workflow-nav" aria-label={copy.title}>
-        {workflows.map((item) => <button type="button" key={item.id} aria-pressed={selection.current === item.id} onClick={() => select(item.id)}>
+        {workflows.map((item) => <button type="button" className="wb-selectable wb-workflow-nav-item" key={item.id} aria-pressed={selection.current === item.id} onClick={() => select(item.id)}>
           <strong>{item.title}</strong><span data-state={item.state}>{copy[item.state]}</span>
         </button>)}
       </nav>
@@ -221,21 +221,21 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
           {copy.ciSource} · {body.origin.target.owner}/{body.origin.target.repo} · {body.origin.sourceRef.replace(/^refs\/heads\//, "")}
           <code className="wb-workflow-hash">{body.origin.commit}</code></p> : null}
         <div className="wb-workflow-actions">
-          {controls.review ? <button type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", workflow: body }); }}>{copy.approve}</button> : null}
-          {controls.start || controls.recover ? <button className="wb-workflow-primary" type="button" disabled={actionBusy}
+          {controls.review ? <button className="wb-btn" type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", workflow: body }); }}>{copy.approve}</button> : null}
+          {controls.start || controls.recover ? <button className="wb-btn wb-btn--primary wb-workflow-primary" type="button" disabled={actionBusy}
             onClick={() => void run("start", () => api.start(workflowDecision(body)))}>{controls.recover ? copy.recover : copy.start}</button> : null}
-          {controls.cancel ? <button type="button" disabled={busy.includes("cancel")}
+          {controls.cancel ? <button className="wb-btn" type="button" disabled={busy.includes("cancel")}
             onClick={() => void run("cancel", () => api.cancel({ id: body.id }))}>{copy.stop}</button> : null}
-          {controls.retry ? <button type="button" disabled={actionBusy} onClick={() => void run("start", () => api.retry(workflowDecision(body)))}>{copy.retry}</button> : null}
-          {canResume ? <button type="button" disabled={actionBusy} onClick={() => void run("start", () => api.resume(workflowDecision(body)))}>{copy.resume}</button> : null}
-          {controls.adopt ? <button type="button" disabled={actionBusy}
+          {controls.retry ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.retry(workflowDecision(body)))}>{copy.retry}</button> : null}
+          {canResume ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.resume(workflowDecision(body)))}>{copy.resume}</button> : null}
+          {controls.adopt ? <button className="wb-btn" type="button" disabled={actionBusy}
             onClick={() => void run("dialog", () => api.plannerArtifacts({ id: body.id }), (artifacts) => setDialog({ kind: "adopt", id: body.id, artifacts }))}>
             <FileCheck size={14} />{copy.adopt}
           </button> : null}
         </div>
         {approvals.length ? <section aria-label={copy.approver} className="wb-workflow-approval">
           <h4>{copy.approver}</h4>
-          {approvals.map((approval) => <button type="button" key={approval.id} onClick={() => setDialog({ kind: "approval", id: body.id, approval })}>
+          {approvals.map((approval) => <button className="wb-btn" type="button" key={approval.id} onClick={() => setDialog({ kind: "approval", id: body.id, approval })}>
             {approval.title}
           </button>)}
         </section> : null}
@@ -244,12 +244,12 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
           {details.guardrail ? <GuardrailSummary copy={copy} preview={details.guardrail} /> : null}
           <label>{copy.note}<input value={note} maxLength={1000} onChange={(event) => setNote(event.currentTarget.value)} /></label>
           <div className="wb-workflow-actions">
-            {details.guardrail?.canEscalate ? <button type="button" className="wb-workflow-primary" disabled={busy.includes("decision")}
+            {details.guardrail?.canEscalate ? <button type="button" className="wb-btn wb-btn--primary wb-workflow-primary" disabled={busy.includes("decision")}
               onClick={() => void run("decision", () => api.resolveGuardrail({ ...workflowDecision(body), decision: "escalate", note: note.trim() || undefined }),
                 () => { setNote(""); setNotice(copy.escalated); })}>
               <TrendingUp size={14} aria-hidden="true" />{copy.escalate}
             </button> : null}
-            {(["stop", "retry"] as const).map((decision) => <button key={decision} type="button" disabled={busy.includes("decision")}
+            {(["stop", "retry"] as const).map((decision) => <button className="wb-btn" key={decision} type="button" disabled={busy.includes("decision")}
               onClick={() => void run("decision", () => api.resolveGuardrail({ ...workflowDecision(body), decision, note: note.trim() || undefined }), () => setNote(""))}>
               {decision === "stop" ? copy.stopWork : copy.allowRetry}
             </button>)}
@@ -342,7 +342,7 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
           </div>
           {task ? <span className="wb-workflow-status" data-state={task.state}>{copy[task.state]}</span> : null}
           {task?.state === "queued" && task.wait ? <small className="wb-mission-wait" data-wait={task.wait.kind}>{missionWaitText(missionText(locale), task.wait)}</small> : null}
-          {canLink ? <button type="button" onClick={() => link(step.key)}>{copy.link}</button> : null}
+          {canLink ? <button className="wb-btn" type="button" onClick={() => link(step.key)}>{copy.link}</button> : null}
         </li>;
       })}
     </ul>

@@ -25,7 +25,7 @@
   gap: 7px;
 }
 
-.wb-browser-verification :is(input, textarea, select, button) {
+.wb-browser-verification :is(input, textarea, select) {
   min-width: 0;
   padding: 6px 8px;
   color: var(--wb-text);
@@ -34,13 +34,6 @@
   border-radius: 5px;
   font: inherit;
 }
-
-.wb-browser-verification button {
-  justify-self: start;
-  text-align: start;
-}
-
-.wb-browser-verification button:disabled { color: var(--wb-meta); }
 .wb-browser-verification textarea { resize: vertical; }
 .wb-browser-verification p { margin: 0; color: var(--wb-meta); }
 .wb-browser-verification .wb-error { color: var(--wb-fail); }
@@ -50,7 +43,7 @@
 .wb-browser-verification img { max-width: 100%; height: auto; border: 1px solid var(--wb-border); }
 /* r3-missions: page errors of a verification run */
 .wb-browser-verification-errors { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--wb-border); }
-.wb-browser-verification-errors :is(h3, h4) { margin: 0; color: var(--wb-text); font-size: 12px; font-weight: 640; }
+.wb-browser-verification-errors :is(h3, h4) { margin: 0; color: var(--wb-text); font-size: 12px; font-weight: 600; }
 .wb-browser-verification-errors li { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--wb-text); }
 .wb-browser-verification-errors code { color: var(--wb-meta); font-family: var(--wb-mono); font-size: 12px; }
 .wb-browser-verification-errors small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }

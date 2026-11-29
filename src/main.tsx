@@ -14,6 +14,8 @@ import "./accessibility.css";
 // Round 4: Polaris scale tokens, then the shell layer that settles the older stylesheets.
 import "./design/tokens.css";
 import "./design/shell.css";
+// Round 5: the control kit (buttons, switch, keycaps, tabs, segmented, badges, menus, rows, selection mark). Loaded last.
+import "./design/controls.css";
 
 // r4-settings: the first frame is final. Before React mounts, the root gets the resolved appearance (fonts, sizes,
 // density, motion, accent and the canvas colour), read synchronously from the preferences in localStorage.

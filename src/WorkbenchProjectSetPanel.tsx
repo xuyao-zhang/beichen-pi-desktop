@@ -77,7 +77,7 @@ export function WorkbenchProjectSetPanel({ api, locale, scopeKey, onAttach }: {
   const env = data?.active.environment;
   return <section className="wb-project-set" aria-label={text.title}>
     <header><strong>{data?.title ?? text.title}</strong>
-      <button type="button" disabled={busy || !data} onClick={() => void perform(async () => { await api.add({ locale }); return api.view(); }, readView)}>
+      <button className="wb-btn" type="button" disabled={busy || !data} onClick={() => void perform(async () => { await api.add({ locale }); return api.view(); }, readView)}>
         <FolderPlus size={14} aria-hidden="true" />{text.add}
       </button>
     </header>
@@ -91,13 +91,13 @@ export function WorkbenchProjectSetPanel({ api, locale, scopeKey, onAttach }: {
       </div>
       <ul className="wb-project-folders">
         {data.folders.map((folder) => <li key={folder.id}>
-          <button type="button" className="wb-project-folder" aria-pressed={folder.id === data.referenceRootId} disabled={busy || !folder.available}
+          <button type="button" className="wb-selectable wb-project-folder" aria-pressed={folder.id === data.referenceRootId} disabled={busy || !folder.available}
             onClick={() => void perform(async () => { await api.select({ id: folder.id }); return api.view(); },
               (value) => { setReference(undefined); readView(value); })}>
             <strong>{folder.label}</strong><small>{folder.primary ? text.primary : text.reference}{!folder.available ? ` · ${text.moved}` : ""}</small>
             {!folder.primary ? <code>{folder.path}</code> : null}
           </button>
-          {!folder.primary ? <button type="button" disabled={busy} aria-label={`${text.remove} · ${folder.label}`} title={text.remove}
+          {!folder.primary ? <button className="wb-icon-btn" type="button" disabled={busy} aria-label={`${text.remove} · ${folder.label}`} title={text.remove}
             onClick={() => void perform(async () => { await api.remove({ id: folder.id }); return api.view(); },
               (value) => { setReference(undefined); readView(value); })}><X size={14} /></button> : null}
         </li>)}
@@ -106,13 +106,13 @@ export function WorkbenchProjectSetPanel({ api, locale, scopeKey, onAttach }: {
         <label>{text.path}<input required value={draft.path} onChange={(event) => changeDraft({ ...draft, path: event.currentTarget.value })} /></label>
         <label>{text.line}<input type="number" min="1" max="1048576" value={draft.line} required
           onChange={(event) => changeDraft({ ...draft, line: event.currentTarget.value })} /></label>
-        <button type="submit" disabled={busy || !relativeTo?.available || !draft.path.trim()}>{text.preview}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !relativeTo?.available || !draft.path.trim()}>{text.preview}</button>
       </form>
       {preview ? <div className="wb-project-quote">
         <code>{preview.path} · {preview.startLine}</code>
         <pre>{preview.quote}</pre>
         {preview.truncated ? <small>{text.excerpt}</small> : null}
-        {onAttach ? <button type="button" disabled={busy} onClick={() => {
+        {onAttach ? <button className="wb-btn" type="button" disabled={busy} onClick={() => {
           if (onAttach(preview) !== false) setStatus({ scope: scopeKey, value: {} });
         }}><Paperclip size={13} aria-hidden="true" />{text.attach}</button> : null}
       </div> : null}

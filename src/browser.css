@@ -40,7 +40,7 @@
   font-size: 12px;
 }
 .wb-preview-actions select { min-height: 26px; }
-.wb-preview-actions button, .wb-preview-artifacts button:not(.wb-icon-button) { display: flex; align-items: center; gap: 4px; }
+.wb-preview-actions button, .wb-preview-artifacts button:not(.wb-icon-btn) { display: flex; align-items: center; gap: 4px; }
 .wb-preview-status { flex: none; margin: 0; color: var(--wb-meta); font-size: 12px; }
 
 .wb-preview-native {

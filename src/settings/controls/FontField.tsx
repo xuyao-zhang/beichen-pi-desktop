@@ -57,7 +57,7 @@ export function FontField({ value, onChange, locale, mono, stack }: {
           aria-labelledby={labelId} aria-describedby={descriptionId} aria-invalid={!valid || undefined}
           onChange={(event) => setDraft(event.currentTarget.value)} onBlur={commit}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
-        {value ? <button type="button" className="wb-icon-button" aria-label={text.reset} title={text.reset} onClick={() => onChange("")}>
+        {value ? <button type="button" className="wb-icon-btn" aria-label={text.reset} title={text.reset} onClick={() => onChange("")}>
           <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
         </button> : null}
       </div>

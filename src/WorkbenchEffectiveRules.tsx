@@ -73,7 +73,7 @@ export function WorkbenchEffectiveRulesDialog({ locale, load, onClose }: { local
             <h2 id={titleId}>{copy.title}</h2>
             <p id={subtitleId}>{copy.subtitle}</p>
           </div>
-          <button type="button" className="wb-rules-close" aria-label={copy.close} title={copy.close} data-autofocus onClick={onClose}>
+          <button type="button" className="wb-icon-btn wb-rules-close" aria-label={copy.close} title={copy.close} data-autofocus onClick={onClose}>
             <X size={15} aria-hidden="true" />
           </button>
         </header>
@@ -81,7 +81,7 @@ export function WorkbenchEffectiveRulesDialog({ locale, load, onClose }: { local
           {loading && !rules ? <p className="wb-rules-status" role="status">{copy.loading}</p> : null}
           {error ? <div className="wb-rules-status" role="alert">
             <p>{error}</p>
-            <button type="button" onClick={() => void read()}>{copy.retry}</button>
+            <button className="wb-btn" type="button" onClick={() => void read()}>{copy.retry}</button>
           </div> : null}
           {rules ? <>
             <Row title={copy.modeRow} source={source(rules.mode.source)} icon={<ShieldCheck size={14} aria-hidden="true" />}>

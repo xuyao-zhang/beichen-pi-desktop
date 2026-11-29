@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FileWarning, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
+import { Keycaps } from "./design/Keycaps.tsx";
 import { describePermissionError, parseApprovalRequest, permissionCopy } from "./permissionCopy";
 
 /** The docked approval card (its own chunk; prefetched with the session so it shows at once). */
@@ -129,14 +130,14 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
         {failed ? <p className="wb-approval-error" role="alert">{failed}</p> : null}
       </div>
       <footer className="wb-approval-foot">
-        <span className="wb-approval-keys" aria-label={text.keys}><kbd>Enter</kbd>{text.keyAllow}<kbd>Esc</kbd>{text.keyDeny}</span>
+        <span className="wb-approval-keys" aria-label={text.keys}><Keycaps chord="Enter" />{text.keyAllow}<Keycaps chord="Esc" />{text.keyDeny}</span>
         <div className="wb-review-actions">
         {onDenyWithNote ? (noting
-          ? <button type="button" className="wb-approval-ghost" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
-          : <button type="button" className="wb-approval-ghost" disabled={pending}
+          ? <button type="button" className="wb-btn wb-btn--ghost" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
+          : <button type="button" className="wb-btn wb-btn--ghost" disabled={pending}
             onClick={() => { setNoting(true); window.requestAnimationFrame(() => noteField.current?.focus()); }}>{text.denyNote}</button>) : null}
-        <button type="button" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
-        <button type="button" className="wb-approval-allow" disabled={pending} onClick={() => void respond(true)}>{text.approve}</button>
+        <button type="button" className="wb-btn" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
+        <button type="button" className="wb-btn wb-btn--primary" disabled={pending} onClick={() => void respond(true)}>{text.approve}</button>
         </div>
       </footer>
     </section>

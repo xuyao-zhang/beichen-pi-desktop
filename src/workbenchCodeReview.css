@@ -19,7 +19,7 @@
 .wb-code-review h2, .wb-code-review h3, .wb-code-review p { margin: 0; }
 .wb-code-review h2 { font-size: 15px; }
 .wb-code-review h3 { font-size: 13px; }
-.wb-code-review h3 span { margin-inline-start: 3px; color: var(--wb-meta); font-weight: 450; }
+.wb-code-review h3 span { margin-inline-start: 3px; color: var(--wb-meta); font-weight: 400; }
 .wb-code-review p, .wb-code-review code, .wb-code-review strong, .wb-code-review small { overflow-wrap: anywhere; }
 .wb-code-review-meta, .wb-code-review small, .wb-code-review-fingerprint { color: var(--wb-meta); }
 .wb-code-review-error { color: var(--wb-fail); }
@@ -53,30 +53,6 @@
 .wb-code-review textarea { resize: vertical; }
 .wb-code-review summary { cursor: pointer; }
 .wb-code-review details > textarea { margin-top: 4px; }
-.wb-code-review button {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: 5px;
-  min-height: 27px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 4px 7px;
-  border: 1px solid var(--wb-border);
-  border-radius: 5px;
-  background: var(--wb-raised);
-  color: var(--wb-text);
-  text-align: start;
-  font: inherit;
-  overflow-wrap: anywhere;
-}
-
-.wb-code-review button:hover { background: var(--wb-hover); }
-.wb-code-review button:disabled { opacity: .55; cursor: default; }
-.wb-code-review button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; }
-.wb-code-review button.wb-code-review-primary { color: var(--wb-accent-ink); background: var(--wb-accent); }
-.wb-code-review button.wb-code-review-icon { border-color: transparent; background: transparent; }
-.wb-code-review button.wb-code-review-icon:hover { background: var(--wb-hover); }
 .wb-code-review button.wb-code-review-source { padding: 1px 3px; min-height: 22px; background: transparent; border-color: transparent; }
 .wb-code-review button.wb-code-review-source:hover { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-code-review svg { flex: none; }
@@ -105,4 +81,4 @@
   white-space: pre-wrap;
 }
 .wb-code-review-findings p { white-space: pre-wrap; }
-.wb-code-review-severity-summary { margin-inline-start: 7px; color: var(--wb-meta); font-weight: 450; }
+.wb-code-review-severity-summary { margin-inline-start: 7px; color: var(--wb-meta); font-weight: 400; }

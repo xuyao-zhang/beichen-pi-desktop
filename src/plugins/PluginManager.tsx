@@ -17,6 +17,7 @@ import type {
 import { Switch } from "../settings/controls/Switch.tsx";
 import "../settings/settings.css";
 import "./plugins.css";
+import { Keycaps } from "../design/Keycaps.tsx";
 
 type Filter = "all" | "enabled" | "builtin" | "user" | "project";
 type Disclosure = { plugin: PluginSummary; manifestSha256: string; filesSha256?: string; capabilities: PluginCapability[]; executables: PluginExecutable[] };
@@ -99,9 +100,9 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
   const actions = (
     <div className="pl-header-actions">
-      <button type="button" className="pl-button" disabled={busy} onClick={() => install()}>{copy.install}</button>
+      <button type="button" className="wb-btn" disabled={busy} onClick={() => install()}>{copy.install}</button>
       <div className="pl-menu-anchor">
-        <button type="button" className="pl-icon-button" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
+        <button type="button" className="wb-icon-btn" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
           onClick={() => setMenuOpen((open) => !open)}><MoreHorizontal size={16} strokeWidth={1.75} /></button>
         {menuOpen ? (
           <Menu onClose={() => setMenuOpen(false)} items={[
@@ -128,19 +129,19 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
       <div className="pl-layout">
         <div className="pl-master">
-          <div className="pl-restricted">
-            <div>
-              <strong>{copy.restricted}</strong>
-              <span>{copy.restrictedDescription}</span>
+          <div className="wb-row pl-restricted">
+            <div className="wb-row-text">
+              <strong className="wb-row-title">{copy.restricted}</strong>
+              <span className="wb-row-meta">{copy.restrictedDescription}</span>
             </div>
             <Switch label={copy.restricted} checked={snapshot.restricted}
               onChange={(value) => { if (!busy) void act((plugins) => plugins.setRestricted(value), apply); }} />
           </div>
 
           <div className="pl-toolbar">
-            <div className="pl-segmented" role="radiogroup" aria-label={copy.title}>
+            <div className="wb-segmented" role="radiogroup" aria-label={copy.title}>
               {(Object.keys(copy.filters) as Filter[]).filter((id) => id !== "project" || snapshot.plugins.some((plugin) => plugin.scope === "project")).map((id) => (
-                <button key={id} type="button" role="radio" aria-checked={filter === id} className={filter === id ? "is-active" : ""}
+                <button key={id} type="button" role="radio" aria-checked={filter === id} className="wb-segment"
                   onClick={() => setFilter(id)}>{copy.filters[id]}</button>
               ))}
             </div>
@@ -230,14 +231,14 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
   const status = statusOf(plugin, restricted, copy);
   const canToggle = plugin.status !== "error" && plugin.status !== "incompatible" && plugin.status !== "untrusted-workspace";
   return (
-    <li className={`pl-row${selected ? " is-selected" : ""}`} data-plugin-id={plugin.id}>
+    <li className={`pl-row wb-selectable${selected ? " is-selected" : ""}`} data-plugin-id={plugin.id}>
       <button type="button" className="pl-row-main" aria-current={selected ? "true" : undefined} onClick={onSelect}>
         <PluginIcon plugin={plugin} size={32} />
         <span className="pl-row-text">
           <span className="pl-row-line">
             <strong>{plugin.name}</strong>
             <code className="pl-version">{plugin.version}</code>
-            <span className="pl-badge">{copy.scope[plugin.scope]}</span>
+            <span className="wb-badge">{copy.scope[plugin.scope]}</span>
           </span>
           <span className="pl-row-description">{plugin.description}</span>
         </span>
@@ -248,7 +249,7 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
         ) : (
           <>
             {badges.slice(0, 3).map((key) => <ContributionBadge key={key} kind={key} copy={copy} runsScripts={plugin.executables?.some((item) => item.kind === "skill")} />)}
-            {badges.length > 3 ? <span className="pl-badge">+{badges.length - 3}</span> : null}
+            {badges.length > 3 ? <span className="wb-badge">+{badges.length - 3}</span> : null}
           </>
         )}
       </span>
@@ -261,7 +262,7 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
 function ContributionBadge({ kind, copy, runsScripts }: { kind: keyof PluginContributionCounts; copy: PluginCopy; runsScripts?: boolean }) {
   const executable = EXECUTABLE_BADGES.has(kind) || Boolean(runsScripts && (kind === "skills" || kind === "promptTemplates"));
   return (
-    <span className={`pl-badge${executable ? " is-executable" : ""}`}>
+    <span className={`wb-badge${executable ? " wb-badge--wait" : ""}`}>
       {executable ? <Cpu size={10} aria-hidden="true" /> : null}{copy.badges[kind]}
     </span>
   );
@@ -304,7 +305,7 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
         <Switch label={blockedByRestricted(plugin, snapshot.restricted) ? `${plugin.name}: ${copy.restrictedOff}` : copy.enable(plugin.name)}
           checked={switchOn(plugin, snapshot.restricted)} disabled={busy || !canToggle || blockedByRestricted(plugin, snapshot.restricted)} onChange={onToggle} />
         <div className="pl-menu-anchor">
-          <button type="button" className="pl-icon-button" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
+          <button type="button" className="wb-icon-btn" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}><MoreHorizontal size={16} strokeWidth={1.75} /></button>
           {menuOpen ? (
             <Menu onClose={() => setMenuOpen(false)} items={[
@@ -395,12 +396,6 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
   );
 }
 
-/** "ctrl+alt+r" as separate keycaps: Ctrl · Alt · R. */
-function Keycaps({ chord }: { chord: string }) {
-  const name = (part: string) => part === "ctrl" ? "Ctrl" : part === "alt" ? "Alt" : part === "shift" ? "Shift" : part.toUpperCase();
-  return <span className="pl-keycaps" aria-label={chord.split("+").map(name).join("+")}>{chord.split("+").map((part) => <kbd key={part}>{name(part)}</kbd>)}</span>;
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="pl-section"><h4>{title}</h4>{children}</section>;
 }
@@ -411,10 +406,10 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
   useEffect(() => { if (!setting.sensitive) setDraft(String(setting.value)); }, [setting.value, setting.sensitive]);
   const id = "pl-setting-" + setting.key.replace(/[^a-zA-Z0-9-]/g, "-");
   const label = (
-    <span className="pl-setting-label">
-      <label htmlFor={id}>{setting.title}</label>
-      {setting.description ? <span>{setting.description}</span> : null}
-      {setting.sensitive ? <span>{setting.hasValue ? copy.secretSet : copy.secretEmpty}</span> : null}
+    <span className="wb-row-text">
+      <label className="wb-row-title" htmlFor={id}>{setting.title}</label>
+      {setting.description ? <span className="wb-row-meta">{setting.description}</span> : null}
+      {setting.sensitive ? <span className="wb-row-meta">{setting.hasValue ? copy.secretSet : copy.secretEmpty}</span> : null}
     </span>
   );
   let control: ReactNode;
@@ -442,12 +437,12 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
           autoComplete="off" disabled={busy} placeholder={setting.sensitive ? copy.secretPlaceholder : undefined}
           onChange={(event) => setDraft(event.target.value)} onBlur={setting.sensitive ? undefined : commit}
           onKeyDown={(event) => { if (event.key === "Enter") commit(); }} />
-        {setting.sensitive ? <button type="button" className="pl-button" disabled={busy || !draft} onClick={commit}>{copy.save}</button> : null}
-        {setting.sensitive && setting.hasValue ? <button type="button" className="pl-button is-ghost" disabled={busy} onClick={() => onChange("")}>{copy.clear}</button> : null}
+        {setting.sensitive ? <button type="button" className="wb-btn" disabled={busy || !draft} onClick={commit}>{copy.save}</button> : null}
+        {setting.sensitive && setting.hasValue ? <button type="button" className="wb-btn wb-btn--ghost" disabled={busy} onClick={() => onChange("")}>{copy.clear}</button> : null}
       </span>
     );
   }
-  return <div className="pl-setting">{label}{control}</div>;
+  return <div className="wb-row pl-setting">{label}<span className="wb-row-control">{control}</span></div>;
 }
 
 
@@ -460,7 +455,7 @@ function Menu({ items, onClose }: { items: Array<{ label: string; icon: ReactNod
     return () => window.removeEventListener("pointerdown", away);
   }, [onClose]);
   return (
-    <div ref={ref} className="pl-menu" role="menu" onKeyDown={(event) => {
+    <div ref={ref} className="wb-menu pl-menu" role="menu" onKeyDown={(event) => {
       const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       if (event.key === "Escape") { event.stopPropagation(); onClose(); }
@@ -470,8 +465,8 @@ function Menu({ items, onClose }: { items: Array<{ label: string; icon: ReactNod
       }
     }}>
       {items.map((item) => (
-        <button key={item.label} type="button" role="menuitem" className={item.danger ? "is-danger" : ""} onClick={() => { onClose(); item.run(); }}>
-          {item.icon}<span>{item.label}</span>
+        <button key={item.label} type="button" role="menuitem" className={`wb-menu-item${item.danger ? " is-danger" : ""}`} onClick={() => { onClose(); item.run(); }}>
+          <span className="wb-menu-icon">{item.icon}</span><span className="wb-menu-label">{item.label}</span>
         </button>
       ))}
     </div>
@@ -503,12 +498,12 @@ function Dialog({ title, children, onCancel, primary, copy, wide }: { title: str
           if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }}>
-        <button type="button" className="pl-icon-button pl-dialog-close" aria-label={copy.cancel} onClick={onCancel}><X size={16} strokeWidth={1.75} /></button>
+        <button type="button" className="wb-icon-btn pl-dialog-close" aria-label={copy.cancel} onClick={onCancel}><X size={16} strokeWidth={1.75} /></button>
         <h2 id={titleId}>{title}</h2>
         <div className="pl-dialog-body">{children}</div>
         <div className="pl-dialog-actions">
-          <button ref={cancelRef} type="button" className="pl-button" onClick={onCancel}>{copy.cancel}</button>
-          <button type="button" className={`pl-button ${primary.danger ? "is-danger" : "is-primary"}`} disabled={primary.disabled} onClick={primary.run}>{primary.label}</button>
+          <button ref={cancelRef} type="button" className="wb-btn" onClick={onCancel}>{copy.cancel}</button>
+          <button type="button" className={`wb-btn ${primary.danger ? "wb-btn--danger-solid" : "wb-btn--primary"}`} disabled={primary.disabled} onClick={primary.run}>{primary.label}</button>
         </div>
       </div>
     </div>

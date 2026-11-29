@@ -63,7 +63,7 @@ export default function AgentPage(props: SettingsPageProps) {
         {props.onComposerSuggestions ? (
           // Next-step suggestions have one home, the + menu beside the composer; this row only points to it.
           <SettingRow id="agent.suggestions" locale={locale}>
-            <button type="button" className="wb-button" onClick={openComposerMenu}>{zh ? "打开 + 菜单" : "Open the + menu"}</button>
+            <button type="button" className="wb-btn" onClick={openComposerMenu}>{zh ? "打开 + 菜单" : "Open the + menu"}</button>
           </SettingRow>
         ) : null}
       </SettingSection>
