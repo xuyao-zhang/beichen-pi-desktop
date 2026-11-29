@@ -101,7 +101,7 @@ test("keyboard copy is in parity and the command center scopes cycle and parse p
     [name, typeof item === "object" ? Object.keys(item).sort() : typeof item]));
   assert.deepEqual(shape(keyboardCopy("zh")), shape(keyboardCopy("en")));
   for (const scope of COMMAND_SCOPES) assert.ok(keyboardCopy("zh").scopes[scope] && keyboardCopy("en").scopes[scope]);
-  assert.equal(nextCommandScope("all", 1), "actions");
+  assert.equal(nextCommandScope("all", 1), "sessions");
   assert.equal(nextCommandScope("all", -1), "settings");
   assert.equal(nextCommandScope("settings", 1), "all");
   assert.deepEqual([...COMMAND_SCOPES], ["all", "sessions", "actions", "files", "settings"]);
