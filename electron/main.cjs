@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -107,6 +107,8 @@ let managedGitResolver;
 setManagedWorktreeResolver((cwd) =>
   (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd }));
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
+const { attachContextMenu } = require("./app/context-menu.cjs");
+const { initialBounds, trackWindowState } = require("./app/window-state.cjs");
 const { assertRendererCommand, assertRendererRaw } = require("./workbench/renderer-commands.cjs");
 const { validateRendererRestartPatch } = require("./workbench/launch-config.cjs");
 
@@ -1417,11 +1419,22 @@ function createInitialConfig(overrides = {}) {
   };
 }
 
+function windowsHasRecord(win) {
+  for (const record of windows.values()) if (record.window === win && !record.closed) return true;
+  return false;
+}
+
 function createWindow(overrides = {}) {
   const config = createInitialConfig(overrides);
+  // r4: the first window opens where the last one closed; later ones cascade (electron/app/window-state.cjs).
+  const { screen } = require("electron");
+  const bounds = initialBounds(readAppSettings().windowState, screen.getAllDisplays(), screen.getPrimaryDisplay().workArea,
+    BrowserWindow.getAllWindows().filter((entry) => !entry.isDestroyed() && windowsHasRecord(entry)).length);
   const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 980,
     minHeight: 660,
     frame: false,
@@ -1461,6 +1474,11 @@ function createWindow(overrides = {}) {
     openExternalSafely(url);
   });
 
+  if (bounds.maximized) win.maximize();
+  trackWindowState(win, (windowState) => writeAppSettings((current) => ({ ...current, windowState })));
+  // r4: the native Cut/Copy/Paste/spelling menu; renderer menus prevent it where they offer their own.
+  attachContextMenu(win, { Menu, clipboard, openLink: (url) => openExternalSafely(url),
+    localeFor: () => record.uiLocale ?? (app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en") });
   win.once("ready-to-show", () => win.show());
   // r2-safety: a crashed or hung renderer reloads into the same running session (electron/app/renderer-recovery.cjs).
   record.rendererWatch = watchRenderer(win, {
@@ -3714,6 +3732,10 @@ ipcMain.handle("window:new", (event) => {
   // r2-safety: a new window starts in the folder's remembered mode, never in this window's Plan or Bypass.
   const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
   return win.webContents.id;
+});
+ipcMain.on("app:ui-locale", (event, locale) => {
+  const record = windows.get(event.sender.id);
+  if (record && (locale === "zh" || locale === "en")) record.uiLocale = locale;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
 ipcMain.handle("window:toggle-maximize", (event) => {

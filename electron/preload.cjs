@@ -359,6 +359,7 @@ contextBridge.exposeInMainWorld("beichen", {
   markStarSeen: () => ipcRenderer.invoke("app:mark-star"),
   acceptSecurityNotice: () => ipcRenderer.invoke("app:accept-security-notice"),
   newWindow: () => ipcRenderer.invoke("window:new"),
+  setUiLocale: (locale) => ipcRenderer.send("app:ui-locale", locale),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   close: () => ipcRenderer.invoke("window:close"),

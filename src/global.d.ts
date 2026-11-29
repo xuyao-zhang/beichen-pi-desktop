@@ -193,6 +193,8 @@ declare global {
       markStarSeen(): Promise<boolean>;
       acceptSecurityNotice(): Promise<boolean>;
       newWindow(): Promise<number>;
+      /** Tells the main process the interface language, for native menus. */
+      setUiLocale?(locale: "zh" | "en"): void;
       minimize(): Promise<void>;
       toggleMaximize(): Promise<boolean>;
       close(): Promise<void>;
