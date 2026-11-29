@@ -306,7 +306,8 @@ void (async () => {
     scopes.push(await scopeState());
     assert.deepEqual(scopes.map((item) => item.checked), ["all", "actions", "sessions", "worktrees", "all", "worktrees"]);
     assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
-    assert.deepEqual(scopes[1].headings, ["Actions"]);
+    // Built-in plugin commands are actions too; they follow the host actions under their own heading.
+    assert.deepEqual(scopes[1].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
     assert.deepEqual(scopes[2].headings, ["Sessions"]);
     assert.equal(scopes[2].status, "Showing: Sessions", "the scope change is announced");
     await press("Tab");
