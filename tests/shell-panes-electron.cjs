@@ -182,6 +182,43 @@ void (async () => {
   await sidebar("zh", "charcoal");
   await setLocale("en");
 
+  // ---------- Sidebar on non-session pages: no session context, one selected item ----------
+  async function sidebarOnPages(locale) {
+    await setLocale(locale);
+    await view(L[locale].code);
+    const state = () => js(`(() => {
+      const visible = (node) => Boolean(node && node.getClientRects().length);
+      const pressed = [...document.querySelectorAll('#wb-navigation [aria-pressed="true"], #wb-navigation .wb-session-row.current')]
+        .filter(visible).map((node) => (node.textContent || '').trim().slice(0, 24));
+      return { pressed, rows: [...document.querySelectorAll('#wb-navigation .wb-session-row')].filter(visible).length,
+        project: visible(document.querySelector('#wb-navigation .shell-project-button')),
+        footer: [...document.querySelectorAll('.shell-sidebar-footer .shell-row')].map((row) => Math.round(row.getBoundingClientRect().height) + 'x' + Math.round(row.getBoundingClientRect().width)),
+        footerTops: [...document.querySelectorAll('.shell-sidebar-footer .shell-row')].map((row) => Math.round(row.getBoundingClientRect().top)) };
+    })()`);
+    const onSession = await state();
+    assert.equal(onSession.pressed.length, 2, "on a session: the Code view and the current session are marked: " + JSON.stringify(onSession.pressed));
+    assert(onSession.footerTops[1] > onSession.footerTops[0], "the footer is two stacked rows");
+    for (const [name, open] of [["settings", ".shell-sidebar-footer .shell-row:nth-of-type(1)"], ["customize", ".shell-sidebar-footer .shell-row:nth-of-type(2)"]]) {
+      await js(`document.querySelector(${JSON.stringify(open)}).click()`);
+      await s.settle();
+      await delay(300);
+      const on = await state();
+      report.measures["sidebar.page." + name + "." + locale] = on;
+      assert.equal(on.pressed.length, 1, name + ": only the page's own item is selected: " + JSON.stringify(on.pressed));
+      assert.equal(on.rows, 0, name + ": the session list is hidden");
+      assert.equal(on.project, false, name + ": the project switcher is hidden");
+      await capture("sidebar-" + name + "-" + locale);
+      if (name === "settings") { s.key("Escape"); await delay(300); await s.settle(); }
+      else await js("document.querySelector('.shell-sidebar-footer .shell-row:nth-of-type(2)').click()");
+      await s.settle();
+      await view(L[locale].code);
+    }
+  }
+  await setTone("charcoal");
+  await sidebarOnPages("en");
+  await sidebarOnPages("zh");
+  await setLocale("en");
+
   // ---------- Changes pane ----------
   const gitIn = (...args) => children.execFileSync("git", ["-C", harness.dirs.project, ...args], { windowsHide: true, encoding: "utf8",
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL" } });
