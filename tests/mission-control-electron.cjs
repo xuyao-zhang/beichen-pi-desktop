@@ -222,6 +222,21 @@ void (async () => {
     assert(Math.abs(empty.buttonCentre) <= 2, "the primary action is centred under the sentence (" + empty.buttonCentre + " px off)");
     assert.equal(await js("document.querySelectorAll('.wb-mission-shell .wb-empty').length"), 0, "no plain sentence next to the empty state");
     report.agentsHeader = { ...header, empty };
+    // The same page and the New mission dialog, written natively in Chinese.
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-shell .wb-mission-empty .wb-mission-new')?.textContent.trim()"), (text) => text === "新建任务", "empty state in Chinese");
+    assert.doesNotMatch(await js("document.querySelector('.wb-mission-shell .wb-mission-empty').innerText"), /[A-Za-z]{3,}/, "the Chinese empty state has no English words");
+    await capture("agents-empty-zh.png");
+    await click(".wb-mission-new");
+    await until(() => js("Boolean(document.querySelector('.wb-mission-draft [data-field=mission-title]'))"), Boolean, "New mission dialog (zh)");
+    assert.doesNotMatch(await js("document.querySelector('.wb-mission-draft').innerText"), /[A-Za-z]{3,}/, "the Chinese dialog has no English words");
+    await delay(300);
+    assert.equal(await js("document.activeElement?.dataset.field"), "mission-title", "the dialog opens on its first field, not on the close button");
+    await capture("mission-draft-zh.png");
+    await click(".wb-mission-draft .wb-form-header .wb-icon-btn");
+    await until(() => js("!document.querySelector('.wb-mission-draft')"), Boolean, "dialog closed by its close button");
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-shell .wb-mission-empty .wb-mission-new')?.textContent.trim()"), (text) => text === "New mission", "back to English");
 
     // Scheduler limits through the real dialog.
     await choose("parallel");
@@ -307,9 +322,33 @@ void (async () => {
       assert.match(row.meta ?? "", /(Queued|Starting|Running|Needs input|Done)/);
     }
     report.three.humanRows = human;
+    // The actions never wrap or leave the row at 1024 px, in English and in Chinese.
+    const measureActions = () => js(`(() => [...document.querySelectorAll('.wb-mission-task[data-task-id] .wb-mission-task-main')].map((main) => {
+      const box = main.getBoundingClientRect(); const buttons = [...main.querySelectorAll('.wb-row-control button')].map((button) => button.getBoundingClientRect());
+      return { oneLine: new Set(buttons.map((rect) => Math.round(rect.top))).size <= 1, inside: buttons.every((rect) => rect.right <= box.right + 1 && rect.left >= box.left - 1),
+        title: main.querySelector('.wb-row-title').getBoundingClientRect().width, scroll: document.scrollingElement.scrollWidth <= window.innerWidth };
+    }))()`);
+    for (const width of [1024, 1440]) {
+      window.setBounds({ x: 0, y: 0, width, height: 920 });
+      await until(() => js("window.innerWidth"), (value) => Math.abs(value - width) < 40, "window resized to " + width);
+      await delay(250);
+      for (const locale of ["en", "zh"]) {
+        if (locale === "zh") { await js(shellUi.toggleLocale()); await delay(250); }
+        const rows = await measureActions();
+        assert(rows.length >= 3 && rows.every((row) => row.oneLine && row.inside && row.title > 120 && row.scroll), "actions fit on one line at " + width + " px (" + locale + "): " + JSON.stringify(rows));
+        if (width === 1024) await capture("deck-three-live-1024-" + locale + ".png");
+        if (locale === "zh") { await js(shellUi.toggleLocale()); await delay(250); }
+      }
+    }
     const ids = await js("[...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((row) => row.dataset.taskId)");
     assert.equal(new Set(ids).size, ids.length, "each task is listed once");
     await capture("deck-three-live.png");
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-task .wb-mission-state')?.textContent.trim()"), (text) => /^(进行中|需要你回复|排队中|正在启动|已完成)$/.test(text ?? ""), "rows in Chinese");
+    report.three.zhRows = await js("[...document.querySelectorAll('.wb-mission-task[data-task-id] .wb-row-meta')].map((node) => node.innerText.replace(/\\s+/g, ' '))");
+    await capture("deck-three-live-zh.png");
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-task .wb-mission-state')?.textContent.trim()"), (text) => /^(Running|Needs input|Queued|Starting|Done)$/.test(text ?? ""), "rows back in English");
 
     // O04 mid-run: Code keeps its session and draft, Mission Control keeps selection, filter and run state.
     await evaluate(() => [...document.querySelectorAll(".wb-mission-filters button")].find((button) => button.textContent.startsWith("In progress"))?.click());
@@ -336,6 +375,11 @@ void (async () => {
     // O06: the reviewer's question is answered on its own task row (there is no inbox box).
     await until(() => js("document.querySelectorAll('.wb-mission-answer').length"), (value) => value >= 1, "Answer on the waiting task", 30_000);
     await capture("deck-inbox-decision.png");
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-answer')?.textContent.trim()"), (text) => text === "回答", "Answer in Chinese");
+    await capture("deck-inbox-decision-zh.png");
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-answer')?.textContent.trim()"), (text) => text === "Answer", "Answer back in English");
     report.three.answerRows = await js("[...document.querySelectorAll('.wb-mission-answer')].map((button) => button.closest('li')?.innerText.replace(/\\s+/g, ' ').slice(0, 160))");
     await click(".wb-mission-answer", "Answer");
     await until(() => js("Boolean(document.querySelector('.wb-mission-decision input[type=radio]'))"), Boolean, "decision dialog");

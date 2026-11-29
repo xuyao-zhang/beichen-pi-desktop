@@ -8,7 +8,7 @@ import {
   recallMissionView, rememberMissionView,
 } from "./missionState";
 import { missionLevelText, missionReasonText, missionUsageText } from "./missionRowText";
-import { MissionAnswerButton, MissionArtifactsDialog, MissionRunLog, useMissionClock, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
+import { useDialogAutofocus, MissionAnswerButton, MissionArtifactsDialog, MissionRunLog, useMissionClock, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
 import { formatMissionTokens } from "./missionState";
 import { MissionTaskResultView } from "./MissionTaskResult";
 import { MissionLiveOutput } from "./MissionLiveOutput";
@@ -32,6 +32,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
   cancel: () => void;
   save: (input: { title: string; tasks: MissionTaskDraft[] }) => Promise<void>;
 }) {
+  useDialogAutofocus();
   const [title, setTitle] = useState("");
   const [tasks, setTasks] = useState<MissionTaskDraft[]>(() => [newTask(1)]);
   // Executor command prefixes, edited as text and saved as a list.
@@ -72,7 +73,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
         </header>
         <div className="wb-form-body">
           <label className="wb-field">{text.missionName}
-            <input className="wb-input" data-field="mission-title" autoFocus required maxLength={120} placeholder={text.missionNameHint} value={title}
+            <input className="wb-input" data-field="mission-title" data-autofocus required maxLength={120} placeholder={text.missionNameHint} value={title}
               onChange={(event) => setTitle(event.currentTarget.value)} />
           </label>
           {tasks.map((task, index) => {

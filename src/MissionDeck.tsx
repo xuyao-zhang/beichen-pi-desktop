@@ -16,6 +16,14 @@ import "./artifacts.css";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "") : String(error);
 
+/** A modal dialog opens on its first control, not on the close button: the element marked data-autofocus takes focus once the dialog is shown. */
+export function useDialogAutofocus() {
+  useEffect(() => {
+    const timer = window.setTimeout(() => document.querySelector<HTMLElement>("dialog[open] [data-autofocus]")?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+}
+
 /** A wall clock that only ticks while something on screen is running. */
 export function useMissionClock(active: boolean, interval = 1000) {
   const [now, setNow] = useState(() => Date.now());
@@ -34,6 +42,7 @@ export function MissionApprovalDialog({ approval, text, close, send }: {
   close: () => void;
   send: (reply: MissionApprovalReply) => Promise<void>;
 }) {
+  useDialogAutofocus();
   const [value, setValue] = useState(approval.method === "select" ? approval.options?.[0] ?? "" : approval.prefill ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -60,14 +69,14 @@ export function MissionApprovalDialog({ approval, text, close, send }: {
         </header>
         <div className="wb-form-body">
           {approval.message ? <p className="wb-mission-request-text">{approval.message}</p> : null}
-          {approval.method === "input" ? <label className="wb-field">{text.response}<input className="wb-input" autoFocus value={value}
+          {approval.method === "input" ? <label className="wb-field">{text.response}<input className="wb-input" data-autofocus value={value}
             onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
-          {approval.method === "editor" ? <label className="wb-field">{text.response}<textarea className="wb-textarea" autoFocus rows={6} value={value}
+          {approval.method === "editor" ? <label className="wb-field">{text.response}<textarea className="wb-textarea" data-autofocus rows={6} value={value}
             onChange={(event) => setValue(event.currentTarget.value)} /></label> : null}
           {approval.method === "select" ? <fieldset className="wb-card wb-mission-choices">
             <legend>{text.response}</legend>
             {approval.options?.map((option, index) => <label key={index} className="wb-check-row">
-              <input type="radio" name="mission-decision" autoFocus={index === 0} checked={value === option}
+              <input type="radio" name="mission-decision" data-autofocus={index === 0 ? "" : undefined} checked={value === option}
                 onChange={() => setValue(option)} />{option}
             </label>)}
           </fieldset> : null}
