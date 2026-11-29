@@ -116,7 +116,10 @@ void (async () => {
   for (const [mode, hz] of [["Unified", 60], ["Split", 120]]) {
     await delay(180);
     sender.setFrameRate(hz);
-    await js(`Array.from(document.querySelectorAll(".wb-review-actions button")).find(button => button.textContent === ${JSON.stringify(mode)}).click()`);
+    // Round B: the layout choice lives in the one more menu of the Changes pane.
+    await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+    await until(() => js(`Boolean(document.querySelector('.shell-menu [data-menu-item="${mode.toLowerCase()}"]'))`), Boolean, "layout menu item");
+    await js(`document.querySelector('.shell-menu [data-menu-item="${mode.toLowerCase()}"]').click()`);
     const position = await until(() => js(`(() => {
       const port = document.querySelector(".wb-diff-scroll");
       const row = port?.querySelector("[role=row]");

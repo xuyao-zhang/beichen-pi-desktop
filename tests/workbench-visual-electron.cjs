@@ -35,7 +35,7 @@ let failed = null;
 app.on("will-quit", () => { if (failed) app.exit(1); });
 
 const L = locale === "zh"
-  ? { agents: "代理任务", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝", details: "会话详情", customize: "自定义" }
+  ? { agents: "智能体", code: "编码", changes: "改动", files: "文件", sideChat: "侧边问答", settings: "设置", deny: "拒绝", details: "会话详情", customize: "自定义" }
   : { agents: "Agents", code: "Code", changes: "Changes", files: "Files", sideChat: "Side Chat", settings: "Settings", deny: "Deny", details: "Session details", customize: "Customize" };
 
 function rgbOf(value) {
@@ -214,17 +214,20 @@ void (async () => {
     await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "composer menu closed");
 
     await js("document.querySelector('.wb-tool-group > summary').click()");
-    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 42, "42 tool steps listed");
-    await js("document.querySelector('.wb-tool-step > summary').click()");
+    // Round B: three or more steps of one kind fold into one row, so 30 reads, 10 greps, a test run and an edit are four rows.
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four tool rows listed");
+    await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps > summary').click()");
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads inside the group");
+    await js("document.querySelector('.wb-tool-nested > .wb-tool-step > summary').click()");
     const evidence = await until(() => js(`(() => {
-      const step = document.querySelector('.wb-tool-step[open]');
+      const step = document.querySelector('.wb-tool-nested > .wb-tool-step[open]');
       return step ? { input: step.querySelector('.wb-tool-input')?.textContent || '', output: step.querySelector('.wb-tool-evidence pre:not(.wb-tool-input)')?.textContent || step.querySelector('.wb-tool-evidence')?.textContent || '' } : null;
     })()`), (value) => value?.input.includes("src/module-00.ts"), "first Read expands to its original arguments");
     report.toolEvidence = { input: evidence.input.slice(0, 120), output: evidence.output.slice(0, 120) };
     assert.match(evidence.output, /module 0/, "first Read expands to its original output");
     const tools = await capture(toneName, "tools");
     assert.deepEqual(tools.failures, [], toneName + " expanded tools contrast");
-    await js("document.querySelector('.wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
+    await js("document.querySelector('.wb-tool-nested > .wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
 
     // Diff syntax (V05).
     await inspectorTab(L.changes);

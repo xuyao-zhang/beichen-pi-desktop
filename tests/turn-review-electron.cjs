@@ -232,7 +232,8 @@ void (async () => {
   // Stable across refreshes and unaffected by later edits.
   fs.writeFileSync(path.join(project, "src", "app.ts"), "export const userEdit = true;\n");
   fs.writeFileSync(path.join(project, "README.md"), "Fixture project\nEdited by the user after the turn.\n");
-  await click(".wb-turn-diff .wb-review-toolbar button[aria-label=Refresh]", null);
+  await click(".wb-turn-diff .wb-diff-more", null);
+  await click(".shell-menu [data-menu-item=refresh]", null);
   await delay(2600);
   assert.deepEqual(await turnApi(), sealed);
   assert.deepEqual((await turnView()).rows, opened.rows);

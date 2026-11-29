@@ -38,7 +38,7 @@ void (async () => {
   await until(() => harness.frames.log.length, (count) => count > 0, "shared-texture frames");
   // Expand the tool steps once so the transcript is long enough to scroll for the whole run.
   await js("document.querySelector('.wb-tool-group:not([open]) > summary')?.click()");
-  await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 42, "tool steps open");
+  await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 4, "tool rows open (30 reads and 10 searches fold into one row each)");
 
   for (const rate of [60, 120]) {
     web.setFrameRate(rate);

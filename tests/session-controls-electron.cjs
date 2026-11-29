@@ -710,7 +710,9 @@ async function runPhase() {
     assert(byId.get(carry.great).current);
     for (const id of [carry.rootSession, carry.child, carry.grand]) assert(byId.get(id).onBranch, "lineage " + id);
     await js("document.querySelector('.composer textarea').focus()");
-    await domClick(".wb-session-locate");
+    // Locate lives in the session list menu next to the project name (round B), not as a crosshair on the search row.
+    await domClick(".wb-archive-toggle");
+    await domClick('.shell-menu [data-menu-item="locate"]');
     const located = await js("document.activeElement?.closest('.wb-session-row')?.dataset.sessionId");
     assert.equal(located, carry.great);
     return { rows: expected.map(([id]) => byId.get(id)), locateFocus: located };

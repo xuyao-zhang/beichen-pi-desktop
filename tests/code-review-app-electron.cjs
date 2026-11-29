@@ -117,6 +117,20 @@ async function wait(check, description, timeout = 15_000) {
   const text = win && !win.isDestroyed() ? await js("document.body?.innerText") : "";
   throw new Error(description + "\n" + text.slice(0, 4000));
 }
+const diffMenu = async (id) => {
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  const item = `.shell-menu [data-menu-item="${id}"]`;
+  await wait(() => js(`Boolean(document.querySelector('${item}'))`), "diff menu " + id);
+  await js(`document.querySelector('${item}').click()`);
+};
+const menuLabels = async (ids) => {
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  await wait(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item]'))"), "diff menu open");
+  const labels = await js(`${JSON.stringify(ids)}.map((id) => document.querySelector('.shell-menu [data-menu-item="' + id + '"]')?.dataset.label)`);
+  await js("document.querySelector('.shell-menu')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+  await wait(() => js("!document.querySelector('.shell-menu')"), "diff menu closed");
+  return labels;
+};
 const clickText = async (selector, text) => assert(await js(`(() => {
   const node = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((item) => item.textContent.trim() === ${JSON.stringify(text)});
   if (!node || node.disabled) return false;
@@ -186,7 +200,7 @@ const uiStats = () => js(`(() => {
 })()`);
 function expectedBadges(stats) {
   return [...stats.files.entries()].map(([file, item]) => ({ path: file, badge: `+${item.added} −${item.removed}`,
-    title: `Staged +${item.index.added} −${item.index.removed} · Worktree +${item.worktree.added} −${item.worktree.removed}` }))
+    title: `Staged +${item.index.added} −${item.index.removed} · Unstaged +${item.worktree.added} −${item.worktree.removed}` }))
     .toSorted((a, b) => a.path.localeCompare(b.path));
 }
 const sameBadges = (ui, stats) => {
@@ -224,7 +238,7 @@ async function selectFile(file) {
     if (!node || node.disabled) return false;
     node.click(); return true;
   })()`), "select " + file);
-  await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff .wb-review-toolbar strong")).some((node) => node.textContent === ${JSON.stringify(file)}) &&
+  await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff .wb-diff-filebar strong")).some((node) => node.textContent === ${JSON.stringify(file)}) &&
     document.querySelector(".wb-diff")?.getAttribute("aria-busy") === "false" && document.querySelectorAll(".wb-diff-scroll [role=row]").length > 0`), "diff of " + file);
 }
 function contrast(foreground, background) {
@@ -279,7 +293,7 @@ async function mainPhase() {
 
   // ---------- G10 Unified/Split, syntax and ignore whitespace on the same real change ----------
   await selectFile("src/calc.ts");
-  if (await js("document.querySelector('.wb-diff-segmented button[aria-pressed=true]')?.textContent !== 'Unified'")) await clickText(".wb-diff-segmented button", "Unified");
+  if (await js("Boolean(document.querySelector('.wb-diff:not([hidden]) .wb-diff-row.split'))")) await diffMenu("unified");
   const diff = await review.readWorkspaceDiff(cwd, { path: "src/calc.ts" });
   await wait(async () => (await rowCount()) === unifiedRows(diff), "unified rows equal the real Git Diff");
   const tokens = await js(`(() => {
@@ -297,7 +311,7 @@ async function mainPhase() {
   assert.equal(textMatches, true);
   report.g10 = { unified: { rows: await rowCount(), expected: unifiedRows(diff), hunks: diff.hunks.length }, tokens,
     unifiedScreenshot: await shot("g10-unified-charcoal") };
-  await clickText(".wb-diff-segmented button", "Split");
+  await diffMenu("split");
   await wait(async () => (await rowCount()) === splitRows(diff), "split rows equal the paired Git Diff");
   report.g10.split = { rows: await rowCount(), expected: splitRows(diff), screenshot: await shot("g10-split-charcoal") };
   report.g10.charcoal = await tokenColors();
@@ -315,9 +329,9 @@ async function mainPhase() {
     .map(([kind, { color }]) => [kind, contrast(rgb(color), rgb(report.g10[tone].background))]))]));
   await js(shellUi.toggleTone());
   await wait(async () => (await tokenColors()).tone === "charcoal", "charcoal tone");
-  await clickText(".wb-diff-segmented button", "Unified");
+  await diffMenu("unified");
   const whitespace = await review.readWorkspaceDiff(cwd, { path: "src/calc.ts", ignoreWhitespace: true });
-  await js("document.querySelector('.wb-review-actions input[type=checkbox]').click()");
+  await diffMenu("ignore");
   await wait(async () => (await rowCount()) === unifiedRows(whitespace), "ignore whitespace re-reads the same change");
   const ignoredHeaders = await hunkHeaders();
   assert.equal(ignoredHeaders.length, whitespace.hunks.length);
@@ -326,14 +340,14 @@ async function mainPhase() {
   assert.equal(await js("Array.from(document.querySelectorAll('.wb-hunk-heading button')).filter((button) => /Discard|Stage/.test(button.textContent)).length"), 0,
     "a filtered Diff never offers index or discard actions");
   report.g10.ignoreWhitespace = { rows: await rowCount(), hunks: ignoredHeaders.length, allHunks: diff.hunks.length };
-  await js("document.querySelector('.wb-review-actions input[type=checkbox]').click()");
+  await diffMenu("ignore");
   await wait(async () => (await rowCount()) === unifiedRows(diff), "whitespace restored");
   await js(shellUi.toggleLocale());
-  await wait(() => js("Array.from(document.querySelectorAll('.wb-diff-segmented button')).map((b) => b.textContent).join('|') === '合并显示|左右对比'"), "zh Diff copy");
-  report.g10.zh = await js("({ layout: Array.from(document.querySelectorAll('.wb-diff-segmented button')).map((b) => b.textContent), ignore: document.querySelector('.wb-review-actions label')?.textContent, totals: document.querySelector('.wb-diff-totals')?.textContent })");
+  await wait(async () => (await menuLabels(["unified", "split"])).join("|") === "合并显示|左右对比", "zh Diff copy");
+  report.g10.zh = { layout: await menuLabels(["unified", "split"]), ignore: (await menuLabels(["ignore"]))[0], totals: await js("document.querySelector('.wb-diff-totals')?.textContent") };
   report.g10.zhScreenshot = await shot("g10-unified-zh");
   await js(shellUi.toggleLocale());
-  await wait(() => js("document.querySelector('.wb-diff-segmented button')?.textContent === 'Unified'"), "en Diff copy");
+  await wait(async () => (await menuLabels(["unified"]))[0] === "Unified", "en Diff copy");
 
   // ---------- G17 several line comments with coordinates and one-to-one follow-up ----------
   const comment = async (label, body) => {
@@ -426,12 +440,11 @@ async function mainPhase() {
     indexBlobUnchanged: true, revertedLine3: afterHunk[2], keptLine15: afterHunk[14], keptLine32: afterHunk[31] } };
 
   await selectFile("src/staged.ts");
-  if (await js("document.querySelector('.wb-diff .wb-review-toolbar button[aria-pressed=true]')?.textContent.startsWith('Staged')")) {
-    await clickWhere(".wb-diff .wb-review-toolbar button", "(node) => node.textContent.startsWith('Worktree')", "worktree side");
+  if (await js("document.querySelector('.wb-diff .wb-diff-side button[aria-pressed=true]')?.textContent.startsWith('Staged')")) {
+    await clickWhere(".wb-diff .wb-diff-side button", "(node) => node.textContent.startsWith('Unstaged')", "unstaged side");
   }
   const stagedIndex = git("rev-parse", ":src/staged.ts").trim();
-  await wait(() => js("Array.from(document.querySelectorAll('.wb-review-actions button')).some((b) => b.textContent === 'Discard file')"), "discard file action");
-  await clickText(".wb-review-actions button", "Discard file");
+  await diffMenu("discard-file");
   await wait(() => js("document.activeElement?.textContent === 'Confirm discard'"), "file discard confirmation");
   report.g12.confirmScreenshot = await shot("g12-discard-confirm");
   await js("document.activeElement.click()");
@@ -441,7 +454,7 @@ async function mainPhase() {
   report.g12.file = { path: "src/staged.ts", worktreeEqualsIndex: true, indexBlobUnchanged: true, stagedNumstat: "1\t1" };
 
   await selectFile("notes/todo.md");
-  await clickText(".wb-review-actions button", "Delete new file");
+  await diffMenu("discard-file");
   await wait(() => js("document.activeElement?.textContent === 'Confirm delete'"), "delete confirmation");
   await js("document.activeElement.click()");
   await wait(() => !fs.existsSync(path.join(cwd, "notes", "todo.md")), "new file removed");
