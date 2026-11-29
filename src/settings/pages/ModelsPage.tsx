@@ -77,7 +77,7 @@ export default function ModelsPage(props: SettingsPageProps) {
               { value: "", label: zh ? "选择模型" : "Choose a model" },
               ...props.models.map((model) => ({ value: model.id, label: `${model.name} · ${formatContextWindow(model.contextWindow)}` })),
             ]} />
-            <button type="button" className="wb-button is-primary" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
+            <button type="button" className="wb-button" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
               {props.busy ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : null}{zh ? "设为默认" : "Set as default"}
             </button>
           </div>

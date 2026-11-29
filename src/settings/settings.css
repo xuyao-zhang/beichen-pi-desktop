@@ -586,6 +586,7 @@
 .wb-shortcut-recorder-main { display: flex; align-items: center; gap: 4px; }
 /* One keycap column: every row keeps the same trailing slot (remove, reset or the lock), so keys end at the same x. */
 .wb-shortcut-tail { display: flex; width: 60px; flex: none; align-items: center; justify-content: flex-end; }
+.wb-shortcut-or { color: var(--wb-meta); }
 .wb-shortcut-lock { display: inline-grid; width: 28px; height: 28px; place-items: center; color: var(--wb-meta); }
 .wb-shortcut-dot { width: 6px; height: 6px; margin-right: 4px; background: var(--wb-accent); border-radius: 50%; }
 .wb-shortcut-chord {

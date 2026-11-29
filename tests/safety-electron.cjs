@@ -389,7 +389,7 @@ void (async () => {
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");
   await until(() => picker(window), (value) => value?.value === "bypass" && value.banner, "Bypass for copy checks");
   await js(window, shellUi.setLocale("zh"));
-  const zh = await until(() => picker(window), (value) => value?.banner?.includes("北辰重启后自动结束"), "Chinese banner");
+  const zh = await until(() => picker(window), (value) => value?.banner?.includes("北辰 Pi 重启后自动结束"), "Chinese banner");
   report.bannerZh = zh.banner;
   await js(window, shellUi.setTone("parchment"));
   await until(() => js(window, shellUi.tone()), (value) => value === "parchment", "Paper active");

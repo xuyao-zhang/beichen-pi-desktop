@@ -4,7 +4,7 @@ const strings = {
   en: {
     plans: "Missions", newPlan: "New mission", none: "No missions in this workspace yet.", selectPlan: "Mission plan",
     create: "Save mission draft", title: "Mission title", taskTitle: "Task title", instructions: "Task instructions",
-    task: "Task", tasks: "Tasks", role: "Worker role", model: "Model", inherited: "Selected model",
+    task: "Task", tasks: "tasks", role: "Worker role", model: "Model", inherited: "Selected model",
     thinking: "Thinking level", checkout: "Checkout key", dependencies: "Waits for",
     checkoutHelp: "Tasks using the same key share a checkout. Distinct keys use isolated worktrees.",
     waitDependency: "Waiting for {tasks}", waitSlots: "Waiting for a worker slot · {busy} of {limit} in use",

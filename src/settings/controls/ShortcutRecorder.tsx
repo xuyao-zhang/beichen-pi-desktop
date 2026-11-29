@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Lock, RotateCcw, X } from "lucide-react";
 import type { Locale } from "../../types.ts";
 import { chordKeys, type Chord, type ShortcutBinding } from "../../keyboard/workbenchKeymap.ts";
@@ -39,9 +39,12 @@ export function Keycaps({ chord, mac }: { chord: Chord; mac: boolean }) {
 /** A shortcut's keys, each alternative once (identical captions collapse, digit runs become a range), as one keycap column. */
 export function KeycapList({ alternatives }: { alternatives: KeyAlternatives }) {
   return <>{compactKeys(alternatives).map((sequence, index) => (
-    <span key={index} className="wb-keycap-sequence">
-      {sequence.map((chord, step) => <span key={step} className="wb-keycaps">{chord.map((cap, position) => <kbd key={position}>{cap}</kbd>)}</span>)}
-    </span>
+    <Fragment key={index}>
+      {index ? <span className="wb-shortcut-or" aria-hidden="true">/</span> : null}
+      <span className="wb-keycap-sequence">
+        {sequence.map((chord, step) => <span key={step} className="wb-keycaps">{chord.map((cap, position) => <kbd key={position}>{cap}</kbd>)}</span>)}
+      </span>
+    </Fragment>
   ))}</>;
 }
 
