@@ -619,7 +619,7 @@ void (async () => {
       }), (value) => value && value.title === otherLabels.title, "plan card in " + other);
       assert(card.buttons.includes(otherLabels.keep) && card.buttons.includes(otherLabels.approve), "the plan card buttons are in " + other + ": " + card.buttons.join(" | "));
       assert(card.rect.left >= 0 && card.rect.right <= card.view.w && card.rect.bottom <= card.view.h, "the plan card stays inside the window in " + other);
-      if (other === "zh") assert.doesNotMatch(card.text.replace(/Rename the export|Change|Rename app to main in src/app.ts.|Verify|Grep for the new name.|Ctrl|Enter|Esc|Shift/g, ""), /[a-z]{3,}(?: [a-z]{2,}){2,}/, "no English sentence on the Chinese plan card: " + card.text);
+      if (other === "zh") assert.doesNotMatch(["Rename the export", "Change", "Rename app to main in src/app.ts.", "Verify", "Grep for the new name.", "Ctrl", "Enter", "Esc", "Shift"].reduce((text, word) => text.split(word).join(""), card.text), /\b[a-z]{3,}(?: [a-z]{2,}){2,}\b/, "no English sentence on the Chinese plan card: " + card.text);
       await shot("plan-card-" + other + "-switched");
       await js(shellUi.setLanguage(locale));
       await until(() => evaluate(() => document.querySelector(".wb-plan-card header strong")?.textContent), (value) => value === labels.planCard, "plan card back in " + locale);
