@@ -36,10 +36,11 @@ node tools/run-desktop-tests.cjs plugins shell-panes     # 只运行指定名称
 - 包内检查：`node tests/packaged-launch-smoke.mjs`（独立 profile、Pi 目录和项目，回环模型完整回复，窗口关闭后无遗留进程），以及 `resources\runtime\node.exe tests/workbench-operator-packaged.mjs release/win-unpacked/resources` 等 `*-packaged.mjs`。
 - 两个原生助手由 `npm run prepare:sandbox` 从 `native/` 与 `electron/escalations/` 的 C# 源码编译，每次编译的字节不同（编译器写入时间戳），所以校验值只与同一次构建的产物对照。更新这些源码后必须重新运行 `prepare:sandbox`：旧助手会被应用识别并拒绝。
 
-最近一次记录的数字（文档提交之后）：入口包约 454.2 kB（Vite 报告，预算 500,000 字节；新增首屏代码必须按 `src/app/deferredUi.tsx` 的方式延迟加载）；`npm run check` 通过，825 个单元测试中 822 通过、3 个按设计跳过、0 失败。第 3 阶段合并之后的完整桌面套件连续两次 55 个全部通过；本次只改了 Markdown 和一个文档测试，没有重跑桌面套件。
+最近一次记录的数字（第 7 轮合并之后）：入口包 453,718 字节（预算 500,000 字节；新增首屏代码必须按 `src/app/deferredUi.tsx` 的方式延迟加载）；`npm run check` 通过，865 个单元测试中 862 通过、3 个按设计跳过、0 失败。完整桌面套件（57 项）连续两次：第一次 56 通过、1 项 `no-model` 因退出时崩溃而失败（见下），单独重跑 7 次全部通过；第二次 57 项全部通过。
 
 ## 3. 已知的不稳定项
 
+- **`no-model`（退出时崩溃）**：九次运行里有一次，断言全部通过（输出 `ok:true`），但 Electron 在关闭时以 0x80000003 退出并打印 `PostQueuedCompletionStatus: (6) The handle is invalid.`，运行器因退出码判为失败。这是 Electron/libuv 在退出竞态里的问题，不是界面问题；单独重跑一次再判断。
 - **`workbench-frame-timing`**：Electron 的离屏窗口在切换到 120 Hz 后偶尔不再产生合成帧（滚轮无反应而页面回调仍在运行），单独运行约八次里有一次。测试会检测并重新设置刷新率，但仍无法完全避免；这是测试环境问题，不是应用的帧开销。单独重跑一次再判断。
 - **`artifact-feedback-rpc`**（单元测试）：高负载下出现过一次计时失败，单独重跑和下一轮完整检查都通过。
 - **桌面测试之间的负载**：几个智能体同时跑桌面测试时，计时类测试可能失败；单独重跑一次再下结论。
@@ -59,6 +60,9 @@ node tools/run-desktop-tests.cjs plugins shell-panes     # 只运行指定名称
 - 权限规则只有用户级，尚无按项目的规则，也不能从 Claude 或 Codex 设置导入；`/plan` 尚未改为“以任务进入规划”，压缩后不会重新注入计划，规划模式下仍拒绝所有 PowerShell。
 - 任务在应用重启后不会自动续跑；收件箱里还不能重新规划或升级决定；收件箱的“合并到项目”只有单元与集成测试，缺桌面测试。
 - 没有“知识工作”布局模式（隐藏代码工具的界面）。
+- 窗格里仍有 37 个原生 `<select>`：它们已按控件套件的外观重绘（令牌箭头），但还没有全部换成 `MenuSelect`，因为桌面测试按原生下拉驱动它们；`tests/pane-native-controls.test.mjs` 限定数量不能增加。
+- 设置 › 关于里“作者”一行只显示“北辰”，没有链接：仓库里没有可用的网址，需要所有者提供。
+- 标题栏的星标彩蛋（流星和中文推广语）在第 7 轮被移除；是否放回（例如放到关于页）由所有者决定。
 - 没有插件市场或目录，也没有插件签名；只能从文件夹安装。
 - 没有代码签名、自动更新和发布渠道：更新由用户从发布页手动下载（关于页如此说明）。
 - 在 AltGr 布局上 Ctrl+Alt+M 不可用（可用命令中心或双击标签页）。

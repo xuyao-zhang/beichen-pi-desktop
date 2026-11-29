@@ -36,7 +36,7 @@ A **session** is one conversation with its history. The sidebar lists sessions g
 - **Switch**: Ctrl+Tab and Ctrl+Shift+Tab move between sessions, Ctrl+1 to Ctrl+9 open the first nine in the sidebar. A running turn must stop or finish before you switch.
 - **Copy as Markdown**, **Copy session ID** and **Session details** are in the session menu (⋯ in the title bar).
 
-A **worktree** is an isolated checkout of your Git project on its own branch, created from the committed HEAD. A session in a worktree can change files without touching your working folder, and you merge the result when you are happy. Not using a worktree is normal: changes then go straight to the project, and the environment popover (title bar) says so. The **Worktrees** pane lists each worktree with its branch, status and merge state, and removes merged ones.
+A **worktree** is an isolated checkout of your Git project on its own branch, created from the committed HEAD. A session in a worktree can change files without touching your working folder, and you merge the result when you are happy. Not using a worktree is normal (panes simply say "Available in a worktree" for the features that need one): changes then go straight to the project, and the environment popover (title bar) says so. The **Worktrees** pane lists each worktree with its branch, status and merge state, and removes merged ones.
 
 ## The composer
 
@@ -44,7 +44,7 @@ Type in the box at the bottom. **Enter** sends and Shift+Enter adds a line, unle
 
 - **+ menu**: attach an image or PDF, add a document preview, reference a file (@), open commands (/), and turn next-step suggestions on or off.
 - **@** references a file, symbol, branch or session. **/** opens the commands: /new, /fork, /rewind, /compact, /btw (side chat), /plan, /swarm, /run-workflow, /mission, /changes, /terminal, /usage, /model, /settings, plus commands from skills and plugins. Plugin commands only insert text; they never send on their own.
-- **Permission mode** button (Ctrl+Shift+M), **model and effort** button (Ctrl+Shift+I), the **context ring** (click it for token details) and, if enabled, the generation speed. Settings › Layout can hide any of these.
+- **Permission mode** button (Ctrl+Shift+M), **model and effort** button (Ctrl+Shift+I), the **context ring** (click it for token details) and, if enabled, the generation speed. Settings › Layout can hide any of these. With no model connected, the model button is a single **Connect a model** row that opens Settings › Models, and the suggestion prompts on an empty session stay hidden until a model is connected. A small status dot in the title bar appears only when something needs attention: amber while the agent starts, red if it failed, hollow when no model is connected.
 - **Up arrow** on an empty box recalls earlier prompts of this project. Queued messages can be moved back to the box or removed, and removing one shows an Undo notice.
 - After a turn, one grayed next-step suggestion may appear. Tab accepts it.
 
@@ -117,7 +117,7 @@ Open Settings with Ctrl+, or from the sidebar. The search box finds any setting.
 
 A **plugin** is a folder with a manifest. It can add themes, slash commands, skills, prompt templates, shortcuts and settings, and, if you allow it, extensions and MCP servers that run code.
 
-- **Install**: Plugins › Install from folder. Themes, commands and Markdown skills are declarative and turn on immediately.
+- **Install**: Plugins › Install from folder. Installing an older version asks first (downgrade), and uninstalling can keep the plugin's saved settings (**Keep plugin data**). Shortcuts that use Shift plus a digit or punctuation key work as written. Themes, commands and Markdown skills are declarative and turn on immediately.
 - **Trust**: before a plugin that runs code is enabled, a disclosure lists exactly what runs, the capabilities it declares, and states that it runs outside the sandbox with your account rights. The default button is Cancel. 北辰 Pi remembers a fingerprint of the whole folder; if any file changes, the plugin goes back to "needs approval" and its code stops.
 - **Restricted mode** (top of Plugins and Settings › Plugins and extensions) turns off every plugin extension and MCP server at once. Declarative parts keep working.
 - Plugins in a project's `.beichen/plugins` folder load only when the folder is trusted and never run code.
