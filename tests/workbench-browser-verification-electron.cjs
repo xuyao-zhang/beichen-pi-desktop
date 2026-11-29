@@ -175,7 +175,7 @@ void (async () => {
   await change(section + " form > label select", JSON.stringify(["fixture", "browser-model"]));
   await change(section + " .wb-browser-verification-selects label:nth-child(2) select", "mobile");
   await button("Approve origin and prepare");
-  await until(notice, (value) => value?.includes("Origin approval was cancelled"), "native default deny is rendered");
+  await until(notice, (value) => value?.includes("Origin approval was canceled"), "native default deny is rendered");
   assert.equal(report.originHits, 0);
   assert.equal(browserChildren.length, 0);
 
@@ -210,7 +210,7 @@ void (async () => {
   await until(() => browserChildren[0].exitCode !== null || browserChildren[0].signalCode !== null, Boolean,
     "native role process exited");
 
-  await button("Read run · Cancelled");
+  await button("Read run · Canceled");
   await until(notice, (value) => value?.includes("Actions completed 5/5"), "actual saved evidence and pass results render");
   await button("View screenshot");
   const pixels = await until(() => js("document.querySelector('.wb-browser-verification img')?.naturalWidth"), (value) => value > 0, "scoped PNG evidence renders");
