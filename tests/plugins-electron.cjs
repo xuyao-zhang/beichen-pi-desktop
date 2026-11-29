@@ -258,7 +258,9 @@ void (async () => {
   await showDetails("beichen-git-helpers", "Git helpers");
   // Display text only (names, descriptions, item labels); command bodies are the authors' own prompts.
   const enDetails = await js("[...document.querySelectorAll('.pl-details-title, .pl-prose, .pl-inventory-label')].map((node) => node.textContent).join(' ')");
-  assert.doesNotMatch(enDetails + await listText(), /[\u3400-\u9fff]/, "the English UI shows no Chinese plugin text");
+  // The product name 北辰 Pi is the one allowed Chinese text in the English UI (it is the brand, shown in every language).
+  const enText = (enDetails + await listText()).replaceAll("北辰 Pi", "");
+  assert.doesNotMatch(enText, /[\u3400-\u9fff]/, "the English UI shows no Chinese plugin text: " + enText.slice(0, 800));
   assert.match(enDetails, /Review the current diff/);
   await capture("plugin-details-en.png");
   await setLocale("zh");
@@ -291,7 +293,7 @@ void (async () => {
   assert.match(disclosure.text, /Changes files in the open workspace/);
   assert.match(disclosure.text, /Extension · marker/);
   assert.doesNotMatch(disclosure.text, /Pi extension/);
-  assert.match(disclosure.text, /Not verified by Beichen Pi/);
+  assert.match(disclosure.text, /Not verified by 北辰 Pi/);
   assert.match(disclosure.text, /Restricted mode turns all of this off/);
   assert.equal(disclosure.focused, "Cancel", "Cancel is the default button");
   await capture("plugin-disclosure-en.png");

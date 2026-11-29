@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronRight, Command, FileText, Puzzle, Search, Sparkles } from "lucide-react";
+import { ChevronRight, FileText, Puzzle, Search, Slash, Sparkles } from "lucide-react";
 import type { Locale, PiCommandInfo } from "../types.ts";
 import PluginManager from "../plugins/PluginManager.tsx";
 import { usePluginSnapshot } from "../plugins/usePlugins.ts";
@@ -64,7 +64,8 @@ export default function CustomizePage(props: {
     ...(props.commands ?? []).map((command) => ({ key: command.source + ":" + command.name, name: command.name, description: command.description || "",
       source: command.source, text: `/${command.name} `, diagnostic: isDiagnostic(command) })),
   ], [snapshot.commands, props.commands]);
-  const counted = usePanelCounts(Boolean(props.panels.skills), Boolean(props.panels.mcp), Boolean(props.panels.instructions ?? props.panels.rules));
+  // A panel that is registered but not mounted yet (its tab was never opened) is null, so presence of the key decides.
+  const counted = usePanelCounts("skills" in props.panels, "mcp" in props.panels, "instructions" in props.panels || "rules" in props.panels);
   const counts: Partial<Record<CanonicalTab, number>> = {
     ...props.counts,
     ...counted,
@@ -138,7 +139,7 @@ function CommandList({ rows, copy, onInsert }: { rows: CommandRow[]; copy: (type
   const visible = matches.filter((row) => !row.diagnostic);
   const diagnostics = matches.filter((row) => row.diagnostic);
   const row = (item: CommandRow) => {
-    const Icon = item.source === "plugin" ? Puzzle : item.source === "skill" ? Sparkles : item.source === "prompt" ? FileText : Command;
+    const Icon = item.source === "plugin" ? Puzzle : item.source === "skill" ? Sparkles : item.source === "prompt" ? FileText : Slash;
     return (
       <li key={item.key} className="cz-command" data-command={item.name}>
         <Icon size={16} strokeWidth={1.75} aria-hidden="true" className="cz-command-icon" />

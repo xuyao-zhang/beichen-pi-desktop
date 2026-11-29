@@ -82,7 +82,7 @@ const COPY = {
     changed: "Review again",
     problems: (count: number) => count === 1 ? "1 problem" : `${count} problems`,
     restrictedOff: "Blocked by Restricted mode",
-    unverified: "Not verified by Beichen Pi · from",
+    unverified: "Not verified by 北辰 Pi · from",
     restrictedNote: "Restricted mode turns all of this off.",
     untrusted: "Trust this workspace first",
     incompatible: "Needs another app version",
@@ -170,6 +170,7 @@ export function pluginErrorText(error: unknown, locale: Locale) {
   const known: Record<string, [string, string]> = {
     plugin_invalid: ["插件清单有问题", "The plugin manifest has problems"],
     plugin_approval_mismatch: ["插件在确认后发生了变化，请重新审核", "The plugin changed after you reviewed it; review it again"],
+    plugin_approval_incomplete: ["确认信息不完整，请重新审核", "The review is incomplete; review the plugin again"],
     plugin_target_occupied: ["插件文件夹中已有另一个同名的插件", "Another plugin already uses that folder name"],
     plugin_id_taken: ["已有一个插件使用这个 ID", "Another plugin already uses this id"],
     plugin_source_links: ["插件文件夹中有链接或联接点", "The plugin folder contains links or junctions"],
