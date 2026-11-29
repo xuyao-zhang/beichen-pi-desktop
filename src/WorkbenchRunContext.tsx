@@ -3,7 +3,8 @@ import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, Refre
 import type { Locale } from "./types";
 import type { ProjectReference } from "./projectSetTypes";
 import type { WorkbenchRunContext, WorkbenchRunContextApi } from "./runContextTypes";
-import { friendlyIssue, issueCode, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { friendlyIssue, issueCode, permissionModeLabel, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { projectEnvironmentLabelsFor } from "./projectEnvironmentLabels.ts";
 import { projectTrustChipCopy } from "./projectTrustChipCopy";
 import "./workbenchRunContext.css";
 
@@ -81,7 +82,7 @@ export function useProjectReferences(scopeKey: string) {
 export function ProjectReferenceChips({ references, locale, onRemove }: {
   references: ProjectReference[]; locale: Locale; onRemove: (index: number) => void;
 }) {
-  const text = projectEnvironmentText(locale);
+  const text = projectEnvironmentLabelsFor(locale);
   if (!references.length) return null;
   return <ul className="wb-project-ref-chips" aria-label={text.attachedRefs} title={text.sendRefs}>
     {references.map((reference, index) => <li key={`${reference.rootId}:${reference.path}:${reference.startLine}`}>

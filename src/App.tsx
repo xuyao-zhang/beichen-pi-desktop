@@ -110,7 +110,8 @@ import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { ProjectReferenceChips, useProjectReferences, useRunContext } from "./WorkbenchRunContext";
 const WorkbenchRunContextBar = lazy(() => import("./WorkbenchRunContextBar").then((module) => ({ default: module.WorkbenchRunContextBar })));
-import { friendlyIssue, projectEnvironmentText } from "./projectEnvironmentCopy";
+import { friendlyIssue } from "./projectEnvironmentCopy";
+import { environmentKindLabel, projectEnvironmentLabelsFor } from "./projectEnvironmentLabels.ts";
 import { shellReasonText } from "./shellReasons";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
@@ -933,7 +934,7 @@ export default function App() {
     workbenchRevision, isStreaming, toolRuns.length, backendStatus.state]);
   const runContext = useRunContext(runContextApi, indexScope, projectEnvRevision);
   const projectRefs = useProjectReferences(indexScope);
-  const projectEnvLabel = projectEnvironmentText(locale).panelTitle;
+  const projectEnvLabel = projectEnvironmentLabelsFor(locale).panelTitle;
   // --- end project-env ---
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
@@ -3131,7 +3132,6 @@ export default function App() {
   // ---- Round 4 shell: title bar, sidebar, environment popover, composer controls, inspector launcher ----
   const chatSurface = !workbench;
   const runCtx = runContext.context;
-  const envCopy = projectEnvironmentText(locale);
   const runWarningLabel = runContextApi && runContext.failure ? (locale === "zh" ? "环境异常" : "Env error")
     : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过审批" : "Bypass")
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "网络已开放" : "Network on")
@@ -3145,7 +3145,7 @@ export default function App() {
   const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
     project: workspaceLabel(config.cwd), path: config.cwd,
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
-    environment: runCtx ? (envCopy as unknown as Record<string, string>)[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
+    environment: runCtx ? environmentKindLabel(locale, runCtx.environment.kind) : undefined,
     warning: runWarning,
     warningLabel: runWarningLabel,
   } : null;
