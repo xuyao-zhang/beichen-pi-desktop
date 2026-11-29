@@ -70,6 +70,9 @@ import type { WorkspaceSourceRequest } from "./WorkbenchFileEditor";
 import { useWorkbenchMentions, WorkbenchMentions, WorkbenchReferenceChips } from "./WorkbenchMentions";
 import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
 import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
+import { usePluginSnapshot } from "./plugins/usePlugins";
+import type { PluginCommandContribution } from "./plugins/pluginTypes";
+import type { CustomizeTab } from "./customize/CustomizePage";
 import { generativeUiCommand, generativeUiIssue } from "./generativeUi"; // r3-missions: /generative_ui
 import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWorktrees";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
@@ -160,6 +163,8 @@ const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max
 type TranscriptMemory = { position?: TranscriptPosition; disclosures: TranscriptDisclosures };
 
 const DeferredMarkdownRenderer = lazy(() => import("./MarkdownRenderer"));
+// r4-plugins: Customize (plugins, skills, MCP, instructions, commands) loads on demand.
+const DeferredCustomize = lazy(() => import("./customize/CustomizeOverlay"));
 const DeferredTranscript = lazy(() => import("./transcript/WorkbenchTranscriptViewport").then(({ WorkbenchTranscriptViewport }) =>
   ({ default: WorkbenchTranscriptViewport<ConversationRow> })));
 const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
@@ -1075,6 +1080,14 @@ export default function App() {
   }, [liveStore, toolUpdates]);
   // ---- end streaming render pipeline ----
   const [commands, setCommands] = useState<PiCommandInfo[]>([]);
+  // r4-plugins: plugin snapshot (themes, commands, keys) and the Customize page.
+  const pluginSnapshot = usePluginSnapshot();
+  const [customizeTab, setCustomizeTab] = useState<CustomizeTab | null>(null);
+  const pluginCommandsRef = useRef<{ commands: readonly PluginCommandContribution[]; reserved: string[] }>({ commands: [], reserved: [] });
+  const [pluginRuntime, setPluginRuntime] = useState<typeof import("./plugins/pluginRuntime") | null>(null);
+  const pluginRuntimeRef = useRef<typeof import("./plugins/pluginRuntime") | null>(null);
+  pluginRuntimeRef.current = pluginRuntime;
+  useEffect(() => { void import("./plugins/pluginRuntime").then(setPluginRuntime, () => undefined); }, []);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [engineModels, setEngineModels] = useState<ModelInfo[]>([]);
   const [availableThinkingLevels, setAvailableThinkingLevels] = useState<string[]>([]);
@@ -1946,6 +1959,13 @@ export default function App() {
       routeRestoring ||
       (isStreaming && restoreFullAfterLightRef.current)
     ) return;
+    // r4-plugins: "/plugin:command args" puts the plugin's prompt in the composer to read first; it is never sent as typed.
+    const plugins = pluginRuntimeRef.current;
+    const pluginCommand = plugins && !attachments.length ? plugins.matchPluginCommand(message, pluginCommandsRef.current.commands, pluginCommandsRef.current.reserved) : undefined;
+    if (plugins && pluginCommand) {
+      setInput(plugins.expandPluginCommand(pluginCommand.command.body, pluginCommand.args));
+      return;
+    }
     if (message) promptHistory.record(message);
     const codeSurface = configRef.current?.surface === "codex";
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
@@ -2667,6 +2687,20 @@ export default function App() {
     setMaxPane(null);
     window.requestAnimationFrame(() => composerRef.current?.focus());
   };
+  // r4-plugins: a plugin command inserts its prompt into the composer (never sends it).
+  const insertPluginCommand = (command: PluginCommandContribution, args = "") => {
+    setCustomizeTab(null);
+    setInput(pluginRuntimeRef.current?.expandPluginCommand(command.body, args) ?? command.body);
+    focusComposer();
+  };
+  useEffect(() => {
+    const open = (event: Event) => {
+      const tab = (event as CustomEvent<{ tab?: CustomizeTab }>).detail?.tab;
+      setCustomizeTab(tab ?? "plugins");
+    };
+    window.addEventListener("beichen:open-customize", open);
+    return () => window.removeEventListener("beichen:open-customize", open);
+  }, []);
   const paneUndoRef = useRef<number | undefined>(undefined);
   const restorePanel = () => {
     setMaxPane(null);
@@ -2902,6 +2936,10 @@ export default function App() {
     { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
     { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
+    { id: "customize", label: locale === "zh" ? "自定义：插件、技能、MCP、指令、命令" : "Customize: plugins, skills, MCP, instructions, commands",
+      action: () => setCustomizeTab("plugins") },
+    ...pluginSnapshot.commands.map((command) => ({ id: "plugin-command-" + command.name, group: locale === "zh" ? "插件命令" : "Plugin commands",
+      label: command.title, detail: "/" + command.name, action: () => insertPluginCommand(command) })),
     { id: "navigation", label: workbenchLayout.navigation ? wb.hideNavigation : wb.showNavigation, action: toggleNavigation },
     { id: "inspector", label: workbenchLayout.inspector ? wb.hideInspector : wb.showInspector, action: () => { setView("code"); toggleInspector(); } },
     ...(worktreesAvailable ? [{ id: "worktrees", label: wb.worktrees, action: () => openInspectorTab("worktrees") }] : []),
@@ -2981,6 +3019,9 @@ export default function App() {
     }),
     ...piSlashCommands(commands),
   ];
+  // r4-plugins: plugin commands are namespaced; the bare name also works when it is unambiguous.
+  pluginCommandsRef.current = { commands: pluginSnapshot.commands, reserved: slashCommands.flatMap((command) => [command.name, ...(command.aliases ?? [])]) };
+  if (pluginRuntime) slashCommands.push(...pluginRuntime.pluginSlashCommands(pluginSnapshot.commands, (command) => insertPluginCommand(command), pluginCommandsRef.current.reserved));
   const slash = useWorkbenchSlashMenu({ draft: input, commands: slashCommands, textareaRef: composerRef, setDraft: setInput,
     disabled: !slashCodeSurface || !securityNoticeAccepted });
   // The ghost suggestion and the slash or @ menus never show together.
@@ -3819,6 +3860,23 @@ export default function App() {
           locale={locale}
           onRespond={respondToExtension}
         /></Suspense>
+      ) : null}
+
+      {pluginRuntime ? <pluginRuntime.PluginKeybindings snapshot={pluginSnapshot} run={(command) => insertPluginCommand(command)}
+        enabled={securityNoticeAccepted && !settingsOpen && !commandCenterOpen && !customizeTab} /> : null}
+      {customizeTab ? (
+        <Suspense fallback={<DialogLoading locale={locale} />}><DeferredCustomize locale={locale} tab={customizeTab} onTab={setCustomizeTab}
+          onClose={() => { setCustomizeTab(null); focusComposer(); }} commands={commands} onInsert={(text) => { setCustomizeTab(null); setInput(text); focusComposer(); }}
+          panels={{
+            skills: skillLibraryApi ? <Suspense fallback={null}><DeferredSkillLibraryPanel key={indexScope} api={skillLibraryApi} locale={locale} scopeKey={indexScope} active /></Suspense> : undefined,
+            mcp: ecosystemApi ? <Suspense fallback={null}><DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
+              onOpenProject={async (selected) => {
+                if (busy) throw new Error("ecosystem_unavailable");
+                const { projectRoot } = await ecosystemApi.resolveProject(selected);
+                if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
+              }} /></Suspense> : undefined,
+            instructions: workbenchRules ? <Suspense fallback={null}><DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} /></Suspense> : undefined,
+          }} /></Suspense>
       ) : null}
 
       {switching ? (

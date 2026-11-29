@@ -1,0 +1,80 @@
+/* Customize page (design direction §3.15, §3.24); colours are --wb-* tokens only. */
+
+.cz-page {
+  width: 100%; max-width: 1080px; margin: 0 auto; padding: 32px 48px 64px; box-sizing: border-box;
+  color: var(--wb-text); font-family: var(--wb-font-ui); font-size: var(--wb-font-size-ui, 13px); line-height: 1.4;
+}
+@media (max-width: 720px) { .cz-page { padding: 24px 16px 48px; } }
+.cz-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.cz-actions:empty { display: none; }
+.cz-header h1 { margin: 0; font-size: var(--wb-text-xl, 20px); font-weight: 600; }
+.cz-header p { margin: 4px 0 0; color: var(--wb-meta); }
+
+.cz-tabs { display: flex; gap: 4px; height: 36px; margin-top: 20px; border-bottom: 1px solid var(--wb-border); overflow-x: auto; }
+.cz-tabs button {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 0; background: transparent;
+  color: var(--wb-muted); font: inherit; cursor: pointer; white-space: nowrap;
+}
+.cz-tabs button:hover { color: var(--wb-text); }
+.cz-tabs button.is-active { color: var(--wb-text); }
+.cz-tabs button.is-active::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--wb-accent);
+}
+.cz-tabs button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: -2px; border-radius: var(--wb-radius-sm, 6px); }
+.cz-count { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); font-variant-numeric: tabular-nums; }
+
+.cz-panel { margin-top: 24px; min-width: 0; }
+.cz-empty { margin: 0; padding: 24px 0; color: var(--wb-muted); text-align: center; }
+
+.cz-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+.cz-section-head h2 { margin: 0; font-size: var(--wb-text-lg, 16px); font-weight: 600; }
+.cz-section-head p { margin: 4px 0 0; color: var(--wb-meta); max-width: 560px; }
+.cz-search {
+  display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 30px; padding: 0 10px; box-sizing: border-box;
+  background: var(--wb-hover); border-radius: var(--wb-radius-sm, 6px); color: var(--wb-meta);
+}
+.cz-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--wb-text); font: inherit; outline: none; }
+.cz-search input::placeholder { color: var(--wb-meta); }
+.cz-search:focus-within { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+
+.cz-command-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.cz-command { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; border-radius: var(--wb-radius-md, 8px); }
+.cz-command:hover { background: var(--wb-hover); }
+.cz-command-icon { color: var(--wb-muted); flex: none; }
+.cz-command-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cz-command-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cz-command-name code { color: var(--wb-text); font-family: var(--wb-font-mono); font-size: var(--wb-font-size-ui, 13px); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.cz-source {
+  height: 20px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--wb-radius-xs, 4px);
+  background: var(--wb-hover); color: var(--wb-muted); font-size: var(--wb-text-sm, 12px); flex: none;
+}
+.cz-command:hover .cz-source { background: var(--wb-selected); }
+.cz-command-description { color: var(--wb-meta); font-size: var(--wb-text-sm, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cz-button {
+  height: 30px; padding: 0 12px; border: 0; border-radius: var(--wb-radius-sm, 6px); background: var(--wb-hover); color: var(--wb-text);
+  font: inherit; cursor: pointer; flex: none;
+}
+.cz-command:hover .cz-button, .cz-button:hover { background: var(--wb-selected); }
+.cz-button:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+
+.cz-diagnostics { margin-top: 24px; }
+.cz-diagnostics > summary {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--wb-meta); cursor: pointer; list-style: none;
+}
+.cz-diagnostics > summary::-webkit-details-marker { display: none; }
+.cz-diagnostics > summary svg { transition: transform var(--wb-motion-fast, 120ms) var(--wb-ease-move, ease); }
+.cz-diagnostics[open] > summary svg { transform: rotate(90deg); }
+.cz-diagnostics > summary:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+[data-motion="reduce"] .cz-diagnostics > summary svg { transition: none; }
+
+/* Interim host: an opaque layer below the title bar until the shell routes Customize from the sidebar. */
+.cz-overlay {
+  position: fixed; inset: var(--wb-titlebar-height, 44px) 0 0 0; z-index: 900; overflow: auto;
+  background: var(--wb-canvas); color: var(--wb-text);
+}
+.cz-close {
+  position: absolute; top: 16px; right: 16px; z-index: 1; width: 28px; height: 28px; display: grid; place-items: center;
+  border: 0; border-radius: var(--wb-radius-sm, 6px); background: transparent; color: var(--wb-muted); cursor: pointer;
+}
+.cz-close:hover { background: var(--wb-hover); color: var(--wb-text); }
+.cz-close:focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }

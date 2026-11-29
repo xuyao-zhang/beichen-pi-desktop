@@ -47,6 +47,9 @@ const THEME_TOKENS = new Set([
   "--wb-link", "--wb-selection", "--wb-quote", "--wb-scroll-thumb", "--wb-overlay",
   "--wb-code-bg", "--wb-code-text", "--wb-code-border", "--wb-inline-code-bg", "--wb-inline-code-text",
   "--wb-syn-keyword", "--wb-syn-string", "--wb-syn-number", "--wb-syn-comment", "--wb-syn-function", "--wb-syn-type", "--wb-syn-constant",
+  // Round-4 roles (design direction tokens.css).
+  "--wb-bubble", "--wb-titlebar", "--wb-accent-fg", "--wb-accent-soft", "--wb-border-hover", "--wb-code-header", "--wb-tooltip-bg", "--wb-tooltip-text",
+  "--wb-syn-punct",
 ]);
 
 // Status colours and the on-colours of state badges are the host's: a plugin cannot make a failure look benign.
@@ -64,17 +67,19 @@ const BASE_PALETTES = {
     "--wb-meta": "#6f6b64", "--wb-accent": "#b85a35", "--wb-accent-text": "#ffffff", "--wb-code-bg": "#f3f1ec", "--wb-code-text": "#1f1e1c" },
 };
 const SURFACES = ["--wb-canvas", "--wb-sidebar", "--wb-panel", "--wb-raised", "--wb-hover", "--wb-selected"];
-const SYNTAX = ["--wb-syn-keyword", "--wb-syn-string", "--wb-syn-number", "--wb-syn-comment", "--wb-syn-function", "--wb-syn-type", "--wb-syn-constant"];
+const SYNTAX = ["--wb-syn-keyword", "--wb-syn-string", "--wb-syn-number", "--wb-syn-comment", "--wb-syn-function", "--wb-syn-type", "--wb-syn-constant", "--wb-syn-punct"];
 /** [foreground, background, minimum ratio] pairs every plugin theme must meet. */
 const CONTRAST_PAIRS = [
   ...["--wb-text", "--wb-muted", "--wb-meta"].flatMap((text) => SURFACES.map((surface) => [text, surface, 4.5])),
-  ...["--wb-link", "--wb-accent-ink"].flatMap((text) => ["--wb-canvas", "--wb-raised"].map((surface) => [text, surface, 4.5])),
+  ["--wb-text", "--wb-bubble", 4.5], ["--wb-text", "--wb-titlebar", 4.5], ["--wb-tooltip-text", "--wb-tooltip-bg", 4.5],
+  ...["--wb-link", "--wb-accent-ink", "--wb-accent-fg"].flatMap((text) => ["--wb-canvas", "--wb-raised"].map((surface) => [text, surface, 4.5])),
   ["--wb-accent-text", "--wb-accent", 4.5],
   ["--wb-code-text", "--wb-code-bg", 4.5], ...SYNTAX.map((token) => [token, "--wb-code-bg", 4.5]),
   ["--wb-inline-code-text", "--wb-inline-code-bg", 4.5],
   ["--wb-strong-border", "--wb-canvas", 3], ["--wb-strong-border", "--wb-raised", 3], ["--wb-focus", "--wb-canvas", 3],
 ];
-const BASE_FALLBACK = { "--wb-link": "--wb-accent", "--wb-accent-ink": "--wb-accent", "--wb-inline-code-bg": "--wb-hover",
+const BASE_FALLBACK = { "--wb-link": "--wb-accent", "--wb-accent-ink": "--wb-accent", "--wb-accent-fg": "--wb-accent", "--wb-bubble": "--wb-raised",
+  "--wb-titlebar": "--wb-sidebar", "--wb-tooltip-bg": "--wb-text", "--wb-tooltip-text": "--wb-canvas", "--wb-inline-code-bg": "--wb-hover",
   "--wb-inline-code-text": "--wb-text", "--wb-focus": "--wb-accent", ...Object.fromEntries(SYNTAX.map((token) => [token, "--wb-code-text"])) };
 
 // Chords a plugin can never bind (safety and editing keys), whatever the host or the person uses.
