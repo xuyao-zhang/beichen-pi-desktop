@@ -163,33 +163,6 @@
   line-height: 1.45;
 }
 .wb-shell-restriction svg { flex: none; color: var(--wb-wait); }
-.wb-approval-dock {
-  display: grid;
-  width: min(100%, 820px);
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 7px;
-  margin: 0 auto 6px;
-  padding: 8px;
-  pointer-events: auto;
-  color: var(--wb-text);
-  background: var(--wb-panel);
-  border: 1px solid var(--wb-border);
-  border-inline-start: 2px solid var(--wb-wait);
-  border-radius: 5px;
-}
-.wb-approval-dock > svg { color: var(--wb-wait); }
-.wb-approval-dock strong { font-size: 12px; }
-.wb-approval-dock pre {
-  max-height: 112px;
-  overflow: auto;
-  margin: 3px 0 0;
-  color: var(--wb-meta);
-  font: 12px/1.5 var(--wb-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
 .wb-new-managed {
   display: flex;
   min-height: 29px;
@@ -212,21 +185,6 @@
   clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.wb-approval-body {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-}
-.wb-approval-body > pre,
-.wb-approval-body > ul,
-.wb-approval-body > p { flex: 1 0 100%; }
-.wb-approval-mode {
-  color: var(--wb-meta);
-  font-size: 12px;
-  letter-spacing: 0.02em;
 }
 .wb-approval-sensitive {
   display: grid;
@@ -257,14 +215,11 @@
   color: var(--wb-fail);
   font-size: 12px;
 }
-.wb-approval-dock[data-sensitive="true"] { border-inline-start-color: var(--wb-fail); }
-.wb-approval-dock .wb-approval-allow,
 .wb-plan-gate .wb-plan-approve {
   color: var(--wb-accent-ink);
   background: var(--wb-accent);
   border-color: var(--wb-accent);
 }
-.wb-approval-dock .wb-approval-allow:focus-visible,
 .wb-plan-gate button:focus-visible,
 .wb-approval-dock button:focus-visible {
   outline: 2px solid var(--wb-accent);
@@ -325,7 +280,6 @@
 .wb-approval-dock .wb-approval-network,
 .wb-approval-dock .wb-approval-note { display: flex; align-items: flex-start; gap: 5px; margin: 4px 0 0; color: var(--wb-meta); font-size: 12px; line-height: 1.45; }
 .wb-approval-dock .wb-approval-note > svg { flex: none; margin-top: 2px; color: var(--wb-wait); }
-.wb-approval-dock .wb-approval-keys { display: block; margin-top: 4px; color: var(--wb-meta); font-size: 12px; }
 .wb-approval-diff { flex: 1 1 100%; width: 100%; margin-top: 6px; min-width: 0; }
 .wb-approval-diff pre { box-sizing: border-box; width: 100%; }
 .wb-approval-diff-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }

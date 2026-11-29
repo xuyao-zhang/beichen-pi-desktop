@@ -1,14 +1,17 @@
 /* Undo notice and queued-message actions (r3-ux composer). */
-.wb-undo-region { position: fixed; left: 50%; bottom: 0; z-index: 410; width: 0; height: 0; overflow: visible; }
+/* The region sits on the top edge of the composer zone; the notice floats above it. */
+.wb-undo-region { position: absolute; inset: auto 0 100%; z-index: 40; height: 0; overflow: visible; pointer-events: none; }
 .wb-undo-notice {
-  position: fixed;
+  position: absolute;
   left: 50%;
-  bottom: 22px;
+  bottom: var(--wb-space-4, 8px);
   transform: translateX(-50%);
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
   max-width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
   padding: 8px 10px 8px 14px;
   color: var(--wb-text, #ede6dc);
   background: var(--wb-raised, #26221d);

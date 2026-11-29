@@ -28,7 +28,7 @@ const text = {
   },
   en: {
     runContext: "Run context", environment: "Environment", project: "Project", worktree: "Worktree", permission: "Permission", network: "Network",
-    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "No managed Worktree", noModel: "No model selected", local: "Local",
+    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "No managed worktree", noModel: "No model selected", local: "Local",
     wsl: "WSL 2", container: "Container", ssh: "SSH", verified: "Verified", unverified: "Not verified", references: (count: number) => `+${count} reference${count === 1 ? "" : "s"}`,
     folders: (count: number) => count === 1 ? "1 folder" : `${count} folders`,
     blocked: "Blocked", internetClient: "Internet client", unavailable: "Run context is unavailable", retry: "Retry", loading: "Reading run context…",

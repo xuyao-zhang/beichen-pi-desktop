@@ -2329,6 +2329,8 @@ export default function App() {
   const inspectorDock = useInspectorDock({ layout: workbenchLayout, update: updateWorkbenchLayout, available: inspectorPaneAvailable,
     current: inspectorTab, maxPane, setMaxPane, activate: (tab) => selectInspectorTabRef.current(tab) });
   const inspectorShows = (tab: InspectorTab) => inspectorVisible && inspectorDock.shows(tab);
+  // The launcher marks every pane that has a tab in the strip, not only the ones on screen right now.
+  const inspectorOpen = (tab: InspectorTab) => inspectorVisible && inspectorDock.isOpen(tab);
   // ---- end inspector dock ----
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorShows("browser-verification"));
@@ -3169,6 +3171,8 @@ export default function App() {
     : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "本会话允许联网" : "Network access is allowed")
     : permissionStatus && !permissionStatus.shell.available ? (shellReasonText(permissionStatus.shell.reason, locale) || (locale === "zh" ? "原生命令不可用" : "Native shell unavailable"))
     : runCtx && !runCtx.environment.verified ? (locale === "zh" ? "沙箱尚未验证" : "Sandbox not verified") : undefined;
+  // The missing-worktree sentence is replaced inside the popover by its Worktree row and its action.
+  const noWorktreeReason = Boolean(permissionStatus && !permissionStatus.shell.available && !runCtx?.worktree && permissionStatus.shell.reason?.startsWith("当前会话尚未绑定"));
   const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
     project: workspaceLabel(config.cwd), path: config.cwd,
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
@@ -3249,27 +3253,27 @@ export default function App() {
   ];
   const chatSessions: WorkbenchSession[] = chatSurface ? filteredSessions.map((session) => ({ ...session, pinned: false, archived: false })) : [];
   const launcher: LauncherEntry[] = workbench ? [
-    ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, group: "review" as const, open: inspectorShows("changes"), onSelect: () => openInspectorTab("changes") }] : []),
-    ...(reviewFilesAvailable ? [{ id: "files", label: review.files, group: "review" as const, open: inspectorShows("files"), onSelect: () => openInspectorTab("files") }] : []),
+    ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, group: "review" as const, open: inspectorOpen("changes"), onSelect: () => openInspectorTab("changes") }] : []),
+    ...(reviewFilesAvailable ? [{ id: "files", label: review.files, group: "review" as const, open: inspectorOpen("files"), onSelect: () => openInspectorTab("files") }] : []),
     ...(reviewChangesAvailable && window.beichen.codeReview ? [{ id: "code-review", label: codeReviewTitle, group: "review" as const, onSelect: () => {
       setCodeReviewIntent({ scope: indexScope, request: { mode: "all", instruction: "", requestId: crypto.randomUUID() } });
       openInspectorTab("changes");
     } }] : []),
-    ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, group: "review" as const, open: inspectorShows("rewind"), onSelect: showRewind }] : []),
-    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, group: "run" as const, open: inspectorShows("terminal"), onSelect: focusTerminal }] : []),
-    ...(browserAvailable ? [{ id: "browser", label: browser.title, group: "run" as const, open: inspectorShows("browser"), onSelect: () => openInspectorTab("browser") }] : []),
-    ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle, group: "run" as const, open: inspectorShows("browser-verification"),
+    ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, group: "review" as const, open: inspectorOpen("rewind"), onSelect: showRewind }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, group: "run" as const, open: inspectorOpen("terminal"), onSelect: focusTerminal }] : []),
+    ...(browserAvailable ? [{ id: "browser", label: browser.title, group: "run" as const, open: inspectorOpen("browser"), onSelect: () => openInspectorTab("browser") }] : []),
+    ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle, group: "run" as const, open: inspectorOpen("browser-verification"),
       onSelect: () => openInspectorTab("browser-verification") }] : []),
-    ...(documentsApi ? [{ id: "documents", label: documentTitle, group: "run" as const, open: inspectorShows("documents"), onSelect: () => openInspectorTab("documents") }] : []),
-    { id: "details", label: wb.details, group: "session" as const, open: inspectorShows("details"), onSelect: () => openInspectorTab("details") },
-    ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, group: "session" as const, open: inspectorShows("artifacts"), onSelect: () => openInspectorTab("artifacts") }] : []),
-    ...(sideChatApi ? [{ id: "side-chat", label: side.title, group: "session" as const, open: inspectorShows("side-chat"), onSelect: () => showSideChat() }] : []),
-    ...(worktreesAvailable || lifecycleApi ? [{ id: "worktrees", label: wb.worktrees, group: "session" as const, open: inspectorShows("worktrees"), onSelect: () => openInspectorTab("worktrees") }] : []),
-    ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, group: "session" as const, open: inspectorShows("publish"), onSelect: () => openInspectorTab("publish") }] : []),
-    ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, group: "session" as const, open: inspectorShows("archives"), onSelect: () => openInspectorTab("archives") }] : []),
-    ...(operatorApi ? [{ id: "operator", label: operatorLabel, group: "agent" as const, open: inspectorShows("operator"), onSelect: () => openInspectorTab("operator") }] : []),
-    ...(runContextApi ? [{ id: "project", label: projectEnvLabel, group: "agent" as const, open: inspectorShows("project"), onSelect: () => openInspectorTab("project") }] : []),
-    ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), group: "agent" as const, open: inspectorShows("index"), onSelect: () => openInspectorTab("index") }] : []),
+    ...(documentsApi ? [{ id: "documents", label: documentTitle, group: "run" as const, open: inspectorOpen("documents"), onSelect: () => openInspectorTab("documents") }] : []),
+    { id: "details", label: wb.details, group: "session" as const, open: inspectorOpen("details"), onSelect: () => openInspectorTab("details") },
+    ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, group: "session" as const, open: inspectorOpen("artifacts"), onSelect: () => openInspectorTab("artifacts") }] : []),
+    ...(sideChatApi ? [{ id: "side-chat", label: side.title, group: "session" as const, open: inspectorOpen("side-chat"), onSelect: () => showSideChat() }] : []),
+    ...(worktreesAvailable || lifecycleApi ? [{ id: "worktrees", label: wb.worktrees, group: "session" as const, open: inspectorOpen("worktrees"), onSelect: () => openInspectorTab("worktrees") }] : []),
+    ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, group: "session" as const, open: inspectorOpen("publish"), onSelect: () => openInspectorTab("publish") }] : []),
+    ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, group: "session" as const, open: inspectorOpen("archives"), onSelect: () => openInspectorTab("archives") }] : []),
+    ...(operatorApi ? [{ id: "operator", label: operatorLabel, group: "agent" as const, open: inspectorOpen("operator"), onSelect: () => openInspectorTab("operator") }] : []),
+    ...(runContextApi ? [{ id: "project", label: projectEnvLabel, group: "agent" as const, open: inspectorOpen("project"), onSelect: () => openInspectorTab("project") }] : []),
+    ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), group: "agent" as const, open: inspectorOpen("index"), onSelect: () => openInspectorTab("index") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, group: "configure" as const, onSelect: () => openInspectorTab("rules") }] : []),
     ...(skillLibraryApi ? [{ id: "skills", label: skillsTitle, group: "configure" as const, onSelect: () => openInspectorTab("skills") }] : []),
     ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, group: "configure" as const, onSelect: () => openInspectorTab("ecosystem") }] : []),
@@ -3316,7 +3320,7 @@ export default function App() {
         sessionMenu={workbench && !secondaryViewVisible ? sessionMenu : undefined}
         breadcrumb={!secondaryViewVisible ? breadcrumb : null} environmentOpen={environmentOpen}
         onBreadcrumb={() => setEnvironmentOpen((open) => !open)}
-        environment={<Suspense fallback={null}><DeferredEnvironmentPopover locale={locale} path={config.cwd} warning={runWarning}
+        environment={<Suspense fallback={null}><DeferredEnvironmentPopover locale={locale} path={config.cwd} warning={noWorktreeReason ? undefined : runWarning}
           context={runCtx} failure={runContext.failure} onRetry={runContext.refresh}
           onClose={(refocus) => {
             setEnvironmentOpen(false);
@@ -3471,6 +3475,9 @@ export default function App() {
           </nav> : null}
 
           <div className="composer-zone">
+            {/* The undo notice floats just above the composer zone, so it never covers the composer's controls. */}
+            {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys, shortcuts)}
+              onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
             {isTerminalBackendStatus(backendStatus.state) && !switching ? <div className="shell-connection-card" role="alert">
               <p><strong>{locale === "zh" ? "代理已停止，你的草稿还在。" : "The agent stopped. Your draft is kept."}</strong>
                 {backendStatus.message ? <small>{backendStatus.message}</small> : null}</p>
@@ -3658,6 +3665,8 @@ export default function App() {
               // r3-ux: closing a dock pane offers Undo (the same as Ctrl+Shift+T while it is the last one closed).
               onClose: (pane, snapshot) => {
                 inspectorDock.controls.onClose(pane, snapshot);
+                // The tab's × is the one close control of the side chat: it ends the side session (there is nothing to undo).
+                if (pane === "side-chat") { dismissSideChat(); return; }
                 const label = reviewPanels.find((entry) => entry.tab === pane)?.label
                   ?? (pane === "details" ? wb.details : pane === "worktrees" ? wb.worktrees : pane);
                 paneUndoRef.current = undoNotice.show(composerText.paneClosed(label), () => {
@@ -3768,8 +3777,6 @@ export default function App() {
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
-      {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys, shortcuts)}
-        onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
       {/* A polite live region: screen readers hear each toast without losing their place. */}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true"
         onPointerEnter={() => setToastHeld(true)} onPointerLeave={() => setToastHeld(false)}

@@ -3,7 +3,7 @@ import {
   clampPaneWidth, setWorkbenchInspector, workbenchInspectorDock,
   type InspectorTab, type WorkbenchLayout, type WorkbenchPane,
 } from "../workbenchState.ts";
-import { groupForPane, type DockAxis, type DockLayout, type DockPaneSnapshot } from "./dockLayout.ts";
+import { dockPaneIds, groupForPane, type DockAxis, type DockLayout, type DockPaneSnapshot } from "./dockLayout.ts";
 import { visibleDockPanes } from "./dockView.ts";
 import { closeInspectorDockPane, minimizeInspectorDockPane } from "./inspectorDock.ts";
 import type { DockSize } from "./dockGeometry.ts";
@@ -47,6 +47,7 @@ export function useInspectorDock({ layout, update, available, current, maxPane, 
   const isAvailable = (pane: string) => available(pane as InspectorTab);
   const maximized = maxPane === "inspector" ? current : undefined;
   const shown = visibleDockPanes(dock, isAvailable, maximized) as Set<InspectorTab>;
+  const placedPanes = new Set(dockPaneIds(dock.tree).filter(isAvailable)) as Set<InspectorTab>;
   const inGroupOf = (pane: string, other: string | undefined) => Boolean(other && groupForPane(dock.tree, pane)?.panes.includes(other));
 
   const withDock = (change: (state: WorkbenchLayout & { dock: DockLayout }) => WorkbenchLayout) =>
@@ -104,6 +105,8 @@ export function useInspectorDock({ layout, update, available, current, maxPane, 
     controls,
     /** Whether a pane's content is on screen in the inspector right now. */
     shows: (pane: InspectorTab) => shown.has(pane),
+    /** Whether a pane has a tab in the strip (the active tab of its group or one behind it): the launcher marks these. */
+    isOpen: (pane: InspectorTab) => placedPanes.has(pane),
     toggleMaximized,
   };
 }

@@ -715,11 +715,11 @@ export function DockSurface({
                 onClick={() => setMenu((current) => current?.groupId === group.id ? null : { groupId: group.id, pane: group.active })}>
                 <MoreHorizontal size={14} aria-hidden="true" />
               </button>
-              <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
+              {filled ? <button type="button" className="wb-dock-action wb-dock-maximize" aria-label={filled ? text.restore(activeTitle) : text.maximize(activeTitle)}
                 title={`${filled ? text.restore(activeTitle) : text.maximize(activeTitle)} · ${shortcut("M")}`} aria-pressed={filled}
                 onClick={() => onMaximize(group.active)}>
-                {filled ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
-              </button>
+                <Minimize2 size={13} aria-hidden="true" />
+              </button> : null}
               {corner === group.id ? cornerControls : null}
             </div>
           </div>
