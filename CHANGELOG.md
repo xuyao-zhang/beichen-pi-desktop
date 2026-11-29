@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+Rounds 4 to 6 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
+
+### A calmer interface
+
+- A new shell with a title bar that spans the window, a sidebar for sessions, and three views: **Code**, **Agents** and **Chat**. Settings, Agents and Customize are pages that carry no session context, so the title bar shows only the page name.
+- The environment popover in the title bar replaces scattered badges. Working outside a worktree is normal and no longer shows a warning.
+- The conversation reads quieter: tool activity is flat one-line summaries (with a Tool detail setting), replies have a steadier rhythm, a running turn keeps the composer at full strength, and the inspector's Session details fits in six lines.
+- The inspector groups its panes (Review, Run, Session, Agent, Configure) and can sit on either side.
+- Empty sessions, failed turns and a stopped agent have their own plain states: the agent-stopped card keeps your draft and offers Restart, and a slow start offers Retry.
+- Plain words everywhere: no raw ids, "AppContainer", "telemetry" or "exited with code" in the interface, US spelling in English, and one glossary (Agents, mission, worktree, Permissions & safety).
+
+### Settings center
+
+- One Settings page with eight sections (General, Appearance, Layout, Models, Permissions & safety, Keyboard, Plugins and extensions, About) and a search box that finds every setting.
+- Eight themes: Obsidian and Paper, plus the art themes Creamy Cozy, Ink Wash, Wuxia, Gentle Nekomimi, Midnight Glass and Cyber Tech. Follow the system with separate light and dark themes, an accent color, fonts, text sizes, line spacing, three densities, reading width and a motion setting, and a custom theme builder that keeps text contrast at 4.5:1.
+- Layout presets (Focus, Standard, Pro) and switches for what the composer and title bar show.
+- Keyboard remapping: click a shortcut, press the new keys; conflicts are shown and protected keys stay protected. Export and import your appearance, layout and shortcuts.
+- The window now opens in your saved theme colors, size and position instead of flashing the default.
+
+### Customize and plugins
+
+- A Customize page with Plugins, Skills, MCP, Instructions and Commands.
+- Plugins: themes, slash commands, skills, prompt templates, shortcuts and settings from a folder with a manifest, with English and Chinese display text. Plugins that run code (extensions, MCP servers) show what they will do first and are pinned to a fingerprint of the whole folder, so a changed file stops the code until you approve again. Restricted mode turns all plugin code off at once. See [docs/PLUGINS.md](docs/PLUGINS.md).
+
+### Control kit
+
+- Buttons, switches, keycaps, tabs, segmented controls, badges, menus, rows and the selection mark come from one set of components, so they look and behave the same on every page. A test fails the build if another stylesheet redraws them. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+
+### Find, command center and shortcuts
+
+- **Ctrl+F** finds text across the whole conversation, including rows scrolled out of view, with "n of m" and next and previous.
+- The command center (**Ctrl+K**) has scopes (All, Sessions, Commands, Files, Settings) that Tab cycles, plus `>` and `#` prefixes; **Ctrl+/** opens a shortcut sheet that always shows your current keys.
+
+### Safety
+
+- One statement of what protects you and what does not, shown word for word in the security notice, first run, Settings and the permission menu.
+- Bypass permissions stays hidden until you unlock it in Settings › Permissions & safety, and is never saved.
+- Rules, project trust and the settings file are managed under Safety controls; a damaged settings file is restored from the last good copy and you are told.
+
+### First run
+
+- A three-step setup after the security notice: language and look, connect a model, choose a project folder (or start without one). You can set up later and run it again from Settings › General.
+
+### Agents
+
+- The Agents page (Missions, Workflows, Automations) uses plain status words, a single row per task with collapsed details, a parallel-tasks limit, and live output.
+
+### Fixes
+
+- Inspector pin no longer hides a panel you opened when a send is refused.
+- The 240 px scrolling tool list no longer drops frames on 120 Hz displays.
+
 ## 1.9.0 — 2026-11-26
 
 - Shortened the fixed agent instructions and added an independent local-context policy for recognized local and explicitly enabled self-hosted endpoints, with an optional request token target.
