@@ -1,0 +1,176 @@
+/*
+ * Tool activity, round B (design direction §3.8). Collapsed: one 32 px "Worked for 1m 12s · 30 reads · …" row whose words start
+ * on the prose edge (the chevron overhangs into the gutter). Expanded: 28 px rows with a 14 px icon, a translated verb, the
+ * mono target and the result on the right. Three or more steps of one kind fold into one row. No raw tool names anywhere.
+ * Selectors carry one extra class so they out-rank the earlier shell and workbench rules.
+ */
+.app-shell.workbench-shell .wb-conversation .wb-tool-group {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-group > summary {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  margin-inline: -28px 0;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  font-size: var(--wb-font-size-ui);
+  border-radius: var(--wb-radius-sm);
+  list-style: none;
+  cursor: pointer;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-group > summary::-webkit-details-marker { display: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-group > summary:hover { background: var(--wb-hover); color: var(--wb-text); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-chevron {
+  flex: none;
+  width: 14px;
+  color: var(--wb-meta);
+  transition: transform var(--wb-motion-fast) var(--wb-ease-enter);
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-group[open] > summary .wb-tool-chevron { transform: rotate(90deg); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-worked { flex: none; color: var(--wb-muted); font-size: var(--wb-font-size-ui); white-space: nowrap; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  color: var(--wb-meta);
+  font-size: var(--wb-font-size-ui);
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > span::before { margin-inline-end: 0; content: "·"; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts strong { color: inherit; font-weight: var(--wb-weight-regular); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > .wb-tool-outcome { color: var(--wb-good); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > .wb-tool-outcome[data-outcome="failed"],
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > .wb-tool-failed { color: var(--wb-fail); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-counts > .wb-tool-outcome[data-outcome="running"] { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-group > summary[data-status="error"] .wb-tool-worked { color: var(--wb-muted); }
+.app-shell.workbench-shell[data-tool-detail="collapsed"] .wb-conversation .wb-tool-counts { display: none; }
+
+/* Expanded list: a 1 px guide under the chevron, rows hang on the prose edge. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-steps {
+  position: relative;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-steps::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -13px;
+  width: 1px;
+  background: var(--wb-border);
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-step { margin: 0; padding: 0; background: transparent; border: 0; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step + .wb-tool-step { border-top: 0; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary {
+  display: flex;
+  height: 28px;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  margin-inline: -8px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  font-size: var(--wb-font-size-ui);
+  border-radius: var(--wb-radius-xs);
+  list-style: none;
+  cursor: pointer;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary::-webkit-details-marker { display: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary:hover { background: var(--wb-hover); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary > svg { margin: 0; color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-icon { flex: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-verb { flex: none; color: var(--wb-muted); white-space: nowrap; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail {
+  min-width: 0;
+  flex: 0 1 auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--wb-text);
+  background: none;
+  border: 0;
+  font: var(--wb-text-sm) / 1.4 var(--wb-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-result {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-result[data-tone="fail"] { color: var(--wb-fail); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-result[data-tone="good"] { color: var(--wb-good); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-result .wb-tool-add { color: var(--wb-good); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-result .wb-tool-remove { color: var(--wb-fail); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary[data-status="error"] > .wb-tool-icon { color: var(--wb-fail); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary[data-status="running"] .wb-tool-result { color: var(--wb-meta); }
+/* A group row carries a small chevron after its label; it turns when the group opens. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-group-chevron { flex: none; margin-inline-start: -4px; color: var(--wb-meta); transition: transform var(--wb-motion-fast) var(--wb-ease-enter); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-substeps[open] > summary .wb-tool-group-chevron { transform: rotate(90deg); }
+.app-shell.workbench-shell .wb-conversation .wb-tool-nested { margin-inline-start: 22px; }
+
+/* Output of a step: a code box under its row. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-evidence { display: grid; gap: 6px; padding: 2px 0 8px 22px; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-evidence pre {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  color: var(--wb-code-text);
+  background: var(--wb-code-bg);
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  font: var(--wb-text-sm) / 18px var(--wb-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-input {
+  max-height: 120px;
+  padding: 0 0 0 12px;
+  overflow: auto;
+  color: var(--wb-meta);
+  border: 0;
+  border-inline-start: 2px solid var(--wb-border);
+  font: var(--wb-text-sm) / 18px var(--wb-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-input code { font: inherit; color: inherit; background: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-copy {
+  justify-self: start;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+  font-size: var(--wb-text-sm);
+}
+.app-shell.workbench-shell .wb-conversation .wb-tool-copy:hover { color: var(--wb-text); background: var(--wb-hover); }
+
+[data-motion="reduce"] .wb-tool-chevron, [data-motion="reduce"] .wb-tool-group-chevron { transition: none; }
+@media (forced-colors: active) {
+  .app-shell.workbench-shell .wb-conversation .wb-tool-steps::before { background: CanvasText; }
+}
+
+/* An earlier rule pushes every span in a step summary to the right edge; only the result belongs there. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary > :is(.wb-tool-verb, .wb-tool-detail) { margin-inline-start: 0; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step[open] > summary > svg { rotate: none; }
+.app-shell.workbench-shell .wb-conversation .wb-tool-step > summary .wb-tool-detail { font-weight: var(--wb-weight-regular); }

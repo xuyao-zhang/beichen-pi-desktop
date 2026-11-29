@@ -188,11 +188,14 @@ export function organizeWorkbenchToolRuns(messages: AgentMessage[], live: ToolRu
   let user: AgentMessage | undefined;
   let anchor: AgentMessage | undefined;
   let runs = new Map<string, ToolRun>();
+  // Saved tool calls carry no clock of their own: a step is timed from the assistant message (or the step before it) to its result.
+  let clock: number | undefined;
   const flush = () => {
     const owner = anchor ?? user;
     if (owner && runs.size) groups.set(owner, [...runs.values()]);
     runs = new Map();
     anchor = undefined;
+    clock = undefined;
   };
   for (const message of messages) {
     if (message.role === "user") {
@@ -202,6 +205,7 @@ export function organizeWorkbenchToolRuns(messages: AgentMessage[], live: ToolRu
       for (const block of message.content) {
         if (block?.type !== "toolCall" || !block.id || !block.name) continue;
         anchor ??= message;
+        if (clock === undefined && typeof message.timestamp === "number") clock = message.timestamp;
         runs.set(block.id, liveById.get(block.id) ?? { id: block.id, name: block.name, args: block.arguments, status: "unreported" });
         liveById.delete(block.id);
       }
@@ -210,7 +214,11 @@ export function organizeWorkbenchToolRuns(messages: AgentMessage[], live: ToolRu
       const current = runs.get(id) ?? liveById.get(id);
       const name = current?.name ?? (typeof message.toolName === "string" ? message.toolName : undefined);
       if (!name) continue;
-      runs.set(id, { ...current, id, name, result: message.content, status: message.isError ? "error" : "done" });
+      const ended = typeof message.timestamp === "number" ? message.timestamp : undefined;
+      const timed = current?.startedAt === undefined && current?.endedAt === undefined && clock !== undefined && ended !== undefined && ended >= clock
+        ? { startedAt: clock, endedAt: ended } : {};
+      if (ended !== undefined) clock = ended;
+      runs.set(id, { ...current, ...timed, id, name, result: message.content, status: message.isError ? "error" : "done" });
       liveById.delete(id);
     }
   }

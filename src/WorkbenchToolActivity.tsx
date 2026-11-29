@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight, FilePen, FileText, FolderOpen, Globe, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { usePreference } from "./settings/usePreferences.ts";
 import { textFromContent } from "./messageUtils";
 import type { Locale, ToolRun } from "./types";
@@ -9,13 +9,31 @@ import {
   classifyToolRun,
   describeToolSummary,
   formatToolDuration,
+  groupToolRuns,
+  middleEllipsis,
   summarizeToolRuns,
-  toolKindLabel,
+  toolCountPhrase,
+  toolEditStats,
+  toolFailedLabel,
+  toolGroupLabel,
+  toolOtherFailures,
   toolRunCommand,
   toolRunDetail,
+  toolTestOutcome,
+  toolTestOutcomeLabel,
+  toolTestPassed,
+  toolVerb,
+  toolWorkedLabel,
+  type ToolKind,
 } from "./toolActivitySummary";
+import "./transcript/toolActivity.css";
 
 const MAX_VISIBLE_OUTPUT = 20_000;
+
+/** One 14 px icon per kind of step. */
+const KIND_ICONS: Record<ToolKind, LucideIcon> = {
+  read: FileText, search: Search, list: FolderOpen, test: SquareTerminal, command: SquareTerminal, edit: FilePen, web: Globe, other: Wrench,
+};
 
 function outputText(value: unknown) {
   if (typeof value === "string") return value;
@@ -37,41 +55,84 @@ function argumentsText(run: ToolRun) {
   return typeof run.args === "string" ? run.args : JSON.stringify(run.args, null, 2);
 }
 
+/** The right-hand result of a step: a failure, the running state, the changed lines, the test result or the time it took. */
+function stepResult(run: ToolRun, kind: ToolKind, locale: Locale, text: WorkbenchText) {
+  if (run.status === "error") return { tone: "fail", content: <>{text.failed}</> };
+  if (run.status === "running") return { tone: "meta", content: <>{text.running}</> };
+  if (run.status === "unreported") return { tone: "meta", content: <>{text.requested}</> };
+  if (kind === "edit") {
+    const stats = toolEditStats(run);
+    if (stats) return { tone: "meta", content: <><span className="wb-tool-add">+{stats.added}</span> <span className="wb-tool-remove">−{stats.removed}</span></> };
+  }
+  if (kind === "test") {
+    const passed = toolTestPassed(locale, outputText(run.result));
+    if (passed) return { tone: "good", content: <><Check size={12} aria-hidden="true" />{passed}</> };
+  }
+  if (typeof run.startedAt === "number" && typeof run.endedAt === "number" && run.endedAt >= run.startedAt) {
+    return { tone: "meta", content: <>{formatToolDuration(locale, run.endedAt - run.startedAt)}</> };
+  }
+  return undefined;
+}
+
+/** "30 reads" with the number in its own element, so the count is addressable. */
+function CountPhrase({ kind, phrase }: { kind: ToolKind; phrase: string }) {
+  const [, before = "", count = "", after = ""] = /^(\D*)(\d+)(.*)$/.exec(phrase) ?? [];
+  return <span data-kind={kind}>{before}<strong>{count}</strong>{after}</span>;
+}
+
 function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; locale: Locale }) {
-  const [open, setOpen] = useTranscriptDisclosure(`tool:${run.id}`);
+  const [open, setOpen] = useTranscriptDisclosure(`tool:${run.id}`, run.status === "error");
   const [copied, setCopied] = useState(false);
   const kind = classifyToolRun(run);
-  const detail = toolRunDetail(run);
+  const Icon = KIND_ICONS[kind];
+  const target = toolRunDetail(run, 400);
+  const shown = kind === "read" || kind === "edit" || kind === "list" ? middleEllipsis(target, 72) : target;
+  const verb = toolVerb(locale, kind, run.status === "running");
+  const result = stepResult(run, kind, locale, text);
   const input = open ? argumentsText(run) : "";
   const evidence = run.result ?? run.partial;
   const output = open && evidence !== undefined ? outputText(evidence) : "";
-  // Round 4: finished steps carry no "Completed" text; only a failure or a running step says so.
-  const label = run.status === "unreported" ? text.requested : run.status === "error" ? text.failed
-    : run.status === "done" ? "" : text.running;
-
   return (
     <details className="wb-tool-step" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary data-status={run.status} title={detail || run.name}>
-        <ChevronRight size={13} aria-hidden="true" />
-        <code>{run.name}</code>
-        {detail ? <span className="wb-tool-detail">{detail}</span> : null}
-        {label ? <span className="wb-tool-state">{label}</span> : null}
+      <summary data-status={run.status} title={target ? `${verb} ${target}` : verb}>
+        <Icon className="wb-tool-icon" size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="wb-tool-verb">{verb}</span>
+        {shown ? <code className="wb-tool-detail">{shown}</code> : null}
+        {result ? <span className="wb-tool-result" data-tone={result.tone}>{result.content}</span> : null}
       </summary>
       {open ? (
         <div className="wb-tool-evidence">
-          {input ? <div className="wb-tool-input" role="group" aria-label={toolKindLabel(locale, kind)}><code>{input}</code></div> : null}
+          {input ? <div className="wb-tool-input" role="group" aria-label={verb}><code>{input}</code></div> : null}
           {output ? (
             <>
               <pre className="wb-tool-output">{output.length > MAX_VISIBLE_OUTPUT ? `${output.slice(0, MAX_VISIBLE_OUTPUT)}\n…` : output}</pre>
-              {output.length > MAX_VISIBLE_OUTPUT ? (
-                <button type="button" onClick={() => void navigator.clipboard.writeText(output).then(() => setCopied(true), () => setCopied(false))}>
-                  {copied ? text.copied : text.copyResult}
-                </button>
-              ) : null}
+              <button type="button" className="wb-tool-copy" onClick={() => void navigator.clipboard.writeText(output).then(() => setCopied(true), () => setCopied(false))}>
+                {copied ? text.copied : locale === "zh" ? "复制输出" : "Copy output"}
+              </button>
             </>
           ) : null}
         </div>
       ) : null}
+    </details>
+  );
+}
+
+/** Three or more steps of one kind in a row, folded into one row such as "Read 30 files". */
+function ToolStepGroup({ kind, runs, text, locale, id }: { kind: ToolKind; runs: ToolRun[]; text: WorkbenchText; locale: Locale; id: string }) {
+  const failed = runs.filter((run) => run.status === "error").length;
+  const running = runs.some((run) => run.status === "running");
+  const [open, setOpen] = useTranscriptDisclosure(`tool-group:${id}`, failed > 0);
+  const Icon = KIND_ICONS[kind];
+  return (
+    <details className="wb-tool-step wb-tool-substeps" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary data-status={failed ? "error" : running ? "running" : "done"}>
+        <Icon className="wb-tool-icon" size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span className="wb-tool-verb">{toolGroupLabel(locale, kind, runs.length)}</span>
+        <ChevronRight className="wb-tool-group-chevron" size={12} aria-hidden="true" />
+        {failed ? <span className="wb-tool-result" data-tone="fail">{toolFailedLabel(locale, failed)}</span>
+          : running ? <span className="wb-tool-result" data-tone="meta">{text.running}</span> : null}
+      </summary>
+      {open ? <div className="wb-tool-nested">{runs.map((run) => <ToolStep run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
     </details>
   );
 }
@@ -81,24 +142,28 @@ export function WorkbenchToolActivity({ runs, text, locale = "en" }: { runs: Too
   const [detail] = usePreference("interface.toolDetail");
   const [open, setOpen] = useTranscriptDisclosure("activity", detail === "detailed");
   const summary = useMemo(() => summarizeToolRuns(runs), [runs]);
+  const rows = useMemo(() => groupToolRuns(runs), [runs]);
   if (!runs.length) return null;
-  const running = summary.status === "running";
-  const worked = running ? (locale === "zh" ? "正在工作" : "Working")
-    : summary.durationMs !== null ? (locale === "zh" ? `已工作 ${formatToolDuration(locale, summary.durationMs)}` : `Worked for ${formatToolDuration(locale, summary.durationMs)}`)
-      : (locale === "zh" ? "已完成的步骤" : "Steps");
+  const outcome = toolTestOutcome(runs);
+  const otherFailures = toolOtherFailures(runs);
   return (
     <details className="wb-tool-group" data-tool-total={summary.total} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary aria-label={describeToolSummary(locale, text.toolWork, summary)} data-status={summary.status}>
         <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
-        <span className="wb-tool-worked">{worked}</span>
+        <span className="wb-tool-worked">{toolWorkedLabel(locale, summary)}</span>
         <span className="wb-tool-counts">
-          {summary.counts.map(({ kind, count }) => (
-            <span key={kind} data-kind={kind}>{toolKindLabel(locale, kind)} <strong>{count}</strong></span>
+          {summary.counts.filter(({ kind }) => kind !== "test").map(({ kind, count }) => (
+            <CountPhrase key={kind} kind={kind} phrase={toolCountPhrase(locale, kind, count)} />
           ))}
-          {summary.failed ? <span className="wb-tool-failed">{text.failed} <strong>{summary.failed}</strong></span> : null}
+          {outcome ? <span className="wb-tool-outcome" data-outcome={outcome}>
+            {outcome === "passed" ? <Check size={12} aria-hidden="true" /> : null}{toolTestOutcomeLabel(locale, outcome)}
+          </span> : null}
+          {otherFailures ? <span className="wb-tool-failed">{toolFailedLabel(locale, otherFailures)}</span> : null}
         </span>
       </summary>
-      {open ? <div className="wb-tool-steps">{runs.map((run) => <ToolStep run={run} text={text} locale={locale} key={run.id} />)}</div> : null}
+      {open ? <div className="wb-tool-steps">{rows.map((row) => row.kind === "group"
+        ? <ToolStepGroup kind={row.toolKind} runs={row.runs} text={text} locale={locale} id={row.runs[0].id} key={row.runs[0].id} />
+        : <ToolStep run={row.run} text={text} locale={locale} key={row.run.id} />)}</div> : null}
     </details>
   );
 }

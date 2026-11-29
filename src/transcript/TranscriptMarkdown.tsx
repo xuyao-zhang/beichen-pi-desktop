@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useDeferredValue, useLayoutEffect, useMemo, useRef } from "react";
 import { advanceMarkdownStream, emptyMarkdownStream } from "./streamingMarkdown";
 import "./workbenchTranscript.css";
+import "./replyRhythm.css";
 
 let markdownModule: Promise<typeof import("../MarkdownRenderer")> | undefined;
 export function preloadTranscriptMarkdown() {
