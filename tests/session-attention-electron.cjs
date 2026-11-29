@@ -210,7 +210,7 @@ async function runPhase(w1) {
     const shown = await until(() => w1.attention(), (value) => value?.rows.length === 2, "attention list in window 1");
     assert.deepEqual(shown.rows.map(({ id, status }) => [id, status]), [[carry.b, "waiting"], [carry.c, "failed"]], "waiting before failed");
     assert.equal(shown.count, 2);
-    assert.equal(shown.heading.replace(/\d+$/, ""), "Needs attention");
+    assert.equal(shown.heading.replace(/\d+$/, ""), "Needs you");
     assert.match(shown.rows[0].name, /Waiting for you/, "the status is part of the row's accessible name");
     assert.equal(await until(() => w1.rowStatus(carry.a), (value) => value === "running", "A row glyph"), "running");
     report.concurrent = shown;

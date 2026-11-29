@@ -90,12 +90,14 @@
   min-height: 28px;
   align-items: flex-end;
   margin: var(--wb-space-4) 0 0;
-  padding: 0 12px 4px;
+  padding: 0 12px 4px 38px; /* R5-P2-11: headings start on the label column, x = 46 */
   line-height: 1.2;
 }
 .app-shell.workbench-shell .shell-sidebar .shell-session-item:first-child .shell-group-heading { margin-top: var(--wb-space-2); }
-.app-shell.workbench-shell .shell-sidebar .wb-attention { margin: var(--wb-space-4) var(--wb-space-4) 0; }
-.app-shell.workbench-shell .shell-sidebar .wb-attention header { min-height: 28px; padding: 0 var(--wb-space-2) 0 12px; }
+/* Needs you (A-P2-5): no card, the same grid as session rows; header label, a wait-colored count, two 24 px icon buttons. */
+.app-shell.workbench-shell .shell-sidebar .wb-attention { margin: var(--wb-space-4) var(--wb-space-4) 0; padding: 0; background: none; border: 0; border-radius: 0; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention header { min-height: 28px; padding: 0 var(--wb-space-2) 0 38px; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention h3 { margin: 0; font-weight: var(--wb-weight-regular); }
 .app-shell.workbench-shell .shell-sidebar .wb-attention-count {
   display: inline;
   min-width: 0;
@@ -107,7 +109,11 @@
   font-weight: var(--wb-weight-strong);
   font-variant-numeric: tabular-nums;
 }
-.app-shell.workbench-shell .shell-sidebar .wb-attention-row { gap: 10px; padding: 0 12px; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention-action { width: 24px; min-width: 24px; height: 24px; padding: 0; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention ul { margin: 0; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention-row { min-height: 32px; gap: 10px; padding: 0 12px; border-radius: var(--wb-radius-sm); }
+.app-shell.workbench-shell .shell-sidebar .wb-attention-row .wb-session-status { width: 16px; height: 16px; }
+.app-shell.workbench-shell .shell-sidebar .wb-attention-more { display: flex; min-height: 28px; align-items: center; margin: 0; padding: 0 12px 0 38px; color: var(--wb-meta); }
 
 /* Session rows: a 16 px status slot, then the title, so titles share the label column at x = 46 and rows without a status stay aligned. */
 .app-shell.workbench-shell .shell-sidebar .wb-session-open { gap: 10px; padding: 0 64px 0 12px; }
@@ -129,12 +135,35 @@
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="waiting"] > i { width: 7px; height: 7px; }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="unread"] { color: var(--wb-text); }
 .app-shell.workbench-shell .shell-sidebar .wb-session-status[data-status="failed"] { color: var(--wb-fail); }
-@keyframes wb-session-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes wb-session-pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 [data-motion="reduce"] .wb-session-status[data-status="running"] > i { animation: none; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .wb-session-status[data-status="running"] > i { animation: none; opacity: .7; } }
 
-/* Footer: Settings and Customize on one quiet row, no rule above it. */
-.app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer { padding: var(--wb-space-4); border-top: 0; }
+/* Footer (A-P1-10): two stacked full-width rows, Settings then Customize; the connection dot rides on the Settings row. */
+.app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer {
+  display: grid;
+  flex: none;
+  gap: 0;
+  margin-top: auto;
+  padding: var(--wb-space-4);
+  border-top: 0;
+}
+.app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer .shell-row { width: 100%; min-height: 32px; padding: 0 12px; }
+.app-shell.workbench-shell .shell-sidebar .shell-sidebar-footer .shell-connection { flex: none; margin: 0; }
+
+/* A running turn owns the one backend, so other sessions say why they cannot open (aria-disabled), without dimming the sidebar. */
+.app-shell.workbench-shell .shell-sidebar :is(.wb-session-open, .wb-new-session)[aria-disabled="true"] { cursor: default; }
+.app-shell.workbench-shell .shell-sidebar .wb-session-row:has(> .wb-session-open[aria-disabled="true"]):hover { background: transparent; }
+.app-shell.workbench-shell .shell-sidebar .wb-new-session[aria-disabled="true"]:hover { background: transparent; }
+.app-shell.workbench-shell .shell-sidebar .wb-sidebar-hint {
+  margin: var(--wb-space-2) var(--wb-space-4) 0;
+  padding: 0 12px;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-sm);
+  font-weight: var(--wb-weight-regular);
+  line-height: 1.4;
+}
+.app-shell.workbench-shell .shell-sidebar .wb-empty { margin: 0; padding: var(--wb-space-4) 12px; color: var(--wb-meta); font-size: var(--wb-text-sm); }
 
 /* Rail mode (narrow window): only the icons remain. */
 @media (max-width: 1100px) {

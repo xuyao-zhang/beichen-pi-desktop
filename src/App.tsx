@@ -53,6 +53,8 @@ import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlock
 import { useWorkbenchLayout, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
 import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
+import { formatContextShare } from "./contextFormat";
+import { permissionModeCopy } from "./permissionModeCopy";
 import { TitleBar } from "./shell/TitleBar";
 import { BrandMark } from "./shell/BrandMark";
 import { plainMessageText } from "./shell/findText";
@@ -3299,6 +3301,7 @@ export default function App() {
           views={navigationViews} newShortcut={shortcutText("new-session", macKeys, shortcuts)}
           onSettings={() => openSettingsTab("general")} settingsShortcut={`${primaryKey} ,`}
           onCustomize={() => setView(customizeVisible ? "code" : "customize")} customizeActive={customizeVisible}
+          page={settingsOpen ? "settings" : customizeVisible ? "customize" : missionVisible || workflowVisible || automationVisible ? "agents" : undefined}
           connection={{ state: backendStatus.state === "ready" ? "ready" : isTerminalBackendStatus(backendStatus.state) ? "error" : "starting",
             label: `${activeModel?.name || config.modelId || t("chooseModel")} · ${backendStatus.state === "ready" ? wb.idle : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}` }}
           attention={workbench ? <WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys, shortcuts)}
@@ -3531,7 +3534,7 @@ export default function App() {
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
                   /> : null}
                   {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
-                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : `${formatPercent(contextPercent)}%`} used={contextTokens} limit={contextWindow}
+                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} percentText={contextPercent == null ? undefined : formatContextShare(contextPercent, locale)} used={contextTokens} limit={contextWindow}
                     rate={tokenRate} meter={contextMeter} pinRequest={usagePin}
                     onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}
                     details={<Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
@@ -3582,6 +3585,8 @@ export default function App() {
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
           <Suspense fallback={null}><WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
+            summary={{ mode: permissionModeCopy[locale][permissionStatus?.mode ?? config.permissionMode ?? "manual"] as string,
+              worktree: runCtx?.worktree?.branch || undefined, changes }}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}

@@ -1,7 +1,7 @@
 import type { Locale } from "./types.ts";
 
 const en = {
-  title: "Needs attention",
+  title: "Needs you",
   next: "Next session needing attention",
   markAll: "Mark all as read",
   more: (count: number) => `${count} more`,
@@ -14,7 +14,7 @@ const en = {
 export type AttentionCopy = typeof en;
 
 const zh: AttentionCopy = {
-  title: "需要处理",
+  title: "需要你",
   next: "下一个需要处理的会话",
   markAll: "全部标为已读",
   more: (count: number) => `还有 ${count} 个`,

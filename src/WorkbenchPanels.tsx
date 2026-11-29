@@ -83,7 +83,7 @@ function InspectorLauncher({ locale, entries, side, onDock }: {
 }
 
 export function WorkbenchInspector({
-  text, locale, turns, stats, telemetry, cwd, title, model, thinking, status, visible, side, worktrees, review, dock, launcher = [],
+  text, locale, turns, stats, telemetry, summary, cwd, title, model, thinking, status, visible, side, worktrees, review, dock, launcher = [],
   onTab, onDock, onClose, onJump, onUsage,
 }: {
   text: WorkbenchText;
@@ -92,6 +92,8 @@ export function WorkbenchInspector({
   stats: SessionStats | null;
   /** Real activity and usage of the session for the Details pane. */
   telemetry: SessionTelemetry;
+  /** Mode, worktree and change counts for the Details summary. */
+  summary: { mode: string; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
   cwd: string;
   title: string;
   model?: string;
@@ -115,7 +117,7 @@ export function WorkbenchInspector({
     { id: "details", title: text.details, className: "wb-pane-scroll wb-session-details", content: <>
       <Suspense fallback={null}>
         <SessionDetails locale={locale} title={title} status={status} workspace={workspaceLabel(cwd)} cwd={cwd} model={model} thinking={thinking}
-          sessionId={stats?.sessionId} telemetry={telemetry} onUsage={onUsage}
+          sessionId={stats?.sessionId} telemetry={telemetry} summary={summary} onUsage={onUsage}
           labels={{ status: text.status, workspace: text.workspace, model: text.model, thinking: text.thinking, sessionId: text.sessionId, openUsage: text.openUsage }} />
       </Suspense>
       <section className="wb-overview" aria-label={text.overview}>

@@ -134,7 +134,7 @@ void (async () => {
   const state = () => js("window.beichen?.command({type:'get_state'})");
   await until(state, (value) => value?.sessionId === first, "valid real foreground Pi source");
   const clickText = (selector, text) => until(() => evaluate((scope, label) => {
-    const node = [...document.querySelectorAll(scope)].find((item) => item.textContent.trim() === label && !item.disabled);
+    const node = [...document.querySelectorAll(scope)].find((item) => item.textContent.trim() === label && item.getAttribute("aria-disabled") !== "true");
     if (node) node.click();
     return Boolean(node);
   }, selector, text), Boolean, text);
@@ -150,7 +150,7 @@ void (async () => {
     element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   }, selector, value);
   const selectSession = (title) => until(() => evaluate((label) => {
-    const row = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && !node.disabled);
+    const row = [...document.querySelectorAll(".wb-session-open")].find((node) => node.title.startsWith(label) && node.getAttribute("aria-disabled") !== "true");
     if (row) row.click();
     return Boolean(row);
   }, title), Boolean, title);
