@@ -471,7 +471,8 @@ void (async () => {
         transitionRunToEndMs: measured === null ? null : Math.round(measured * 10) / 10, fromWidth: first, toWidth: last };
       assert(measured !== null && measured >= 140 && measured <= 200, "width transition 140-200ms: " + measured);
       assert.match(style.group.easing, /cubic-bezier\(0\.2, 0, 0, 1\)/);
-      assert.match(style.group.duration, /0\.16s/);
+      // Round 4 motion tokens: --wb-motion-base 180 ms with the enter curve.
+      assert.match(style.group.duration, /0\.18s/);
       assert(moving.length >= 3, "the split animates through intermediate frames");
       await key("Left", ["shift"]);
       await delay(400);

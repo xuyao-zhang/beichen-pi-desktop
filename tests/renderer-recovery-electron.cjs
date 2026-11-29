@@ -163,7 +163,7 @@ void (async () => {
       })()`);
       await submit("second question");
       const fallback = await until(() => onPage(() => {
-        const node = document.querySelector('#wb-inspector [data-error-scope="inspector:overview"]');
+        const node = document.querySelector('#wb-inspector [data-error-scope="inspector:details"]');
         return node ? { role: node.getAttribute("role"), title: node.querySelector("h2")?.textContent, buttons: [...node.querySelectorAll("button")].map((button) => button.textContent.trim()) } : null;
       }), Boolean, "overview fallback");
       assert.equal(fallback.role, "alert");
@@ -177,7 +177,7 @@ void (async () => {
       clipboard.clear();
       await js("[...document.querySelectorAll('#wb-inspector [data-error-scope=\"inspector:details\"] button')].find((button) => button.textContent.includes('Copy diagnostics')).click()");
       const copied = await until(() => clipboard.readText(), (text) => text.startsWith("Beichen Pi render failure"), "diagnostics on the clipboard");
-      assert.match(copied, /surface: inspector:overview/);
+      assert.match(copied, /surface: inspector:details/);
       assert.match(copied, /Injected overview fault/);
       assert(!copied.includes("second question") && !copied.includes("Fixture reply"), "diagnostics carry no conversation text");
       await until(() => js("document.querySelector('#wb-inspector .wb-error-boundary-status')?.textContent"), (text) => text === "Diagnostics copied", "copy confirmation");

@@ -279,7 +279,11 @@ void (async () => {
   }
 
   // Chinese copy parity.
+  report.langBefore = await js("document.querySelector('.app-shell').className + '|' + localStorage.getItem('beichen-preferences-v2')");
   await js(shellUi.toggleLocale());
+  report.langWritten = await js("localStorage.getItem('beichen-preferences-v2')");
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  report.langAfterToggle = await until(() => js("document.documentElement.lang + '|' + localStorage.getItem('beichen-preferences-v2')"), Boolean, "lang");
   const zh = await until(() => evaluate(() => ({ scope: [...document.querySelectorAll(".wb-turn-diff .wb-diff-scope button")].map((button) => button.textContent),
     badge: document.querySelector(".wb-turn-diff .wb-turn-state")?.textContent, totals: document.querySelector(".wb-turn-diff .wb-diff-totals span")?.textContent })),
   (value) => value.scope.join("|") === "本轮|未提交|分支", "zh copy");

@@ -3306,6 +3306,7 @@ export default function App() {
     <div className={`app-shell workbench-shell theme-${theme === "paper" ? "cream theme-paper" : theme} locale-${locale}`} {...appearance}
       style={{ ...appearance.style, "--wb-navigation-width": `${workbenchLayout.navigationWidth}px` } as CSSProperties}
       data-navigation={navigationVisible ? "open" : "closed"}
+      data-art={["ink", "wuxia", "nekomimi", "midnight", "cream", "cyber"].includes(theme) ? "" : undefined}
       data-surface={workbench ? "code" : "chat"}
       data-workbench-tone={workbenchTone}
       data-workbench-density={prefs["appearance.density"] === "compact" ? "compact" : "comfortable"}

@@ -22,7 +22,17 @@ const byText = (selector, pattern) => [...document.querySelectorAll(selector)].f
 function setPreference(key, value) {
   return `(() => {
     const k = "beichen-preferences-v2";
-    const stored = JSON.parse(localStorage.getItem(k) || "{}");
+    // The first write must carry what the store read from the legacy keys, as the app's own writer does.
+    const saved = localStorage.getItem(k);
+    const stored = saved ? JSON.parse(saved) : {};
+    {
+      // Keys not written yet: the store's values came from defaults, legacy keys or a capture override; keep what is showing.
+      const shell = document.querySelector(".app-shell");
+      if (!("general.locale" in stored)) stored["general.locale"] = shell?.classList.contains("locale-en") ? "en" : "zh";
+      const theme = [...(shell?.classList ?? [])].find((name) => name.startsWith("theme-") && name !== "theme-cream")?.slice(6)
+        ?? (shell?.dataset.workbenchTone === "parchment" ? "paper" : "codex");
+      if (!("appearance.theme" in stored)) stored["appearance.theme"] = theme;
+    }
     stored[${quote(key)}] = ${quote(value)};
     localStorage.setItem(k, JSON.stringify(stored));
     window.dispatchEvent(new StorageEvent("storage", { key: k }));
@@ -38,7 +48,7 @@ const tone = () => "document.querySelector('.app-shell')?.dataset.workbenchTone"
 const toggleTone = () => `(() => { const current = document.querySelector('.app-shell')?.dataset.workbenchTone;
   return ${setPreference("appearance.theme", "__THEME__")}; })()`.replace('"__THEME__"', "current === 'parchment' ? 'codex' : 'paper'");
 /** Switches 中文 <-> English. */
-const toggleLocale = () => `(() => { const current = document.documentElement.lang === "en" ? "en" : "zh";
+const toggleLocale = () => `(() => { const current = document.querySelector('.app-shell')?.classList.contains('locale-en') ? 'en' : 'zh';
   return ${setPreference("general.locale", "__LOCALE__")}; })()`.replace('"__LOCALE__"', "current === 'en' ? 'zh' : 'en'");
 
 function openPanel(label) {

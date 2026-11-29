@@ -308,8 +308,9 @@
 
 /* Theme art (design direction §2): only behind the sidebar and in the canvas gutters, masked to nothing across
    the 96 px next to the reading column, so no transcript line ever sits on art. Hidden in forced colours. */
-.workbench-shell :is(.wb-navigation, .wb-conversation) { position: relative; isolation: isolate; }
-.workbench-shell :is(.wb-navigation, .wb-conversation)::before {
+/* Only art themes pay for the layer (a masked full-pane layer costs compositor time while streaming). */
+.workbench-shell[data-art] :is(.wb-navigation, .wb-conversation) { position: relative; isolation: isolate; }
+.workbench-shell[data-art] :is(.wb-navigation, .wb-conversation)::before {
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -318,7 +319,7 @@
   opacity: var(--wb-art-sidebar, 0);
   pointer-events: none;
 }
-.workbench-shell .wb-conversation::before {
+.workbench-shell[data-art] .wb-conversation::before {
   opacity: var(--wb-art-canvas, 0);
   -webkit-mask-image: linear-gradient(90deg, black 0, black calc(50% - var(--wb-transcript-width) / 2 - 96px),
     transparent calc(50% - var(--wb-transcript-width) / 2), transparent calc(50% + var(--wb-transcript-width) / 2),
