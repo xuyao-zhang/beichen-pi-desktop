@@ -221,6 +221,13 @@ export function WorkbenchNavigation({
             {heading ? <h3 className="shell-group-heading">{heading}</h3> : null}
             <div className={`wb-session-row ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
               style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}
+              onContextMenu={(event) => {
+                // Right-click offers the same actions as the row's ⋯ menu (P0-16).
+                const more = event.currentTarget.querySelector<HTMLButtonElement>(".wb-session-more");
+                if (!more) return;
+                event.preventDefault();
+                more.click();
+              }}
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
                 disabled={busy} onClick={() => onOpen(session)} title={`${session.title}\n${session.cwd}`}>

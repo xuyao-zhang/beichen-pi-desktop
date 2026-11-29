@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FileWarning, ShieldAlert } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
@@ -43,6 +43,13 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
   const [note, setNote] = useState("");
   const submitting = useRef(false);
   const noteField = useRef<HTMLTextAreaElement>(null);
+  const card = useRef<HTMLElement>(null);
+  // P1-24: the card takes focus when it appears, unless the person is typing in the composer.
+  useEffect(() => {
+    const active = document.activeElement;
+    const typing = active instanceof HTMLTextAreaElement && active.value.trim().length > 0;
+    if (!typing) card.current?.focus({ preventScroll: true });
+  }, []);
   const request = useMemo(() => parseApprovalRequest(dialog.title, dialog.message, locale), [dialog.title, dialog.message, locale]);
   const respond = async (confirmed: boolean) => {
     if (submitting.current) return;
@@ -74,7 +81,7 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
     }
   };
   return (
-    <section className="wb-approval-dock" role="group" aria-labelledby={titleId} aria-busy={pending}
+    <section ref={card} tabIndex={-1} className="wb-approval-dock" role="group" aria-labelledby={titleId} aria-busy={pending}
       data-tool={request.tool || undefined} data-sensitive={request.sensitive.length ? "true" : undefined}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return;

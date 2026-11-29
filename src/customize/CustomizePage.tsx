@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Locale } from "../types";
+import type { Locale, PiCommandInfo } from "../types";
 
 /**
  * Customize (spec §6.1): plugins, skills, MCP, rules and commands. This is the shell's working stub; the
@@ -23,8 +23,12 @@ export default function CustomizePage(props: {
   tab: CustomizeTab;
   onTab: (tab: CustomizeTab) => void;
   panels: Partial<Record<"skills" | "mcp" | "rules" | "commands", ReactNode>>;
+  /** Slash commands from Pi prompt templates and plugins (the full page lists them). */
+  commands?: readonly PiCommandInfo[];
+  /** Puts text in the composer and leaves Customize. */
+  onInsert?: (text: string) => void;
 }) {
-  const { locale, tab, onTab, panels } = props;
+  const { locale, tab, onTab, panels, commands = [], onInsert } = props;
   const copy = COPY[locale];
   const labels = LABELS[locale];
   return <div className="shell-page customize-page">
@@ -49,6 +53,10 @@ export default function CustomizePage(props: {
     {TABS.map((item) => <section key={item} role="tabpanel" id={`customize-panel-${item}`} aria-labelledby={`customize-tab-${item}`}
       className="customize-panel" hidden={tab !== item}>
       {item === "plugins" ? <p className="shell-page-empty">{copy.plugins}</p>
+        : item === "commands" && !panels.commands && commands.length ? <ul className="customize-commands">
+          {commands.map((command) => <li key={command.name}><button type="button" onClick={() => onInsert?.(`/${command.name} `)}>
+            <code>/{command.name}</code>{command.description ? <span>{command.description}</span> : null}</button></li>)}
+        </ul>
         : panels[item] ?? <p className="shell-page-empty">{copy.empty}</p>}
     </section>)}
   </div>;

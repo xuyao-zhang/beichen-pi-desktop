@@ -13,6 +13,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  createContext,
+  useContext,
 } from "react";
 import {
   AppWindow,
@@ -320,24 +322,22 @@ function estimateTokenCount(text: string) {
 }
 
 function friendlyModelError(raw: unknown, locale: Locale) {
-  const value = String(raw || "模型请求失败");
-  if (/RESOURCE_EXHAUSTED|quota exceeded|current quota/i.test(value)) {
-    return locale === "zh" ? "模型配额已用尽（429）。请在“设置 → 模型与接入”中切换 API、会员订阅或其他可用模型，然后重试。" : "Model quota exhausted (429). Switch the API, subscription, or model in Settings → Models & access.";
-  }
-  if (/unauthorized|invalid api key|authentication|401/i.test(value)) {
-    return locale === "zh" ? "模型认证失败（401）。请重新连接 API 或会员订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
-  }
-  if (/permission.?denied|denied access|forbidden|403/i.test(value)) {
-    return locale === "zh" ? "当前 API 项目被服务商拒绝访问（403）。请切换到有权限的 API 项目、会员订阅或其他服务商。" : "The provider denied this API project (403). Switch to an authorized API project, subscription, or provider.";
-  }
-  if (/model.+no longer available|not found|404/i.test(value)) {
-    return locale === "zh" ? "所选模型已不可用（404）。请在模型与接入设置中切换到服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a currently supported model.";
-  }
-  if (/rate.?limit|too many requests|429/i.test(value)) {
-    return locale === "zh" ? "请求触发服务商限流（429）。请稍后重试或切换模型。" : "The provider rate-limited this request (429). Retry later or switch models.";
-  }
+  const value = String(raw || (locale === "zh" ? "模型请求失败" : "The model request failed"));
+  // Round 4 (P1-6): only an HTTP status code decides the explanation; anything else is shown as reported.
+  const status = /(?:status(?: code)?|HTTP|error)[^0-9]{0,12}(401|403|404|429)\b|\b(401|403|404|429)\b(?=[^0-9]{0,24}(?:unauthori[sz]ed|forbidden|not found|too many|rate|quota))/i.exec(value);
+  const code = status?.[1] ?? status?.[2];
+  const zh = locale === "zh";
+  if (code === "429") return /quota|RESOURCE_EXHAUSTED/i.test(value)
+    ? (zh ? "模型配额已用尽（429）。请在“设置 → 模型”中切换 API、订阅或模型后重试。" : "The model quota is used up (429). Switch the API, subscription or model in Settings > Models, then retry.")
+    : (zh ? "服务商限流了这次请求（429）。稍后重试或换个模型。" : "The provider rate-limited this request (429). Retry later or use another model.");
+  if (code === "401") return zh ? "模型认证失败（401）。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
+  if (code === "403") return zh ? "服务商拒绝了这个 API 项目（403）。请换用有权限的项目、订阅或服务商。" : "The provider denied this API project (403). Use an authorized project, subscription or provider.";
+  if (code === "404") return zh ? "所选模型已不可用（404）。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
   return value.length > 500 ? `${value.slice(0, 500)}…` : value;
 }
+
+/** Actions a failed turn offers inline (Retry, change model). */
+const FailedTurnActions = createContext<{ retry?: () => void; changeModel?: () => void } | null>(null);
 
 function compactProfileLabel(profile: PerformanceProfile | undefined) {
   if (!profile) return "—";
@@ -589,6 +589,7 @@ const MessageCard = memo(function MessageCard({
   const isError = !stopped && (message.stopReason === "error" || Boolean(message.errorMessage));
   const projected = workbench ? projectedMessageText(message, projectionTag, live) : textFromContent(message.content);
   const sentQuotes = workbench && message.role === "user" ? splitQuotedPrompt(projected) : undefined;
+  const failedActions = useContext(FailedTurnActions);
   const text = (sentQuotes ? sentQuotes.body : projected) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
   const quoteable = Boolean(workbench && !live && !isError && (message.role === "user" || message.role === "assistant") &&
     quoteApi && quoteEntryId && quoteScope && onQuote);
@@ -657,6 +658,11 @@ const MessageCard = memo(function MessageCard({
           </WorkbenchTranscriptQuote></Suspense>
           : <TranscriptMarkdown source={text} streaming={live && !isUser} /> : null}
         {!thinkingOnly && sentQuotes ? <Suspense fallback={null}><WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /></Suspense> : null}
+        {isError && !live ? <div className="wb-failed-turn" role="group" aria-label={locale === "zh" ? "这一轮没有完成" : "This turn did not finish"}>
+          {failedActions?.retry ? <button type="button" onClick={failedActions.retry}>{locale === "zh" ? "重试" : "Retry"}</button> : null}
+          {failedActions?.changeModel ? <button type="button" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
+          {message.errorMessage ? <details><summary>{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
+        </div> : null}
         {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
       </div>
     </article>
@@ -2837,7 +2843,39 @@ export default function App() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [theme, pluginTheme, prefs, bootstrap]);
+  // "Open Customize at tab X" from Settings, plugins and the command center (beichen:open-customize).
+  useEffect(() => {
+    const open = (event: Event) => {
+      const tab = (event as CustomEvent<{ tab?: string }>).detail?.tab;
+      const known: CustomizeTab[] = ["plugins", "skills", "mcp", "rules", "commands"];
+      const next = tab === "instructions" ? "rules" : known.find((item) => item === tab);
+      if (next) setCustomizeTab(next);
+      setWorkbenchView("customize");
+      setMaxPane(null);
+    };
+    window.addEventListener("beichen:open-customize", open);
+    return () => window.removeEventListener("beichen:open-customize", open);
+  }, []);
   const [bootSlow, setBootSlow] = useState(false);
+  // Failed-turn Retry: put the last prompt back and send it once the draft has rendered.
+  const [retryPending, setRetryPending] = useState(false);
+  const sendRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    if (!retryPending) return;
+    setRetryPending(false);
+    sendRef.current();
+  }, [retryPending]);
+  const failedTurnActions = useMemo(() => ({
+    retry: () => {
+      const last = [...messages].reverse().find((message) => message.role === "user");
+      const text = last ? textFromContent(last.content).trim() : "";
+      if (!text) return;
+      setInput(text);
+      setRetryPending(true);
+    },
+    changeModel: () => document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)")?.click(),
+  }), [messages]);
+  sendRef.current = () => { void sendPrompt(); };
   useEffect(() => {
     if (config && bootstrap) return;
     const timer = window.setTimeout(() => setBootSlow(true), 10_000);
@@ -3040,6 +3078,15 @@ export default function App() {
       onSelect: () => patchSession(currentSession, { archived: !currentSession.archived }) }] : []),
     ...(liveSessionId ? [{ id: "copy-id", label: shell.copySessionId,
       onSelect: () => void navigator.clipboard.writeText(liveSessionId).then(() => setToast(shell.sessionIdCopied), () => undefined) }] : []),
+    ...(messages.length ? [{ id: "export", label: shell.copyMarkdown, onSelect: () => {
+      // P2-1: the transcript as Markdown (prompts as quotes, replies as written), ready to paste anywhere.
+      const markdown = [`# ${sessionTitle}`, ...messages.flatMap((message) => {
+        const body = textFromContent(message.content).trim();
+        if (!body || (message.role !== "user" && message.role !== "assistant")) return [];
+        return [message.role === "user" ? body.split("\n").map((line) => `> ${line}`).join("\n") : body];
+      })].join("\n\n");
+      void navigator.clipboard.writeText(markdown).then(() => setToast(shell.markdownCopied), () => undefined);
+    } }] : []),
     ...(fullCode ? [{ id: "details", label: shell.sessionDetails, separatorBefore: true, onSelect: () => openInspectorTab("details") }] : []),
   ];
   const overflow = (): ShellMenuItem[] => [
@@ -3255,11 +3302,13 @@ export default function App() {
           <main className="wb-mission-shell wb-pane shell-page-host wb-customize-shell" data-workbench-pane="conversation" hidden={!customizeVisible}
             aria-label={shell.customizeTitle}>
             <Suspense fallback={<p className="wb-empty" role="status">{deferredUiCopy(locale).dialog}</p>}>
-              <DeferredCustomizePage locale={locale} tab={customizeTab} onTab={setCustomizeTab} panels={customizePanels} />
+              <DeferredCustomizePage locale={locale} tab={customizeTab} onTab={setCustomizeTab} panels={customizePanels} commands={commands}
+                onInsert={(text) => { setInput(text); focusComposer(); }} />
             </Suspense>
           </main>
         ) : null}
 
+        <FailedTurnActions.Provider value={failedTurnActions}>
         <main className={`workspace wb-pane wb-conversation`}
           data-workbench-pane="conversation" aria-label={wb.conversation}
           hidden={!conversationVisible}
@@ -3294,6 +3343,11 @@ export default function App() {
           </nav> : null}
 
           <div className="composer-zone">
+            {isTerminalBackendStatus(backendStatus.state) && !switching ? <div className="shell-connection-card" role="alert">
+              <p><strong>{locale === "zh" ? "代理已停止，你的草稿还在。" : "The agent stopped. Your draft is kept."}</strong>
+                {backendStatus.message ? <small>{backendStatus.message}</small> : null}</p>
+              <button type="button" onClick={() => void restartWith({})}>{locale === "zh" ? "重新启动" : "Restart"}</button>
+            </div> : null}
             {dockedApproval ? <Suspense fallback={null}><WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension}
               onDenyWithNote={window.beichen.denyWorkbenchApproval ? async (note) => {
@@ -3458,6 +3512,7 @@ export default function App() {
             </div>
           </div>
         </main>
+        </FailedTurnActions.Provider>
         {workbench ? <>
           {inspectorVisible && !maxPane ? (
             <WorkbenchSeparator pane="inspector" label={wb.narrowInspector} controls="wb-inspector" width={workbenchLayout.inspectorWidth}

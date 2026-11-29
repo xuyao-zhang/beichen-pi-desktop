@@ -1291,3 +1291,66 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .user-message .message-content { margin-inline-start: auto; }
 .app-shell.workbench-shell .composer-zone { border: 0; box-shadow: none; }
 .app-shell.workbench-shell .shell-star .star-core { font-size: var(--wb-text-sm); }
+
+/* Failed turn: one row, no box (P0-15). */
+.app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-2); margin-top: var(--wb-space-3); }
+.app-shell.workbench-shell .wb-failed-turn > button,
+.app-shell.workbench-shell .wb-failed-turn summary {
+  min-height: 28px;
+  padding: 0 var(--wb-space-4);
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-font-size-ui);
+  line-height: 28px;
+  cursor: pointer;
+}
+.app-shell.workbench-shell .wb-failed-turn > button:first-child { color: var(--wb-text); background: var(--wb-hover); }
+.app-shell.workbench-shell .wb-failed-turn > button:hover,
+.app-shell.workbench-shell .wb-failed-turn summary:hover { color: var(--wb-text); background: var(--wb-hover); }
+.app-shell.workbench-shell .wb-failed-turn summary { list-style: none; }
+.app-shell.workbench-shell .wb-failed-turn summary::-webkit-details-marker { display: none; }
+.app-shell.workbench-shell .wb-failed-turn details { width: 100%; }
+.app-shell.workbench-shell .wb-failed-turn details[open] summary { color: var(--wb-text); }
+.app-shell.workbench-shell .wb-failed-turn pre { max-height: 200px; overflow: auto; font-size: var(--wb-text-sm); white-space: pre-wrap; }
+.app-shell.workbench-shell .error-message .message-content > :first-child { color: var(--wb-fail); }
+
+/* Customize commands list */
+.customize-commands { display: grid; gap: var(--wb-space-1); margin: 0; padding: 0; list-style: none; }
+.customize-commands button {
+  display: flex;
+  width: 100%;
+  min-height: var(--wb-h-row);
+  align-items: center;
+  gap: var(--wb-space-5);
+  padding: 0 var(--wb-space-4);
+  color: var(--wb-text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  text-align: start;
+}
+.customize-commands button:hover { background: var(--wb-hover); }
+.customize-commands span { color: var(--wb-meta); }
+
+/* A hidden pane stays hidden whatever display a shell rule gives it. */
+.app-shell.workbench-shell .wb-pane[hidden],
+.app-shell.workbench-shell .shell-page-host[hidden] { display: none !important; }
+
+/* Agents pages (§4.6): the Agents header carries the title; panel titles stay for screen readers only. */
+.app-shell.workbench-shell .shell-page-host :is(.wb-mission-deck-header > h1, .wb-automation-header h2, .wb-workflow-header > div > h2) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.app-shell.workbench-shell .shell-page-host > :is(section, div):not(.shell-agents-tabs) { padding-inline: var(--wb-space-9); }
+.app-shell.workbench-shell .shell-page-host :is(.wb-mission, .wb-automation, .wb-workflow) { background: transparent; border: 0; box-shadow: none; }
+/* Counters appear only when non-zero. */
+.app-shell.workbench-shell .wb-mission-deck-summary[data-running="0"] [data-tone="running"],
+.app-shell.workbench-shell .wb-mission-deck-summary[data-waiting="0"] [data-tone="waiting"],
+.app-shell.workbench-shell .wb-mission-deck-summary[data-queued="0"] [data-tone="queued"] { display: none; }
+.app-shell.workbench-shell .wb-mission-deck-header { display: flex; align-items: center; justify-content: space-between; gap: var(--wb-space-6); padding: var(--wb-space-6) 0 0; }
+.app-shell.workbench-shell .wb-mission-deck-summary { display: flex; gap: var(--wb-space-5); margin: 0; color: var(--wb-meta); font-size: var(--wb-text-sm); }
