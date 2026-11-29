@@ -619,8 +619,8 @@ const MessageCard = memo(function MessageCard({
           : <TranscriptMarkdown source={text} streaming={live && !isUser} /> : null}
         {!thinkingOnly && sentQuotes ? <Suspense fallback={null}><WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /></Suspense> : null}
         {isError && !live ? <div className="wb-failed-turn" role="group" aria-label={locale === "zh" ? "这一轮没有完成" : "This turn did not finish"}>
-          {failedActions?.retry ? <button type="button" onClick={failedActions.retry}>{locale === "zh" ? "重试" : "Retry"}</button> : null}
-          {failedActions?.changeModel ? <button type="button" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
+          {failedActions?.retry ? <button type="button" className="wb-btn" onClick={failedActions.retry}>{locale === "zh" ? "重试" : "Retry"}</button> : null}
+          {failedActions?.changeModel ? <button type="button" className="wb-btn wb-btn--ghost" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
           {message.errorMessage ? <details><summary>{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
         </div> : null}
         {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
@@ -2882,8 +2882,8 @@ export default function App() {
           <h1>{failed ? bootCopy.failed : "北辰 Pi"}</h1>
           <p>{failed ? (backendStatus.message || bootCopy.failed) : bootSlow ? bootCopy.slow : bootCopy.starting}</p>
           {failed || bootSlow ? <div className="shell-boot-actions">
-            <button type="button" onClick={() => window.location.reload()}>{bootCopy.retry}</button>
-            <button type="button" onClick={() => void navigator.clipboard.writeText(`北辰 Pi\n${navigator.userAgent}\n${backendStatus.state}: ${backendStatus.message ?? ""}`)}>{bootCopy.copy}</button>
+            <button type="button" className="wb-btn wb-btn--primary" onClick={() => window.location.reload()}>{bootCopy.retry}</button>
+            <button type="button" className="wb-btn" onClick={() => void navigator.clipboard.writeText(`北辰 Pi\n${navigator.userAgent}\n${backendStatus.state}: ${backendStatus.message ?? ""}`)}>{bootCopy.copy}</button>
           </div> : null}
         </div>
       </div>

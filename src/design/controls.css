@@ -11,6 +11,8 @@
 /* ---------- Buttons ---------- */
 /* Height: 28 px by default, 32 px with .wb-btn--lg, and 32 px inside settings, dialogs and the first-run page. */
 .wb-settings-layer, .wb-modal, .wb-dialog, .pl-dialog, .wb-first-run { --wb-btn-h: 32px; }
+/* The one documented exception: the docked approval card keeps its 30 px footer (spec §3.13; follows density). */
+.wb-approval-foot { --wb-btn-h: var(--wb-h-button, 30px); }
 .wb-btn {
   display: inline-flex;
   height: var(--wb-btn-h, 28px);
@@ -227,9 +229,10 @@
   border-radius: var(--wb-radius-xs);
 }
 .wb-badge > svg { width: 12px; height: 12px; flex: none; }
-.wb-badge--wait { color: var(--wb-wait); background: color-mix(in srgb, var(--wb-wait) 14%, transparent); }
-.wb-badge--error { color: var(--wb-fail); background: color-mix(in srgb, var(--wb-fail) 14%, transparent); }
-.wb-badge--success { color: var(--wb-good); background: color-mix(in srgb, var(--wb-good) 14%, transparent); }
+/* The text is mixed toward --wb-text so a tinted badge keeps 4.5:1 on its own tint in both themes. */
+.wb-badge--wait { color: color-mix(in srgb, var(--wb-wait) 65%, var(--wb-text)); background: color-mix(in srgb, var(--wb-wait) 12%, transparent); }
+.wb-badge--error { color: color-mix(in srgb, var(--wb-fail) 65%, var(--wb-text)); background: color-mix(in srgb, var(--wb-fail) 12%, transparent); }
+.wb-badge--success { color: color-mix(in srgb, var(--wb-good) 65%, var(--wb-text)); background: color-mix(in srgb, var(--wb-good) 12%, transparent); }
 @media (forced-colors: active) { .wb-badge { border: 1px solid CanvasText; } }
 
 /* ---------- Menus ---------- */

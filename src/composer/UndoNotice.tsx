@@ -67,7 +67,7 @@ export function UndoNotice({ offer, locale, shortcut, onUndo, onDismiss }: {
         <div className="wb-undo-notice" data-undo-id={offer.id} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
           onFocusCapture={() => setHeld(true)} onBlurCapture={() => setHeld(false)}>
           <span>{offer.message}</span>
-          <button type="button" onClick={onUndo}>
+          <button type="button" className="wb-btn wb-btn--ghost" onClick={onUndo}>
             <RotateCcw size={13} aria-hidden="true" />{text.undo}
           </button>
           <small>{text.hint(shortcut)}</small>

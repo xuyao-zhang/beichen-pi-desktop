@@ -217,12 +217,14 @@ void (async () => {
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "composer menu closed");
 
-    await js("document.querySelector('.wb-tool-group > summary').click()");
+    // A disclosure the first tone opened stays open (transcript disclosure memory), so open each one only when it is closed.
+    const openDetails = (selector) => js(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (node && !node.open) node.querySelector(':scope > summary').click(); })()`);
+    await openDetails(".wb-tool-group");
     // Round B: three or more steps of one kind fold into one row, so 30 reads, 10 greps, a test run and an edit are four rows.
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four tool rows listed");
-    await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps > summary').click()");
+    await openDetails(".wb-tool-steps > .wb-tool-substeps");
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads inside the group");
-    await js("document.querySelector('.wb-tool-nested > .wb-tool-step > summary').click()");
+    await openDetails(".wb-tool-nested > .wb-tool-step");
     const evidence = await until(() => js(`(() => {
       const step = document.querySelector('.wb-tool-nested > .wb-tool-step[open]');
       return step ? { input: step.querySelector('.wb-tool-input')?.textContent || '', output: step.querySelector('.wb-tool-evidence pre:not(.wb-tool-input)')?.textContent || step.querySelector('.wb-tool-evidence')?.textContent || '' } : null;

@@ -81,8 +81,8 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
         <div><dt>{text.tokenRate}</dt><dd className="live-token-rate">{rate.toFixed(1)} tok/s</dd></div>
       </dl>
       <div className="wb-context-actions">
-        <button type="button" aria-expanded={expanded} onClick={() => { setPinned(true); setExpanded((current) => !current); }}>{text.tokenDetails}</button>
-        {onOpenDetails ? <button type="button" onClick={() => { setPinned(false); setHover(false); onOpenDetails(); }}>{text.openDetails}</button> : null}
+        <button type="button" className="wb-btn" aria-expanded={expanded} onClick={() => { setPinned(true); setExpanded((current) => !current); }}>{text.tokenDetails}</button>
+        {onOpenDetails ? <button type="button" className="wb-btn" onClick={() => { setPinned(false); setHover(false); onOpenDetails(); }}>{text.openDetails}</button> : null}
       </div>
       {expanded ? <div className="wb-context-details">{details}</div> : null}
     </div> : null}

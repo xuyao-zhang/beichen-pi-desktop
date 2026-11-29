@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAlert } from "lucide-react";
+import { Keycaps } from "../design/Keycaps.tsx";
 import { BrandMark, StarGlyph } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
@@ -109,7 +110,7 @@ export function TitleBar({
     <div className="shell-titlebar-actions">
       {onCommands ? <button type="button" className="wb-icon-btn shell-command-button" aria-label={text.commandCenter}
         title={`${text.commandCenter} (${commandShortcut})`} aria-keyshortcuts="Control+K" onClick={onCommands}>
-        <Search size={16} strokeWidth={1.75} aria-hidden="true" />{commandShortcut.split(" ").map((key) => <kbd key={key}>{key}</kbd>)}
+        <Search size={16} strokeWidth={1.75} aria-hidden="true" /><Keycaps chord={commandShortcut} />
       </button> : null}
       {changes && changes.files > 0 ? <button type="button" className="shell-changes" onClick={onChanges}
         aria-label={text.changes(changes.files, changes.added, changes.removed)} title={text.changes(changes.files, changes.added, changes.removed)}>

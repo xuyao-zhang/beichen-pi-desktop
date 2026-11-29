@@ -51,15 +51,16 @@
 .wb-artifact-check-state[data-state=failed] { color: var(--wb-fail); }
 
 .wb-artifact-panel { display: grid; gap: 9px; }
-.wb-artifact-panel button, .wb-artifact-panel select, .wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
+.wb-artifact-panel select,
+.wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
   min-width: 0;
   border: 1px solid var(--wb-border);
   border-radius: 5px;
   color: var(--wb-text);
   background: var(--wb-panel);
 }
-.wb-artifact-panel button:hover:not(:disabled) { background: var(--wb-hover); }
-.wb-artifact-panel button:not(.wb-icon-btn), .wb-artifact-panel select, .wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
+.wb-artifact-panel select,
+.wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
   padding: 4px 6px;
   font-size: 12px;
 }

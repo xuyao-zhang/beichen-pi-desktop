@@ -317,7 +317,7 @@ void (async () => {
     await typeChars("> maxim");
     const prefixed = await until(scopeState, (value) => value.checked === "actions", "> selects actions");
     assert.deepEqual(prefixed.headings, ["Actions"]);
-    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /Ctrl\+Alt\+M/.test(text || ""),
+    await until(() => js("document.querySelector('.wb-command-option[aria-selected=true]')?.textContent"), (text) => /Maximize pane/.test(text || "") && /CtrlAltM/.test(text || ""),
       "the action lists its keymap shortcut");
     await press("Return");
     await until(() => js("document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "maximized from the actions scope");

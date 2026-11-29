@@ -62,22 +62,6 @@
   border-radius: 5px;
 }
 .wb-mission-approval-inbox h2 { margin: 0 0 5px; font-size: 12px; color: var(--wb-wait); }
-.wb-mission-approval-inbox button {
-  display: flex;
-  width: 100%;
-  gap: 6px;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 5px 3px;
-  color: var(--wb-text);
-  background: transparent;
-  border: 0;
-  text-align: start;
-  font-size: var(--wb-size);
-}
-.wb-mission-approval-inbox button:hover { background: var(--wb-hover); }
-.wb-mission-approval-inbox button span { color: var(--wb-meta); }
 
 .wb-mission-draft { width: min(740px, calc(100vw - 26px)); }
 .wb-mission-task-draft {
