@@ -99,7 +99,7 @@ const PUNCTUATION_CODES: Record<string, string> = {
   "-": "Minus", "=": "Equal", "`": "Backquote",
 };
 
-function codeFor(key: string) {
+export function codeFor(key: string) {
   if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
   if (/^[0-9]$/.test(key)) return `Digit${key}`;
   return PUNCTUATION_CODES[key];

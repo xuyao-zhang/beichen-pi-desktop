@@ -329,7 +329,8 @@
 
 .wb-inspector-header .wb-pane-controls { gap: 0; }
 .wb-inspector-header { cursor: grab; }
-.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; }
+.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding-inline: 4px; }
+.wb-inspector-tabs > * { scroll-snap-align: start; }
 .wb-inspector-tabs button {
   flex: none;
   padding: 5px 3px;
@@ -586,3 +587,40 @@
   animation: wb-dock-surface-loading-in 1ms linear 180ms forwards;
 }
 @keyframes wb-dock-surface-loading-in { to { opacity: 1; } }
+
+/* Native controls inside the panes (select, disclosure triangle, textarea grip) take the kit's look: a field with a
+   token chevron, a token disclosure chevron and no resize grip. Zero specificity, so a pane's own rule still wins. */
+:where(select) {
+  appearance: none;
+  min-height: 32px;
+  padding-block: 0;
+  padding-inline: 8px 26px;
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-sm);
+  color: var(--wb-text);
+  background-color: var(--wb-canvas);
+  background-image: linear-gradient(45deg, transparent 50%, var(--wb-meta) 50%), linear-gradient(135deg, var(--wb-meta) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 52%, calc(100% - 9px) 52%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+:where(select):focus-visible { outline: var(--wb-focus-width, 2px) solid var(--wb-focus); outline-offset: 1px; }
+:where(select) option { color: var(--wb-text); background: var(--wb-raised); }
+:where(textarea) { resize: none; }
+:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg)) { display: list-item; list-style: none; cursor: pointer; }
+:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg))::-webkit-details-marker { display: none; }
+:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg))::before {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-end: 8px;
+  border-inline-end: 1.5px solid var(--wb-meta);
+  border-block-end: 1.5px solid var(--wb-meta);
+  transform: translateY(-2px) rotate(-45deg);
+}
+:where(.wb-inspector, .wb-dock-surface) details[open] > summary:not(:has(svg))::before { transform: translateY(-3px) rotate(45deg); }
+@media (forced-colors: active) {
+  :where(select) { background-image: linear-gradient(45deg, transparent 50%, ButtonText 50%), linear-gradient(135deg, ButtonText 50%, transparent 50%); border-color: ButtonText; }
+}

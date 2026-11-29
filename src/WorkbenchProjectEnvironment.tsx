@@ -28,6 +28,12 @@ function shortPath(value: string) {
   return parts.length > 2 ? "…" + (value.includes("\\") ? "\\" : "/") + parts.slice(-2).join(value.includes("\\") ? "\\" : "/") : value;
 }
 
+/** "Name · provider", without repeating a provider the name already carries. */
+function modelLine(model: { name?: string; id: string; provider?: string }) {
+  const name = model.name || model.id;
+  return !model.provider || name.toLowerCase().includes(model.provider.toLowerCase()) ? name : `${name} · ${model.provider}`;
+}
+
 function networkName(text: ProjectEnvironmentText, policy: string | undefined) {
   return policy === "internet-client" ? text.internetClient : policy === "blocked" ? text.blocked : text.notRecorded;
 }
@@ -36,21 +42,23 @@ function networkName(text: ProjectEnvironmentText, policy: string | undefined) {
 function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContext; locale: Locale; text: ProjectEnvironmentText }) {
   const env = context.environment;
   const permissionDetail = context.permission.shell ? text.available : friendlyIssue(locale, context.permission.reason, text.notAvailable).message;
+  // Not being in a worktree is normal, so what only a worktree can offer reads as quiet meta text, never as a warning.
+  const quiet = !context.worktree || env.reason === "managed_worktree_required" || context.permission.reason === "managed_worktree_required";
   const fact = (label: string, value: React.ReactNode, tone?: string) =>
     <div key={label}><dt>{label}</dt><dd data-tone={tone}>{value}</dd></div>;
   return <dl className="wb-project-env-facts">
     {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}
       {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, "").message
-        || shellReasonText(env.reason, locale) || text.unverified}</span>}</>, env.verified ? "good" : "wait")}
+        || shellReasonText(env.reason, locale) || text.unverified}</span>}</>, env.verified ? "good" : quiet ? undefined : "wait")}
     {fact(text.worktree, context.worktree ? <><code>{context.worktree.branch}</code>
       <small className="wb-path" title={context.worktree.root}>{shortPath(context.worktree.root)}</small></> : text.noWorktree)}
     {fact(text.permission, permissionModeLabel(locale, context.permission.mode))}
-    {fact(text.nativePolicy, context.permission.nativePolicy ? text.verified : text.unverified, context.permission.nativePolicy ? "good" : "wait")}
-    {fact(text.nativeShell, permissionDetail, context.permission.shell ? "good" : "wait")}
+    {fact(text.nativePolicy, context.permission.nativePolicy ? text.verified : text.unverified, context.permission.nativePolicy ? "good" : quiet ? undefined : "wait")}
+    {fact(text.nativeShell, permissionDetail, context.permission.shell ? "good" : quiet ? undefined : "wait")}
     {fact(text.network, <>{networkName(text, context.network.policy)}
       {context.network.capabilitySid ? <> · <code>{context.network.capabilitySid}</code></> : null}</>,
     context.network.policy === "internet-client" ? "wait" : undefined)}
-    {fact(text.model, context.model ? `${context.model.name || context.model.id} · ${context.model.provider}` : text.noModel)}
+    {fact(text.model, context.model ? modelLine(context.model) : text.noModel)}
     {fact(text.thinking, thinkingLevelLabel(locale, context.thinking))}
     {context.role ? fact(text.role, `${text[context.role.id]}${context.role.profile ? ` · ${context.role.profile}` : ""}`) : null}
   </dl>;

@@ -256,6 +256,11 @@ void (async () => {
       }
       await closeSettings();
       await openCustomize();
+      // Plugin icon tiles keep a drawn edge when the system palette replaces ours.
+      const forced = await js(`(() => ({
+        tiles: [...document.querySelectorAll('.pl-icon')].filter((node) => node.getClientRects().length).map((node) => getComputedStyle(node).borderTopWidth),
+      }))()`);
+      assert(forced.tiles.every((width) => parseFloat(width) >= 1), "forced colors: plugin icon tiles keep an edge " + JSON.stringify(forced.tiles));
       await check(`customize-forced-colors-${locale_}`);
       await goCode();
     }
@@ -320,6 +325,29 @@ void (async () => {
       // Code review opens the Changes pane in review mode; every other entry opens a tab of its own name.
       if (entry.id !== "code-review") assert.equal(label, entry.label, entry.id + ": the selected tab is the one chosen");
       assert.equal(await js("(() => { const inspector = document.querySelector('#wb-inspector').getBoundingClientRect(); return inspector.right <= innerWidth + 1 && inspector.width > 200; })()"), true, entry.id + ": the pane fits the window");
+      // Native controls wear the kit: no OS select chrome, no resize grip, no native disclosure triangle, and a pane's
+      // "needs a worktree" notes are quiet meta text, never the amber of a warning.
+      const native = await js(`(() => {
+        const visible = (node) => node.getClientRects().length > 0;
+        const root = document.querySelector('#wb-inspector');
+        const own = (selector) => [...root.querySelectorAll(selector)].filter(visible);
+        return {
+          selects: own('select').map((node) => getComputedStyle(node).appearance),
+          grips: own('textarea').map((node) => getComputedStyle(node).resize),
+          triangles: own('summary').filter((node) => !node.querySelector('svg')).map((node) => getComputedStyle(node).listStyleType + '/' + getComputedStyle(node, '::-webkit-details-marker').display),
+          amberWorktree: own('[data-tone="wait"]').map((node) => node.textContent.trim()).filter((value) => /worktree|工作树/i.test(value)),
+          segments: own('nav.wb-segmented').map((nav) => { const track = nav.getBoundingClientRect();
+            return [...nav.children].every((child) => { const r = child.getBoundingClientRect(); return r.left >= track.left - 1 && r.right <= track.right + 1 && r.top >= track.top - 1 && r.bottom <= track.bottom + 1; }); }),
+          activeTab: (() => { const tab = root.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]'); const rail = root.querySelector('.wb-inspector-tabs');
+            if (!tab || !rail) return true; const a = tab.getBoundingClientRect(); const b = rail.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })(),
+        };
+      })()`);
+      assert(native.selects.every((value) => value === "none"), entry.id + ": selects use the kit field, not OS chrome " + JSON.stringify(native.selects));
+      assert(native.grips.every((value) => value === "none"), entry.id + ": no textarea resize grip");
+      assert(native.triangles.every((value) => value.startsWith("none/")), entry.id + ": no native disclosure triangle " + JSON.stringify(native.triangles));
+      assert.deepEqual(native.amberWorktree, [], entry.id + ": not being in a worktree is not a warning");
+      assert(native.segments.every(Boolean), entry.id + ": every segment sits inside its track");
+      assert.equal(native.activeTab, true, entry.id + ": the selected tab is whole");
       await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
     }
   }

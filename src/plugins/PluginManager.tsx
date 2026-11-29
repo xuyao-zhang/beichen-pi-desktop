@@ -451,6 +451,8 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
   } else {
     const commit = () => {
       if (setting.type === "number") {
+        // An emptied field puts the saved value back; Number("") would be 0.
+        if (draft.trim() === "") { setDraft(String(setting.value)); return; }
         const value = Number(draft);
         if (Number.isFinite(value) && value !== setting.value) onChange(value);
       } else if (setting.sensitive ? draft !== "" : draft !== setting.value) {

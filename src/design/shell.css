@@ -1103,6 +1103,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
     background: Highlight;
   }
   .app-shell.workbench-shell :is(.composer, .shell-menu, .wb-modal, .shell-environment, .wb-context-popover) { border: 1px solid CanvasText; }
+  /* Rows that are not selected read as plain buttons (never the system link colour), and their icons follow the text. */
+  .app-shell.workbench-shell .shell-row:not([aria-pressed="true"], [aria-current="page"]) { forced-color-adjust: none; color: ButtonText; background: transparent; }
+  .app-shell.workbench-shell .shell-row svg { color: currentColor; }
   .app-shell.workbench-shell .send-button { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
   .app-shell.workbench-shell :is(.user-message .message-content, .wb-approval-dock, .wb-find-bar, .shell-connection-card, .wb-sidechat-composer, .wb-undo-notice) { border: 1px solid CanvasText; }
   .app-shell.workbench-shell :is(.wb-menu-item, .wb-btn, .wb-failed-turn > button) { border: 1px solid ButtonText; }

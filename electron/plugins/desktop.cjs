@@ -14,6 +14,8 @@ const { registerPluginIpc } = require("./ipc.cjs");
 
 const EMPTY = Object.freeze({ args: Object.freeze([]), tools: Object.freeze([]) });
 const RETRY_MS = 1000;
+const BUSY_RETRY_MS = 5000;
+const MAX_RESTART_FAILURES = 5;
 
 function installPluginHost({ ipcMain, dialog, shell, userData, builtinRoot, appVersion, windows, recordForEvent, trusted,
   usesPlugins, idle, restart, syncMcpServers, safeStorage, log = () => {} }) {
@@ -44,18 +46,22 @@ function installPluginHost({ ipcMain, dialog, shell, userData, builtinRoot, appV
   }
   const keyOf = (value) => JSON.stringify([value.args, value.tools]);
 
-  function scheduleRestart(record) {
+  function scheduleRestart(record, failures = 0) {
     if (pending.has(record)) return;
     const attempt = () => {
       pending.delete(record);
       if (record.closed || record.window?.isDestroyed?.() || !record.backend) return;
-      if (keyOf(contributions(record.config)) === record.backend.pluginKey) return;
+      // A busy run is asked first, before any file is read: the scan below hashes every approved plugin.
+      // settled() applies the restart the moment the run ends, so this timer is only a slow safety net.
       if (!idle(record)) {
-        pending.set(record, setTimeout(attempt, RETRY_MS));
+        pending.set(record, setTimeout(attempt, BUSY_RETRY_MS));
         return;
       }
-      void restart(record).catch(() => {
-        if (!record.closed) pending.set(record, setTimeout(attempt, RETRY_MS));
+      if (keyOf(contributions(record.config)) === record.backend.pluginKey) return;
+      void restart(record).then(() => {}, () => {
+        // A restart that keeps failing (for example a missing Pi binary) backs off and gives up.
+        if (record.closed || failures + 1 >= MAX_RESTART_FAILURES) { log("Plugin restart gave up."); return; }
+        pending.set(record, setTimeout(() => { pending.delete(record); scheduleRestart(record, failures + 1); }, RETRY_MS * 2 ** failures));
       });
     };
     pending.set(record, setTimeout(attempt, 0));

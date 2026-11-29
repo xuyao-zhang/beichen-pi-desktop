@@ -50,7 +50,7 @@
   font: inherit;
 }
 
-.wb-code-review textarea { resize: vertical; }
+.wb-code-review textarea { resize: none; }
 .wb-code-review summary { cursor: pointer; }
 .wb-code-review details > textarea { margin-top: 4px; }
 .wb-code-review button.wb-code-review-source { padding: 1px 3px; min-height: 22px; background: transparent; border-color: transparent; }
