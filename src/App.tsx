@@ -218,7 +218,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent } from "./app/appFormat";
 import { DARK_THEMES } from "./settings/preferences.ts";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
@@ -2190,6 +2190,8 @@ export default function App() {
   const showLive = Boolean(liveShape && (!silentProfileActive || liveHasThinking));
   const contextProfile = config?.surface === "codex" ? config.profile : undefined;
   const empty = conversationEntries.length === 0 && !showLive;
+  const removeAttachmentText = locale === "zh" ? "移除附件" : "Remove attachment";
+  const sendText = locale === "zh" ? "发送" : "Send";
   const busy = switching || isStreaming || isCompacting || routeRestoring || rewinding;
   const canForkMessage = Boolean(window.beichen.forkWorkbenchSession);
   const canShowFork = canForkMessage && !busy;
@@ -3295,7 +3297,7 @@ export default function App() {
           onProject={runContextApi ? () => openInspectorTab("project") : undefined}
           onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
         onCommands={workbench ? openCommandCenter : undefined} commandShortcut={`${primaryKey} K`}
-        changes={workbench && reviewChangesAvailable && !pageChrome ? changes : null} onChanges={() => openInspectorTab("changes")}
+        changes={workbench && reviewChangesAvailable && !pageChrome && !empty ? changes : null} onChanges={() => openInspectorTab("changes")}
         inspector={workbench && !pageChrome ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
         overflow={overflow} />
       <div className="app-body wb-body"
@@ -3433,11 +3435,7 @@ export default function App() {
             {/* The undo notice floats just above the composer zone, so it never covers the composer's controls. */}
             {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys, shortcuts)}
               onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
-            {isTerminalBackendStatus(backendStatus.state) && !switching ? <div className="shell-connection-card" role="alert">
-              <p><strong>{locale === "zh" ? "代理已停止，你的草稿还在。" : "The agent stopped. Your draft is kept."}</strong>
-                {backendStatus.message ? <details className="shell-connection-details"><summary>{locale === "zh" ? "详细信息" : "Details"}</summary><small>{backendStatus.message}</small></details> : null}</p>
-              <button type="button" className="wb-btn wb-btn--primary" onClick={() => void restartWith({})}>{locale === "zh" ? "重新启动" : "Restart"}</button>
-            </div> : null}
+            {isTerminalBackendStatus(backendStatus.state) && !switching ? <Suspense fallback={null}><DeferredConnectionCard locale={locale} message={backendStatus.message} onRestart={() => void restartWith({})} /></Suspense> : null}
             {dockedApproval ? <Suspense fallback={null}><WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension}
               onDenyWithNote={window.beichen.denyWorkbenchApproval ? async (note) => {
@@ -3478,8 +3476,8 @@ export default function App() {
                           {attachment.name} · {locale === "zh" ? `第 ${attachment.evidence.page} 页` : `Page ${attachment.evidence.page}`}
                           {attachment.evidence.truncated ? (locale === "zh" ? " · 片段" : " · Excerpt") : ""}
                         </span>}
-                      <button type="button" aria-label={`${locale === "zh" ? "移除附件" : "Remove attachment"} · ${attachment.name}`}
-                        title={locale === "zh" ? "移除附件" : "Remove attachment"}
+                      <button type="button" aria-label={`${removeAttachmentText} · ${attachment.name}`}
+                        title={removeAttachmentText}
                         onClick={() => {
                           const removed = attachmentsRef.current[index];
                           replaceAttachments(attachmentsRef.current.filter((_, itemIndex) => itemIndex !== index));
@@ -3593,9 +3591,9 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                    <button className="send-button" aria-label={locale === "zh" ? "发送" : "Send"}
+                    <button className="send-button" aria-label={sendText}
                       title={!modelReady ? (locale === "zh" ? "先在“设置 › 模型”中连接一个模型" : "Connect a model in Settings › Models first")
-                        : !input.trim() && !attachments.length ? (locale === "zh" ? "先输入内容" : "Type a message first") : (locale === "zh" ? "发送" : "Send")}
+                        : !input.trim() && !attachments.length ? (locale === "zh" ? "先输入内容" : "Type a message first") : sendText}
                       disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={17} aria-hidden="true" /></button>
                   )}
                 </div>

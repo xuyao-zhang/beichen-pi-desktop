@@ -1,6 +1,6 @@
 /* Ctrl+/ cheat sheet and command center scopes (loaded with their chunks). */
-.workbench-shell .wb-shortcut-sheet { width: min(720px, calc(100vw - 32px)); }
-.workbench-shell .wb-shortcut-sheet .wb-modal-body { display: flex; flex-direction: column; max-height: min(78vh, 720px); }
+.workbench-shell .wb-shortcut-sheet { width: min(720px, calc(100vw - 32px)); overflow: hidden; }
+.workbench-shell .wb-shortcut-sheet .wb-modal-body { display: flex; flex-direction: column; max-height: min(78vh, 720px); overflow: hidden; }
 .workbench-shell .wb-shortcut-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; color: var(--wb-text); }
 .workbench-shell .wb-shortcut-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
 .workbench-shell .wb-shortcut-filter {
@@ -14,9 +14,9 @@
   font-size: 13px;
 }
 .workbench-shell .wb-shortcut-filter:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
-.workbench-shell .wb-shortcut-groups { overflow: auto; padding: 0 12px 12px; columns: 2 300px; column-gap: 20px; }
-.workbench-shell .wb-shortcut-group { break-inside: avoid; margin-bottom: 12px; }
-.workbench-shell .wb-shortcut-group h3 { margin: 6px 0 4px; color: var(--wb-meta); font-size: 12px; font-weight: 600; }
+.workbench-shell .wb-shortcut-groups { display: grid; min-height: 0; flex: 1 1 auto; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; gap: 12px 20px; overflow-y: auto; overflow-x: hidden; padding: 0 12px 16px; }
+.workbench-shell .wb-shortcut-group { min-width: 0; }
+.workbench-shell .wb-shortcut-group h3 { margin: 0 0 4px; color: var(--wb-meta); font-size: 12px; font-weight: 600; }
 .workbench-shell .wb-shortcut-group dl { margin: 0; }
 .workbench-shell .wb-shortcut-row {
   display: flex;

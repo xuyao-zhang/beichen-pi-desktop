@@ -56,7 +56,7 @@ export const UI = {
     tasks: "Threads",
     newWindow: "New window",
     chooseModel: "Choose model",
-    ask: "Ask Beichen Pi",
+    ask: "Ask 北辰 Pi",
     attach: "Attach image",
     attachmentLimit: "You can attach up to four items.",
     attachmentReadError: "Some images could not be read and were not added.",

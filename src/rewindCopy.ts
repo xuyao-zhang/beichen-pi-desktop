@@ -15,9 +15,9 @@ const messages = {
     newBranch: "Conversation restore creates a new branch from this checkpoint.",
     summarize: "Summarize from here", summaryLabel: paneTitles.en.branchSummary,
     summaryHelp: "Uses the selected model to summarize later messages in a separate branch.",
-    summarizing: "Generating the branch summary…", cancelSummary: "Cancel summary", cancelling: "Cancelling summary…",
-    cancellationUnavailable: "The summary can no longer be cancelled.",
-    summaryCancelled: "Summary cancelled.", summarySaved: "Summary saved in a new branch.",
+    summarizing: "Generating the branch summary…", cancelSummary: "Cancel summary", cancelling: "Canceling summary…",
+    cancellationUnavailable: "The summary can no longer be canceled.",
+    summaryCancelled: "Summary canceled.", summarySaved: "Summary saved in a new branch.",
     summaryIncomplete: "Pi did not return a saved summary branch.",
   },
   zh: {

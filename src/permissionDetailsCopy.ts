@@ -4,11 +4,11 @@ export const permissionDetailsCopy = {
   en: {
     planCard: {
       title: "Plan ready for review", revision: (revision: number) => `Revision ${revision}`, announce: "The agent submitted a plan for review.",
-      region: "Proposed plan", feedbackLabel: "What should change?", feedbackHint: "Optional. Sent back to the agent with Keep planning.",
+      region: "Proposed plan", feedbackLabel: "What should change?", feedbackHint: "Optional. Sent with Keep planning.",
       feedbackPlaceholder: "Tell the agent what to plan differently",
       approveEdits: "Approve and accept edits", approveEditsHint: "Workspace edits apply at once; commands and sensitive files still ask.",
       approveManual: "Approve, ask for each step", approveManualHint: "Every change and command asks first.",
-      keepPlanning: "Keep planning", keys: "Ctrl+Enter in the feedback box keeps planning",
+      keepPlanning: "Keep planning", keys: "Keep planning",
     },
     rules: {
       title: "Effective rules", subtitle: "What applies to this session right now. Read-only.", close: "Close",
@@ -44,11 +44,11 @@ export const permissionDetailsCopy = {
   zh: {
     planCard: {
       title: "计划待审阅", revision: (revision: number) => `第 ${revision} 版`, announce: "Agent 提交了计划，等待审阅。",
-      region: "拟议计划", feedbackLabel: "需要改什么？", feedbackHint: "可选。选择“继续规划”时会发回给 Agent。",
+      region: "拟议计划", feedbackLabel: "需要改什么？", feedbackHint: "可选。随“继续规划”一起发送。",
       feedbackPlaceholder: "告诉 Agent 计划要怎样调整",
       approveEdits: "批准并接受编辑", approveEditsHint: "工作区编辑直接生效，命令和敏感文件仍需审批。",
       approveManual: "批准，逐步审批", approveManualHint: "每次修改和命令都先询问。",
-      keepPlanning: "继续规划", keys: "在反馈框中按 Ctrl+Enter 继续规划",
+      keepPlanning: "继续规划", keys: "继续规划",
     },
     rules: {
       title: "生效规则", subtitle: "此会话当前适用的规则，只读。", close: "关闭",

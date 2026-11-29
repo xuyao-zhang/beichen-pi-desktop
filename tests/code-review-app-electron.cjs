@@ -586,7 +586,7 @@ async function mainPhase() {
   const pid = report.g18.worker.pid;
   await wait(() => { try { process.kill(pid, 0); return false; } catch (error) { return error.code === "ESRCH"; } }, "Reviewer process exited", 30_000);
   held.release(new Error("QA held the Reviewer prompt before it was written"));
-  await wait(() => js("document.querySelector('.wb-code-review-detail [data-state]')?.textContent === 'Cancelled'"), "review shows Cancelled");
+  await wait(() => js("document.querySelector('.wb-code-review-detail [data-state]')?.textContent === 'Canceled'"), "review shows Canceled");
   const sessionFiles = fs.existsSync(userDb("mission-sessions")) ? fs.readdirSync(userDb("mission-sessions"), { recursive: true }).filter((file) => String(file).endsWith(".jsonl")) : [];
   const promptEntries = sessionFiles.flatMap((file) => fs.readFileSync(path.join(userDb("mission-sessions"), String(file)), "utf8").split("\n").filter(Boolean)
     .map((line) => JSON.parse(line)).filter((entry) => entry.type === "message"));

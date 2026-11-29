@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { GitFork } from "lucide-react";
+import { FileText, FolderOpen, GitFork, Settings } from "lucide-react";
 import { friendlyIssue, permissionModeLabel } from "../projectEnvironmentCopy";
 import { projectEnvironmentText } from "../projectEnvironmentDictionary.ts";
 import { projectTrustChipCopy } from "../projectTrustChipCopy";
@@ -9,11 +9,11 @@ import type { Locale } from "../types";
 const COPY = {
   zh: {
     title: "运行环境", switchWorkspace: "切换项目…", worktree: "在工作树中新建会话…", project: "项目与环境详情", agent: "权限与安全",
-    sandboxNotChecked: "沙箱未检查", noWorktree: "未使用工作树，改动直接写入项目", networkOn: "已开启", networkOff: "已关闭",
+    sandboxNotChecked: "沙箱尚未检查", noWorktree: "未使用工作树，改动直接写入项目", networkOn: "已开启", networkOff: "已关闭",
   },
   en: {
     title: "Environment", switchWorkspace: "Switch project…", worktree: "New session in a worktree…", project: "Project and environment details", agent: "Permissions & safety",
-    sandboxNotChecked: "sandbox not checked", noWorktree: "Not in a worktree. Changes go straight to the project.", networkOn: "On", networkOff: "Off",
+    sandboxNotChecked: "sandbox not checked yet", noWorktree: "Not in a worktree. Changes go straight to the project.", networkOn: "On", networkOff: "Off",
   },
 };
 
@@ -24,7 +24,7 @@ function EnvironmentRows({ context, locale }: { context: WorkbenchRunContext; lo
   const env = context.environment;
   const internet = context.network.policy === "internet-client";
   const rows: Array<{ id: string; label: string; value: string; tone?: "wait" }> = [
-    { id: "environment", label: text.environment, tone: env.verified ? undefined : "wait",
+    { id: "environment", label: text.environment,
       value: `${text[env.kind] ?? env.kind}${env.verified ? "" : ` · ${copy.sandboxNotChecked}`}` },
     { id: "project", label: text.project,
       value: context.project.references ? `${context.project.title} ${text.references(context.project.references)}` : context.project.title },
@@ -91,9 +91,9 @@ export function EnvironmentPopover({ locale, warning, context, failure, onRetry,
     <div className="shell-environment-actions">
       {onWorktree && !context?.worktree ? <button type="button" className="wb-menu-item" onClick={act(onWorktree)}>
         <span className="wb-menu-icon"><GitFork size={16} strokeWidth={1.75} aria-hidden="true" /></span><span className="wb-menu-label">{copy.worktree}</span></button> : null}
-      {onSwitchWorkspace ? <button type="button" className="wb-menu-item" onClick={act(onSwitchWorkspace)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.switchWorkspace}</span></button> : null}
-      {onProject ? <button type="button" className="wb-menu-item" onClick={act(onProject)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.project}</span></button> : null}
-      {onAgentSettings ? <button type="button" className="wb-menu-item" onClick={act(onAgentSettings)}><span className="wb-menu-icon" aria-hidden="true" /><span className="wb-menu-label">{copy.agent}</span></button> : null}
+      {onSwitchWorkspace ? <button type="button" className="wb-menu-item" onClick={act(onSwitchWorkspace)}><span className="wb-menu-icon"><FolderOpen size={16} strokeWidth={1.75} aria-hidden="true" /></span><span className="wb-menu-label">{copy.switchWorkspace}</span></button> : null}
+      {onProject ? <button type="button" className="wb-menu-item" onClick={act(onProject)}><span className="wb-menu-icon"><FileText size={16} strokeWidth={1.75} aria-hidden="true" /></span><span className="wb-menu-label">{copy.project}</span></button> : null}
+      {onAgentSettings ? <button type="button" className="wb-menu-item" onClick={act(onAgentSettings)}><span className="wb-menu-icon"><Settings size={16} strokeWidth={1.75} aria-hidden="true" /></span><span className="wb-menu-label">{copy.agent}</span></button> : null}
     </div>
   </div>;
 }

@@ -1,8 +1,11 @@
-import { useId, useRef, useState } from "react";
+import { lazy, Suspense, useId, useRef, useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import type { ExtensionDialog, Locale } from "./types";
 import { describePermissionError, parsePlanCard, permissionCopy } from "./permissionCopy";
 import { permissionDetailsCopy } from "./permissionDetailsCopy";
+import { Keycaps } from "./design/Keycaps.tsx";
+
+const Markdown = lazy(() => import("./MarkdownRenderer"));
 
 export type PlanDecision = "accept-edits" | "manual" | "keep-planning";
 
@@ -55,11 +58,11 @@ export function WorkbenchPlanApproval({ dialog, locale, onDecide }: {
         <span className="wb-visually-hidden" aria-live="polite">{text.announce}</span>
       </header>
       <div id={planId} className="wb-plan-card-body" role="region" aria-label={text.region} tabIndex={0} data-plan-body>
-        {plan}
+        <Suspense fallback={<p className="wb-plan-card-plain">{plan}</p>}><Markdown>{plan}</Markdown></Suspense>
       </div>
       <label className="wb-plan-card-feedback" htmlFor={feedbackId}>
         <span>{text.feedbackLabel}</span>
-        <textarea id={feedbackId} value={feedback} rows={2} maxLength={8000} aria-describedby={hintId}
+        <textarea id={feedbackId} className="wb-textarea" value={feedback} rows={2} maxLength={8000} aria-describedby={hintId}
           placeholder={text.feedbackPlaceholder} disabled={pending !== null}
           onChange={(event) => setFeedback(event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -69,7 +72,7 @@ export function WorkbenchPlanApproval({ dialog, locale, onDecide }: {
               void decide("keep-planning");
             }
           }} />
-        <small id={hintId}>{text.feedbackHint} · {text.keys}</small>
+        <small id={hintId}>{text.feedbackHint}</small>
       </label>
       {error ? <p className="wb-approval-error" role="alert">{error}</p> : null}
       <div className="wb-plan-card-actions">
@@ -78,6 +81,7 @@ export function WorkbenchPlanApproval({ dialog, locale, onDecide }: {
           onClick={() => void decide("manual")}>{text.approveManual}</button>
         <button type="button" className="wb-btn wb-btn--primary" disabled={pending !== null} title={text.approveEditsHint}
           aria-describedby={`${planId}-edits`} onClick={() => void decide("accept-edits")}>{text.approveEdits}</button>
+        <span className="wb-plan-card-keys" aria-hidden="true"><Keycaps keys={["Ctrl", "Enter"]} />{text.keys}</span>
         <span id={`${planId}-manual`} className="wb-visually-hidden">{text.approveManualHint}</span>
         <span id={`${planId}-edits`} className="wb-visually-hidden">{text.approveEditsHint}</span>
       </div>
