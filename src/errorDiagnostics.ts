@@ -7,7 +7,7 @@ import type { Locale } from "./types.ts";
  */
 
 const en = {
-  appTitle: "Beichen Pi hit an unexpected problem",
+  appTitle: "北辰 Pi hit an unexpected problem",
   appBody: "The window can reload without losing saved sessions. Your Pi engine keeps running.",
   paneTitle: "This panel stopped working",
   paneBody: "Other panels and the conversation keep working.",

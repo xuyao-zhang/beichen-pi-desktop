@@ -49,7 +49,7 @@ const copy = {
     diagnostics: "页面错误", consoleErrors: "控制台错误", networkFailures: "失败的请求",
     noErrors: "没有控制台错误或失败的请求。", errorSummary: "{console} 个控制台错误 · {network} 个失败的请求",
     failedOnErrors: "页面报告了错误，因此判定为失败，即使每个步骤都通过。",
-    blocked: "已阻止 {n} 个指向授权来源以外的请求（不计为页面错误）。", stepErrors: "{n} 个新的页面错误",
+    blocked: "已阻止 {n} 个指向授权来源以外的请求，不计为页面错误。", stepErrors: "{n} 个新的页面错误",
   },
 };
 

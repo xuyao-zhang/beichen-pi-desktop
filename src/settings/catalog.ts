@@ -195,7 +195,7 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
   { id: "plugins.manager", page: "plugins", label: c("插件", "Plugins"),
     description: c("启用、停用和安装插件。", "Enable, disable and install plugins."), keywords: "plugin extension theme customize 插件 扩展 自定义" },
   { id: "plugins.restricted", page: "plugins", label: c("受限模式", "Restricted mode"),
-    description: c("关闭所有插件中会运行代码的部分（扩展和 MCP 服务器）。", "Turns off every plugin part that runs code (extensions and MCP servers)."), keywords: "restricted safe plugin 受限 安全 插件" },
+    description: c("关闭所有插件中会运行代码的部分，包括扩展和 MCP 服务器。", "Turns off every plugin part that runs code (extensions and MCP servers)."), keywords: "restricted safe plugin 受限 安全 插件" },
   { id: "plugins.commands", page: "plugins", label: c("斜杠命令和技能", "Slash commands and skills"),
     description: c("从提示模板、技能和扩展加载的命令。", "Commands loaded from prompt templates, skills and extensions."), keywords: "slash commands skills prompts 斜杠 命令 技能" },
 

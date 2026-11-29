@@ -18,7 +18,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const letters = providerLetters(providers);
   return (
       <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
-        <SettingRow id="models.access" locale={locale}>
+        <SettingRow id="models.access" locale={locale} description={props.firstRun ? "" : undefined}>
           <Segmented value={props.authMode} onChange={props.setAuthMode} options={[
             { value: "subscription", label: zh ? "会员订阅" : "Subscription" }, { value: "api", label: zh ? "API 密钥" : "API key" }]} />
         </SettingRow>
@@ -50,7 +50,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
             {active.ready ? (
               <button type="button" className="wb-btn wb-btn--danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
             ) : (
-              <button type="button" className={`wb-btn${props.firstRun ? "" : " wb-btn--primary"}`} disabled={props.busy} onClick={props.onConnect}>
+              <button type="button" className={`wb-btn${props.firstRun && props.providers.some((item) => item.ready) ? "" : " wb-btn--primary"}`} disabled={props.busy} onClick={props.onConnect}>
                 {props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}
                 <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
               </button>

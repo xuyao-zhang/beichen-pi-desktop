@@ -284,8 +284,10 @@ void (async () => {
     .find(([label]) => label === "Trust")?.[1] ?? null);
   assert.equal(await until(chip, Boolean, "trust chip"), "Undecided");
   await click(window, ".wb-run-chip button", null, "open the project inspector");
-  const card = await until(() => evaluate(window, () => document.querySelector(".wb-project-trust")?.innerText ?? ""),
-    (value) => value.includes("Skills (.pi/skills)") && value.includes("Pi settings: packages, npmCommand, shellPath"), "trust card");
+  const closedCard = await until(() => evaluate(window, () => document.querySelector(".wb-project-trust")?.innerText ?? ""), Boolean, "trust card before its details open");
+  assert.doesNotMatch(closedCard, /\.pi\/|\.agents\/|npmCommand|no-approve|Beichen/, "the file names stay behind Details and no CLI words show");
+  const card = await until(() => evaluate(window, () => { const d = document.querySelector(".wb-project-trust-details"); if (d && !d.open) d.open = true; return document.querySelector(".wb-project-trust")?.innerText ?? ""; }),
+    (value) => value.includes("Skills (.pi/skills)") && value.includes("Project settings and packages") && !/no-approve|npmCommand|Beichen/.test(value), "trust card");
   assert.match(card, /Never loaded or run/);
   await capture(window, "trust-undecided-charcoal-en.png", ".wb-project-trust");
   const spawnsBefore = report.piArgs.length;

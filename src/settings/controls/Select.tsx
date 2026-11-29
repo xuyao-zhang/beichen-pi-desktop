@@ -16,7 +16,7 @@ export function Select<T extends string | number>({ value, options, onChange, di
   const groups = [...new Set(options.map((option) => option.group ?? ""))];
   const render = (option: Option<T>) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>;
   return (
-    <span className={`wb-select${className ? ` ${className}` : ""}`}>
+    <span className={`wb-native-select${className ? ` ${className}` : ""}`}>
       <select value={String(value)} disabled={disabled} aria-labelledby={label ? undefined : labelId} aria-label={label}
         aria-describedby={descriptionId}
         onChange={(event) => {

@@ -6,15 +6,15 @@ import { useRowIds } from "./SettingRow.tsx";
 
 const COPY = {
   zh: {
-    system: "系统默认", placeholder: "字体名称，例如 霞鹜文楷", reset: "恢复系统默认", invalid: "字体名称不能包含 ; { } < > \\ 或引号。",
+    system: "系统默认", reset: "恢复系统默认", invalid: "字体名称不能包含 ; { } < > \\ 或引号。",
     missing: "这台电脑上没有找到这个字体，正在使用默认字体。",
     sample: "北辰 Pi 帮你读代码、改文件、跑测试。The quick brown fox 0123456789",
     codeSample: "const answer = items.filter((x) => x.ok).length; // 0O 1lI",
   },
   en: {
-    system: "System default", placeholder: "Font name, for example Inter", reset: "Use the system default", invalid: "A font name cannot contain ; { } < > \\ or quotes.",
+    system: "System default", reset: "Use the system default", invalid: "A font name cannot contain ; { } < > \\ or quotes.",
     missing: "This font was not found on this computer, so the default is shown.",
-    sample: "Beichen Pi reads code, edits files and runs tests. 北辰 0123456789",
+    sample: "北辰 Pi reads code, edits files and runs tests. 北辰 0123456789",
     codeSample: "const answer = items.filter((x) => x.ok).length; // 0O 1lI",
   },
 } as const;
@@ -53,7 +53,7 @@ export function FontField({ value, onChange, locale, mono, stack }: {
   return (
     <div className="wb-font-field">
       <div className="wb-font-input">
-        <input type="text" className="wb-input" value={draft} placeholder={`${text.system} · ${text.placeholder}`} spellCheck={false} maxLength={80}
+        <input type="text" className="wb-input" value={draft} placeholder={text.system} spellCheck={false} maxLength={80}
           aria-labelledby={labelId} aria-describedby={descriptionId} aria-invalid={!valid || undefined}
           onChange={(event) => setDraft(event.currentTarget.value)} onBlur={commit}
           onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); commit(); } }} />
