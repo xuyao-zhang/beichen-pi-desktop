@@ -4,7 +4,7 @@
 >
 > Beichen Pi is an independent, unofficial open-source project. It is not affiliated with, sponsored by, or endorsed by any supported model provider.
 >
-> Agent mode is not a security sandbox. It can execute PowerShell, read and modify workspace files, and load Pi extensions with the current Windows user’s permissions. Open only trusted projects, enable Git, and keep an offline backup of important data.
+> What protects you. Commands (the PowerShell the agent runs and the integrated terminal) run in a Windows sandbox: they can write only to this session's worktree and a temporary folder, and have no network access unless you allow it for the session. If the sandbox cannot start (not Windows, or a build without the sandbox helper), commands do not run. File edits you approve, extensions, MCP servers and plugin code run with your own Windows account rights. 北辰 Pi asks before it reads or changes a file outside the workspace; extensions, MCP servers and plugins are not limited this way. Bypass permissions stops asking before each action (protected files included), but your deny and ask rules, the workspace limits and the command sandbox still apply. It is never saved. Open only trusted projects, enable Git, and keep an offline backup of important data.
 
 > Supported platform: Windows 10/11 x64<br />
 > Current runtime: Electron 44 + Pi 0.84.4 RPC<br />
@@ -204,29 +204,29 @@ In the Code workbench the shield button beside the composer (or **Ctrl+Shift+M**
 | Mode | What happens |
 | --- | --- |
 | Manual | Every edit and command shows an approval card first. Deny leaves files and Git untouched. |
-| Accept Edits | Edits inside the workspace apply at once. Commands and sensitive files still ask. |
+| Accept edits | Edits inside the workspace apply at once. Commands and sensitive files still ask. |
 | Plan | Read-only. The agent writes a plan and submits it; the plan card offers **Approve and accept edits**, **Approve, ask for each step**, or **Keep planning** with your notes, and the same turn continues. |
 | Auto | Safe read-only commands such as `Get-ChildItem` run. Risky commands and sensitive files ask. |
-| Bypass Permissions | Nothing asks. PowerShell still runs in the Windows AppContainer, which blocks writes outside the Worktree. |
+| Bypass permissions | Nothing asks. PowerShell still runs in the Windows AppContainer, which blocks writes outside the worktree. |
 
 How modes are remembered:
 
-- Manual, Accept Edits and Auto are remembered per folder, and the last choice becomes the default for new folders.
+- Manual, Accept edits and Auto are remembered per folder, and the last choice becomes the default for new folders.
 - Plan belongs to one session and is never stored; a new session leaves Plan.
-- Bypass Permissions is hidden until you unlock it in **Settings → Safety**. While it is on, a warm-amber banner offers **Return to Manual**. It is never stored, so Beichen always restarts outside Bypass.
+- Bypass permissions is hidden until you unlock it in **Settings → Permissions & safety**. While it is on, a warm-amber banner offers **Return to Manual**. It is never stored, so Beichen always restarts outside Bypass.
 - An unreadable or unknown stored mode falls back to Manual.
 
 Approval cards show the exact change: write, edit, multi-edit and `apply_patch` cards carry a unified diff with its added and removed line counts, and a file that changes on disk after you approve is not overwritten. With the card focused, **Enter** allows and **Esc** denies; **Deny with a note** sends your note back to the agent so the turn continues with it. Reloading the window settles open cards as not approved.
 
-**View effective rules** in the permission menu shows, for the current session, what each mode does per action, the protected paths, your permission rules, the network policy, workspace trust and the sandbox. Permission rules are edited in **Settings → Safety** using `Tool(pattern)` entries such as `Edit(src/**)`, `PowerShell(npm test*)` or `WebFetch(domain:example.com)`: deny always wins (Bypass included), ask always asks, and allow only lets through calls the mode would otherwise ask about, never protected paths or Plan.
+**View effective rules** in the permission menu shows, for the current session, what each mode does per action, the protected paths, your permission rules, the network policy, workspace trust and the sandbox. Permission rules are edited in **Settings → Permissions & safety** using `Tool(pattern)` entries such as `Edit(src/**)`, `PowerShell(npm test*)` or `WebFetch(domain:example.com)`: deny always wins (Bypass included), ask always asks, and allow only lets through calls the mode would otherwise ask about, never protected paths or Plan.
 
-Protected paths always ask in Accept Edits and Auto: secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI definitions, lockfiles, `.gitattributes`, `.envrc`, `.mcp.json` and tool folders such as `.vscode`, `.idea`, `.pi`, `.devcontainer` or `.cursor`. Replacing a non-UTF-8 file, or writing text that contains U+FFFD, asks in every mode except Bypass.
+Protected paths always ask in Accept edits and Auto: secrets (`.env*` except examples), agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `GUARDRAILS.md`), CI definitions, lockfiles, `.gitattributes`, `.envrc`, `.mcp.json` and tool folders such as `.vscode`, `.idea`, `.pi`, `.devcontainer` or `.cursor`. Replacing a non-UTF-8 file, or writing text that contains U+FFFD, asks in every mode except Bypass.
 
 The native tools stay inside the workspace: parent traversal, links and Git metadata are refused, and the Worktree's `.git` pointer cannot be changed from the sandbox (a Worktree whose pointer changed is frozen). Read pages long files and reports the exact line range; Write replaces an existing file only after it was read in full; Edit refuses non-UTF-8 files and files that mix line endings (use `apply_patch` or `multi_edit`, which keep every line's ending); `apply_patch` is all-or-nothing and returns a diff that `git apply` reproduces. Grep and Find use the pinned ripgrep build shipped with the app, respect `.gitignore` and work offline.
 
-Commands run in the isolated PowerShell with their own output and exit codes, including native programs such as `cmd.exe`. Toolchains installed outside the Worktree (for example Node, Git or Python) run only after you allow their folders in **Settings → Safety**, and variables that look like credentials (`*KEY*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and similar) are never passed to the sandbox. Files listed in a `.worktreeinclude` file are copied into new Worktrees (never links, never over existing files).
+Commands run in the isolated PowerShell with their own output and exit codes, including native programs such as `cmd.exe`. Toolchains installed outside the worktree (for example Node, Git or Python) run only after you allow their folders in **Settings → Permissions & safety**, and variables that look like credentials (`*KEY*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and similar) are never passed to the sandbox. Files listed in a `.worktreeinclude` file are copied into new Worktrees (never links, never over existing files).
 
-A folder that carries Pi project resources (`.pi`, `.agents`) shows a **Trust** chip. Beichen always starts Pi with project trust off, so the folder's settings, packages and extensions never load; trusting it, which you can revoke in **Settings → Safety**, loads only its skills and prompt templates as text.
+A folder that carries Pi project resources (`.pi`, `.agents`) shows a **Trust** chip. Beichen always starts Pi with project trust off, so the folder's settings, packages and extensions never load; trusting it, which you can revoke in **Settings → Permissions & safety**, loads only its skills and prompt templates as text.
 
 ## 8. Sessions and history
 
@@ -444,47 +444,53 @@ Ghost cannot make provider-generated tokens free and cannot bypass provider cont
 
 ## 12. Appearance and themes
 
-Open **Settings → Appearance & Themes** and select a theme card. The change applies immediately and is stored locally.
+Open **Settings → Appearance** and select a theme tile. The change applies immediately and is stored locally.
 
 Themes only change presentation. They do not alter models, prompts, context, permissions, or performance behavior. They cover the title bar, sidebar, search, conversation, composer, model/reasoning submenus, settings, and token dashboard.
 
-### 12.1 Minimal Codex
+### 12.1 Obsidian
 
 - Flat dark interface.
 - Information density close to the Codex desktop experience.
 - Minimal decoration for sustained work.
 
-### 12.2 Ink Wash
+### 12.2 Paper
+
+- The default light theme: warm white, flat and quiet.
+- Starts light on the first frame, so the window never flashes dark.
+- Follows the system when you turn on Follow the system.
+
+### 12.3 Ink Wash
 
 - Rice paper, ink diffusion, and negative space.
 - Light reading environment.
 - Low-contrast background that does not obscure code.
 
-### 12.3 Wuxia Swordsman
+### 12.4 Wuxia
 
 - Dark jianghu atmosphere, distant ink mountains, and a swordsman background.
 - Ink black, smoke gray, and restrained cinnabar accents.
 - Chinese headings use a more martial type style.
 
-### 12.4 Gentle Nekomimi
+### 12.5 Gentle Nekomimi
 
 - Warm white, soft pink, and pale purple.
 - A gentle adult cat-eared character on the right.
 - Low-contrast, adult, non-revealing design.
 
-### 12.5 Cream Comfort
+### 12.6 Creamy Cozy
 
 - Cream, oat, and sage-green palette.
 - Plants and soft paper texture.
 - Intended for long reading with low visual fatigue.
 
-### 12.6 Midnight Glass
+### 12.7 Midnight Glass
 
 - Deep blue night, aurora haze, and glass arcs.
 - Broad-appeal dark theme.
 - Technical character without dense cyberpunk noise.
 
-### 12.7 Cyber Tech
+### 12.8 Cyber Tech
 
 - Preserves the purple glow language from version 1.0.
 - Stronger purple mode slider and glow effects.

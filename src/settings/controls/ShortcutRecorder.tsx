@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Lock, RotateCcw, X } from "lucide-react";
 import type { Locale } from "../../types.ts";
 import { chordKeys, type Chord, type ShortcutBinding } from "../../keyboard/workbenchKeymap.ts";
+import { compactKeys, type KeyAlternatives } from "../../keyboard/compactKeys.ts";
 import { chordFromEvent, conflictsFor, formatChord, REFERENCE_SHORTCUTS, reservedChord, SHORTCUT_COPY } from "../../keyboard/keymapTools.ts";
 import { useRowIds } from "./SettingRow.tsx";
 
@@ -33,6 +34,23 @@ export function shortcutName(id: string, locale: Locale) {
 
 export function Keycaps({ chord, mac }: { chord: Chord; mac: boolean }) {
   return <span className="wb-keycaps">{chordKeys(chord, mac).map((cap, index) => <kbd key={index}>{cap}</kbd>)}</span>;
+}
+
+/** A shortcut's keys, each alternative once (identical captions collapse, digit runs become a range), as one keycap column. */
+export function KeycapList({ alternatives }: { alternatives: KeyAlternatives }) {
+  return <>{compactKeys(alternatives).map((sequence, index) => (
+    <Fragment key={index}>
+      {index ? <span className="wb-shortcut-or" aria-hidden="true">/</span> : null}
+      <span className="wb-keycap-sequence">
+        {sequence.map((chord, step) => <span key={step} className="wb-keycaps">{chord.map((cap, position) => <kbd key={position}>{cap}</kbd>)}</span>)}
+      </span>
+    </Fragment>
+  ))}</>;
+}
+
+/** The trailing slot every shortcut row keeps, so the keycaps of locked rows line up with the others. */
+export function ShortcutLock({ label }: { label: string }) {
+  return <span className="wb-shortcut-lock" title={label}><Lock size={12} strokeWidth={1.75} aria-label={label} /></span>;
 }
 
 interface Captured { chord: Chord; ids: string[]; references: string[] }
@@ -99,9 +117,7 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
         {overridden ? <span className="wb-shortcut-dot" aria-hidden="true" /> : null}
         {fixed ? (
           <span className="wb-shortcut-chord is-fixed" title={text.fixed} aria-labelledby={labelId}>
-            {chords.length > 3 ? <><Keycaps chord={chords[0]} mac={mac} /><span className="wb-shortcut-range">–</span><Keycaps chord={chords[chords.length - 1]} mac={mac} /></>
-              : chords.map((chord, index) => <Keycaps key={index} chord={chord} mac={mac} />)}
-            <Lock size={12} strokeWidth={1.75} aria-label={text.fixed} />
+            <KeycapList alternatives={chords.map((chord) => [chordKeys(chord, mac)])} />
           </span>
         ) : (
           <button ref={button} type="button" className={`wb-shortcut-chord${recording ? " is-recording" : ""}`} aria-labelledby={labelId}
@@ -110,14 +126,17 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
             onKeyDown={onKeyDown} onBlur={() => { if (recording) { setRecording(false); setProblem(undefined); } }}>
             {recording ? <span className="wb-shortcut-listening">{text.recording}</span>
               : captured ? <Keycaps chord={captured.chord} mac={mac} />
-              : chords.length ? chords.map((chord, index) => <Keycaps key={index} chord={chord} mac={mac} />)
+              : chords.length ? <KeycapList alternatives={chords.map((chord) => [chordKeys(chord, mac)])} />
               : <span className="wb-shortcut-unbound">{text.unbound}</span>}
           </button>
         )}
-        {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-button is-remove" aria-label={`${text.remove} · ${name}`}
-          title={text.remove} onClick={() => onSet(null)}><X size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
-        {overridden && !recording && !captured ? <button type="button" className="wb-icon-button" aria-label={`${text.reset} · ${name}`}
-          title={text.reset} onClick={onReset}><RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
+        <span className="wb-shortcut-tail">
+          {fixed ? <ShortcutLock label={text.fixed} /> : null}
+          {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-button is-remove" aria-label={`${text.remove} · ${name}`}
+            title={text.remove} onClick={() => onSet(null)}><X size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
+          {overridden && !recording && !captured ? <button type="button" className="wb-icon-button" aria-label={`${text.reset} · ${name}`}
+            title={text.reset} onClick={onReset}><RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
+        </span>
       </div>
       {problem ? <p className="wb-setting-error" role="alert">{problem}</p> : null}
       {captured ? (

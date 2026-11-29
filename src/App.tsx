@@ -91,11 +91,13 @@ if (typeof window !== "undefined") window.setTimeout(() => { void loadApprovalDo
 // r3-safety: the in-session Plan loop card and live permission-mode messages.
 import type { PlanDecision } from "./WorkbenchPlanApproval";
 import { parsePlanCard, parseSettledApproval } from "./permissionParse";
+import { describePermissionErrorLater } from "./permissionModeCopy.ts";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
 import { useProjectReferences, useRunContext } from "./WorkbenchRunContext";
 const ProjectReferenceChips = lazy(() => import("./ProjectReferenceChips").then((module) => ({ default: module.ProjectReferenceChips })));
 const WorkbenchRunContextBar = lazy(() => import("./WorkbenchRunContextBar").then((module) => ({ default: module.WorkbenchRunContextBar })));
+import { environmentKindLabel, projectEnvironmentLabelsFor } from "./projectEnvironmentLabels.ts";
 import { shellReasonText } from "./shellReasons";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { rewindEscapeTap } from "./rewindState";
@@ -892,7 +894,7 @@ export default function App() {
     workbenchRevision, isStreaming, toolRuns.length, backendStatus.state]);
   const runContext = useRunContext(runContextApi, indexScope, projectEnvRevision);
   const projectRefs = useProjectReferences(indexScope);
-  const projectEnvLabel = paneTitles[locale].projectEnvironment;
+  const projectEnvLabel = projectEnvironmentLabelsFor(locale).panelTitle;
   // --- end project-env ---
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
@@ -2426,7 +2428,7 @@ export default function App() {
       // A new config object resets the session view; read the engine state again (the Pi process is the same).
       await loadEngineState();
     } catch (error) {
-      setToast((await import("./permissionCopy")).describePermissionError(error, locale));
+      void describePermissionErrorLater(error, locale).then(setToast);
     }
   };
   const decidePlan = async (decision: PlanDecision, feedback: string) => {
@@ -3102,7 +3104,7 @@ export default function App() {
   const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
     project: workspaceLabel(config.cwd), path: config.cwd,
     branch: runCtx?.worktree?.branch || changes?.branch || undefined,
-    environment: runCtx ? paneTitles[locale].environment[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
+    environment: runCtx ? environmentKindLabel(locale, runCtx.environment.kind) : undefined,
     warning: runWarning,
     warningLabel: runWarningLabel,
   } : null;

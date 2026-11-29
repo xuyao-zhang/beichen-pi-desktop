@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDownRight, FileText } from "lucide-react";
+import { ArrowDownRight, FileText, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { workspaceLabel } from "./uiUtils";
 import { missionText } from "./missionCopy";
-import { missionDeckSummary, recallMissionView, rememberMissionView } from "./missionState";
-import { MissionArtifactsDialog, MissionDecisionInbox, MissionSchedulerControl, MissionTelemetry, useMissionClock } from "./MissionDeck";
+import { missionDeckSummary, NEW_MISSION_EVENT, recallMissionView, REFRESH_MISSIONS_EVENT, rememberMissionView } from "./missionState";
+import { MissionAnswerButton, MissionArtifactsDialog, MissionSchedulerDialog, MissionTelemetry, useMissionClock, useMissionSchedulerLimits } from "./MissionDeck";
+import { ShellMenuButton } from "./shell/ShellMenu";
 import type { Locale, WorkbenchTask } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 
@@ -24,10 +25,11 @@ function inTaskFilter(task: WorkbenchTask, filter: TaskFilter) {
 const isFilter = (value: unknown): value is TaskFilter => TASK_FILTERS.includes(value as TaskFilter);
 
 /**
- * Mission Control: a pinned decision inbox, the project's mission plans and a
- * live deck of every background worker with its actual role, model and tool.
+ * The Agents page, Missions tab: a quiet header (counters that are not zero, New mission, a ⋯ menu), the project's
+ * mission plans, and, from the ⋯ menu, the live list of every background worker with its actual role, model and tool.
+ * Questions a worker asks are answered on the worker's own row; "Needs you" in the sidebar is the one inbox.
  */
-export function MissionControl({ text, locale, cwd, tasks, loading, error, onRetry, onOpen, planPanel, onOpenWorkflow, onOpenAutomation }: {
+export function MissionControl({ text, locale, cwd, tasks, loading, error, onRetry, onOpen, planPanel }: {
   text: WorkbenchText;
   locale: Locale;
   cwd?: string;
@@ -37,6 +39,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
   onRetry: () => void;
   onOpen: (id: string) => Promise<void>;
   planPanel?: ReactNode;
+  /** Kept so the shell can pass them; workflow and automation results are read on their own tabs. */
   onOpenWorkflow?: (workflowId: string) => void;
   onOpenAutomation?: () => void;
 }) {
@@ -47,6 +50,12 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState("");
   const [artifacts, setArtifacts] = useState<{ taskId: string; title: string } | null>(null);
+  // The list of every background worker is one menu choice away; without the plans panel it is the page.
+  const [deckShown, setDeckState] = useState(() => (cwd ? recallMissionView(cwd).deck === true : false));
+  const setDeckShown = (next: boolean) => { setDeckState(next); if (cwd) rememberMissionView(cwd, { deck: next }); };
+  const [schedulerOpen, setSchedulerOpen] = useState(false);
+  const [limitsRevision, setLimitsRevision] = useState(0);
+  const limits = useMissionSchedulerLimits(limitsRevision);
   const setFilter = (next: TaskFilter) => {
     setFilterState(next);
     if (cwd) rememberMissionView(cwd, { filter: next });
@@ -61,6 +70,8 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
   const labels = { all: text.allTasks, active: text.active, waiting: text.waiting, finished: text.finished };
   const copy = missionText(locale);
   const summary = missionDeckSummary(tasks);
+  const deckVisible = deckShown || !planPanel;
+  const canCreate = Boolean(planPanel && window.beichen.createWorkbenchMission);
   const live = tasks.some((task) => LIVE.has(task.missionState ?? task.state));
   const now = useMissionClock(live);
   const date = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -70,15 +81,28 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
         <h1>{text.mission}</h1>
         <p className="wb-mission-deck-summary" role="status" aria-live="polite" data-running={summary.running}
           data-waiting={summary.waiting} data-queued={summary.queued}>
-          <span data-tone="running">{summary.running} {copy.runningCount}</span>
-          <span data-tone="waiting">{summary.waiting} {copy.waitingCount}</span>
-          <span data-tone="queued">{summary.queued} {copy.queuedCount}</span>
+          {summary.running ? <span data-tone="running">{summary.running} {copy.runningCount}</span> : null}
+          {summary.waiting ? <span data-tone="waiting">{summary.waiting} {copy.waitingCount}</span> : null}
+          {summary.queued ? <span data-tone="queued">{summary.queued} {copy.queuedCount}</span> : null}
         </p>
-        <MissionSchedulerControl locale={locale} />
+        <div className="wb-mission-deck-actions">
+          {canCreate ? <button type="button" className="wb-mission-new" onClick={() => window.dispatchEvent(new CustomEvent(NEW_MISSION_EVENT))}>
+            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />{copy.newPlan}</button> : null}
+          <ShellMenuButton label={copy.more} className="wb-mission-more" align="end" items={() => [
+            { id: "refresh", label: copy.refresh, icon: <RefreshCw size={14} strokeWidth={1.75} />, onSelect: () => {
+              window.dispatchEvent(new CustomEvent(REFRESH_MISSIONS_EVENT));
+              onRetry();
+            } },
+            ...(window.beichen.missionControl ? [{ id: "parallel", label: limits ? (limits.concurrency === 1 ? copy.parallelLimitOne : copy.parallelLimit.replace("{count}", String(limits.concurrency))) : copy.scheduler, onSelect: () => setSchedulerOpen(true) }] : []),
+            ...(planPanel ? [{ id: "deck", label: copy.showAllTasks, checked: deckShown, separatorBefore: true, onSelect: () => setDeckShown(!deckShown) }] : []),
+          ]}>
+            <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+          </ShellMenuButton>
+        </div>
       </header>
-      {cwd ? <MissionDecisionInbox cwd={cwd} locale={locale} onOpenWorkflow={onOpenWorkflow} onOpenAutomation={onOpenAutomation} /> : null}
       {planPanel}
-      <h2 className="wb-mission-deck-title">{copy.deck}</h2>
+      {deckVisible ? <>
+      {planPanel ? <h2 className="wb-mission-deck-title">{copy.allTasksTitle}</h2> : null}
       <div className="wb-mission-filters" role="group" aria-label={text.tasks}>
         {TASK_FILTERS.map((category) => (
           <button type="button" key={category} aria-pressed={category === filter} onClick={() => setFilter(category)}>
@@ -125,6 +149,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
                     <span className="wb-task-artifacts">{text.artifacts} {task.artifactCount}</span>
                   ) : null}
                   {Number.isFinite(task.updatedAt) ? <time dateTime={new Date(task.updatedAt).toISOString()}>{date.format(task.updatedAt)}</time> : null}
+                  {native && task.state === "awaiting_input" ? <MissionAnswerButton taskId={task.id} locale={locale} /> : null}
                   {ownedArtifacts && window.beichen.missionControl ? (
                     <button type="button" className="wb-mission-artifacts-button" aria-label={`${copy.openArtifacts} · ${task.title}`}
                       title={copy.openArtifacts} onClick={() => setArtifacts({ taskId: task.id, title: task.title })}>
@@ -138,6 +163,8 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
           })}
         </ol>
       ) : <p className="wb-empty" role="status">{loading ? text.loadingTasks : text.noTasks}</p>}
+      </> : null}
+      {schedulerOpen ? <MissionSchedulerDialog locale={locale} close={() => setSchedulerOpen(false)} onApplied={() => setLimitsRevision((value) => value + 1)} /> : null}
       {artifacts ? <MissionArtifactsDialog taskId={artifacts.taskId} title={artifacts.title} locale={locale}
         close={() => setArtifacts(null)} /> : null}
     </section>

@@ -631,7 +631,7 @@ void (async () => {
     const releasedReply = await pendingWrite.reply;
     assert.match(releasedReply.result?.content?.[0]?.text ?? JSON.stringify(releasedReply), /Successfully wrote/);
     await until(dock, (value) => !value, "the settled card closes");
-    const settledToast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /Accept edits|接受编辑/i.test(value),
+    const settledToast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /Accept [Ee]dits|接受编辑/.test(value),
       "settled notice");
     current = await awaitMode("accept-edits", "available");
     assert.equal(routes.at(-1), planRoute);

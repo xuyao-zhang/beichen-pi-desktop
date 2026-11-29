@@ -200,10 +200,22 @@ void (async () => {
     try { await until(view, (value) => value === "Mission Control", "keyboard switch", 3000); }
     catch { enteredBy = "view switch"; await js(shellUi.openView("Mission Control")); await until(view, (value) => value === "Mission Control", "switch"); }
     report.switch = { enteredBy };
-    await until(() => js("document.querySelector('.wb-mission-inbox')?.dataset.count"), (value) => value === "0", "empty pinned inbox");
+    // Round 4: "Needs you" in the sidebar is the only inbox; the Agents page has none, and its worker list is one menu choice away.
+    assert.equal(await js("document.querySelector('.wb-mission-inbox')"), null, "no inbox on the Agents page");
+    assert.equal(await js("/Decision inbox|Command deck|Scheduler/.test(document.querySelector('.wb-mission-shell')?.innerText ?? '')"), false, "no inbox, command deck or scheduler chip");
+    const choose = async (item) => { await click(".wb-mission-more"); await click(`[data-menu-item="${item}"]`); };
+    await capture("agents-empty.png");
+    const header = await js("({ primary: [...document.querySelectorAll('.wb-mission-shell .wb-mission-new')].map((node) => node.textContent.trim()), summary: document.querySelector('.wb-mission-deck-summary').innerText.trim(), tabsGap: Math.round(document.querySelector('.wb-mission-deck-header').getBoundingClientRect().top - document.querySelector('.shell-agents-tabs').getBoundingClientRect().bottom) })");
+    assert.deepEqual(header.primary, ["New mission"], "New mission is the one primary header button");
+    assert.equal(header.summary, "", "counters appear only when they are not zero");
+    assert(header.tabsGap < 48, "no large gap under the tabs (" + header.tabsGap + " px)");
+    assert.equal(await js("document.querySelectorAll('.wb-mission-shell .wb-empty').length"), 1, "one empty state");
+    report.agentsHeader = header;
+    await choose("deck");
+    await until(() => js("Boolean(document.querySelector('.wb-mission-filters'))"), Boolean, "all tasks list");
 
     // Scheduler limits through the real dialog.
-    await click(".wb-mission-scheduler-button");
+    await choose("parallel");
     const inputs = ".wb-mission-scheduler .wb-mission-form-row label";
     await setValue(inputs + ":nth-of-type(1) input", "3");
     await setValue(inputs + ":nth-of-type(2) input", "3");
@@ -213,7 +225,7 @@ void (async () => {
     assert.deepEqual(await js("window.beichen.missionControl.scheduler()"), { concurrency: 3, localModelConcurrency: 3 });
 
     // Create a three-task mission in the real draft form with per-role models.
-    await click(".wb-project-missions button", "New mission");
+    await click(".wb-mission-new");
     await setValue(".wb-mission-draft form > label input", "Deck of three");
     const tasks = [
       { key: "task-1", title: "Plan the change", role: "planner", text: "[[script:deck-plan]] Plan the change and publish a blueprint.", checkout: "plan", model: "planner-model", thinking: "high" },
@@ -249,7 +261,7 @@ void (async () => {
         model: card.querySelector('.wb-mission-assignment')?.textContent ?? null }));
       const summary = document.querySelector('.wb-mission-deck-summary')?.dataset ?? {};
       window.__deck.samples.push({ t: Date.now(), visible: Boolean(document.querySelector('.wb-mission-deck')), cards,
-        running: Number(summary.running ?? 0), waiting: Number(summary.waiting ?? 0), inbox: Number(document.querySelector('.wb-mission-inbox')?.dataset.count ?? 0) });
+        running: Number(summary.running ?? 0), waiting: Number(summary.waiting ?? 0), answers: document.querySelectorAll('.wb-mission-answer').length });
     }, 40) }; true`);
     const clickedStart = Date.now();
     await click(".wb-project-missions button", "Start mission");
@@ -280,18 +292,17 @@ void (async () => {
     assert(inCodeTasks.some((value) => ["running", "awaiting_input", "starting"].includes(value)), "tasks kept running while in Code");
     await evaluate(() => [...document.querySelectorAll(".wb-mission-filters button")].find((button) => button.textContent.startsWith("All"))?.click());
 
-    // O06: the reviewer's decision is pinned in the inbox and answered from it.
-    await until(() => js("document.querySelector('.wb-mission-inbox')?.dataset.count"), (value) => value === "1", "decision pinned in inbox", 30_000);
+    // O06: the reviewer's question is answered on its own task row (there is no inbox box).
+    await until(() => js("document.querySelectorAll('.wb-mission-answer').length"), (value) => value >= 1, "Answer on the waiting task", 30_000);
     await capture("deck-inbox-decision.png");
-    const inboxText = await js("document.querySelector('.wb-mission-inbox li')?.innerText");
-    report.three.inboxEntry = inboxText;
-    await click(".wb-mission-inbox li[data-kind=question] button", "Answer");
+    report.three.answerRows = await js("[...document.querySelectorAll('.wb-mission-answer')].map((button) => button.closest('li')?.innerText.replace(/\\s+/g, ' ').slice(0, 160))");
+    await click(".wb-mission-answer", "Answer");
     await until(() => js("Boolean(document.querySelector('.wb-mission-decision input[type=radio]'))"), Boolean, "decision dialog");
     await evaluate(() => [...document.querySelectorAll(".wb-mission-decision label")].find((label) => label.textContent.trim() === "Keep scope")?.querySelector("input").click());
     const answeredAt = Date.now();
     await click(".wb-mission-decision button[type=submit]", "Send response");
-    await until(() => js("document.querySelector('.wb-mission-inbox')?.dataset.count"), (value) => value === "0", "inbox cleared");
-    report.three.inboxClearedAfterMs = Date.now() - answeredAt;
+    await until(() => js("document.querySelectorAll('.wb-mission-answer').length"), (value) => value === 0, "answer cleared");
+    report.three.answerClearedAfterMs = Date.now() - answeredAt;
 
     const finished = await until(() => js("window.beichen.listWorkbenchMissions()"), ([plan]) => plan.tasks.every(({ task }) => task && ["completed", "failed", "cancelled", "blocked"].includes(task.state)),
       "three tasks settle", 60_000);
@@ -360,7 +371,7 @@ void (async () => {
     await capture("deck-run-log.png");
 
     // O05: ten concurrent workers.
-    await click(".wb-mission-scheduler-button");
+    await choose("parallel");
     await setValue(inputs + ":nth-of-type(1) input", "10");
     await setValue(inputs + ":nth-of-type(2) input", "10");
     await click(".wb-mission-scheduler button[type=submit]", "Apply");
@@ -426,7 +437,10 @@ void (async () => {
   } else {
     // Restart recovery: limits, plans, telemetry and run log come back from the app profile.
     await js(shellUi.openView("Mission Control"));
-    await until(() => js("document.querySelector('.wb-mission-scheduler-button span')?.textContent"), (text) => text === "10 parallel · 10 local", "persisted limits");
+    await click(".wb-mission-more");
+    await until(() => js("document.querySelector('[data-menu-item=\"parallel\"]')?.textContent"), (text) => /Run up to 10 tasks in parallel/.test(text ?? ""), "persisted limits");
+    await click('[data-menu-item="deck"]');
+    await until(() => js("Boolean(document.querySelector('.wb-mission-filters'))"), Boolean, "all tasks list after restart");
     const plans = await js("window.beichen.listWorkbenchMissions()");
     report.reopen = { plans: plans.map((plan) => ({ title: plan.title, states: plan.tasks.map(({ task }) => task?.state), toolCalls: plan.tasks.map(({ task }) => task?.run?.toolCalls) })) };
     assert.deepEqual(plans.map((plan) => plan.title).sort(), ["Deck of ten", "Deck of three"]);
@@ -438,6 +452,16 @@ void (async () => {
     report.reopen.deckCards = await js("document.querySelectorAll('.wb-mission-tasks .wb-mission-task[data-task-id]').length");
     assert.equal(report.reopen.deckCards, 13);
     await capture("deck-reopen.png");
+    // Chinese, written natively; the plans alone, and with every task listed.
+    await js(shellUi.toggleLocale());
+    await until(() => js("document.querySelector('.wb-mission-new')?.textContent.trim()"), (text) => text === "新建计划", "Agents header in Chinese");
+    assert.equal(await js("document.querySelector('.wb-mission-inbox')"), null, "no inbox in Chinese either");
+    await capture("agents-tasks-zh.png");
+    await click(".wb-mission-more");
+    await click('[data-menu-item="deck"]');
+    await until(() => js("!document.querySelector('.wb-mission-filters')"), Boolean, "plans only");
+    await capture("agents-plans-zh.png");
+    await js(shellUi.toggleLocale());
   }
   report.loopbackRequests = provider.requests.length;
   report.mainSessionRequests = provider.requests.filter((request) => !request.role).length;

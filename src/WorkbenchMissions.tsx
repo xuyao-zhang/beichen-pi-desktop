@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, FileText, GitBranch, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ExternalLink, FileText, GitBranch, Plus, Trash2 } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { missionText, type MissionText } from "./missionCopy";
 import {
-  canCancelMissionTask, canOpenMissionTask, missionDraftIssue, missionPlanProgress, missionThinkingLevels, missionWaitText, recallMissionView,
+  canCancelMissionTask, canOpenMissionTask, missionDraftIssue, NEW_MISSION_EVENT, REFRESH_MISSIONS_EVENT, missionPlanProgress, missionThinkingLevels, missionWaitText, recallMissionView,
   rememberMissionView,
 } from "./missionState";
-import { MissionArtifactsDialog, MissionRunLog, MissionTelemetry, useMissionClock } from "./MissionDeck";
+import { MissionAnswerButton, MissionArtifactsDialog, MissionRunLog, MissionTelemetry, useMissionClock } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
 import { MissionLiveOutput } from "./MissionLiveOutput";
 import type { MissionModel, MissionRole, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
@@ -198,17 +198,18 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
     catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   };
+  // The page header owns New mission and Refresh; they arrive as window events.
+  useEffect(() => {
+    const create = () => { if (window.beichen.createWorkbenchMission) setDraftOpen(true); };
+    const reload = () => { void action(refresh); };
+    window.addEventListener(NEW_MISSION_EVENT, create);
+    window.addEventListener(REFRESH_MISSIONS_EVENT, reload);
+    return () => { window.removeEventListener(NEW_MISSION_EVENT, create); window.removeEventListener(REFRESH_MISSIONS_EVENT, reload); };
+  });
   const progress = plan ? missionPlanProgress(plan.tasks) : undefined;
   const now = useMissionClock(Boolean(plan?.tasks.some(({ task }) => task && LIVE.has(task.state))));
   return (
     <section className="wb-project-missions" aria-label={text.plans} aria-busy={busy || undefined}>
-      <div className="wb-review-toolbar">
-        <strong>{text.plans}</strong>
-        <WorkbenchIconButton label={text.refresh} onClick={() => void action(refresh)}><RefreshCw size={14} /></WorkbenchIconButton>
-        {window.beichen.createWorkbenchMission ? (
-          <button type="button" onClick={() => setDraftOpen(true)}>{text.newPlan}</button>
-        ) : null}
-      </div>
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
       {plan ? (
@@ -253,6 +254,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
                       startedAt={observed.startedAt} finishedAt={observed.finishedAt} now={now} locale={locale} />
                     {observed.reason ? <span className="wb-mission-reason">{observed.reason}</span> : null}
                     {observed.state === "queued" && observed.wait ? <span className="wb-mission-wait" data-wait={observed.wait.kind}>{missionWaitText(text, observed.wait)}</span> : null}
+                    {observed.state === "awaiting_input" ? <MissionAnswerButton taskId={observed.id} locale={locale} /> : null}
                     {observed.sessionId && window.beichen.missionControl ? (
                       <WorkbenchIconButton label={`${text.openArtifacts} · ${row.title}`}
                         onClick={() => setArtifacts({ taskId: observed.id, title: row.title })}><FileText size={14} /></WorkbenchIconButton>

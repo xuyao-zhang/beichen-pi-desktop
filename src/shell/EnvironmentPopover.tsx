@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { friendlyIssue, permissionModeLabel, projectEnvironmentText } from "../projectEnvironmentCopy";
+import { friendlyIssue, permissionModeLabel } from "../projectEnvironmentCopy";
+import { projectEnvironmentText } from "../projectEnvironmentDictionary.ts";
 import { projectTrustChipCopy } from "../projectTrustChipCopy";
 import type { WorkbenchRunContext } from "../runContextTypes";
 import type { Locale } from "../types";

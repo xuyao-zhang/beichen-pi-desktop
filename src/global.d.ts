@@ -189,6 +189,8 @@ declare global {
       cancelAuth(id: string): Promise<boolean>;
       pickDirectory(): Promise<string | null>;
       openPluginRoot(): Promise<string>;
+      /** Opens the diagnostic logs folder (Settings › About); resolves to an error message, or "" on success. */
+      openLogs?(): Promise<string>;
       showItem(filePath: string): Promise<boolean>;
       markStarSeen(): Promise<boolean>;
       acceptSecurityNotice(): Promise<boolean>;

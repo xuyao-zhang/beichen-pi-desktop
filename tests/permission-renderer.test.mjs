@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERMISSION_MODES, parseApprovalRequest, permissionCopy } from "../src/permissionCopy.ts";
+import { BYPASS_SHORT, safetyCopy } from "../src/safetyCopy.ts";
 import { permissionDetailsCopy } from "../src/permissionDetailsCopy.ts";
 
 test("every permission mode has a label and a plain-language hint in both languages", () => {
@@ -17,6 +18,11 @@ test("every permission mode has a label and a plain-language hint in both langua
   assert.deepEqual(Object.keys(permissionCopy.en.tools).sort(), Object.keys(permissionCopy.zh.tools).sort());
   assert.deepEqual(Object.keys(permissionCopy.en.reasons).sort(), Object.keys(permissionCopy.zh.reasons).sort());
   for (const value of [...Object.values(permissionCopy.zh.modeHint), permissionCopy.zh.planNotice]) assert.match(value, /[一-鿿]/);
+  // The menu hint is the one safety statement (src/safetyCopy.ts), checked against the code there.
+  for (const locale of ["en", "zh"]) {
+    assert.equal(permissionCopy[locale].modeHint.bypass, BYPASS_SHORT[locale]);
+    assert.equal(safetyCopy(locale).bypassShort, BYPASS_SHORT[locale]);
+  }
   assert.match(permissionCopy.en.modeHint.bypass, /command sandbox still apply/);
 });
 

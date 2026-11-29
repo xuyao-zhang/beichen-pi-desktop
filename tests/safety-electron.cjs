@@ -214,7 +214,7 @@ void (async () => {
 
   // --- Settings → Safety: health card, then the explicit two-step unlock. ---
   await runCommand("Settings");
-  await click(window, ".wb-settings-nav-row", "Agent", "Agent page (Safety)");
+  await click(window, ".wb-settings-nav-row", "Permissions & safety", "Agent page (Safety)");
   const safety = await until(() => evaluate(window, () => document.querySelector(".wb-safety-settings")?.textContent ?? ""),
     (value) => value.includes("restored from the last good copy") && value.includes("Locked"), "Safety tab content");
   assert.ok(safety.includes(preserved[0]), "the preserved file is named");
@@ -233,7 +233,7 @@ void (async () => {
   await until(() => picker(window), (value) => value?.options.includes("bypass") && !value.disabled, "Bypass offered");
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass");
   const bypass = await until(() => picker(window), (value) => value?.value === "bypass" && value.banner && !value.disabled, "Bypass banner");
-  assert.match(bypass.banner, /ends when Beichen restarts/);
+  assert.match(bypass.banner, /ends when 北辰 Pi restarts/);
   await capture(window, "bypass-banner-charcoal-en.png", ".composer");
   // Locking while a window uses Bypass is refused.
   const locked = await js(window, "window.beichen.safety.setBypass({ unlocked: false }).then(() => 'locked', (error) => String(error))");
@@ -300,7 +300,7 @@ void (async () => {
   step("trust-folder");
   // Settings → Safety lists the decision and revokes it.
   await runCommand("Settings");
-  await click(window, ".wb-settings-nav-row", "Agent", "Agent page for trust");
+  await click(window, ".wb-settings-nav-row", "Permissions & safety", "Agent page for trust");
   await until(() => evaluate(window, () => document.querySelector(".wb-safety-trust")?.innerText ?? ""), (value) => value.includes("Trusted"), "trust listed");
   await capture(window, "safety-trust-charcoal-en.png", ".settings-panel");
   await click(window, ".wb-safety-trust button", "Revoke", "revoke trust");
@@ -318,7 +318,7 @@ void (async () => {
       card: document.querySelector(".wb-sandbox-tools")?.innerText ?? null };
   }, toolchain);
   await runCommand("Settings");
-  await click(window, ".wb-settings-nav-row", "Agent", "Agent page for sandbox tools");
+  await click(window, ".wb-settings-nav-row", "Permissions & safety", "Agent page for sandbox tools");
   await until(() => evaluate(window, () => document.querySelector(".wb-sandbox-tools [role=status]")?.textContent ?? ""),
     (value) => value.includes("Checking which folders"), "sandbox tools loading state", 10_000).catch(() => undefined);
   const listed = await until(toolRow, (value) => value?.state === "needs-access", "toolchain listed", 60_000);
@@ -389,7 +389,7 @@ void (async () => {
   await until(() => setMode(window, "bypass"), Boolean, "select Bypass for copy checks");
   await until(() => picker(window), (value) => value?.value === "bypass" && value.banner, "Bypass for copy checks");
   await js(window, shellUi.setLocale("zh"));
-  const zh = await until(() => picker(window), (value) => value?.banner?.includes("北辰重启后自动结束"), "Chinese banner");
+  const zh = await until(() => picker(window), (value) => value?.banner?.includes("北辰 Pi 重启后自动结束"), "Chinese banner");
   report.bannerZh = zh.banner;
   await js(window, shellUi.setTone("parchment"));
   await until(() => js(window, shellUi.tone()), (value) => value === "parchment", "Paper active");
@@ -397,9 +397,9 @@ void (async () => {
   await click(window, ".wb-bypass-banner button", "恢复手动审批", "leave Bypass in Chinese");
   await until(() => picker(window), (value) => value?.value === "manual" && !value.disabled, "Manual in Chinese");
   await runCommand("设置");
-  await click(window, ".wb-settings-nav-row", "智能体", "Agent page in Chinese");
+  await click(window, ".wb-settings-nav-row", "权限与安全", "Agent page in Chinese");
   await until(() => evaluate(window, () => document.querySelector(".wb-safety-settings")?.textContent ?? ""),
-    (value) => value.includes("跳过逐项审批（Bypass）") && value.includes("已解锁"), "Chinese Safety tab");
+    (value) => value.includes("跳过逐项审批") && value.includes("已解锁"), "Chinese Safety tab");
   await until(() => evaluate(window, () => document.querySelector(".wb-sandbox-tools")?.innerText ?? ""),
     (value) => value.includes("沙箱中的工具与环境") && value.includes("需要读取权限") && value.includes("基本（推荐）"), "Chinese sandbox tools", 60_000);
   report.sandboxContrast.parchment = await contrast(window, ".wb-sandbox-tools");

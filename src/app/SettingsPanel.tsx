@@ -90,7 +90,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
   // The layer starts below the title bar, which stays usable (window controls, drag region).
   useLayoutEffect(() => {
-    const measure = () => setTop(Math.round(document.querySelector(".titlebar")?.getBoundingClientRect().bottom ?? 0) || undefined);
+    const measure = () => setTop(Math.round(document.querySelector(".shell-titlebar, .titlebar")?.getBoundingClientRect().bottom ?? 0) || undefined);
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);

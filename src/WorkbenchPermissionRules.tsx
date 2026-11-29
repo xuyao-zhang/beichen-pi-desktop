@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { ListChecks, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import type { Locale } from "./types";
 import type { PermissionRuleEffect, PermissionRules, SafetyApi, SafetyStatus } from "./safetyTypes";
 
@@ -74,7 +74,7 @@ export function WorkbenchPermissionRules({ api, locale, status, onStatus }: {
 
   return (
     <section className="wb-safety-card wb-permission-rules" aria-labelledby={titleId}>
-      <header><ListChecks size={16} aria-hidden="true" /><strong id={titleId}>{text.title}</strong></header>
+      <header><strong id={titleId}>{text.title}</strong></header>
       <p>{text.intro}</p>
       {EFFECTS.map((group) => (
         <div key={group} className="wb-permission-rule-group" data-effect={group}>

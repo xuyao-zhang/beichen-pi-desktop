@@ -9,7 +9,8 @@ import { WorkbenchProjectSetPanel } from "./WorkbenchProjectSetPanel";
 import { WorkbenchEnvironmentPanel } from "./WorkbenchEnvironmentPanel";
 import { WorkbenchOutsideApprovalDock } from "./WorkbenchOutsideApprovalDock";
 import { WorkbenchProjectTrust } from "./WorkbenchProjectTrust";
-import { friendlyIssue, permissionModeLabel, projectEnvironmentText, thinkingLevelLabel, type ProjectEnvironmentText } from "./projectEnvironmentCopy";
+import { friendlyIssue, permissionModeLabel, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { projectEnvironmentText, type ProjectEnvironmentText } from "./projectEnvironmentDictionary.ts";
 import { shellReasonText } from "./shellReasons";
 import "./workbenchRunContext.css";
 

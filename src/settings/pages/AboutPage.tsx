@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
-import { dependencies } from "../../../package.json";
+import { Check, ChevronDown, Copy, ExternalLink, FolderOpen, RotateCcw } from "lucide-react";
+import { dependencies, homepage } from "../../../package.json";
 import { DEFAULT_PREFERENCES, serializePreferences } from "../preferences.ts";
 import { getPreferences, setPreferences } from "../usePreferences.ts";
 import { SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
+// There is no update feed: new versions are downloaded from the release page.
+const RELEASES_URL = `${String(homepage).replace(/#.*$/, "")}/releases`;
 const ENGINE_VERSION = String(dependencies["@earendil-works/pi-coding-agent"] ?? "").replace(/^[^\d]*/, "");
 
 const GUIDE = {
@@ -51,15 +53,32 @@ export default function AboutPage(props: SettingsPageProps) {
 
   return (
     <>
-      <SettingSection title={zh ? "北辰 Pi" : "北辰 Pi"}>
-        <SettingRow id="about.version" locale={locale} description={zh ? `代理引擎 ${ENGINE_VERSION} · 运行中` : `Agent engine ${ENGINE_VERSION} · running`}>
+      <SettingSection title="北辰 Pi">
+        <SettingRow id="about.version" locale={locale} description={zh ? `代理引擎 ${ENGINE_VERSION}。` : `Agent engine ${ENGINE_VERSION}.`}>
           <span className="wb-setting-value">{props.appVersion ? `v${props.appVersion}` : "—"}</span>
+        </SettingRow>
+        <SettingRow id="about.diagnostics" locale={locale}>
+          <div className="wb-inline-controls">
+            <button type="button" className="wb-button" onClick={() => void copy()}>
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} strokeWidth={1.75} aria-hidden="true" />}{copied ? (zh ? "已复制" : "Copied") : (zh ? "复制诊断信息" : "Copy diagnostics")}
+            </button>
+            {window.beichen?.openLogs ? (
+              <button type="button" className="wb-button" onClick={() => void window.beichen.openLogs?.()}>
+                <FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开日志" : "Open logs"}
+              </button>
+            ) : null}
+          </div>
+        </SettingRow>
+        <SettingRow id="about.updates" locale={locale}>
+          <button type="button" className="wb-button" onClick={() => window.open(RELEASES_URL)}>
+            <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "发布页" : "Release page"}
+          </button>
         </SettingRow>
         <SettingRow id="about.privacy" locale={locale}
           aside={zh ? "会话、设置和凭据都保存在这台电脑的用户数据文件夹中；API 密钥由 Windows 加密。"
             : "Sessions, settings and credentials stay in the user data folder on this computer; Windows encrypts API keys."} />
         <SettingRow id="about.licence" locale={locale} />
-        <SettingRow id="about.author" locale={locale} description={zh ? "关注 B 站的北辰捡垃圾" : "Follow 北辰捡垃圾 on Bilibili"} />
+        <SettingRow id="about.author" locale={locale} description={zh ? "关注 B 站的北辰捡垃圾。" : "Follow 北辰捡垃圾 on Bilibili."} />
       </SettingSection>
 
       <SettingSection title={zh ? "使用指南" : "User guide"}>
@@ -82,12 +101,7 @@ export default function AboutPage(props: SettingsPageProps) {
         </SettingBlock>
       </SettingSection>
 
-      <SettingSection title={zh ? "支持" : "Support"}>
-        <SettingRow id="about.diagnostics" locale={locale}>
-          <button type="button" className="wb-button" onClick={() => void copy()}>
-            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} strokeWidth={1.75} aria-hidden="true" />}{copied ? (zh ? "已复制" : "Copied") : (zh ? "复制" : "Copy")}
-          </button>
-        </SettingRow>
+      <SettingSection title={zh ? "重置" : "Reset"}>
         <SettingRow id="about.reset" locale={locale}
           aside={resetDone ? <span className="wb-setting-note" role="status">{zh ? "已恢复默认。" : "Defaults restored."}</span> : undefined}>
           {confirming ? (

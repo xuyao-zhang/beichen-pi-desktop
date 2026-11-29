@@ -15,8 +15,9 @@
 //   node_modules/electron/dist/electron.exe tests/settings-center-electron.cjs [--require-RTX5080]
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
-const { app } = require("electron");
+const { app, BrowserWindow } = require("electron");
 const { launchVisualWorkbench, until, delay } = require("./fixtures/visual-workbench.cjs");
 const { contrastAudit } = require("./fixtures/visual-audit.cjs");
 
@@ -50,9 +51,9 @@ void (async () => {
   await until(settingsOpen, Boolean, "Ctrl+, opens Settings");
   await until(() => js("document.activeElement?.closest('.wb-settings') !== null"), Boolean, "focus moves into Settings");
   const layer = await js(`(() => { const layer = document.querySelector('.wb-settings-layer').getBoundingClientRect();
-    const bar = document.querySelector('.titlebar')?.getBoundingClientRect(); return { top: layer.top, bar: bar?.bottom ?? 0, width: layer.width, nav: document.querySelector('.wb-settings-nav').getBoundingClientRect().width }; })()`);
+    const bar = document.querySelector('.shell-titlebar, .titlebar')?.getBoundingClientRect(); return { top: layer.top, bar: bar?.bottom ?? 0, width: layer.width, nav: document.querySelector('.wb-settings-nav').getBoundingClientRect().width }; })()`);
   report.layer = layer;
-  assert(Math.abs(layer.top - layer.bar) <= 1, "the overlay starts under the title bar");
+  assert(layer.bar > 20 && Math.abs(layer.top - layer.bar) <= 1, "the overlay starts under the title bar");
   assert.equal(Math.round(layer.nav), 220, "220 px navigation column");
   step("open with Ctrl+,", layer);
 
@@ -145,6 +146,97 @@ void (async () => {
   }
   step("pages in both themes", Object.keys(report.screens).length);
 
+  // 5c. The round-4 designs, in English: gallery, notifications, Permissions & safety, Models, About and Keyboard.
+  await goPage("appearance");
+  await until(() => js("document.querySelectorAll('.wb-theme-preview[data-art]').length"), (count) => count >= 4, "art themes show their artwork", 20_000);
+  const gallery = await js(`(() => [...document.querySelectorAll('.wb-theme-tile')].map((tile) => {
+    const title = tile.querySelector('.wb-theme-title'); const caption = tile.querySelector('.wb-theme-name small'); const frame = tile.querySelector('.wb-theme-preview-frame');
+    const style = getComputedStyle(title);
+    return { id: tile.dataset.themeId, name: title.textContent, caption: caption.textContent, weight: style.fontWeight, size: style.fontSize,
+      visible: title.getBoundingClientRect().width > 0, indent: Math.round(title.getBoundingClientRect().left - frame.getBoundingClientRect().left),
+      art: Boolean(tile.querySelector('.wb-theme-preview[data-art]')) };
+  }))()`);
+  report.gallery = gallery;
+  for (const tile of gallery) {
+    assert(tile.name && tile.visible, `${tile.id} shows its name`);
+    assert.equal(tile.weight, "600", `${tile.id} name is 600`);
+    assert.equal(tile.size, "13px", `${tile.id} name is 13 px`);
+    assert(Math.abs(tile.indent) <= 1, `${tile.id} caption is aligned with the tile (${tile.indent}px)`);
+  }
+  assert.deepEqual(gallery.filter((tile) => /plugin|Classic/.test(tile.caption)).map((tile) => tile.name).sort(), ["Linen", "Midnight Contrast"], "plugin themes show their own name");
+  assert.deepEqual(gallery.filter((tile) => tile.art).map((tile) => tile.id).sort(), ["cream", "ink", "midnight", "nekomimi", "wuxia"], "art themes show artwork");
+  assert.deepEqual(["Obsidian", "Paper", "Creamy Cozy", "Ink Wash", "Wuxia", "Gentle Nekomimi", "Midnight Glass", "Cyber Tech"].filter((name) => !gallery.some((tile) => tile.name === name)), [], "one name per theme");
+  assert.equal(await js("getComputedStyle(document.querySelector('.wb-theme-preview[data-art]'), '::before').opacity"), "0.38", "artwork at 0.38 opacity");
+  await shot("paper-gallery");
+
+  await goPage("general");
+  const notes = await js(`(() => [...document.querySelectorAll('[data-setting^="general.notifications"]')].map((row) => ({ label: row.querySelector('.wb-setting-label').textContent,
+    weight: getComputedStyle(row.querySelector('.wb-setting-label')).fontWeight, size: getComputedStyle(row.querySelector('.wb-setting-label')).fontSize,
+    switch: row.querySelector('[role=switch]')?.getAttribute('aria-checked'), checkbox: Boolean(row.querySelector('input[type=checkbox]')) })))()`);
+  report.notifications = notes;
+  assert.deepEqual(notes.map((row) => row.label), ["When a session finishes", "When a session needs you", "When a session fails"]);
+  assert(notes.every((row) => row.weight === "600" && row.size === "13px" && row.switch !== undefined && !row.checkbox), "notifications are 13/600 switch rows");
+  await shot("paper-notifications");
+
+  await goPage("agent");
+  const agent = await js(`(() => ({ title: document.querySelector('.wb-settings-header h2').textContent, nav: document.querySelector('.wb-settings-nav-row[data-page=agent]').textContent.trim(),
+    statement: [...document.querySelectorAll('.wb-safety-statement p')].map((node) => node.textContent), icons: document.querySelectorAll('.wb-safety-card > header svg').length,
+    modes: [...document.querySelectorAll('[data-setting="agent.permissionMode"] [role=radio]')].map((node) => node.textContent), text: document.querySelector('.wb-settings-column').innerText }))()`);
+  report.agent = { title: agent.title, nav: agent.nav, modes: agent.modes };
+  assert.equal(agent.title, "Permissions & safety");
+  assert.equal(agent.nav, "Permissions & safety");
+  assert.equal(agent.statement.length, 3, "the three-sentence safety statement");
+  assert.match(agent.statement[0], /^Commands \(the PowerShell the agent runs and the integrated terminal\) run in a Windows sandbox/);
+  assert.equal(agent.icons, 0, "no shield icon on the safety cards");
+  assert.deepEqual(agent.modes, ["Manual", "Accept edits", "Auto"]);
+  assert(!/Worktree|Accept Edits|Bypass Permissions/.test(agent.text), "sentence case, lowercase worktree");
+  assert.equal(await js("document.querySelectorAll('[data-setting=\"agent.suggestions\"] [role=switch]').length"), 0, "next-step suggestions have one home, the + menu");
+  await shot("paper-permissions-safety");
+
+  await goPage("models");
+  const headings = await js("[...document.querySelectorAll('.wb-settings-column h3, .wb-settings-column .wb-setting-label')].map((node) => node.textContent.trim())");
+  assert.equal(headings.filter((text) => text === "Model access").length, 1, "Model access appears once");
+  const marks = await js("[...document.querySelectorAll('.wb-provider')].map((row) => ({ mark: row.querySelector('.wb-provider-mark')?.textContent, name: row.querySelector('strong').textContent, cloud: Boolean(row.querySelector('svg.lucide-cloud')) }))");
+  assert(marks.length > 1 && new Set(marks.map((row) => row.mark)).size === marks.length && marks.every((row) => row.mark && !row.cloud), "provider marks are distinct initials, not a shared cloud");
+  assert.equal(await js("document.querySelectorAll('.wb-profile-text strong').length > 0 && [...document.querySelectorAll('.wb-profile-text strong')].every((node) => !/[A-Z]{4,}/.test(node.textContent))"), true, "response profiles have plain names");
+  await shot("paper-models");
+
+  await goPage("about");
+  const about = await js(`(() => { const rows = [...document.querySelectorAll('.wb-settings-column [data-setting]')].map((row) => row.dataset.setting); return { rows,
+    version: document.querySelector('[data-setting="about.version"] .wb-setting-value').textContent, text: document.querySelector('.wb-settings-column').innerText }; })()`);
+  const packageVersion = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8")).version;
+  assert.equal(about.version, "v" + packageVersion, "About shows the package.json version, not Electron's");
+  assert(about.rows.indexOf("about.diagnostics") > -1 && about.rows.indexOf("about.diagnostics") < about.rows.indexOf("about.guide"), "Copy diagnostics and Open logs come before the guide");
+  assert.match(about.text, /Copy diagnostics/);
+  assert.match(about.text, /Open logs/);
+  assert.match(about.text, /Manual: there is no update feed/);
+  assert.doesNotMatch(about.text, /Check for updates|Beichen Pi/);
+  report.about = { version: about.version, rows: about.rows };
+  await shot("paper-about");
+
+  await goPage("keyboard");
+  const keys = await js(`(() => {
+    const tails = [...document.querySelectorAll('.wb-shortcut-recorder-main')].map((main) => Math.round(main.querySelector('.wb-shortcut-chord').getBoundingClientRect().right));
+    const row = (id) => [...document.querySelectorAll('[data-setting="shortcut.' + id + '"] .wb-keycap-sequence')].map((node) => node.textContent);
+    return { tails: [...new Set(tails)], zoomOut: row('zoom-out'), sessions: row('go-to-session'), locked: document.querySelectorAll('.wb-shortcut-lock').length };
+  })()`);
+  report.keyboard = keys;
+  assert.equal(keys.tails.length, 1, "one keycap column: every row's keys end at the same x " + JSON.stringify(keys.tails));
+  assert.deepEqual(keys.zoomOut, ["Ctrl-"], "Zoom out shows Ctrl − once");
+  assert.deepEqual(keys.sessions, ["Ctrl1–9"], "Open session 1–9 shows as Ctrl 1–9");
+  assert(keys.locked > 0, "locked rows keep their lock in the shared slot");
+  await shot("paper-keyboard-column");
+
+  // 5b. Window colours: the main process saves the theme's canvas as the window colour and keeps the open window on it
+  // (a new window opens in it: tests/window-chrome-electron.cjs checks that from a saved profile, Paper included).
+  const paperCanvas = await shellVar("--wb-canvas");
+  assert.match(paperCanvas, /^#[0-9a-f]{6}$/i, "Paper canvas is a hex colour");
+  const savedChrome = await until(() => JSON.parse(fs.readFileSync(path.join(harness.dirs.profile, "beichen-settings.json"), "utf8")).windowChrome,
+    (chrome) => chrome?.color?.toLowerCase() === paperCanvas.toLowerCase(), "the main process saved Paper's canvas as the window colour");
+  assert.equal(BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase(), paperCanvas.toLowerCase(), "the open window follows the theme");
+  report.windowChrome = { saved: savedChrome, open: BrowserWindow.getAllWindows()[0].getBackgroundColor() };
+  step("window colours", report.windowChrome);
+
   // 6. First-run setup again from Settings › General: three steps, readable, and "Set up later" closes it.
   await goPage("general");
   assert(await js("(() => { const button = document.querySelector('[data-setting=\"general.setup\"] button'); button?.click(); return Boolean(button); })()"), "Run setup again");
@@ -157,6 +249,18 @@ void (async () => {
     const audit = await page(contrastAudit, ".wb-first-run");
     report.contrast[name] = { measured: audit.measured, minimum: audit.minimum, failures: audit.failures.slice(0, 8) };
     assert.deepEqual(audit.failures, [], name + " contrast");
+    // One primary button per step; no bordered box inside the dialog; a true model status; the one safety statement for the folder.
+    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-button.is-primary').length"), 1, `step ${stepNumber} has one primary button`);
+    assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-setting-group, .wb-first-run .wb-setting-block')].every((node) => getComputedStyle(node).borderTopWidth === '0px')"), true, "no bordered box inside the dialog");
+    if (stepNumber === 2) {
+      const status = await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''");
+      assert.doesNotMatch(status, /A model is ready/, "never claims a model is ready from the fixture alone");
+      assert.match(status, /^(Connected: |No model connected yet|A custom API is saved)/);
+      assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-provider-mark')].length > 1"), true, "provider marks");
+      assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-button')?.classList.contains('is-primary')"), false, "Sign in is secondary");
+      report.firstRunStatus = status;
+    }
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^The agent edits files only in this folder \(the workspace\), and commands can write only to the session's worktree\./);
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-button.is-primary').click()");
   }
   assert.match(await js("document.querySelector('.wb-first-run-folder .wb-setting-path')?.textContent || ''"), /project$/, "the current folder is shown");
@@ -173,6 +277,42 @@ void (async () => {
   await until(() => js("document.querySelector('.app-shell').className"), (value) => value.includes("locale-zh"), "shell locale zh");
   await shot("paper-settings-general-zh");
   step("language", "zh");
+
+  // 8. Chinese, written natively: every page, the notifications, Permissions & safety, About and the three first-run steps.
+  for (const id of PAGES) {
+    await goPage(id);
+    await delay(250);
+    const name = "paper-settings-" + id + "-zh";
+    report.screens[name] = path.basename(await shot(name));
+    const audit = await page(contrastAudit, ".wb-settings");
+    assert.deepEqual(audit.failures, [], name + " contrast");
+  }
+  await goPage("general");
+  assert.deepEqual(await js("[...document.querySelectorAll('[data-setting^=\"general.notifications\"] .wb-setting-label')].map((node) => node.textContent)"), ["会话完成时", "会话需要你时", "会话失败时"]);
+  await goPage("agent");
+  const zhAgent = await js("({ title: document.querySelector('.wb-settings-header h2').textContent, statement: [...document.querySelectorAll('.wb-safety-statement p')].map((node) => node.textContent) })");
+  assert.equal(zhAgent.title, "权限与安全");
+  assert.match(zhAgent.statement[0], /^命令（代理运行的 PowerShell 和集成终端）在 Windows 沙箱中运行/);
+  assert.doesNotMatch(zhAgent.statement.join(""), /sandbox|worktree|Worktree/);
+  await goPage("about");
+  assert.match(await js("document.querySelector('.wb-settings-column').innerText"), /复制诊断信息[\s\S]*打开日志[\s\S]*手动更新：没有自动更新源/);
+  await goPage("general");
+  assert(await js("(() => { const button = document.querySelector('[data-setting=\"general.setup\"] button'); button?.click(); return Boolean(button); })()"), "Run setup again (zh)");
+  for (const stepNumber of [1, 2, 3]) {
+    await until(() => js("document.querySelector('.wb-first-run')?.dataset.step"), (value) => value === String(stepNumber), "zh first-run step " + stepNumber);
+    await delay(200);
+    const name = "paper-first-run-" + stepNumber + "-zh";
+    report.screens[name] = path.basename(await shot(name));
+    assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-button.is-primary').length"), 1, `zh step ${stepNumber} has one primary button`);
+    if (stepNumber === 2) assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), /^(已连接：|尚未连接模型|已保存自定义 API)/);
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^代理只在这个文件夹（工作区）里编辑文件，命令只能写入会话的工作树/);
+    if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-button.is-primary').click()");
+  }
+  await js("document.querySelector('.wb-first-run-actions .wb-button.is-ghost').click()");
+  await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "Set up later closes the setup (zh)");
+  step("chinese pages and first run", Object.keys(report.screens).filter((name) => name.endsWith("-zh")).length);
+  s.key(",", ["control"]);
+  await until(settingsOpen, Boolean, "Settings after the Chinese setup");
 
   s.key("Escape");
   await until(async () => !(await settingsOpen()), Boolean, "Esc closes Settings at the end");

@@ -1,22 +1,14 @@
 import type { Locale } from "./types";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
+import { PERMISSION_MODES, PLAN_TITLE, parsePlanCard, parseSettledApproval, permissionModeCopy } from "./permissionModeCopy.ts";
 
-export const PERMISSION_MODES: WorkbenchPermissionMode[] = ["manual", "accept-edits", "plan", "auto", "bypass"];
+export { PERMISSION_MODES, PLAN_TITLE, parsePlanCard, parseSettledApproval };
 
 export type SensitiveReason = "secrets" | "instructions" | "automation" | "configuration" | "dependencies";
 export type PreviewNote = "encoding" | "inexact" | "large" | "replacement-character";
 
-export const permissionCopy = {
+export const permissionCardCopy = {
   en: {
-    permissions: "Permissions", manual: "Manual", "accept-edits": "Accept edits", plan: "Plan", auto: "Auto", bypass: "Bypass permissions",
-    modeHint: {
-      manual: "Every file change, search and command asks first.",
-      "accept-edits": "Workspace edits apply at once. Commands and sensitive files still ask.",
-      plan: "Read-only planning. Edits and commands are blocked until you approve the plan.",
-      auto: "Safe in-scope actions run. Risky commands and sensitive files still ask.",
-      bypass: "No approval prompts. Your deny and ask rules, the workspace limits and the command sandbox still apply.",
-    } as Record<WorkbenchPermissionMode, string>,
-    shell: "Native PowerShell", unavailable: "Native PowerShell unavailable", managed: "Managed checkout",
     approve: "Allow once", deny: "Deny", request: "Approval requested", announce: "Approval requested:",
     retry: "The answer did not reach the agent. Try again.", sensitive: "Sensitive files",
     shortcut: "Esc denies",
@@ -37,15 +29,6 @@ export const permissionCopy = {
       web_search: "Web search", web_fetch: "Fetch page", mcp_list: "List MCP tools", mcp_call: "Call MCP tool",
       read_artifact: "Read artifact", publish_artifact: "Publish artifact", read_document: "Read document",
     } as Record<string, string>,
-    planNotice: "Plan mode is read-only. Review the plan, then approve it to let the agent edit.",
-    approvePlan: "Approve plan and accept edits", approveStepwise: "Approve, ask for each step",
-    bypassBanner: "Bypass permissions is on: actions in the worktree run without asking. It ends when Beichen restarts.",
-    bypassLeave: "Return to Manual",
-    bypassLocked: "Bypass permissions is locked. Unlock it in Settings → Permissions & safety first.",
-    settled: {
-      allow: (mode: string) => `The pending action now runs under ${mode}.`,
-      deny: (mode: string) => `The pending action was refused: ${mode} does not allow it.`,
-    },
     errors: {
       permission_mode_stopping: "The run is stopping. Change the mode once it has stopped.",
       permission_mode_switching: "The session is switching. Try again in a moment.",
@@ -65,22 +48,8 @@ export const permissionCopy = {
     askedByRule: (rule: string) => `Your rule asks for this: ${rule}`,
     denyNote: "Deny with a note", denyNoteLabel: "What should the agent do instead?", denyNoteSend: "Deny and send",
     denyNoteHint: "Enter sends · Esc closes the note", denyNotePlaceholder: "For example: edit the test instead of the snapshot",
-    picker: {
-      open: "Permission mode", defaultBadge: "Default", defaultHint: "This folder's default mode",
-      viewRules: "View effective rules", bypassLocked: "Bypass permissions is hidden until you unlock it in Settings → Permissions & safety.",
-      current: "Current mode",
-    },
   },
   zh: {
-    permissions: "权限", manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批",
-    modeHint: {
-      manual: "每次修改文件、检索和运行命令前都会询问。",
-      "accept-edits": "工作区编辑直接生效，命令和敏感文件仍需审批。",
-      plan: "只读规划。批准计划前，编辑和命令都会被拦截。",
-      auto: "范围内的安全操作直接执行，风险命令和敏感文件仍需审批。",
-      bypass: "不再逐项询问。拒绝和询问规则、工作区限制和命令沙箱仍然有效。",
-    } as Record<WorkbenchPermissionMode, string>,
-    shell: "原生 PowerShell", unavailable: "原生 PowerShell 不可用", managed: "受管理的工作树",
     approve: "仅允许一次", deny: "拒绝", request: "等待审批", announce: "等待审批：",
     retry: "答复未送达 Agent，请重试。", sensitive: "敏感文件",
     shortcut: "按 Esc 拒绝",
@@ -101,15 +70,6 @@ export const permissionCopy = {
       web_search: "网页搜索", web_fetch: "读取网页", mcp_list: "列出 MCP 工具", mcp_call: "调用 MCP 工具",
       read_artifact: "读取产物", publish_artifact: "发布产物", read_document: "读取文档",
     } as Record<string, string>,
-    planNotice: "规划模式只读。审阅计划后批准，Agent 才能开始编辑。",
-    approvePlan: "批准计划并接受编辑", approveStepwise: "批准，逐步审批",
-    bypassBanner: "已开启跳过逐项审批：工作树内的操作不再询问。北辰重启后自动结束。",
-    bypassLeave: "恢复手动审批",
-    bypassLocked: "跳过逐项审批已锁定，请先在 设置 → 权限与安全 中解锁。",
-    settled: {
-      allow: (mode: string) => `待审批的操作已按“${mode}”执行。`,
-      deny: (mode: string) => `待审批的操作已被拒绝：“${mode}”不允许它。`,
-    },
     errors: {
       permission_mode_stopping: "正在停止当前运行，停止后再切换权限模式。",
       permission_mode_switching: "会话正在切换，请稍后再试。",
@@ -129,12 +89,13 @@ export const permissionCopy = {
     askedByRule: (rule: string) => `你的规则要求询问：${rule}`,
     denyNote: "拒绝并说明", denyNoteLabel: "Agent 应该改做什么？", denyNoteSend: "拒绝并发送",
     denyNoteHint: "Enter 发送 · Esc 收起说明", denyNotePlaceholder: "例如：改测试，不要改快照",
-    picker: {
-      open: "权限模式", defaultBadge: "默认", defaultHint: "此文件夹的默认模式",
-      viewRules: "查看生效规则", bypassLocked: "跳过逐项审批已隐藏，需先在 设置 → 权限与安全 中解锁。",
-      current: "当前模式",
-    },
   },
+};
+
+/** Everything the permission UI says: the mode copy (first paint) and the approval-card copy (loaded with the cards). */
+export const permissionCopy = {
+  en: { ...permissionModeCopy.en, ...permissionCardCopy.en },
+  zh: { ...permissionModeCopy.zh, ...permissionCardCopy.zh },
 };
 
 export interface ApprovalRequest {
@@ -163,7 +124,6 @@ const DIFF = "差异 · Diff:";
 const TRUNCATED = /^… 差异已截断 · Diff truncated \((\d+)\)$/;
 const APPROVAL = /^审批 · Approval: ([a-f0-9]{24})$/;
 const RULE_LINE = /^规则 · Rule: ask (.+)$/;
-export { PLAN_TITLE, parsePlanCard, parseSettledApproval } from "./permissionParse.ts";
 
 const ERROR_PREFIX = /^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/;
 /** A permission-mode or plan-decision failure from the main process in the window's language. */

@@ -131,69 +131,31 @@
 .wb-mission-deck-summary [data-tone="running"]::before { background: var(--wb-accent); }
 .wb-mission-deck-summary [data-tone="waiting"]::before { background: var(--wb-wait); }
 .wb-mission-deck-title { margin: 18px 0 8px; color: var(--wb-text); font-size: 14px; font-weight: 600; }
-.wb-mission-scheduler-button {
+/* The Agents header: counters that are not zero (meta colour, never accent or red), New mission as the one primary button, a ⋯ menu. */
+.wb-mission-deck-actions { display: flex; flex: none; align-items: center; gap: 8px; margin-inline-start: auto; }
+.app-shell.workbench-shell .wb-mission-new, .app-shell.workbench-shell .wb-mission-more, .app-shell.workbench-shell .wb-mission-answer {
   display: inline-flex;
+  height: 30px;
   align-items: center;
-  gap: 5px;
-  margin-inline-start: auto;
-  min-height: 30px;
-  padding: 3px 8px;
-  color: var(--wb-meta);
-  background: transparent;
-  border: 1px solid var(--wb-border);
-  border-radius: 5px;
-  font-size: 12px;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  color: var(--wb-text);
+  font: inherit;
+  white-space: nowrap;
+  background: var(--wb-hover);
+  border: 0;
+  border-radius: var(--wb-radius-sm, 6px);
 }
-.wb-mission-scheduler-button span { color: var(--wb-text); font: 12px var(--wb-mono); }
-.wb-mission-scheduler-button:hover { background: var(--wb-hover); }
-
-/* The inbox stays pinned while the deck scrolls. */
-.wb-mission-inbox {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  margin: 0 0 14px;
-  padding: 8px 10px;
-  background: color-mix(in srgb, var(--wb-canvas) 94%, transparent);
-  border: 1px solid var(--wb-border);
-  border-inline-start: 2px solid var(--wb-strong-border);
-  border-radius: 6px;
-  backdrop-filter: blur(6px);
-}
-.wb-mission-inbox:not([data-count="0"]) { border-inline-start-color: var(--wb-wait); }
-.wb-mission-inbox header { display: flex; align-items: center; gap: 7px; color: var(--wb-meta); }
-.wb-mission-inbox:not([data-count="0"]) header svg { color: var(--wb-wait); }
-.wb-mission-inbox h2 { margin: 0; color: var(--wb-text); font-size: 13px; font-weight: 600; }
-.wb-mission-inbox-count { margin-inline-start: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
-.wb-mission-inbox ol { display: grid; gap: 2px; margin: 7px 0 0; padding: 0; list-style: none; max-height: min(38vh, 280px); overflow: auto; }
-.wb-mission-inbox li {
-  display: grid;
-  grid-template-columns: minmax(80px, auto) minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 4px;
-  border-top: 1px solid var(--wb-border);
-  font-size: var(--wb-size);
-}
-.wb-mission-inbox-kind { color: var(--wb-wait); font-size: 12px; white-space: nowrap; }
-.wb-mission-inbox li[data-kind="automation"] .wb-mission-inbox-kind,
-.wb-mission-inbox li[data-kind="review"] .wb-mission-inbox-kind { color: var(--wb-meta); }
-.wb-mission-inbox-title { display: grid; min-width: 0; }
-.wb-mission-inbox-title strong, .wb-mission-inbox-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wb-mission-inbox-title strong { color: var(--wb-text); font-weight: 560; }
-.wb-mission-inbox-title small, .wb-mission-inbox time { color: var(--wb-meta); font-size: 12px; }
-.wb-mission-inbox button {
-  min-height: 27px;
-  padding: 3px 8px;
-  color: var(--wb-accent-ink);
-  background: var(--wb-accent);
-  border: 1px solid var(--wb-accent);
-  border-radius: 5px;
-  font-size: 12px;
-}
-.wb-mission-inbox li:not([data-kind="question"]) button { color: var(--wb-text); background: var(--wb-raised); border-color: var(--wb-border); }
-.wb-mission-inbox button:disabled { opacity: .55; cursor: default; }
-.wb-mission-inbox .wb-error, .wb-mission-inbox .wb-empty { margin: 6px 0 0; }
+.app-shell.workbench-shell .wb-mission-new { color: var(--wb-accent-text, var(--wb-accent-ink)); font-weight: 600; background: var(--wb-accent); }
+.app-shell.workbench-shell .wb-mission-new:hover { background: var(--wb-accent-hover, var(--wb-accent)); }
+.app-shell.workbench-shell .wb-mission-more { width: 30px; padding: 0; color: var(--wb-muted); background: transparent; }
+.app-shell.workbench-shell .wb-mission-more:hover, .app-shell.workbench-shell .wb-mission-more[aria-expanded="true"], .app-shell.workbench-shell .wb-mission-answer:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
+.app-shell.workbench-shell .wb-mission-answer { height: 26px; padding: 0 10px; font-size: 12px; background: transparent; box-shadow: inset 0 0 0 1px var(--wb-strong-border); }
+.app-shell.workbench-shell .wb-mission-answer:disabled { color: var(--wb-meta); opacity: .55; }
+.wb-mission-answer-note { color: var(--wb-meta); font-size: 12px; }
+.wb-mission-deck-summary span::before { content: none; }
+.wb-mission-deck-summary [data-tone] { color: var(--wb-meta); }
 
 /* Live worker telemetry on deck cards and plan rows */
 .wb-mission-telemetry {
@@ -266,7 +228,7 @@
   border-radius: 5px;
 }
 .wb-mission-artifacts-button:hover { color: var(--wb-text); background: var(--wb-hover); }
-.wb-mission-artifacts-button:focus-visible, .wb-mission-scheduler-button:focus-visible, .wb-mission-inbox button:focus-visible {
+.wb-mission-artifacts-button:focus-visible, .wb-mission-new:focus-visible, .wb-mission-more:focus-visible, .wb-mission-answer:focus-visible {
   outline: 2px solid var(--wb-accent);
   outline-offset: 2px;
 }
@@ -339,8 +301,6 @@
 .wb-mission-decision { width: min(560px, calc(100vw - 26px)); }
 
 @media (max-width: 820px) {
-  .wb-mission-inbox li { grid-template-columns: minmax(0, 1fr) auto; }
-  .wb-mission-inbox-kind, .wb-mission-inbox time { display: none; }
   .wb-mission-run-log li { grid-template-columns: 64px minmax(0, 1fr); }
   .wb-mission-run-log li small { grid-column: 1 / -1; }
 }
@@ -360,3 +320,13 @@
   border: 1px solid var(--wb-border); border-radius: 4px; font: inherit; }
 .wb-mission-live-message button { display: inline-flex; gap: 4px; align-items: center; }
 .wb-mission-live-note { margin: 4px 0 0; color: var(--wb-meta); }
+
+/* Agents · Missions: no extra air under the tabs, plans sit directly under the header. */
+.app-shell.workbench-shell .shell-page-host .wb-mission-deck { padding-block: var(--wb-space-6) var(--wb-space-9); }
+.app-shell.workbench-shell .wb-mission-deck-header { padding: 0; margin-bottom: var(--wb-space-6); }
+.app-shell.workbench-shell .wb-mission-deck-header:not(:has([data-tone])):not(:has(.wb-mission-deck-actions)) { display: none; }
+.wb-mission-deck .wb-project-missions { margin-bottom: var(--wb-space-7); padding-bottom: 0; border-bottom: 0; }
+.wb-mission-deck .wb-mission-deck-title { margin: var(--wb-space-7) 0 var(--wb-space-4); }
+.wb-mission-deck .wb-empty { margin: 0; color: var(--wb-meta); }
+/* An Answer button on the row must not squeeze the task title to a stub. */
+.wb-mission-deck .wb-mission-task > strong { min-width: min(9em, 100%); }

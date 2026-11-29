@@ -1,17 +1,14 @@
 import { useEffect, useId, useState } from "react";
-import { FileWarning, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Locale } from "./types";
 import { BYPASS_CONSENT, type SafetyApi, type SafetyStatus } from "./safetyTypes";
 import { WorkbenchSandboxTools } from "./WorkbenchSandboxTools";
 import { WorkbenchPermissionRules } from "./WorkbenchPermissionRules";
-import { safetyCopy } from "./safetyCopy";
 import "./workbenchSafetySettings.css";
 
 const copy = {
   zh: {
-    kicker: "SAFETY", title: "安全", intro: "这些开关只影响本机北辰。所有规则都由主进程执行，界面只负责显示和询问。",
-    bypassTitle: "跳过逐项审批（Bypass）",
-    bypassBody: "解锁后，权限菜单才会出现“跳过逐项审批”。" + safetyCopy("zh").bypass + "重启或新开窗口都会回到文件夹记住的模式。",
+    bypassTitle: "跳过逐项审批",
+    bypassBody: "解锁后，权限菜单才会出现“跳过逐项审批”。重启或新开窗口都会回到文件夹记住的模式。",
     locked: "已锁定", unlocked: "已解锁", unlock: "解锁…", lock: "重新锁定",
     confirmTitle: "确认解锁", confirmBody: "我了解：开启后 Agent 在工作树内的写入和命令不会再请求我的批准，受保护文件除外。",
     confirm: "确认解锁", cancel: "取消",
@@ -29,9 +26,8 @@ const copy = {
     } as Record<string, string>,
   },
   en: {
-    kicker: "SAFETY", title: "Safety", intro: "These switches affect Beichen on this computer only. The main process enforces every rule; this page only shows and asks.",
     bypassTitle: "Bypass permissions",
-    bypassBody: "Bypass permissions appears in the permission menu only after you unlock it here. " + safetyCopy("en").bypass + " A restart or a new window returns to the folder's remembered mode.",
+    bypassBody: "The permission menu offers Bypass permissions only after you unlock it here. A restart or a new window returns to the folder's remembered mode.",
     locked: "Locked", unlocked: "Unlocked", unlock: "Unlock…", lock: "Lock again",
     confirmTitle: "Confirm unlock", confirmBody: "I understand that while it is on, the agent's writes and commands inside the worktree no longer ask for my approval, except protected files.",
     confirm: "Unlock", cancel: "Cancel",
@@ -88,19 +84,14 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
   if (loadError && !status) {
     return <div className="settings-section wb-safety-settings">
       <p role="alert">{text.failed}</p>
-      <button type="button" className="outline-button" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
+      <button type="button" className="wb-button" onClick={() => setRevision((value) => value + 1)}>{text.retry}</button>
     </div>;
   }
   if (!status) return <div className="settings-section wb-safety-settings"><p role="status">{text.loading}</p></div>;
   const settings = status.settings;
   return <div className="settings-section wb-safety-settings">
-    <div className="section-kicker">{text.kicker}</div>
-    <h3>{text.title}</h3>
-    <p>{text.intro}</p>
-
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-bypass`} data-bypass={status.bypassUnlocked ? "unlocked" : "locked"}>
       <header>
-        {status.bypassUnlocked ? <ShieldAlert size={16} aria-hidden="true" /> : <ShieldCheck size={16} aria-hidden="true" />}
         <strong id={`${confirmId}-bypass`}>{text.bypassTitle}</strong>
         <span className="wb-safety-state">{status.bypassUnlocked ? text.unlocked : text.locked}</span>
       </header>
@@ -108,27 +99,27 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
       {actionError ? <p className="wb-safety-error" role="alert">{actionError}</p> : null}
       {status.bypassUnlocked ? <>
         {status.bypassInUse ? <p role="status">{text.inUse}</p> : null}
-        <button type="button" className="outline-button" disabled={busy || status.bypassInUse}
+        <button type="button" className="wb-button" disabled={busy || status.bypassInUse}
           onClick={() => void apply({ unlocked: false })}>{text.lock}</button>
       </> : confirming ? <div className="wb-safety-confirm" role="group" aria-labelledby={`${confirmId}-confirm`}>
         <strong id={`${confirmId}-confirm`}>{text.confirmTitle}</strong>
         <p>{text.confirmBody}</p>
         <div className="wb-safety-actions">
-          <button type="button" className="outline-button" disabled={busy} onClick={() => setConfirming(false)}>{text.cancel}</button>
-          <button type="button" className="wb-safety-danger" disabled={busy} autoFocus
+          <button type="button" className="wb-button" disabled={busy} onClick={() => setConfirming(false)}>{text.cancel}</button>
+          <button type="button" className="wb-button is-danger-solid" disabled={busy} autoFocus
             onClick={() => void apply({ unlocked: true, consent: BYPASS_CONSENT })}>{text.confirm}</button>
         </div>
-      </div> : <button type="button" className="outline-button" disabled={busy} onClick={() => setConfirming(true)}>{text.unlock}</button>}
+      </div> : <button type="button" className="wb-button" disabled={busy} onClick={() => setConfirming(true)}>{text.unlock}</button>}
     </section>
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-trust`}>
-      <header><ShieldCheck size={16} aria-hidden="true" /><strong id={`${confirmId}-trust`}>{text.trustTitle}</strong></header>
+      <header><strong id={`${confirmId}-trust`}>{text.trustTitle}</strong></header>
       <p>{status.trust?.length ? text.trustBody : text.trustEmpty}</p>
       {status.trust?.length ? <ul className="wb-safety-trust">
         {status.trust.map((entry) => <li key={entry.path}>
           <code className="wb-path" title={entry.path}>{entry.path}</code>
           <span>{entry.decision === "trusted" ? text.trusted : text.untrusted}</span>
-          {api.revokeTrust ? <button type="button" className="outline-button" disabled={busy} aria-label={`${text.revoke} · ${entry.path}`}
+          {api.revokeTrust ? <button type="button" className="wb-button" disabled={busy} aria-label={`${text.revoke} · ${entry.path}`}
             onClick={() => void act(() => api.revokeTrust!({ path: entry.path }))}>{text.revoke}</button> : null}
         </li>)}
       </ul> : null}
@@ -140,7 +131,6 @@ export function WorkbenchSafetySettings({ api, locale }: { api: SafetyApi; local
 
     <section className="wb-safety-card" aria-labelledby={`${confirmId}-settings`} data-settings={settings.state}>
       <header>
-        {settings.state === "ok" ? <ShieldCheck size={16} aria-hidden="true" /> : <FileWarning size={16} aria-hidden="true" />}
         <strong id={`${confirmId}-settings`}>{text.settingsTitle}</strong>
       </header>
       {settings.state === "ok" ? <p>{text.settingsOk}</p> : <p role="status">

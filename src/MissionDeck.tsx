@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Gauge, Inbox } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FileText } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { ArtifactDocument } from "./ArtifactDocument";
 import { artifactText } from "./artifactCopy";
 import { missionText, type MissionText } from "./missionCopy";
-import {
-  formatMissionElapsed, formatMissionTokens, missionInboxEntries, missionSchedulerIssue, type MissionInboxEntry,
-} from "./missionState";
+import { formatMissionElapsed, formatMissionTokens, missionSchedulerIssue } from "./missionState";
 import type {
   MissionApproval, MissionApprovalReply, MissionEvent, MissionInboxItem, MissionRun, MissionSchedulerLimits,
 } from "./missionTypes";
@@ -112,113 +110,72 @@ export function MissionApprovalDialog({ approval, text, close, send }: {
   );
 }
 
-const INBOX_LABEL: Record<MissionInboxEntry["kind"], keyof MissionText> = {
-  question: "inboxQuestion", "workflow-question": "inboxQuestion", "workflow-input": "inboxWorkflowInput",
-  guardrail: "inboxGuardrail", review: "inboxReview", automation: "inboxAutomation",
-};
+// A worker's question reaches the owner on the task's own row: "Needs you" in the sidebar is the only inbox, so the
+// Agents page has no inbox of its own. One shared list (one IPC read, refreshed when tasks change) serves every row.
+const questionListeners = new Set<() => void>();
+let questionCache: MissionInboxItem[] = [];
+let questionStop: (() => void) | undefined;
+let questionTimer: number | undefined;
+let questionSequence = 0;
+const questionKey = (items: readonly MissionInboxItem[]) => items.map((item) => `${item.taskId}:${item.id}:${item.state}:${item.connected}`).join("|");
 
-/**
- * Pinned at the top of Mission Control. Every item that waits for the owner
- * appears here, and each one opens the surface that owns its answer channel.
- */
-export function MissionDecisionInbox({ cwd, locale, onOpenWorkflow, onOpenAutomation }: {
-  cwd: string;
-  locale: Locale;
-  onOpenWorkflow?: (workflowId: string) => void;
-  onOpenAutomation?: () => void;
-}) {
-  const text = missionText(locale);
-  const [entries, setEntries] = useState<MissionInboxEntry[]>([]);
-  const [questions, setQuestions] = useState<MissionInboxItem[]>([]);
-  const [answering, setAnswering] = useState<{ taskId: string; requestId: string } | null>(null);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const sequence = useRef(0);
-  const load = useCallback(async () => {
-    const cursor = ++sequence.current;
-    const [inbox, workflows, automations] = await Promise.allSettled([
-      window.beichen.missionControl?.inbox() ?? Promise.resolve([]),
-      window.beichen.workflows?.list() ?? Promise.resolve([]),
-      window.beichen.automations?.list() ?? Promise.resolve(undefined),
-    ]);
-    if (cursor !== sequence.current) return;
-    const asked = inbox.status === "fulfilled" ? inbox.value : [];
-    setQuestions(asked);
-    setEntries(missionInboxEntries({
-      questions: asked,
-      workflows: workflows.status === "fulfilled" ? workflows.value : [],
-      triage: automations.status === "fulfilled" ? automations.value?.triage ?? [] : [],
-    }));
-    setError(inbox.status === "rejected" ? text.inboxFailed : "");
-  }, [text.inboxFailed]);
+async function loadQuestions() {
+  const cursor = ++questionSequence;
+  const items = await (window.beichen.missionControl?.inbox() ?? Promise.resolve([] as MissionInboxItem[]));
+  if (cursor !== questionSequence) return;
+  if (questionKey(items) === questionKey(questionCache)) return;
+  questionCache = items;
+  for (const listener of questionListeners) listener();
+}
 
-  useEffect(() => {
-    let timer: number | undefined;
+function subscribeQuestions(listener: () => void) {
+  questionListeners.add(listener);
+  if (questionListeners.size === 1) {
     const schedule = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => { void load().catch(() => setError(text.inboxFailed)); }, 80);
+      window.clearTimeout(questionTimer);
+      questionTimer = window.setTimeout(() => { void loadQuestions().catch(() => undefined); }, 80);
     };
-    const subscriptions = [
-      window.beichen.onWorkbenchTasks?.(schedule),
-      window.beichen.workflows?.onChange?.(schedule),
-      window.beichen.automations?.onChange?.(schedule),
-    ];
+    const remove = window.beichen.onWorkbenchTasks?.(schedule);
+    questionStop = () => { remove?.(); window.clearTimeout(questionTimer); };
     schedule();
-    return () => {
-      sequence.current++;
-      window.clearTimeout(timer);
-      for (const remove of subscriptions) remove?.();
-    };
-  }, [cwd, load, text.inboxFailed]);
+  }
+  return () => {
+    questionListeners.delete(listener);
+    if (!questionListeners.size) { questionSequence++; questionStop?.(); questionStop = undefined; questionCache = []; }
+  };
+}
 
+const useMissionQuestions = () => useSyncExternalStore(subscribeQuestions, () => questionCache);
+
+/** "Answer" on the row of a task that waits for a decision; it opens the worker's question. Nothing renders when there is none. */
+export function MissionAnswerButton({ taskId, locale }: { taskId: string; locale: Locale }) {
+  const text = missionText(locale);
+  const question = useMissionQuestions().find((item) => item.taskId === taskId && item.state === "pending");
+  const [asking, setAsking] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const live = answering ? questions.find((item) => item.taskId === answering.taskId && item.id === answering.requestId) : undefined;
-  const date = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
+  const live = asking && question?.id === asking ? question : undefined;
+  if (!question && !notice) return null;
   return (
-    <aside className="wb-mission-inbox" aria-label={text.inbox} data-count={entries.length}>
-      <header>
-        <Inbox size={15} aria-hidden="true" />
-        <h2>{text.inbox}</h2>
-        <span className="wb-mission-inbox-count" role="status" aria-live="polite">
-          {entries.length ? `${entries.length} ${text.inboxCount}` : text.inboxEmpty}
-        </span>
-      </header>
-      {error ? <p className="wb-error" role="alert">{error}</p> : null}
-      {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
-      {entries.length ? <ol>
-        {entries.map((entry) => {
-          const action = entry.kind === "question" ? text.answer : entry.kind === "automation" ? text.openAutomation : text.openWorkflow;
-          const disabled = entry.kind === "question" ? !entry.connected || !window.beichen.replyWorkbenchMissionApproval
-            : entry.kind === "automation" ? !onOpenAutomation : !onOpenWorkflow;
-          return (
-            <li key={entry.id} data-kind={entry.kind}>
-              <span className="wb-mission-inbox-kind">{text[INBOX_LABEL[entry.kind]]}</span>
-              <span className="wb-mission-inbox-title"><strong>{entry.title}</strong>{entry.detail ? <small>{entry.detail}</small> : null}</span>
-              {Number.isFinite(entry.createdAt) ? <time dateTime={new Date(entry.createdAt).toISOString()}>
-                {text.since} {date.format(entry.createdAt)}</time> : null}
-              <button type="button" disabled={disabled} title={entry.kind === "question" && !entry.connected ? text.answeredElsewhere : undefined}
-                onClick={() => {
-                  setNotice("");
-                  if (entry.kind === "question") setAnswering({ taskId: entry.taskId, requestId: entry.requestId });
-                  else if (entry.kind === "automation") onOpenAutomation?.();
-                  else onOpenWorkflow?.(entry.workflowId);
-                }}>{action}</button>
-            </li>
-          );
-        })}
-      </ol> : null}
-      {live ? <MissionApprovalDialog approval={live} text={text} close={() => setAnswering(null)} send={async (reply) => {
+    <>
+      {question ? (
+        <button type="button" className="wb-mission-answer" data-request={question.id}
+          disabled={!question.connected || !window.beichen.replyWorkbenchMissionApproval}
+          title={!question.connected ? text.answeredElsewhere : question.title} onClick={() => { setNotice(""); setAsking(question.id); }}>{text.answer}</button>
+      ) : null}
+      {notice ? <span className="wb-mission-answer-note" role="status">{notice}</span> : null}
+      {live ? <MissionApprovalDialog approval={live} text={text} close={() => setAsking(null)} send={async (reply) => {
         const result = await window.beichen.replyWorkbenchMissionApproval?.(reply);
         if (result?.submitted !== true) throw new Error(text.waiting);
-        setAnswering(null);
+        setAsking(null);
         setNotice(text.responseSent);
-        await load();
+        await loadQuestions();
       }} /> : null}
-    </aside>
+    </>
   );
 }
 
@@ -353,68 +310,70 @@ export function MissionRunLog({ missionId, locale, revision }: { missionId: stri
   );
 }
 
-/** App-wide dispatcher limits, applied at the next claim decision. */
-export function MissionSchedulerControl({ locale }: { locale: Locale }) {
-  const text = missionText(locale);
-  const [open, setOpen] = useState(false);
+/** The scheduler's current limits (null until read, or when the app has no scheduler); re-read when `revision` changes. */
+export function useMissionSchedulerLimits(revision = 0) {
   const [limits, setLimits] = useState<MissionSchedulerLimits | null>(null);
+  useEffect(() => {
+    const api = window.beichen.missionControl;
+    if (!api) return;
+    let active = true;
+    void api.scheduler().then((value) => { if (active) setLimits(value); }, () => undefined);
+    return () => { active = false; };
+  }, [revision]);
+  return limits;
+}
+
+/** App-wide dispatcher limits, applied at the next claim decision. Opened from the Agents header menu. */
+export function MissionSchedulerDialog({ locale, close, onApplied }: { locale: Locale; close: () => void; onApplied?: (limits: MissionSchedulerLimits) => void }) {
+  const text = missionText(locale);
   const [draft, setDraft] = useState({ concurrency: "", localModelConcurrency: "" });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const api = window.beichen.missionControl;
   useEffect(() => {
     if (!api) return;
     let active = true;
-    // The form stays read-only until the current limits arrive, so a reply
-    // cannot overwrite what the owner has already typed.
+    // The form stays read-only until the current limits arrive, so a reply cannot overwrite what the owner has already typed.
     void api.scheduler().then((value) => {
-      if (!active) return;
-      setLimits(value);
-      if (open) setDraft({ concurrency: String(value.concurrency), localModelConcurrency: String(value.localModelConcurrency) });
-    }, () => { if (active && open) setError(text.schedulerUnavailable); }).finally(() => { if (active) setLoading(false); });
+      if (active) setDraft({ concurrency: String(value.concurrency), localModelConcurrency: String(value.localModelConcurrency) });
+    }, () => { if (active) setError(text.schedulerUnavailable); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [api, open, text.schedulerUnavailable]);
+  }, [api, text.schedulerUnavailable]);
   if (!api) return null;
   return (
-    <>
-      <button type="button" className="wb-mission-scheduler-button" aria-haspopup="dialog"
-        onClick={() => { setNotice(""); setError(""); setLoading(true); setOpen(true); }}>
-        <Gauge size={14} aria-hidden="true" />{text.scheduler}
-        {limits ? <span>{locale === "zh" ? `${limits.concurrency} 并行 · ${limits.localModelConcurrency} 本地` : `${limits.concurrency} parallel · ${limits.localModelConcurrency} local`}</span> : null}
-      </button>
-      {open ? <WorkbenchDialog label={text.scheduler} close={() => { if (!busy) setOpen(false); }}>
-        <form className="wb-session-editor wb-mission-scheduler" onSubmit={async (event) => {
-          event.preventDefault();
-          const next = { concurrency: Number(draft.concurrency), localModelConcurrency: Number(draft.localModelConcurrency) };
-          const issue = missionSchedulerIssue(next);
-          if (issue) { setError(text[issue]); return; }
-          setBusy(true);
-          setError("");
-          try {
-            setLimits(await api.configureScheduler(next));
-            setNotice(text.schedulerSaved);
-          } catch (failure) { setError(errorText(failure)); }
-          finally { setBusy(false); }
-        }}>
-          <h2>{text.scheduler}</h2>
-          <p className="wb-empty">{text.schedulerHelp}</p>
-          <div className="wb-mission-form-row">
-            <label>{text.concurrency}<input type="number" min={1} max={10} step={1} required value={draft.concurrency} disabled={loading}
-              onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, concurrency: value })); }} /></label>
-            <label>{text.localSlots}<input type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency} disabled={loading}
-              onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, localModelConcurrency: value })); }} /></label>
-          </div>
-          {loading ? <p className="wb-empty" role="status">{text.schedulerLoading}</p> : null}
-          {error ? <p className="wb-error" role="alert">{error}</p> : null}
-          {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
-          <div className="wb-modal-actions">
-            <button type="button" disabled={busy} onClick={() => setOpen(false)}>{text.close}</button>
-            <button type="submit" disabled={busy || loading}>{text.apply}</button>
-          </div>
-        </form>
-      </WorkbenchDialog> : null}
-    </>
+    <WorkbenchDialog label={text.scheduler} close={() => { if (!busy) close(); }}>
+      <form className="wb-session-editor wb-mission-scheduler" onSubmit={async (event) => {
+        event.preventDefault();
+        const next = { concurrency: Number(draft.concurrency), localModelConcurrency: Number(draft.localModelConcurrency) };
+        const issue = missionSchedulerIssue(next);
+        if (issue) { setError(text[issue]); return; }
+        setBusy(true);
+        setError("");
+        try {
+          const applied = await api.configureScheduler(next);
+          onApplied?.(applied);
+          setNotice(text.schedulerSaved);
+        } catch (failure) { setError(errorText(failure)); }
+        finally { setBusy(false); }
+      }}>
+        <h2>{text.scheduler}</h2>
+        <p className="wb-empty">{text.schedulerHelp}</p>
+        <div className="wb-mission-form-row">
+          <label>{text.concurrency}<input type="number" min={1} max={10} step={1} required value={draft.concurrency} disabled={loading}
+            onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, concurrency: value })); }} /></label>
+          <label>{text.localSlots}<input type="number" min={1} max={10} step={1} required value={draft.localModelConcurrency} disabled={loading}
+            onChange={(event) => { const value = event.currentTarget.value; setDraft((current) => ({ ...current, localModelConcurrency: value })); }} /></label>
+        </div>
+        {loading ? <p className="wb-empty" role="status">{text.schedulerLoading}</p> : null}
+        {error ? <p className="wb-error" role="alert">{error}</p> : null}
+        {notice ? <p className="wb-empty" role="status">{notice}</p> : null}
+        <div className="wb-modal-actions">
+          <button type="button" disabled={busy} onClick={close}>{text.close}</button>
+          <button type="submit" disabled={busy || loading}>{text.apply}</button>
+        </div>
+      </form>
+    </WorkbenchDialog>
   );
 }

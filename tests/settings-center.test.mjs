@@ -47,7 +47,7 @@ test("search matches labels, descriptions and keywords in both languages, best f
 test("old tab ids keep working as aliases of the new pages", () => {
   assert.deepEqual(resolveSettingsTab("performance"), { page: "models", anchor: "models.profile" });
   assert.deepEqual(resolveSettingsTab("context"), { page: "agent", anchor: "agent.contextPolicy" });
-  assert.deepEqual(resolveSettingsTab("safety"), { page: "agent", anchor: "agent.safety" });
+  assert.deepEqual(resolveSettingsTab("safety"), { page: "agent", anchor: "agent.controls" });
   assert.deepEqual(resolveSettingsTab("web"), { page: "agent", anchor: "agent.web" });
   assert.deepEqual(resolveSettingsTab("guide"), { page: "about", anchor: "about.guide" });
   assert.deepEqual(resolveSettingsTab("appearance"), { page: "appearance" });

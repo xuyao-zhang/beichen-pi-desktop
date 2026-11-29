@@ -6,6 +6,7 @@ import { switchThemeAtomically } from "../themeSwitch";
 import { setPreferences, useMediaQuery, usePreferences } from "./usePreferences.ts";
 import { Segmented } from "./controls/index.ts";
 import { BUILTIN_THEMES } from "./themes.ts";
+import { safetyCopy } from "../safetyCopy.ts";
 import { ModelAccess } from "./pages/ModelsPage.tsx";
 import { ThemeMiniature } from "./pages/ThemeMiniature.tsx";
 import type { SettingsPanelProps } from "./pageTypes.ts";
@@ -16,16 +17,18 @@ const COPY = {
     title: "设置北辰 Pi", step: (n: number) => `第 ${n} 步，共 3 步`, later: "稍后设置", back: "上一步", next: "继续", finish: "开始使用",
     lookTitle: "语言和外观", lookBody: "随时可以在“设置 › 外观”中更改。", language: "界面语言", theme: "主题", system: "跟随系统",
     modelTitle: "连接模型", modelBody: "用会员订阅登录，或者填写 API 密钥。也可以在“设置 › 模型”中添加自定义 API。",
-    ready: "已有可用的模型。", notReady: "还没有可用的模型。连接后才能发送消息。",
-    folderTitle: "选择项目文件夹", folderBody: "代理只在这个文件夹里读写文件。也可以先不选项目，在单独的草稿文件夹中开始。",
+    connected: (names: string) => `已连接：${names}`, customOnly: "已保存自定义 API，尚未测试。连接后才能发送消息。", notReady: "尚未连接模型",
+    notReadyHint: "连接后才能发送消息。",
+    folderTitle: "选择项目文件夹",
     choose: "选择文件夹…", scratch: "不选项目，直接开始", current: "当前文件夹",
   },
   en: {
     title: "Set up 北辰 Pi", step: (n: number) => `Step ${n} of 3`, later: "Set up later", back: "Back", next: "Continue", finish: "Start",
     lookTitle: "Language and look", lookBody: "You can change these any time in Settings › Appearance.", language: "Language", theme: "Theme", system: "Follow the system",
     modelTitle: "Connect a model", modelBody: "Sign in with your subscription or add an API key. Custom APIs are in Settings › Models.",
-    ready: "A model is ready.", notReady: "No model is ready yet. Connect one to send messages.",
-    folderTitle: "Choose a project folder", folderBody: "The agent reads and writes files only in this folder. You can also start without a project, in a separate scratch folder.",
+    connected: (names: string) => `Connected: ${names}`, customOnly: "A custom API is saved but has not been tested yet.", notReady: "No model connected yet",
+    notReadyHint: "Connect one to send messages.",
+    folderTitle: "Choose a project folder",
     choose: "Choose a folder…", scratch: "Start without a project", current: "Current folder",
   },
 } as const;
@@ -45,6 +48,8 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
   const pickLook = (choice: string) => switchThemeAtomically(() => setPreferences(choice === "system"
     ? { "appearance.followSystem": true }
     : { "appearance.followSystem": false, "appearance.theme": choice as "codex" | "paper" }));
+  const connected = props.providers.filter((provider) => provider.ready).map((provider) => provider.name);
+  const modelStatus = connected.length ? text.connected(connected.join(", ")) : props.customApis.length ? text.customOnly : text.notReady;
   const finish = () => { void window.beichen.firstRun?.complete(); props.onDone(); };
   const looks = [
     ...BUILTIN_THEMES.filter((theme) => !theme.art).map((theme) => ({ id: theme.id as string, label: theme.label[props.locale], preview: theme.preview })),
@@ -56,7 +61,7 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
         <header className="wb-first-run-head">
           <span className="wb-first-run-step">{text.step(step)}</span>
           <h2 id="wb-first-run-title">{step === 1 ? text.lookTitle : step === 2 ? text.modelTitle : text.folderTitle}</h2>
-          <p>{step === 1 ? text.lookBody : step === 2 ? text.modelBody : text.folderBody}</p>
+          <p>{step === 1 ? text.lookBody : step === 2 ? text.modelBody : safetyCopy(props.locale).folder}</p>
         </header>
 
         {step === 1 ? (
@@ -79,8 +84,10 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
           </div>
         ) : step === 2 ? (
           <div className="wb-first-run-body wb-first-run-models">
-            <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} />
-            <p className={props.modelReady ? "wb-setting-note" : "wb-setting-warning"} role="status">{props.modelReady ? text.ready : text.notReady}</p>
+            <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} firstRun />
+            <p className={`wb-first-run-status${connected.length ? " is-good" : ""}`} role="status">
+              {connected.length ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : null}
+              <strong>{modelStatus}</strong>{connected.length || props.customApis.length ? null : <span>{text.notReadyHint}</span>}</p>
           </div>
         ) : (
           <div className="wb-first-run-body">

@@ -4,6 +4,7 @@ import type { Locale } from "../types.ts";
 import { WorkbenchDialog, WorkbenchIconButton } from "../WorkbenchControls";
 import { matchesWorkbenchQuery } from "../workbenchState";
 import { keyboardCopy } from "./keyboardCopy.ts";
+import { compactKeys } from "./compactKeys.ts";
 import { groupLabel, SHORTCUT_GROUPS, shortcutRows } from "./keymapTools.ts";
 import { useEffectiveShortcuts } from "./useEffectiveShortcuts.ts";
 import { usePreference } from "../settings/usePreferences.ts";
@@ -47,7 +48,7 @@ export function ShortcutSheet({ locale, mac, close }: { locale: Locale; mac: boo
                   <div key={row.id} className="wb-shortcut-row" data-shortcut={row.id}>
                     <dt>{row.label}{row.when ? <small>{row.when}</small> : null}</dt>
                     <dd>
-                      {row.keys.map((sequence, alternative) => (
+                      {compactKeys(row.keys).map((sequence, alternative) => (
                         <Fragment key={alternative}>
                           {alternative ? <span className="wb-shortcut-or">{text.or}</span> : null}
                           {sequence.map((chord, step) => (

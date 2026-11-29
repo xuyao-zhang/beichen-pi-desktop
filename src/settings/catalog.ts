@@ -24,7 +24,7 @@ export interface SettingEntry {
 export const SETTINGS_ALIASES: Readonly<Record<string, { page: SettingsPageId; anchor?: string }>> = {
   performance: { page: "models", anchor: "models.profile" },
   context: { page: "agent", anchor: "agent.contextPolicy" },
-  safety: { page: "agent", anchor: "agent.safety" },
+  safety: { page: "agent", anchor: "agent.controls" },
   web: { page: "agent", anchor: "agent.web" },
   guide: { page: "about", anchor: "about.guide" },
   shortcuts: { page: "keyboard" },
@@ -53,8 +53,8 @@ export const PAGE_COPY: Record<SettingsPageId, { title: Copy; description: Copy 
     description: { zh: "模型接入、本窗口的模型和思考强度、回应风格。", en: "Model access, this window's model and effort, and the response profile." },
   },
   agent: {
-    title: { zh: "智能体", en: "Agent" },
-    description: { zh: "权限、安全、上下文和联网工具。", en: "Permissions, safety, context and web tools." },
+    title: { zh: "权限与安全", en: "Permissions & safety" },
+    description: { zh: "权限模式、安全边界、规则、上下文和联网工具。", en: "Permission mode, what protects you, rules, context and web tools." },
   },
   keyboard: {
     title: { zh: "键盘", en: "Keyboard" },
@@ -66,7 +66,7 @@ export const PAGE_COPY: Record<SettingsPageId, { title: Copy; description: Copy 
   },
   about: {
     title: { zh: "关于", en: "About" },
-    description: { zh: "版本、使用指南、诊断信息和重置。", en: "Version, user guide, diagnostics and reset." },
+    description: { zh: "版本、诊断信息、使用指南和重置。", en: "Version, diagnostics, user guide and reset." },
   },
 };
 
@@ -91,7 +91,7 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
   { id: "general.backup", page: "general", label: c("导出或导入设置", "Export or import settings"),
     description: c("把外观、布局、发送方式和快捷键保存为文件，或从文件恢复。", "Save appearance, layout, sending and shortcuts to a file, or restore them from one."), keywords: "export import backup json 备份 导出 导入" },
   { id: "general.notifications", page: "general", label: c("通知", "Notifications"),
-    description: c("后台窗口里的会话需要你时发出系统通知。", "Notify me when a session in a background window needs me."), keywords: "notify alert 提醒 系统通知" },
+    description: c("北辰 Pi 不在最前面时，用 Windows 通知提醒你。", "Show a Windows notification when 北辰 Pi is not the window in front."), keywords: "notify alert 提醒 系统通知" },
 
   // Appearance
   { id: "appearance.theme", page: "appearance", label: c("主题", "Theme"),
@@ -153,8 +153,8 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
     description: c("恢复面板宽度、位置和本页所有选项。", "Restores pane widths, positions and every option on this page."), keywords: "reset default 重置 恢复" },
 
   // Models
-  { id: "models.access", page: "models", label: c("模型接入", "Model access"),
-    description: c("用会员订阅或 API 密钥连接模型服务。", "Connect a model provider with a subscription or an API key."), keywords: "provider login subscription api key oauth 登录 订阅 密钥 服务商" },
+  { id: "models.access", page: "models", label: c("连接方式", "Connect with"),
+    description: c("用会员订阅或 API 密钥连接模型服务。", "Connect a model provider with a subscription or an API key."), keywords: "model access 模型接入 provider login subscription api key oauth 登录 订阅 密钥 服务商" },
   { id: "models.connection", page: "models", label: c("连接", "Connection"), keywords: "sign in login disconnect 登录 断开" },
   { id: "models.windowModel", page: "models", label: c("新会话的默认模型", "Default for new sessions"),
     description: c("输入框里的模型按钮只改变当前会话。", "The model button in the composer changes only the current session."), keywords: "model default 模型 默认" },
@@ -168,11 +168,14 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
 
   // Agent
   { id: "agent.permissionMode", page: "agent", label: c("默认权限模式", "Default permission mode"),
-    description: c("新窗口和没有单独选择的文件夹使用它。在这里选择也会切换当前窗口。", "Used by new windows and by folders without their own choice. Choosing here also switches this window."),
+    description: c("新窗口和没有单独选择的文件夹使用它。在这里选择也会切换当前窗口。规划模式只属于单个会话，请在输入框的权限菜单里选择。", "Used by new windows and by folders without their own choice. Choosing here also switches this window. Plan belongs to one session: choose it from the permission menu in the composer."),
     keywords: "permission approval manual auto accept edits 权限 审批 手动 自动" },
-  { id: "agent.safety", page: "agent", label: c("安全", "Safety"),
-    description: c("跳过逐项审批、项目信任、权限规则、沙箱工具和设置文件。", "Bypass Permissions, project trust, permission rules, sandbox tools and the settings file."),
-    keywords: "safety bypass trust rules allow ask deny sandbox 安全 信任 规则 允许 询问 拒绝 沙箱" },
+  { id: "agent.safety", page: "agent", label: c("安全边界", "What protects you"),
+    description: c("沙箱怎样限制命令，哪些内容以你的账户权限运行，跳过逐项审批改变什么。", "How the sandbox limits commands, what runs with your own rights, and what bypass permissions changes."),
+    keywords: "safety sandbox appcontainer network security 安全 沙箱 边界 联网" },
+  { id: "agent.controls", page: "agent", label: c("安全控制", "Safety controls"),
+    description: c("解锁跳过逐项审批、项目信任、权限规则、沙箱工具和设置文件。", "Unlock bypass permissions, project trust, permission rules, sandbox tools and the settings file."),
+    keywords: "safety bypass trust rules allow ask deny sandbox toolchain 安全 信任 规则 允许 询问 拒绝 沙箱 解锁" },
   { id: "agent.contextPolicy", page: "agent", label: c("精简旧的工具输出", "Trim old tool output"),
     description: c("精简旧的工具输出：长会话中，较早回合的大段输出会被压缩，以节省上下文。", "Trim old tool output: in long sessions, large output from earlier turns is shortened to save context."), keywords: "context compaction tokens 上下文 压缩" },
   { id: "agent.contextTarget", page: "agent", label: c("目标长度", "Target size"),
@@ -180,7 +183,7 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
   { id: "agent.web", page: "agent", label: c("Web 工具", "Web tools"),
     description: c("Agent 可以搜索和读取哪些网站。", "Which websites the agent may search and read."), keywords: "web search fetch browser evidence 联网 搜索 网页 来源" },
   { id: "agent.suggestions", page: "agent", label: c("下一步建议", "Next-step suggestions"),
-    description: c("回合结束后在输入框里给出一条可采用的建议。", "After a turn, offer one suggestion in the composer that you can accept."), keywords: "suggestion ghost 建议" },
+    description: c("回合结束后在输入框里给出一条可采用的建议。在输入框的 + 菜单里开关。", "After a turn, offer one suggestion in the composer that you can accept. Turn it on or off in the composer + menu."), keywords: "suggestion ghost 建议" },
 
   // Keyboard
   { id: "keyboard.shortcuts", page: "keyboard", label: c("快捷键", "Shortcuts"),
@@ -203,12 +206,14 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
   { id: "about.guide", page: "about", label: c("使用指南", "User guide"),
     description: c("每种回复风格做什么、适合什么任务。", "What each response profile does and which tasks it suits."), keywords: "guide help modes manual 指南 帮助 说明" },
   { id: "about.diagnostics", page: "about", label: c("诊断信息", "Diagnostics"),
-    description: c("复制版本、平台和设置摘要，反馈问题时附上。", "Copy the version, platform and a summary of your settings to include in a report."), keywords: "diagnostics debug report support 诊断 反馈" },
+    description: c("复制版本、平台和设置摘要，反馈问题时附上；也可以打开日志文件夹。", "Copy the version, platform and a summary of your settings to include in a report, or open the logs folder."), keywords: "diagnostics debug report support logs 诊断 反馈 日志" },
+  { id: "about.updates", page: "about", label: c("更新", "Updates"),
+    description: c("手动更新：没有自动更新源，请从发布页下载新版本。", "Manual: there is no update feed. Download new versions from the release page."), keywords: "update upgrade release download version 更新 升级 下载 发布" },
   { id: "about.reset", page: "about", label: c("重置所有偏好", "Reset all preferences"),
     description: c("外观、布局、发送方式和快捷键恢复默认。模型、权限和会话不受影响。", "Appearance, layout, sending and shortcuts return to their defaults. Models, permissions and sessions are kept."),
     keywords: "reset default 重置 默认" },
   { id: "about.licence", page: "about", label: c("许可", "Licence"),
-    description: c("北辰 Pi 以 MIT 许可发布，基于 Pi 编码代理。", "Beichen Pi is released under the MIT licence and builds on the Pi coding agent."), keywords: "license licence mit 许可 开源" },
+    description: c("北辰 Pi 以 MIT 许可发布，基于 Pi 编码代理。", "北辰 Pi is released under the MIT licence and builds on the Pi coding agent."), keywords: "license licence mit 许可 开源" },
   { id: "about.author", page: "about", label: c("作者", "Author"), keywords: "author bilibili b站 作者" },
 ];
 

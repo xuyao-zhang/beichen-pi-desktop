@@ -22,7 +22,7 @@
   --wb-st-thumb: var(--wb-switch-thumb, var(--wb-canvas));
   --wb-st-thumb-off: var(--wb-switch-thumb-off, var(--wb-meta));
   position: fixed;
-  inset: 0;
+  inset: var(--wb-h-titlebar, 44px) 0 0 0;
   z-index: 150;
   display: flex;
   color: var(--wb-text);
@@ -236,7 +236,7 @@
 .wb-inline-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 
 /* ---- Buttons and inputs (§3.16) ---- */
-.wb-settings-layer .wb-button {
+.wb-settings-layer :is(.wb-button, .outline-button) {
   display: inline-flex;
   height: 30px;
   flex: none;
@@ -252,9 +252,9 @@
   border-radius: var(--wb-st-radius-sm);
   transition: background-color var(--wb-st-fast) linear;
 }
-.wb-settings-layer .wb-button:hover:not(:disabled) { background: var(--wb-st-selected); }
-.wb-settings-layer .wb-button:active:not(:disabled) { transform: translateY(.5px); }
-.wb-settings-layer .wb-button:disabled { color: var(--wb-meta); opacity: .55; }
+.wb-settings-layer :is(.wb-button, .outline-button):hover:not(:disabled) { background: var(--wb-st-selected); }
+.wb-settings-layer :is(.wb-button, .outline-button):active:not(:disabled) { transform: translateY(.5px); }
+.wb-settings-layer :is(.wb-button, .outline-button):disabled { color: var(--wb-meta); opacity: .55; }
 .wb-settings-layer .wb-button.is-primary { color: var(--wb-st-accent-text); font-weight: 600; background: var(--wb-accent); }
 .wb-settings-layer .wb-button.is-primary:hover:not(:disabled) { background: var(--wb-accent-hover, var(--wb-accent)); }
 .wb-settings-layer .wb-button.is-ghost { color: var(--wb-muted); background: transparent; }
@@ -333,14 +333,14 @@
   color: var(--wb-muted);
   font: inherit;
   font-size: var(--wb-st-text-sm);
-  font-weight: 500;
+  font-weight: 400;
   white-space: nowrap;
   background: transparent;
   border: 0;
   border-radius: var(--wb-st-radius-xs);
 }
 .wb-segmented button:hover:not(:disabled) { color: var(--wb-text); }
-.wb-segmented button.is-checked { color: var(--wb-text); background: var(--wb-raised); box-shadow: var(--wb-st-shadow-1); }
+.wb-segmented button.is-checked { color: var(--wb-text); font-weight: 600; background: var(--wb-raised); box-shadow: var(--wb-st-shadow-1); }
 .wb-segmented button:disabled { opacity: .55; }
 
 /* ---- Slider ---- */
@@ -413,9 +413,21 @@
   background: var(--wb-accent);
   border-radius: 50%;
 }
-.wb-theme-name { display: flex; min-width: 0; align-items: baseline; gap: 6px; margin-top: 8px; }
-.wb-theme-name > span { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.wb-theme-name small { flex: none; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
+/* The name is never hidden: it is the first line (13/600, ellipsised); the mode and source follow on a small line that ellipsises first. */
+.wb-theme-name { display: flex; min-width: 0; flex-direction: column; gap: 1px; margin-top: 8px; }
+.wb-theme-name > .wb-theme-title, .wb-theme-name > span { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wb-theme-name small { overflow: hidden; color: var(--wb-meta); font-size: var(--wb-st-text-sm); text-overflow: ellipsis; white-space: nowrap; }
+/* Art themes: the illustration (loaded lazily, src/settings/themeArt.ts) sits behind the miniature at 0.38 opacity. */
+.wb-theme-preview[data-art]::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: "";
+  background: var(--wb-tile-art) center / cover no-repeat;
+  opacity: .38;
+  pointer-events: none;
+}
+.wb-theme-preview[data-art] > span { position: relative; z-index: 1; }
 
 /* ---- Accent swatches ---- */
 .wb-swatches { display: flex; flex-direction: column; align-items: flex-end; }
@@ -525,7 +537,18 @@
   border: 0;
   border-radius: var(--wb-st-radius-sm);
 }
-.wb-provider > svg { color: var(--wb-muted); }
+.wb-provider-mark {
+  display: inline-grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  color: var(--wb-muted);
+  font-size: var(--wb-st-text-ui);
+  font-weight: 600;
+  background: var(--wb-hover);
+  border-radius: var(--wb-st-radius-sm);
+}
 .wb-provider:hover, .wb-profile-choice:hover { background: var(--wb-hover); }
 .wb-provider.is-checked { background: var(--wb-st-selected); }
 .wb-provider-text, .wb-profile-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
@@ -541,18 +564,18 @@
 .wb-profile-advanced p { max-width: 520px; margin: 4px 0 0; line-height: 1.5; }
 
 /* Moved legacy blocks (custom APIs, safety, notifications, web tools) sit on the group surface without their own boxes. */
-.wb-settings .wb-setting-block :is(.custom-api-manager, .wb-safety-card, .setting-row, .wb-web-settings) { background: transparent; box-shadow: none; }
+.wb-settings .wb-setting-block :is(.custom-api-manager, .wb-safety-card, .wb-web-settings) { background: transparent; box-shadow: none; }
 .wb-settings .wb-setting-block .custom-api-manager { padding: 0; border: 0; }
-.wb-settings .wb-setting-block .wb-safety-settings > :is(.section-kicker, h3, p:first-of-type) { display: none; }
 .wb-settings .wb-setting-block .wb-safety-settings { padding: 0; }
-.wb-settings .wb-setting-block .wb-notification-settings { padding: 0; border: 0; }
-.wb-settings .wb-setting-block .wb-notification-settings > div:first-child strong { display: none; }
-.wb-settings .wb-setting-block .wb-notification-settings > div:first-child span { color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-settings :is(.section-kicker, .field-label) { text-transform: none; letter-spacing: 0; }
 .wb-community-presets { margin: 12px 0; color: var(--wb-muted); }
 .wb-community-presets summary { display: inline-flex; align-items: center; gap: 4px; cursor: default; list-style: none; }
 .wb-community-presets summary::-webkit-details-marker { display: none; }
 .wb-community-preset { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+
+/* ---- Permissions & safety ---- */
+.wb-safety-statement { display: flex; max-width: 600px; flex-direction: column; gap: 8px; }
+.wb-safety-statement p { margin: 0; color: var(--wb-muted); font-size: var(--wb-st-text-ui); line-height: 1.6; }
 
 /* ---- Keyboard ---- */
 .wb-keyboard-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
@@ -561,6 +584,10 @@
 .wb-settings[data-page="keyboard"] .wb-setting-row { min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
 .wb-shortcut-recorder { display: flex; flex-direction: column; align-items: flex-end; }
 .wb-shortcut-recorder-main { display: flex; align-items: center; gap: 4px; }
+/* One keycap column: every row keeps the same trailing slot (remove, reset or the lock), so keys end at the same x. */
+.wb-shortcut-tail { display: flex; width: 60px; flex: none; align-items: center; justify-content: flex-end; }
+.wb-shortcut-or { color: var(--wb-meta); }
+.wb-shortcut-lock { display: inline-grid; width: 28px; height: 28px; place-items: center; color: var(--wb-meta); }
 .wb-shortcut-dot { width: 6px; height: 6px; margin-right: 4px; background: var(--wb-accent); border-radius: 50%; }
 .wb-shortcut-chord {
   display: inline-flex;
@@ -665,12 +692,18 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
 .wb-first-run-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .wb-first-run-models .wb-setting-section { margin-top: 0; }
 .wb-first-run-models .wb-setting-section > h3 { display: none; }
+/* No box inside the dialog: the model rows sit on the dialog surface, separated by hairlines. */
+.wb-first-run .wb-setting-group { overflow: visible; background: transparent; border: 0; border-radius: 0; }
+.wb-first-run .wb-setting-row { padding-right: 0; padding-left: 0; }
+.wb-first-run .wb-setting-group > * + *::before { left: 0; }
+.wb-first-run .wb-setting-block { padding: 8px 0; }
+.wb-first-run-status { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--wb-meta); font-size: var(--wb-st-text-sm); line-height: 1.5; }
+.wb-first-run-status strong { color: var(--wb-text); font-size: var(--wb-st-text-ui); font-weight: 600; }
+.wb-first-run-status.is-good, .wb-first-run-status.is-good strong { color: var(--wb-good); }
+.wb-first-run-status svg { flex: none; align-self: center; }
 .wb-first-run-folder { display: flex; flex-direction: column; gap: 4px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-first-run-folder .wb-setting-path { max-width: 100%; }
 .wb-first-run-folder-actions { justify-content: flex-start; }
 .wb-first-run-actions { display: flex; align-items: center; gap: 8px; }
 .wb-first-run-spacer { flex: 1; }
-.wb-settings .wb-setting-block .wb-notification-settings { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
-.wb-settings .wb-setting-block .wb-notification-options { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.wb-settings .wb-setting-block .wb-notification-options label { display: flex; align-items: center; gap: 10px; color: var(--wb-text); font-size: var(--wb-st-text-ui); }
-.wb-settings .wb-setting-block .wb-notification-options input { width: 16px; height: 16px; margin: 0; accent-color: var(--wb-text); }
+

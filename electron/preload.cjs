@@ -355,6 +355,7 @@ contextBridge.exposeInMainWorld("beichen", {
   cancelAuth: (id) => ipcRenderer.invoke("auth:cancel", id),
   pickDirectory: () => ipcRenderer.invoke("dialog:pick-directory"),
   openPluginRoot: () => ipcRenderer.invoke("plugins:open-root"),
+  openLogs: () => ipcRenderer.invoke("app:open-logs"),
   // r4-plugins: the plugin host (src/plugins/pluginTypes.ts PluginApi).
   plugins: {
     list: () => ipcRenderer.invoke("plugins:list"),
