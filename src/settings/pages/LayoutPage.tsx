@@ -85,7 +85,7 @@ export default function LayoutPage(props: SettingsPageProps) {
     <>
       <LayoutPreview prefs={prefs} navigation={layout.navigation} inspector={layout.inspector} side={layout.inspectorSide} />
       <SettingSection title={zh ? "预设" : "Presets"}>
-        <SettingRow id="layout.preset" locale={locale} stack>
+        <SettingRow id="layout.preset" locale={locale} stack hideLabel>
           <div className="wb-preset-list" role="radiogroup" aria-label={zh ? "布局预设" : "Layout preset"}>
             {(Object.keys(LAYOUT_PRESETS) as PresetId[]).map((id) => (
               <button key={id} type="button" role="radio" aria-checked={preset === id} className={`wb-preset${preset === id ? " is-checked" : ""}`}

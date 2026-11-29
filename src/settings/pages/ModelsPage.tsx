@@ -6,15 +6,14 @@ import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
 
-export default function ModelsPage(props: SettingsPageProps) {
+/** Model access: subscription or API key, providers with their status, sign in. Also the first-run model step. */
+export function ModelAccess(props: SettingsPageProps) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
   const providers = props.providers.filter((provider) =>
     props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey));
   const active = props.providers.find((provider) => provider.id === props.selectedProvider);
-  const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
   return (
-    <>
       <SettingSection title={zh ? "模型接入" : "Model access"}>
         <SettingRow id="models.access" locale={locale}>
           <Segmented value={props.authMode} onChange={props.setAuthMode} options={[
@@ -57,6 +56,17 @@ export default function ModelsPage(props: SettingsPageProps) {
           </SettingRow>
         ) : null}
       </SettingSection>
+
+  );
+}
+
+export default function ModelsPage(props: SettingsPageProps) {
+  const { locale, tt: t } = props;
+  const zh = locale === "zh";
+  const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
+  return (
+    <>
+      <ModelAccess {...props} />
 
       <SettingSection title={zh ? "默认模型" : "Default model"}>
         <SettingRow id="models.windowModel" locale={locale}>

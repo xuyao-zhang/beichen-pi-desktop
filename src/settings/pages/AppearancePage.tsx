@@ -131,7 +131,7 @@ export default function AppearancePage(props: SettingsPageProps) {
   return (
     <>
       <SettingSection title={zh ? "主题" : "Theme"}>
-        <SettingRow id="appearance.theme" locale={locale} stack
+        <SettingRow id="appearance.theme" locale={locale} stack hideLabel={!follow}
           description={follow ? (zh ? "正在跟随系统：点按主题会替换同一模式下使用的主题。" : "Following the system: picking a theme replaces the one used for its mode.") : undefined}>
           <ThemeGallery themes={themes} value={current} onPick={pick} locale={locale} />
         </SettingRow>

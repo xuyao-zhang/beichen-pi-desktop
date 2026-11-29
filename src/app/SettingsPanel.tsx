@@ -8,6 +8,7 @@ import {
   copyOf, PAGE_COPY, resolveSettingsTab, searchSettings, SETTINGS_CATALOG, SETTINGS_PAGES, type SearchableEntry, type SettingsPageId,
 } from "../settings/catalog.ts";
 import type { SettingsPageProps, SettingsPanelProps } from "../settings/pageTypes.ts";
+import { pluginApi } from "../plugins/usePlugins.ts";
 import "../settings/settings.css";
 
 export type { SettingsPanelProps } from "../settings/pageTypes.ts";
@@ -43,6 +44,16 @@ const COPY = {
   zh: { title: "设置", close: "关闭设置", search: "搜索设置", noResults: "没有找到匹配的设置。", nav: "设置页面", plugins: "插件与扩展", loading: "正在打开…" },
   en: { title: "Settings", close: "Close settings", search: "Search settings", noResults: "No settings match.", nav: "Settings pages", plugins: "Plugins and extensions", loading: "Opening…" },
 } as const;
+
+/**
+ * Plugins live in Customize. With the plugin host present, Customize (E3's overlay or the shell's page) listens for
+ * "beichen:open-customize"; without it, Settings shows its own Plugins page so nothing becomes unreachable.
+ */
+function customizeOpener(props: SettingsPanelProps) {
+  if (props.onOpenCustomize) return props.onOpenCustomize;
+  if (!pluginApi()) return undefined;
+  return () => window.dispatchEvent(new CustomEvent("beichen:open-customize", { detail: { tab: "plugins" } }));
+}
 
 /** Scrolls to a setting once its page has rendered, focuses its control and flashes the row. */
 function revealSetting(root: HTMLElement | null, id: string, attempt = 0) {
@@ -91,7 +102,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   }, [props.activeTab, resolved.anchor]);
   // "plugins" belongs to Customize when the shell has it.
   useEffect(() => {
-    if (props.activeTab === "plugins" && props.onOpenCustomize) { props.onOpenCustomize(); props.onClose(); }
+    const open = customizeOpener(props);
+    if (props.activeTab === "plugins" && open) { open(); props.setActiveTab("general"); props.onClose(); }
   }, [props]);
 
   if (!props.open) return null;
@@ -118,7 +130,8 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     (index < 0 ? searchBox.current : all[Math.min(index, all.length - 1)])?.focus();
   };
   const openPlugins = () => {
-    if (props.onOpenCustomize) { props.onOpenCustomize(); props.onClose(); } else go("plugins");
+    const open = customizeOpener(props);
+    if (open) { open(); props.onClose(); } else go("plugins");
   };
   const Page = PAGES[page];
   const grouped = NAV_PAGES.map((id) => ({ id, entries: results.filter((entry) => entry.page === id) })).filter((group) => group.entries.length);

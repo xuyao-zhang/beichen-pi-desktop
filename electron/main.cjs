@@ -1366,16 +1366,27 @@ class PiBackend {
   }
 }
 
-// Documents can be unavailable (a redirected or removed known folder makes getPath throw); the first window
-// must still open, so the home folder and then the temp folder stand in for it.
+// r4-settings: with no remembered workspace the agent starts in a scratch folder of its own
+// (<userData>/scratch), never in the whole Documents tree. The first-run setup offers to pick a project.
+function scratchFolder() {
+  const folder = path.join(app.getPath("userData"), "scratch");
+  fs.mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+// If the scratch folder cannot be created, the home folder and then the temp folder stand in for it.
 function defaultWorkingFolder() {
-  for (const name of ["documents", "home"]) {
-    try {
-      const folder = app.getPath(name);
-      if (folder && fs.statSync(folder).isDirectory()) return folder;
-    } catch {
-      // Try the next location.
-    }
+  try {
+    const folder = scratchFolder();
+    if (fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back below.
+  }
+  try {
+    const folder = app.getPath("home");
+    if (folder && fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back to the temp folder.
   }
   return os.tmpdir();
 }
@@ -1393,7 +1404,7 @@ function createInitialConfig(overrides = {}) {
     try {
       if (fs.statSync(requestedCwd).isDirectory()) cwd = requestedCwd;
     } catch {
-      // Missing or inaccessible saved workspaces fall back to Documents.
+      // Missing or inaccessible saved workspaces fall back to the scratch folder.
     }
   }
   const profile = visibleProfileId(overrides.profile || stored.profile || "codex");
@@ -2675,6 +2686,9 @@ ipcMain.handle("app:bootstrap", async (event) => {
       ? false
       : automatedUiRun || settings.securityNoticeAcceptedVersion === SECURITY_NOTICE_VERSION,
     starSeen: settings.starSeenVersion === app.getVersion(),
+    // r4-settings: the three-step setup shows once, for a new profile (or when a test asks for it).
+    firstRunPending: process.argv.includes("--capture-first-run")
+      || (!automatedUiRun && settings.firstRunCompletedVersion !== 1 && settings.securityNoticeAcceptedVersion !== SECURITY_NOTICE_VERSION),
     platform: process.platform,
     initialWorkbenchReview: record.initialWorkbenchReview,
     visualThemeOverride: visualThemeArg?.slice("--capture-theme=".length),
@@ -3702,6 +3716,11 @@ ipcMain.handle("shell:show-item", (_event, filePath) => {
 
 ipcMain.handle("app:mark-star", () => {
   writeAppSettings((current) => ({ ...current, starSeenVersion: app.getVersion() }));
+  return true;
+});
+ipcMain.handle("first-run:scratch-folder", () => scratchFolder());
+ipcMain.handle("first-run:complete", () => {
+  writeAppSettings((current) => ({ ...current, firstRunCompletedVersion: 1 }));
   return true;
 });
 ipcMain.handle("app:accept-security-notice", () => {

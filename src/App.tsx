@@ -104,6 +104,7 @@ import { adjacentTurn, turnKey } from "./turnNavigation";
 // r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
 import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
 import { useEffectiveShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
+import type { SettingsPanelProps } from "./settings/pageTypes.ts";
 import { setShellLocale, setShellTheme, useShellPreferences } from "./settings/useShellPreferences.ts";
 import { getPreferences, setPreference } from "./settings/usePreferences.ts";
 import { withSendKeyHint } from "./settings/sendKey.ts";
@@ -201,7 +202,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredFirstRun, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent, formatTokenCount, profileSubtitle } from "./app/appFormat";
 // ---- end r3-ux entry budget ----
 
@@ -1127,6 +1128,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sessionSearch, setSessionSearch] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [firstRunOpen, setFirstRunOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [authMode, setAuthMode] = useState<"api" | "subscription">("subscription");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -1710,6 +1712,7 @@ export default function App() {
         setProfiles(data.profiles);
         setCustomApis(data.customApis || []);
         setSecurityNoticeAccepted(data.securityNoticeAccepted);
+        if (data.firstRunPending) setFirstRunOpen(true);
         setStarSeen(data.starSeen);
         await loadEngineState();
         setSessions(await window.beichen.listSessions());
@@ -3005,7 +3008,7 @@ export default function App() {
   const keepAwake = Boolean(isStreaming && preferences["general.preventSleep"]);
   useEffect(() => { void window.beichen.setPreventSleep?.(keepAwake); }, [keepAwake]);
   workbenchKeyHandler.current = (event) => {
-    const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
+    const modal = Boolean(settingsOpen || firstRunOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       shortcutSheetOpen || workbenchFork || document.querySelector("dialog[open]"));
     const tap = rewindEscapeTap(lastRewindEscape.current, performance.now(), {
       key: event.key,
@@ -3157,6 +3160,63 @@ export default function App() {
       </div>
     );
   }
+
+  // r4-settings: one props object for the Settings center and the first-run setup (which reuses the Models page).
+  const settingsProps: Omit<SettingsPanelProps, "open" | "onClose"> = {
+    activeTab: settingsTab,
+    setActiveTab: setSettingsTab,
+    config,
+    profiles,
+    providers,
+    selectedProvider,
+    setSelectedProvider,
+    authMode,
+    setAuthMode,
+    models: providerModels,
+    selectedModel,
+    setSelectedModel,
+    customApis,
+    customApiFormOpen: bootstrap.customApiFormOverride,
+    commands,
+    busy,
+    onPickDirectory: () => void pickDirectory(),
+    onNewWindow: () => window.beichen.newWindow(),
+    onConnect: () => void connectProvider(),
+    onLogout: () => void logoutProvider(),
+    onApplyModel: () => void applySelectedModel(),
+    onSaveCustomApi: saveCustomApi,
+    onDeleteCustomApi: removeCustomApi,
+    onProfile: applyProfile,
+    onContextPolicy: (contextPolicy) => changeContextSettings({ contextPolicy }),
+    onContextTarget: (contextTargetTokens) => changeContextSettings({ contextTargetTokens }),
+    onInsertCommand: insertCommand,
+    onOpenPluginRoot: () => void window.beichen.openPluginRoot(),
+    locale,
+    theme,
+    t,
+    onTheme: (next) => switchThemeAtomically(() => setTheme(next as VisualTheme)),
+    appVersion: bootstrap.appVersion,
+    platform: bootstrap.platform,
+    thinkingLevel,
+    thinkingOptions,
+    onThinking: (level) => void changeRuntimeThinking(level),
+    permissionMode: permissionStatus?.mode ?? config.permissionMode,
+    onPermissionMode: permissionStatus && window.beichen.setWorkbenchPermissionMode ? (mode) => void changePermissionMode(mode) : undefined,
+    composerSuggestions: config.composerSuggestions === true,
+    onComposerSuggestions: composerAssistApi ? (enabled) => void restartWith({ composerSuggestions: enabled }) : undefined,
+    webSettings,
+    webScopeKey: indexScope,
+    layout: workbench ? { navigation: workbenchLayout.navigation, inspector: Boolean(workbenchLayout.inspector), inspectorSide: workbenchLayout.inspectorSide } : undefined,
+    onLayout: workbench ? (patch) => updateWorkbenchLayout((layout) => ({
+          ...layout,
+          ...(patch.navigation === undefined ? {} : { navigation: patch.navigation }),
+          ...(patch.inspector === undefined ? {} : { inspector: patch.inspector ? layout.inspector ?? "details" : null }),
+          ...(patch.inspectorSide === undefined ? {} : { inspectorSide: patch.inspectorSide }),
+        })) : undefined,
+    onResetLayout: workbench ? () => updateWorkbenchLayout(() => ({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: null })) : undefined,
+  };
+  // A model is ready when a provider is connected or a custom API is configured (the first-run model step says so).
+  const modelReady = providers.some((provider) => provider.ready) || customApis.length > 0;
 
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
@@ -3813,59 +3873,15 @@ export default function App() {
       ) : null}
 
       {settingsOpen ? <Suspense fallback={<SettingsLoading locale={locale} onClose={() => setSettingsOpen(false)} />}><DeferredSettingsPanel
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        activeTab={settingsTab}
-        setActiveTab={setSettingsTab}
-        config={config}
-        profiles={profiles}
-        providers={providers}
-        selectedProvider={selectedProvider}
-        setSelectedProvider={setSelectedProvider}
-        authMode={authMode}
-        setAuthMode={setAuthMode}
-        models={providerModels}
-        selectedModel={selectedModel}
-        setSelectedModel={setSelectedModel}
-        customApis={customApis}
-        customApiFormOpen={bootstrap.customApiFormOverride}
-        commands={commands}
-        busy={busy}
-        onPickDirectory={() => void pickDirectory()}
-        onNewWindow={() => window.beichen.newWindow()}
-        onConnect={() => void connectProvider()}
-        onLogout={() => void logoutProvider()}
-        onApplyModel={() => void applySelectedModel()}
-        onSaveCustomApi={saveCustomApi}
-        onDeleteCustomApi={removeCustomApi}
-        onProfile={applyProfile}
-        onContextPolicy={(contextPolicy) => changeContextSettings({ contextPolicy })}
-        onContextTarget={(contextTargetTokens) => changeContextSettings({ contextTargetTokens })}
-        onInsertCommand={insertCommand}
-        onOpenPluginRoot={() => void window.beichen.openPluginRoot()}
-        locale={locale}
-        theme={theme}
-        t={t}
-        onTheme={(next) => switchThemeAtomically(() => setTheme(next as VisualTheme))}
-        appVersion={bootstrap.appVersion}
-        platform={bootstrap.platform}
-        thinkingLevel={thinkingLevel}
-        thinkingOptions={thinkingOptions}
-        onThinking={(level) => void changeRuntimeThinking(level)}
-        permissionMode={permissionStatus?.mode ?? config.permissionMode}
-        onPermissionMode={permissionStatus && window.beichen.setWorkbenchPermissionMode ? (mode) => void changePermissionMode(mode) : undefined}
-        composerSuggestions={config.composerSuggestions === true}
-        onComposerSuggestions={composerAssistApi ? (enabled) => void restartWith({ composerSuggestions: enabled }) : undefined}
-        webSettings={webSettings}
-        webScopeKey={indexScope}
-        layout={workbench ? { navigation: workbenchLayout.navigation, inspector: Boolean(workbenchLayout.inspector), inspectorSide: workbenchLayout.inspectorSide } : undefined}
-        onLayout={workbench ? (patch) => updateWorkbenchLayout((layout) => ({
-          ...layout,
-          ...(patch.navigation === undefined ? {} : { navigation: patch.navigation }),
-          ...(patch.inspector === undefined ? {} : { inspector: patch.inspector ? layout.inspector ?? "details" : null }),
-          ...(patch.inspectorSide === undefined ? {} : { inspectorSide: patch.inspectorSide }),
-        })) : undefined}
-        onResetLayout={workbench ? () => updateWorkbenchLayout(() => ({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: null })) : undefined}
+        {...settingsProps} open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        onRunSetup={() => { setSettingsOpen(false); setFirstRunOpen(true); }}
+      /></Suspense> : null}
+      {firstRunOpen && securityNoticeAccepted && !settingsOpen ? <Suspense fallback={null}><DeferredFirstRun
+        {...settingsProps} open onClose={() => setFirstRunOpen(false)} onDone={() => setFirstRunOpen(false)} modelReady={modelReady}
+        onScratch={() => void (async () => {
+          const folder = await window.beichen.firstRun?.scratchFolder();
+          if (folder && folder !== config.cwd) await restartWith({ cwd: folder, routeTier: "full" });
+        })()}
       /></Suspense> : null}
 
       {authPrompt ? (

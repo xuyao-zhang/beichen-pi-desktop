@@ -358,6 +358,11 @@ contextBridge.exposeInMainWorld("beichen", {
   showItem: (filePath) => ipcRenderer.invoke("shell:show-item", filePath),
   markStarSeen: () => ipcRenderer.invoke("app:mark-star"),
   acceptSecurityNotice: () => ipcRenderer.invoke("app:accept-security-notice"),
+  // r4-settings: first-run setup (scratch folder for "Start without a project", completion flag).
+  firstRun: Object.freeze({
+    scratchFolder: () => ipcRenderer.invoke("first-run:scratch-folder"),
+    complete: () => ipcRenderer.invoke("first-run:complete"),
+  }),
   newWindow: () => ipcRenderer.invoke("window:new"),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.

@@ -54,6 +54,8 @@ export interface BootstrapData {
   customApis: CustomApiInfo[];
   securityNoticeAccepted: boolean;
   starSeen: boolean;
+  /** The first-run setup has not been completed on this profile. */
+  firstRunPending?: boolean;
   platform: string;
   initialWorkbenchReview?: { tab: "files" | "changes"; path?: string };
   visualThemeOverride?: VisualTheme;

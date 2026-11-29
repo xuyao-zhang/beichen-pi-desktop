@@ -64,7 +64,7 @@ export default function KeyboardPage(props: SettingsPageProps) {
         return (
           <SettingSection key={group} title={groupLabel(group, locale)} id={`keyboard-${group}`}>
             {rows.map((binding) => (
-              <SettingRow key={binding.id} id={`shortcut.${binding.id}`} locale={locale} description={shortcutWhen(binding.id, locale) ?? ""}>
+              <SettingRow key={binding.id} id={`shortcut.${binding.id}`} locale={locale} label={shortcutLabel(binding.id, locale)} description={shortcutWhen(binding.id, locale) ?? ""}>
                 <ShortcutRecorder id={binding.id} bindings={bindings} overridden={Object.hasOwn(overrides, binding.id)} fixed={isFixedShortcut(binding.id)}
                   mac={mac} locale={locale} conflictWith={clashes(binding.id)} onSet={(chord, unbind) => set(binding.id, chord, unbind)}
                   onReset={() => reset(binding.id)} />
@@ -73,7 +73,7 @@ export default function KeyboardPage(props: SettingsPageProps) {
             {refs.map((reference) => {
               const keys = reference.id === "send" ? composerKeys.send : reference.id === "newline" ? composerKeys.newline : reference.keys;
               return (
-                <SettingRow key={reference.id} id={`shortcut.${reference.id}`} locale={locale}
+                <SettingRow key={reference.id} id={`shortcut.${reference.id}`} locale={locale} label={reference.label[locale]}
                   description={reference.id === "send" || reference.id === "newline"
                     ? (zh ? "在“通用 › 发送消息”中更改。" : "Change it in General › Send messages with.") : reference.when?.[locale] ?? ""}>
                   <span className="wb-shortcut-chord is-fixed">

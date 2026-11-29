@@ -12,9 +12,13 @@ export const useRowIds = () => useContext(RowContext);
  * from the catalog (src/settings/catalog.ts), so the row and search always agree. `stack` puts a wide control
  * (gallery, editor) under the text instead of beside it.
  */
-export function SettingRow({ id, locale, children, stack, description, aside, disabled }: {
+export function SettingRow({ id, locale, children, stack, description, aside, disabled, label, hideLabel }: {
   id: string;
   locale: Locale;
+  /** Replaces the catalog label (rows generated from another table, such as shortcuts). */
+  label?: string;
+  /** Keeps the label for assistive technology only (a gallery under a section title that says the same). */
+  hideLabel?: boolean;
   children?: ReactNode;
   stack?: boolean;
   /** Replaces the catalog description (for a live value such as a folder path). */
@@ -29,8 +33,8 @@ export function SettingRow({ id, locale, children, stack, description, aside, di
   const text = description ?? copyOf(entry?.description, locale);
   return (
     <div className={`wb-setting-row${stack ? " is-stacked" : ""}`} data-setting={id} data-disabled={disabled ? "true" : undefined}>
-      <div className="wb-setting-text">
-        <div className="wb-setting-label" id={labelId}>{copyOf(entry?.label, locale) || id}</div>
+      <div className={`wb-setting-text${hideLabel ? " wb-visually-hidden" : ""}`}>
+        <div className="wb-setting-label" id={labelId}>{label ?? (copyOf(entry?.label, locale) || id)}</div>
         {text ? <div className="wb-setting-description" id={descriptionId}>{text}</div> : null}
         {aside ? <div className="wb-setting-aside">{aside}</div> : null}
       </div>

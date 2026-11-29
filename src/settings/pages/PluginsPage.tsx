@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
+import { pluginApi, usePluginSnapshot } from "../../plugins/usePlugins.ts";
 import { ChevronRight, Command, FolderOpen, Puzzle, Sparkles } from "lucide-react";
-import { SettingBlock, SettingSection } from "../controls/index.ts";
+import { SettingBlock, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
 // The plugin manager is owned by Customize (src/plugins/PluginManager.tsx); Settings shows it only when the shell has
@@ -10,8 +11,17 @@ const PluginManager = lazy(() => import("../../plugins/PluginManager.tsx"));
 export default function PluginsPage(props: SettingsPageProps) {
   const { locale } = props;
   const zh = locale === "zh";
+  const api = pluginApi();
+  const snapshot = usePluginSnapshot();
   return (
     <>
+      {api ? (
+        <SettingSection title={zh ? "安全" : "Safety"}>
+          <SettingRow id="plugins.restricted" locale={locale}>
+            <Switch checked={snapshot.restricted} onChange={(restricted) => void api.setRestricted(restricted)} />
+          </SettingRow>
+        </SettingSection>
+      ) : null}
       <SettingSection title={zh ? "插件" : "Plugins"}>
         <SettingBlock id="plugins.manager">
           <Suspense fallback={<p className="wb-setting-empty" role="status">{zh ? "正在读取…" : "Loading…"}</p>}>

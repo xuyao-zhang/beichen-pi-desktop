@@ -114,7 +114,7 @@ export function ShortcutRecorder({ id, bindings, overridden, fixed, mac, locale,
               : <span className="wb-shortcut-unbound">{text.unbound}</span>}
           </button>
         )}
-        {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-button" aria-label={`${text.remove} · ${name}`}
+        {!fixed && chords.length && !recording && !captured ? <button type="button" className="wb-icon-button is-remove" aria-label={`${text.remove} · ${name}`}
           title={text.remove} onClick={() => onSet(null)}><X size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
         {overridden && !recording && !captured ? <button type="button" className="wb-icon-button" aria-label={`${text.reset} · ${name}`}
           title={text.reset} onClick={onReset}><RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}

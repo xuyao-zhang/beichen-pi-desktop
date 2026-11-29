@@ -195,6 +195,7 @@ declare global {
       newWindow(): Promise<number>;
       minimize(): Promise<void>;
       setZoomLevel?(level: number): void;
+      firstRun?: { scratchFolder(): Promise<string>; complete(): Promise<boolean> };
       setPreventSleep?(active: boolean): Promise<boolean>;
       toggleMaximize(): Promise<boolean>;
       close(): Promise<void>;
