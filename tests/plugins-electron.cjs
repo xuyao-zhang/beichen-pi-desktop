@@ -65,10 +65,11 @@ function writePlugin(folder, manifest, files) {
   return folder;
 }
 const kitSource = writePlugin(path.join(sources, "qa-kit"), {
-  schemaVersion: 1, id: "qa-kit", version: "1.0.0", name: "QA kit", description: "Fixture theme, command and key chord",
+  schemaVersion: 1, id: "qa-kit", version: "1.0.0", name: { en: "QA kit", zh: "QA 工具包" },
+  description: { en: "Fixture theme, command and key chord", zh: "测试用主题、命令和快捷键" },
   contributes: {
     themes: [{ id: "dusk", label: "QA Dusk", mode: "dark", tokens: { "--wb-canvas": "#101114", "--wb-text": "#f1f1f1", "--wb-raised": "#1b1c20" } }],
-    commands: [{ id: "greet", title: "Greet someone", description: "Fixture greeting", argumentHint: "<name>", file: "commands/greet.md" }],
+    commands: [{ id: "greet", title: { en: "Greet someone", zh: "打个招呼" }, description: { en: "Fixture greeting", zh: "测试问候" }, argumentHint: "<name>", file: "commands/greet.md" }],
     keybindings: [{ command: "greet", key: "ctrl+shift+g" }],
   },
 }, { "commands/greet.md": "Say hello to $ARGUMENTS." });
@@ -239,6 +240,46 @@ void (async () => {
   await click(".cz-actions .pl-button", "Install from folder…");
   await until(() => pluginRow("qa-exec"), (row) => row?.checked === "false", "qa-exec installed and off");
   assert.ok(!latestSpawn().extensions.some((entry) => entry.includes("qa-exec")), "nothing runs before approval");
+  await until(() => js("document.querySelector('.pl-toast')?.textContent ?? ''"), (text) => text === "Installed QA extension", "install toast");
+
+  // Evidence in both languages: the list, a built-in's details and the disclosure show one language each.
+  const setLocale = (value) => js(`(() => { const key = "beichen-preferences-v2"; const current = JSON.parse(localStorage.getItem(key) || "{}");
+    current["general.locale"] = ${JSON.stringify(value)}; localStorage.setItem(key, JSON.stringify(current));
+    window.dispatchEvent(new StorageEvent("storage", { key })); return true; })()`);
+  const showDetails = async (id, name) => {
+    await click(`.pl-row[data-plugin-id="${id}"] .pl-row-main`, null, "select " + id);
+    await until(() => js("document.querySelector('.pl-details h3')?.textContent"), (value) => value === name, id + " details " + name);
+  };
+  const disclosureView = () => evaluate(() => {
+    const dialog = document.querySelector(".pl-dialog[role=dialog]");
+    return dialog ? { text: dialog.textContent, focused: document.activeElement?.textContent?.trim() } : null;
+  });
+  const listText = () => js("document.querySelector('.pl-list').textContent");
+  await showDetails("beichen-git-helpers", "Git helpers");
+  // Display text only (names, descriptions, item labels); command bodies are the authors' own prompts.
+  const enDetails = await js("[...document.querySelectorAll('.pl-details-title, .pl-prose, .pl-inventory-label')].map((node) => node.textContent).join(' ')");
+  assert.doesNotMatch(enDetails + await listText(), /[\u3400-\u9fff]/, "the English UI shows no Chinese plugin text");
+  assert.match(enDetails, /Review the current diff/);
+  await capture("plugin-details-en.png");
+  await setLocale("zh");
+  await until(() => js("document.querySelector('.cz-tabs')?.textContent ?? ''"), (text) => text.includes("插件"), "Customize in Chinese");
+  await until(listText, (text) => text.includes("Git 助手") && text.includes("QA 工具包") && !text.includes("Git helpers"), "localized plugin names");
+  await capture("customize-plugins-zh.png");
+  await showDetails("beichen-git-helpers", "Git 助手");
+  assert.match(await js("document.querySelector('.pl-details').textContent"), /审查当前改动/);
+  await capture("plugin-details-zh.png");
+  await click(`.pl-row[data-plugin-id="qa-exec"] [role=switch]`, null, "open the disclosure in Chinese");
+  const zhDisclosure = await until(disclosureView, (value) => value?.focused === "取消", "Chinese disclosure with Cancel focused");
+  assert.match(zhDisclosure.text, /扩展 · marker/);
+  assert.match(zhDisclosure.text, /在沙箱之外以你的用户权限运行/);
+  assert.match(zhDisclosure.text, /未经北辰 Pi 验证/);
+  assert.match(zhDisclosure.text, /受限模式会关闭以上全部内容/);
+  await capture("plugin-disclosure-zh.png");
+  await click(".pl-dialog .pl-button", "取消", "cancel the disclosure");
+  await until(disclosureView, (value) => value === null, "disclosure closed");
+  assert.equal((await pluginRow("qa-exec")).checked, "false", "Cancel enables nothing");
+  await setLocale("en");
+  await until(() => js("document.querySelector('.cz-tabs')?.textContent ?? ''"), (text) => text.includes("Plugins"), "Customize in English again");
   await click(`.pl-row[data-plugin-id="qa-exec"] [role=switch]`, null, "enable qa-exec");
   const disclosure = await until(() => evaluate(() => {
     const dialog = document.querySelector(".pl-dialog[role=dialog]");
@@ -248,8 +289,12 @@ void (async () => {
   assert.match(disclosure.text, /ext\/marker\.ts · tools: qa_plugin_ping/);
   assert.match(disclosure.text, /Runs outside the sandbox with your user rights/);
   assert.match(disclosure.text, /Changes files in the open workspace/);
+  assert.match(disclosure.text, /Extension · marker/);
+  assert.doesNotMatch(disclosure.text, /Pi extension/);
+  assert.match(disclosure.text, /Not verified by Beichen Pi/);
+  assert.match(disclosure.text, /Restricted mode turns all of this off/);
   assert.equal(disclosure.focused, "Cancel", "Cancel is the default button");
-  await capture("plugin-disclosure.png");
+  await capture("plugin-disclosure-en.png");
   const spawnsBeforeApproval = report.spawns.length;
   await click(".pl-dialog .pl-button.is-primary", "Allow and enable");
   const withExtension = await until(latestSpawn, (spawned) => report.spawns.length > spawnsBeforeApproval &&
@@ -280,7 +325,8 @@ void (async () => {
   await until(latestSpawn, (spawned) => report.spawns.length > spawnsBeforeRestricted && !spawned.extensions.some((entry) => entry.includes("qa-exec")) &&
     !spawned.tools.includes("qa_plugin_ping"), "Pi respawned without the extension", 60_000);
   assert.equal((await snapshot()).restricted, true);
-  await until(() => pluginRow("qa-exec"), (row) => /restricted mode/i.test(row?.text ?? ""), "row shows restricted");
+  await until(() => pluginRow("qa-exec"), (row) => /Blocked by Restricted mode/.test(row?.text ?? "") && row.checked === "false", "row shows blocked, switch off");
+  assert.equal(await js("document.querySelector('.pl-row[data-plugin-id=\"qa-exec\"] [role=switch]').disabled"), true, "a blocked plugin's switch is disabled");
   await capture("plugins-restricted.png");
   await until(state, (value) => Boolean(value?.sessionId) && !value.isStreaming, "Pi ready (restricted)", 60_000);
   const spawnsBeforeUnrestricted = report.spawns.length;

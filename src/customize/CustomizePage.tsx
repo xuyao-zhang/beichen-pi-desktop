@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronRight, Command, FileText, Puzzle, Search, Sparkles } from "lucide-react";
 import type { Locale, PiCommandInfo } from "../types.ts";
 import PluginManager from "../plugins/PluginManager.tsx";
@@ -64,10 +64,12 @@ export default function CustomizePage(props: {
     ...(props.commands ?? []).map((command) => ({ key: command.source + ":" + command.name, name: command.name, description: command.description || "",
       source: command.source, text: `/${command.name} `, diagnostic: isDiagnostic(command) })),
   ], [snapshot.commands, props.commands]);
+  const counted = usePanelCounts(Boolean(props.panels.skills), Boolean(props.panels.mcp), Boolean(props.panels.instructions ?? props.panels.rules));
   const counts: Partial<Record<CanonicalTab, number>> = {
+    ...props.counts,
+    ...counted,
     plugins: snapshot.plugins.length || undefined,
     commands: rows.filter((row) => !row.diagnostic).length || undefined,
-    ...props.counts,
   };
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {
@@ -106,6 +108,27 @@ export default function CustomizePage(props: {
       </div>
     </div>
   );
+}
+
+type CountApis = { skills?: { view(): Promise<{ skills: unknown[] }> }; ecosystem?: { catalog(): Promise<unknown[]> };
+  rules?: { inspect(): Promise<{ sources: unknown[] }> } };
+
+/** Item counts for the Skills, MCP and Instructions tabs, read from the same host APIs their panels use. */
+function usePanelCounts(skills: boolean, mcp: boolean, instructions: boolean) {
+  const [counts, setCounts] = useState<Partial<Record<CanonicalTab, number>>>({});
+  useEffect(() => {
+    const apis = (window as unknown as { beichen?: CountApis }).beichen ?? {};
+    let live = true;
+    const take = (tab: CanonicalTab, read: (() => Promise<number>) | undefined) => {
+      if (!read) return;
+      void read().then((count) => { if (live) setCounts((current) => ({ ...current, [tab]: count || undefined })); }, () => undefined);
+    };
+    take("skills", skills && apis.skills ? () => apis.skills!.view().then((view) => view.skills.length) : undefined);
+    take("mcp", mcp && apis.ecosystem ? () => apis.ecosystem!.catalog().then((servers) => servers.length) : undefined);
+    take("instructions", instructions && apis.rules ? () => apis.rules!.inspect().then((view) => view.sources.length) : undefined);
+    return () => { live = false; };
+  }, [skills, mcp, instructions]);
+  return counts;
 }
 
 function CommandList({ rows, copy, onInsert }: { rows: CommandRow[]; copy: (typeof COPY)["en"]; onInsert?: (text: string) => void }) {
