@@ -145,9 +145,9 @@ const en: typeof zh = {
   workflows: "Workflows",
   automations: "Automations",
   agentsDescription: {
-    mission: "A mission splits a goal into tasks that run in parallel in separate worktrees.",
-    workflow: "A workflow is a reusable plan: plan it, review it, then run it step by step.",
-    automation: "An automation runs on a schedule, a Git event or a file change, in its own worktree, and waits for your review.",
+    mission: "A mission splits a goal into tasks that run in parallel.",
+    workflow: "A workflow is a reusable plan you review, then run step by step.",
+    automation: "Automations run on a schedule or a Git or file change, and wait for your review.",
   },
   chat: "Chat",
   sessions: "Sessions",

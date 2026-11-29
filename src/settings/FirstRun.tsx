@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, FolderOpen, FolderPlus } from "lucide-react";
+import { Check, FolderOpen, FolderPlus, KeyRound, UserRound } from "lucide-react";
 import { withDeferredCopy } from "../app/deferredCopy";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
 import { switchThemeAtomically } from "../themeSwitch";
@@ -16,7 +16,8 @@ const COPY = {
   zh: {
     title: "设置北辰 Pi", step: (n: number) => `第 ${n} 步，共 3 步`, later: "稍后设置", back: "上一步", next: "继续", finish: "开始使用",
     lookTitle: "语言和外观", lookBody: "随时可以在“设置 › 外观”中更改。", language: "界面语言", theme: "主题", system: "跟随系统",
-    modelTitle: "连接模型", modelBody: "用会员订阅登录，或者填写 API 密钥。也可以在“设置 › 模型”中添加自定义 API。",
+    modelTitle: "连接模型", modelBody: "选择一种方式。也可以在“设置 › 模型”中添加自定义 API。",
+    subscription: "会员订阅", subscriptionHint: "用你的会员账号登录。", apiKey: "API 密钥", apiKeyHint: "填写服务商给你的密钥。",
     connected: (names: string) => `已连接：${names}`, customOnly: "已保存自定义 API，尚未测试。连接后才能发送消息。", notReady: "尚未连接模型",
     notReadyHint: "连接后才能发送消息。",
     folderTitle: "选择项目文件夹",
@@ -25,7 +26,8 @@ const COPY = {
   en: {
     title: "Set up 北辰 Pi", step: (n: number) => `Step ${n} of 3`, later: "Set up later", back: "Back", next: "Continue", finish: "Start",
     lookTitle: "Language and look", lookBody: "You can change these any time in Settings › Appearance.", language: "Language", theme: "Theme", system: "Follow the system",
-    modelTitle: "Connect a model", modelBody: "Sign in with your subscription or add an API key. Custom APIs are in Settings › Models.",
+    modelTitle: "Connect a model", modelBody: "Choose one way. Custom APIs are in Settings › Models.",
+    subscription: "Subscription", subscriptionHint: "Sign in with your account.", apiKey: "API key", apiKeyHint: "Paste the key your provider gave you.",
     connected: (names: string) => `Connected: ${names}`, customOnly: "A custom API is saved but has not been tested yet.", notReady: "No model connected yet",
     notReadyHint: "Connect one to send messages.",
     folderTitle: "Choose a project folder",
@@ -41,6 +43,7 @@ const COPY = {
 export default function FirstRun(props: SettingsPanelProps & { onDone: () => void; onScratch: () => void; modelReady: boolean }) {
   const text = COPY[props.locale];
   const [step, setStep] = useState(1);
+  const [chose, setChose] = useState(false);
   const prefs = usePreferences();
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
   const tt = withDeferredCopy(props.locale, props.t);
@@ -51,6 +54,14 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
   const connected = props.providers.filter((provider) => provider.ready).map((provider) => provider.name);
   // A connected model is a row with a tick in the list itself; the status line speaks only when nothing is connected.
   const modelStatus = props.customApis.length ? text.customOnly : text.notReady;
+  // Two big choices first; the provider rows follow once one is picked (or at once when a model is already connected).
+  const choosing = step === 2 && !chose && connected.length === 0 && props.customApis.length === 0;
+  const choices = [
+    { id: "subscription" as const, title: text.subscription, hint: text.subscriptionHint, icon: <UserRound size={20} strokeWidth={1.5} aria-hidden="true" /> },
+    { id: "api" as const, title: text.apiKey, hint: text.apiKeyHint, icon: <KeyRound size={20} strokeWidth={1.5} aria-hidden="true" /> },
+  ];
+  // Sign in is the one primary action until a model is connected; Continue is secondary until then.
+  const modelPending = step === 2 && connected.length === 0 && !choosing;
   const finish = () => { void window.beichen.firstRun?.complete(); props.onDone(); };
   const darkLook = BUILTIN_THEMES.find((theme) => theme.id === "codex")!.preview;
   const lightLook = BUILTIN_THEMES.find((theme) => theme.id === "paper")!.preview;
@@ -88,6 +99,12 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
               ))}
             </div>
           </div>
+        ) : choosing ? (
+          <div className="wb-first-run-body wb-first-run-choices" role="group" aria-label={text.modelTitle}>
+            {choices.map((choice) => <button key={choice.id} type="button" className="wb-first-run-choice" data-choice={choice.id}
+              onClick={() => { props.setAuthMode(choice.id); setChose(true); }}>
+              {choice.icon}<span><strong>{choice.title}</strong><small>{choice.hint}</small></span></button>)}
+          </div>
         ) : step === 2 ? (
           <div className="wb-first-run-body wb-first-run-models">
             <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} firstRun />
@@ -111,7 +128,7 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
           <button type="button" className="wb-btn wb-btn--ghost" onClick={finish}>{text.later}</button>
           <span className="wb-first-run-spacer" />
           {step > 1 ? <button type="button" className="wb-btn" onClick={() => setStep(step - 1)}>{text.back}</button> : null}
-          {step < 3 ? <button type="button" className="wb-btn wb-btn--primary" onClick={() => setStep(step + 1)}>{text.next}</button>
+          {step < 3 ? <button type="button" className={`wb-btn${modelPending ? "" : " wb-btn--primary"}`} onClick={() => setStep(step + 1)}>{text.next}</button>
             : <button type="button" className="wb-btn wb-btn--primary" onClick={finish}>{text.finish}</button>}
         </footer>
         <span className="wb-visually-hidden">{text.title}</span>

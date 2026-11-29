@@ -59,7 +59,7 @@
 .wb-safety-settings .wb-sandbox-state[data-state="allowed"] { color: var(--wb-good); }
 .wb-safety-settings .wb-sandbox-state[data-state="needs-access"],
 .wb-safety-settings .wb-sandbox-state[data-state="unreadable"] { color: var(--wb-wait); }
-.wb-safety-settings .wb-sandbox-list code.wb-path { font-size: 12px; color: var(--wb-meta); }
+.wb-safety-settings .wb-sandbox-list code.wb-path { color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-mono); }
 .wb-safety-settings .wb-sandbox-command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
 .wb-safety-settings .wb-sandbox-command code {
   padding: 6px 8px;

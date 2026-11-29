@@ -88,8 +88,8 @@ async function verify() {
   };
   for (const [command, phrase, title] of [["/plan", "Inspect scope", "New workflow"], ["/swarm", "Map dependencies", "Swarm planning"]]) {
     await slash(command + " " + phrase, phrase);
-    await until(() => js("document.querySelector('.wb-workflow-dialog select')?.value === 'planner'"), title);
-    await click(".wb-workflow-dialog button", "Close");
+    await until(() => js("document.querySelector('.wb-workflow-dialog [data-field=mode]')?.dataset.value === 'planner'"), title);
+    await click(".wb-workflow-dialog button", "Cancel");
     assert.deepEqual(await js("window.beichen.workflows.list()"), []);
     await js(shellUi.openView("Code"));
   }
@@ -98,9 +98,9 @@ async function verify() {
   assert.equal(await js("!!document.querySelector('.wb-workflow-dialog')"), false);
   await js(shellUi.openView("Code"));
   await slash("/run-workflow Review fixture README", "Review fixture README");
-  assert(await write(".wb-workflow-dialog .wb-workflow-form-row > label input", "Reviewed fixture workflow"));
-  assert(await write(".wb-workflow-dialog fieldset input[maxlength='120']", "Read fixture README"));
-  assert(await write(".wb-workflow-dialog fieldset .wb-workflow-form-row textarea", "README.md"));
+  assert(await write(".wb-workflow-dialog [data-field=title]", "Reviewed fixture workflow"));
+  assert(await write(".wb-workflow-dialog fieldset [data-field=step-title]", "Read fixture README"));
+  assert(await write(".wb-workflow-dialog fieldset [data-field=paths]", "README.md"));
   await click(".wb-workflow-dialog button", "Save draft");
   const draft = await until(() => js("window.beichen.workflows.list().then(([entry]) => entry?.state === 'draft' && entry)"), "Durable reviewed workflow draft");
   assert.equal(draft.title, "Reviewed fixture workflow");

@@ -13,7 +13,7 @@ const COPY = {
     reset: "恢复默认", remove: "移除快捷键", save: "保存", replace: "替换", cancel: "取消", fixed: "这个快捷键不能修改",
     usedBy: (names: string) => `与“${names}”冲突`,
     cannotTake: (names: string) => `“${names}”需要这个按键，换一个组合键。`,
-    reserved: { protected: "Esc、Enter、F6、复制粘贴撤销全选和 Alt+F4 受保护，不能占用。", plain: "请加上 Ctrl 或 Alt（功能键除外），否则会影响打字。" },
+    reserved: { protected: "Esc、Enter、F6、复制粘贴撤销全选和 Alt+F4 受保护，不能占用。", plain: "功能键之外，请加上 Ctrl 或 Alt，否则会影响打字。" },
     conflict: (names: string) => `与“${names}”冲突，请修改其中一个。`,
     joiner: "”、“",
   },

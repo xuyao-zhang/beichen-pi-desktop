@@ -210,9 +210,11 @@ void (async () => {
     assert.equal(await js("/Decision inbox|Command deck|Scheduler/.test(document.querySelector('.wb-mission-shell')?.innerText ?? '')"), false, "no inbox, command deck or scheduler chip");
     const choose = async (item) => { await click(".wb-mission-more"); await click(`[data-menu-item="${item}"]`); };
     await capture("agents-empty.png");
-    const header = await js("({ primary: [...document.querySelectorAll('.wb-mission-shell .wb-mission-new')].map((node) => node.textContent.trim()), summary: document.querySelector('.wb-mission-deck-summary').innerText.trim(), tabsGap: Math.round(document.querySelector('.wb-mission-deck-header').getBoundingClientRect().top - document.querySelector('.shell-agents-tabs').getBoundingClientRect().bottom) })");
+    const header = await js("({ primary: [...document.querySelectorAll('.wb-mission-shell .wb-mission-new')].map((node) => node.textContent.trim()), summary: document.querySelector('.wb-mission-deck-summary').innerText.trim(), tabsGap: Math.round(document.querySelector('.wb-mission-deck-header').getBoundingClientRect().top - document.querySelector('.shell-agents-tabs .wb-tabs').getBoundingClientRect().bottom) })");
     assert.deepEqual(header.primary, ["New mission"], "New mission is the one primary header button");
     assert.equal(header.summary, "", "counters appear only when they are not zero");
+    assert.equal(await js("document.querySelectorAll('.wb-mission-shell .wb-mission-more').length"), 0, "no lone more button over an empty Agents page");
+    assert.equal(await js("getComputedStyle(document.querySelector('.shell-agents-tabs > p')).position + '/' + getComputedStyle(document.querySelector('.shell-agents-tabs .wb-tabs')).position"), "static/sticky", "only the tab strip stays sticky, not the title and description");
     assert(header.tabsGap < 48, "no large gap under the tabs (" + header.tabsGap + " px)");
     // The empty state: an icon, one title, one sentence and the primary action, centred.
     const empty = await js("(() => { const node = document.querySelector('.wb-mission-shell .wb-mission-empty'); if (!node) return null; const box = node.getBoundingClientRect(); const host = document.querySelector('.wb-mission-shell').getBoundingClientRect(); return { title: node.querySelector('h2')?.textContent, sentences: node.querySelectorAll('p').length, button: node.querySelector('.wb-mission-new')?.textContent.trim(), centre: Math.round(box.left + box.width / 2 - (host.left + host.width / 2)), buttonCentre: Math.round(node.querySelector('.wb-mission-new').getBoundingClientRect().left + node.querySelector('.wb-mission-new').getBoundingClientRect().width / 2 - (box.left + box.width / 2)) }; })()");
@@ -237,16 +239,6 @@ void (async () => {
     await until(() => js("!document.querySelector('.wb-mission-draft')"), Boolean, "dialog closed by its close button");
     await js(shellUi.toggleLocale());
     await until(() => js("document.querySelector('.wb-mission-shell .wb-mission-empty .wb-mission-new')?.textContent.trim()"), (text) => text === "New mission", "back to English");
-
-    // Scheduler limits through the real dialog.
-    await choose("parallel");
-    const inputs = ".wb-mission-scheduler .wb-form-row label";
-    await setValue(inputs + ":nth-of-type(1) input", "3");
-    await setValue(inputs + ":nth-of-type(2) input", "3");
-    await click(".wb-mission-scheduler button[type=submit]", "Apply");
-    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Limits applied."), "limits applied");
-    await click(".wb-mission-scheduler button", "Close");
-    assert.deepEqual(await js("window.beichen.missionControl.scheduler()"), { concurrency: 3, localModelConcurrency: 3 });
 
     // Create a three-task mission in the real draft form with per-role models.
     await click(".wb-mission-new");
@@ -286,6 +278,17 @@ void (async () => {
       [["planner", "planner-model", "high"], ["executor", "executor-model", "low"], ["reviewer", "executor-model", "medium"]]);
     report.three = { missionId: draft.id };
 
+    // The more menu exists once there is a mission (an empty Agents page has no lone menu), so the limits are set here.
+    await choose("parallel");
+    const inputs = ".wb-mission-scheduler .wb-form-row label";
+    await setValue(inputs + ":nth-of-type(1) input", "3");
+    await setValue(inputs + ":nth-of-type(2) input", "3");
+    await click(".wb-mission-scheduler button[type=submit]", "Apply");
+    await until(() => js("document.querySelector('.wb-mission-scheduler')?.innerText"), (text) => (text ?? "").includes("Limits applied."), "limits applied");
+    await click(".wb-mission-scheduler button", "Close");
+    assert.deepEqual(await js("window.beichen.missionControl.scheduler()"), { concurrency: 3, localModelConcurrency: 3 });
+
+
     // Live deck sampler.
     await js(`window.__deck = { samples: [], timer: setInterval(() => {
       const cards = [...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((card) => ({
@@ -307,7 +310,7 @@ void (async () => {
     const human = await js(`(() => [...document.querySelectorAll('.wb-mission-task[data-task-id]')].map((row) => {
       const main = row.querySelector('.wb-mission-task-main'); const control = row.querySelector('.wb-row-control'); const box = main.getBoundingClientRect();
       const actions = [...control.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
-      return { height: Math.round(box.height), glyph: Boolean(row.querySelector('.wb-mission-glyph')), title: row.querySelector('.wb-row-title')?.textContent, meta: row.querySelector('.wb-row-meta')?.innerText,
+      return { pitch: Math.round(row.getBoundingClientRect().height), height: Math.round(box.height), glyph: Boolean(row.querySelector('.wb-mission-glyph')), title: row.querySelector('.wb-row-title')?.textContent, meta: row.querySelector('.wb-row-meta')?.innerText,
         raw: /planner-model|executor-model|publish_artifact|apply_patch|request_decision|task-\\d|\\bhigh\\b|\\blow\\b/.test(main.innerText), mono: [...main.querySelectorAll('*')].some((node) => /mono|Cascadia|Consolas/i.test(getComputedStyle(node).fontFamily)),
         oneRow: actions.length === 0 || new Set(actions.map((rect) => Math.round(rect.top))).size === 1, tops: actions.map((rect) => Math.round(rect.top)),
         detailsClosed: row.querySelector('details.wb-mission-details')?.open === false, answers: row.querySelectorAll('.wb-mission-answer').length };
@@ -319,6 +322,7 @@ void (async () => {
       assert.equal(row.mono, false, "no monospace text on the row");
       assert.equal(row.oneRow, true, "the actions stay on one line " + row.tops);
       assert.equal(row.detailsClosed, true, "Details is collapsed");
+      assert(row.pitch <= 64, "a collapsed task is one row, not a row plus a Details line (" + row.pitch + " px)");
       assert.match(row.meta ?? "", /(Queued|Starting|Running|Needs input|Done)/);
     }
     report.three.humanRows = human;

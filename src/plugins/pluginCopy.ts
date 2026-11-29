@@ -11,7 +11,7 @@ const COPY = {
     openRoot: "打开插件文件夹",
     reloadAll: "全部重新加载",
     restricted: "受限模式",
-    restrictedDescription: "关闭所有会执行代码的插件内容（扩展与 MCP）。",
+    restrictedDescription: "关闭所有会执行代码的插件内容，包括扩展与 MCP。",
     filters: { all: "全部", enabled: "已启用", builtin: "内置", user: "用户", project: "项目" },
     search: "搜索插件",
     empty: "没有符合条件的插件。",

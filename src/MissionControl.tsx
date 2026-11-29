@@ -92,7 +92,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
           {canCreate && !(planless && !deckVisible) ? <button type="button" className="wb-btn wb-btn--primary wb-mission-new"
             onClick={() => { if (deckShown) { setDeckShown(false); setAskNew((value) => value + 1); } else window.dispatchEvent(new CustomEvent(NEW_MISSION_EVENT)); }}>
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />{copy.newPlan}</button> : null}
-          <ShellMenuButton label={copy.more} className="wb-icon-btn wb-mission-more" align="end" items={() => [
+          {planless && !deckVisible ? null : <ShellMenuButton label={copy.more} className="wb-icon-btn wb-mission-more" align="end" items={() => [
             { id: "refresh", label: copy.refresh, icon: <RefreshCw size={14} strokeWidth={1.75} />, onSelect: () => {
               window.dispatchEvent(new CustomEvent(REFRESH_MISSIONS_EVENT));
               onRetry();
@@ -101,7 +101,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
             ...(planPanel ? [{ id: "deck", label: deckShown ? copy.showMissions : copy.showAllTasks, separatorBefore: true, onSelect: () => setDeckShown(!deckShown) }] : []),
           ]}>
             <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
-          </ShellMenuButton>
+          </ShellMenuButton>}
         </div>
       </header>
       {deckVisible ? null : planPanel}

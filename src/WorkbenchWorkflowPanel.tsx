@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileCheck, GitBranch, Plus, RefreshCw, TrendingUp } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { FileCheck, Plus, RefreshCw, TrendingUp } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import {
-  WorkflowApprovalDialog, WorkflowArtifactDialog, WorkflowCreateDialog, WorkflowReviewDialog,
+  Digest, WorkflowArtifactDialog, WorkflowCreateDialog, WorkflowReviewDialog,
 } from "./WorkbenchWorkflowDialogs";
 import { workflowCopy, type WorkflowCopy } from "./workbenchWorkflowCopy";
 import { workflowActions, workflowDecision } from "./workbenchWorkflowState";
@@ -10,10 +10,10 @@ import type { WorkflowDetails, WorkflowPanelActions } from "./workbenchWorkflowT
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import type { Workflow, WorkflowCapabilities, WorkflowCommand, WorkflowModel } from "../electron/workflows/contracts";
 import type { MissionApproval } from "./missionTypes";
-import { useMissionClock, MissionStatusLine } from "./MissionDeck";
+import { useMissionClock, MissionRow, MissionApprovalDialog } from "./MissionDeck";
 import { MissionTaskResultView } from "./MissionTaskResult";
 import { missionText } from "./missionCopy";
-import { missionWaitText } from "./missionState";
+import { missionLevelText } from "./missionRowText";
 import { WorkflowIntegrationSection } from "./WorkbenchWorkflowIntegration";
 import { WorkbenchArtifacts } from "./WorkbenchArtifacts";
 import type { ArtifactSource } from "./artifactSource";
@@ -214,12 +214,11 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
       {body && controls && details ? <div className="wb-workflow-body">
         <div className="wb-workflow-header"><h3>{body.title}</h3><span className="wb-workflow-status" data-state={body.state}
           data-revising={revision || undefined}>{revision ? copy.revisingPlan : copy[body.state]}</span></div>
-        {body.origin.kind === "plan" ? <p className="wb-workflow-meta">{copy.sourceRevision} {body.origin.artifact.revision}
-          <code className="wb-workflow-hash">{body.origin.artifact.contentHash.slice(0, 16)}</code></p> : null}
+        {body.origin.kind === "plan" ? <p className="wb-workflow-meta" title={body.origin.artifact.contentHash}>{copy.sourceRevision} {body.origin.artifact.revision}</p> : null}
         {body.origin.kind === "planner" ? <p className="wb-workflow-meta">{body.origin.goal}</p> : null}
         {body.origin.kind === "ci-repair" ? <p className="wb-workflow-meta" data-ci-commit={body.origin.commit}>
           {copy.ciSource} · {body.origin.target.owner}/{body.origin.target.repo} · {body.origin.sourceRef.replace(/^refs\/heads\//, "")}
-          <code className="wb-workflow-hash">{body.origin.commit}</code></p> : null}
+          {" · "}<Digest value={body.origin.commit} length={7} /></p> : null}
         <div className="wb-workflow-actions">
           {controls.review ? <button className="wb-btn" type="button" onClick={() => { setError(undefined); setDialog({ kind: "review", workflow: body }); }}>{copy.approve}</button> : null}
           {controls.start || controls.recover ? <button className="wb-btn wb-btn--primary wb-workflow-primary" type="button" disabled={actionBusy}
@@ -242,7 +241,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
         {controls.guardrail ? <section className="wb-workflow-approval wb-workflow-guardrail" aria-label={copy.paused_for_decision}>
           <h4>{copy.paused_for_decision}</h4><p>{copy.failureHelp}</p>
           {details.guardrail ? <GuardrailSummary copy={copy} preview={details.guardrail} /> : null}
-          <label>{copy.note}<input value={note} maxLength={1000} onChange={(event) => setNote(event.currentTarget.value)} /></label>
+          <label className="wb-field">{copy.note}<input className="wb-input" value={note} maxLength={1000} onChange={(event) => setNote(event.currentTarget.value)} /></label>
           <div className="wb-workflow-actions">
             {details.guardrail?.canEscalate ? <button type="button" className="wb-btn wb-btn--primary wb-workflow-primary" disabled={busy.includes("decision")}
               onClick={() => void run("decision", () => api.resolveGuardrail({ ...workflowDecision(body), decision: "escalate", note: note.trim() || undefined }),
@@ -267,7 +266,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
           prepare={api.prepareIntegration ? () => void run("integration", () => api.prepareIntegration!({ id: body.id })) : undefined}
           apply={api.applyIntegration ? (current) => void run("integration", () => api.applyIntegration!({ id: body.id, integrationId: current.id, head: current.head! })) : undefined}
           discard={api.discardIntegration ? (current) => void run("integration", () => api.discardIntegration!({ id: body.id, integrationId: current.id })) : undefined} /> : null}
-        {details.attempts.length ? <details className="wb-workflow-step">
+        {details.attempts.length ? <details className="wb-disclosure wb-workflow-step">
           <summary>{copy.attempt} · {details.attempts.length}</summary>
           {details.attempts.map((attempt) => <p key={attempt.id}>{attempt.number} · {copy[attempt.state]}
             {attempt.carriedSteps?.length ? <span> · {copy.carried} {attempt.carriedSteps.join(", ")}</span> : null}</p>)}
@@ -290,8 +289,11 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
       busy={busy.includes("dialog")} issue={issue} close={close} submit={async (artifact) => {
         await run("dialog", () => api.linkVerification({ id: dialog.id, taskKey: dialog.taskKey, artifact }), () => setDialog(undefined));
       }} /> : null}
-    {dialog?.kind === "approval" ? <WorkflowApprovalDialog copy={copy} approval={dialog.approval} busy={busy.includes("dialog")} issue={issue} close={close}
-      submit={(request) => void run("dialog", () => api.reply({ id: dialog.id, ...request }), () => setDialog(undefined))} /> : null}
+    {dialog?.kind === "approval" ? <MissionApprovalDialog approval={dialog.approval} text={missionText(locale)} close={close} send={async (reply) => {
+      try { await api.reply({ id: dialog.id, ...reply }); } catch (failure) { throw new Error(issueText(copy, failure)); }
+      setDialog(undefined);
+      await refresh();
+    }} /> : null}
   </section>;
 }
 
@@ -300,15 +302,14 @@ function GuardrailSummary({ copy, preview }: { copy: WorkflowCopy; preview: NonN
   return <div className="wb-workflow-guardrail-policy" data-escalate={preview.canEscalate}>
     <p className="wb-workflow-meta">
       <strong>{copy.policy}</strong> · {policy.source ? copy.policySource : copy.policyDefault}
-      {policy.contentHash ? <code className="wb-workflow-hash">{policy.contentHash.slice(0, 12)}</code> : null}
     </p>
-    <p className="wb-workflow-meta">{copy.pauseAfter} {policy.pauseAfter} · {copy.policyCeiling} {policy.maxReasoning}</p>
+    <p className="wb-workflow-meta">{copy.pauseAfter} {policy.pauseAfter} · {copy.policyCeiling} {(copy.levels as Record<string, string>)[policy.maxReasoning] ?? policy.maxReasoning}</p>
     {policy.ignored?.length ? <p className="wb-workflow-meta">{copy.policyIgnored} {policy.ignored.join(", ")}</p> : null}
     {steps.length ? <ul aria-label={copy.repeated}>
       {steps.map((step) => <li key={step.taskKey} data-task-key={step.taskKey}>
         <strong>{step.title}</strong>
         {step.streak ? <span> · {copy.streak} {step.streak}</span> : null}
-        <code>{step.from}{step.to ? " → " + step.to : ""}</code>
+        <span className="wb-workflow-meta">{step.from}{step.to ? " → " + step.to : ""}</span>
       </li>)}
     </ul> : null}
     {!preview.canEscalate ? <p className="wb-workflow-meta">{copy.escalateUnavailable}</p> : null}
@@ -316,11 +317,13 @@ function GuardrailSummary({ copy, preview }: { copy: WorkflowCopy; preview: NonN
 }
 
 function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; locale: Locale; details: WorkflowDetails; link: (key: string) => void }) {
+  const text = missionText(locale);
   const native = new Map(details.mission?.tasks.map((step) => [step.key, step.task]) ?? []);
+  const titles = new Map(details.workflow.tasks.map((step) => [step.key, step.title]));
   const now = useMissionClock([...native.values()].some((task) => task && ["starting", "running", "awaiting_input", "cancelling"].includes(task.state)));
   return <>
     <h4>{copy.draftEvidence}</h4>
-    <ul className="wb-workflow-tasks">
+    <ol className="wb-workflow-tasks wb-mission-rows">
       {details.workflow.tasks.map((step) => {
         const task = native.get(step.key);
         const receipt = details.policyReceipts?.find((item) => item.taskKey === step.key);
@@ -328,24 +331,22 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
           : receipt.rules === "reviewed" && receipt.hooks === "reviewed" ? "reviewed" : "unrecorded";
         const canLink = task?.sessionId && task.resource.worktreeId && !task.resourcesHeld &&
           ["completed", "failed", "cancelled", "interrupted"].includes(task.state);
-        return <li key={step.key} data-task-key={step.key} data-native-state={task?.state}>
-          <div><strong>{step.title}</strong><small>{copy[step.role]} · {step.model.provider}/{step.model.modelId} · {step.model.thinkingLevel}</small>
-            {step.dependsOn.length ? <code><GitBranch size={12} aria-hidden="true" />{step.dependsOn.join(", ")}</code> : null}
-            {step.fileScope.length ? <small className="wb-workflow-impact" title={copy.impact}>{copy.impact} · {step.fileScope.join(", ")}</small> : null}
-            {step.verification?.length ? <small className="wb-workflow-checks" title={copy.checks}>{copy.checks} · {step.verification.join("; ")}</small> : null}
-            {/* r3-missions: did this worker launch with the reviewed rules and hooks? */}
-            {policyState ? <small className="wb-workflow-policy-receipt" data-policy={policyState}>
-              {policyState === "reviewed" ? copy.workerPolicyReviewed : policyState === "changed" ? copy.workerPolicyChanged : copy.workerPolicyUnrecorded}</small> : null}
-            {task ? <MissionStatusLine text={missionText(locale)} locale={locale} state={task.state} activeTool={task.activeTool} startedAt={task.startedAt}
-              finishedAt={task.finishedAt} now={now} wait={task.wait} result={task.result} reason={task.reason} /> : null}
-            {task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : null}
-          </div>
-          {task ? <span className="wb-workflow-status" data-state={task.state}>{copy[task.state]}</span> : null}
-          {task?.state === "queued" && task.wait ? <small className="wb-mission-wait" data-wait={task.wait.kind}>{missionWaitText(missionText(locale), task.wait)}</small> : null}
-          {canLink ? <button className="wb-btn" type="button" onClick={() => link(step.key)}>{copy.link}</button> : null}
+        // One row per step: the role, the state, the time and the next step in words. Everything else is behind the row.
+        const facts: Array<[string, ReactNode]> = [[copy.model, `${step.model.modelId} · ${missionLevelText(text, step.model.thinkingLevel)}`]];
+        if (step.dependsOn.length) facts.push([text.waitsFor, step.dependsOn.map((key) => titles.get(key) ?? key).join(", ")]);
+        if (step.fileScope.length) facts.push([copy.impact, step.fileScope.join(", ")]);
+        if (step.verification?.length) facts.push([copy.checks, step.verification.join("; ")]);
+        if (policyState) facts.push([copy.workerPolicy, <span className="wb-workflow-policy-receipt" data-policy={policyState}>
+          {policyState === "reviewed" ? copy.workerPolicyReviewed : policyState === "changed" ? copy.workerPolicyChanged : copy.workerPolicyUnrecorded}</span>]);
+        return <li key={step.key} className="wb-mission-task" data-task-key={step.key} data-native-state={task?.state}>
+          <MissionRow text={text} locale={locale} state={task?.state ?? "idle"} lead={copy[step.role]} title={step.title} now={now}
+            startedAt={task?.startedAt} finishedAt={task?.finishedAt} activeTool={task?.activeTool} wait={task?.wait} result={task?.result} reason={task?.reason}
+            answer={canLink ? <button className="wb-btn wb-workflow-link" type="button" onClick={() => link(step.key)}>{copy.link}</button> : undefined}
+            actions={[]} details={facts}
+            extra={task ? <MissionTaskResultView result={task.result} state={task.state} locale={locale} /> : undefined} />
         </li>;
       })}
-    </ul>
+    </ol>
     {details.verification.length ? <section className="wb-workflow-evidence">
       <h4>{copy.verification}</h4>
       {details.verification.map(({ id, summary, artifact }) => <div key={id} className="wb-workflow-evidence-item">
@@ -365,7 +366,7 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
         </ul> : null}
       </div>)}
     </section> : null}
-    {details.failures.length ? <details className="wb-workflow-step">
+    {details.failures.length ? <details className="wb-disclosure wb-workflow-step">
       <summary>{copy.failures} · {details.failures.length}</summary>
       {details.failures.map((failure) => <p key={failure.attemptId + failure.taskId}>
         <code>{failure.taskKey} · {failure.evidence.reason ?? failure.evidence.state}

@@ -142,6 +142,18 @@ void (async () => {
       report.contrast[name] = { measured: audit.measured, minimum: audit.minimum, failures: audit.failures.slice(0, 8) };
       assert(audit.measured >= 5, `${name} text measured (${audit.measured})`);
       assert.deepEqual(audit.failures, [], `${name} contrast`);
+      // A selected segment must stand out from its track and from the card behind it (it was 1.08:1 in the dark theme).
+      const segments = await js(`(() => {
+        const rgb = (value) => (value.match(/[\\d.]+/g) || []).slice(0, 3).map(Number);
+        const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+        const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
+        return [...document.querySelectorAll('.wb-settings .wb-segmented')].filter((track) => track.getBoundingClientRect().width > 0).map((track) => {
+          const on = track.querySelector('[aria-checked="true"], [aria-pressed="true"]');
+          if (!on) return null;
+          return { track: ratio(rgb(getComputedStyle(on).backgroundColor), rgb(getComputedStyle(track).backgroundColor)), border: getComputedStyle(on).boxShadow !== 'none' };
+        }).filter(Boolean);
+      })()`);
+      if (theme === "codex" && id === "general") assert(segments.length > 0, "General has segmented controls"); if (theme === "codex" && segments.length) assert(segments.every((segment) => segment.track >= 1.3 && segment.border), `${name} selected segments stand out from the track ${JSON.stringify(segments)}`);
     }
   }
   step("pages in both themes", Object.keys(report.screens).length);
@@ -282,6 +294,7 @@ void (async () => {
       if (ticks > 0) assert.equal(status, "", "a connected row carries the tick, so there is no status line");
       else assert.match(status, /^(No model connected yet|A custom API is saved)/);
       assert.doesNotMatch(await js("document.querySelector('.wb-first-run').innerText"), /Not connected|Local credential|Codex/, "no repeated 'Not connected', no engineering or product words");
+      assert.doesNotMatch(await js("document.querySelector('.wb-first-run').innerText"), /Connect a model provider with|Sign in with your subscription or add an API key/, "the sub-line under Connect with does not repeat the subtitle");
       report.firstRunTicks = ticks;
       assert.equal(await js("[...document.querySelectorAll('.wb-first-run .wb-provider-mark')].length > 1"), true, "provider marks");
       assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-btn')?.classList.contains('wb-btn--primary')"), false, "Sign in is secondary");

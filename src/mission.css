@@ -59,9 +59,13 @@
 @keyframes wb-mission-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .wb-mission-glyph[data-tone="running"] i { animation: none; } }
 
-/* Live output and Details: collapsed, side by side under the title (12 px padding + 16 px glyph + 12 px gap); an open one takes the full line. */
-.wb-mission-extras { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--wb-space-6); padding: 0 var(--wb-space-5) var(--wb-space-4) 40px; }
-.wb-mission-extras > details[open] { flex: 1 0 100%; order: 1; }
+/* The row is the disclosure: the summary is the 56 px row, the chevron sits at its end, and the facts open under the title (12 px padding + 16 px glyph + 12 px gap). */
+.wb-mission-item > summary { list-style: none; cursor: pointer; }
+.wb-mission-item > summary::-webkit-details-marker { display: none; }
+.wb-mission-item > summary:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: -2px; }
+.wb-mission-chevron { flex: none; color: var(--wb-meta); transition: transform var(--wb-motion-fast) var(--wb-ease-enter); }
+.wb-mission-item[open] > summary .wb-mission-chevron { transform: rotate(90deg); }
+.wb-mission-body { display: grid; gap: var(--wb-space-4); padding: 0 var(--wb-space-5) var(--wb-space-4) 40px; }
 .wb-mission-facts { display: grid; gap: var(--wb-space-2); margin: 0 0 var(--wb-space-4); font: 400 12px/1.5 var(--wb-font-ui); }
 .wb-mission-facts > div { display: flex; gap: var(--wb-space-5); }
 .wb-mission-facts dt { flex: 0 0 96px; color: var(--wb-meta); }
@@ -112,21 +116,18 @@
 }
 .wb-mission-run-log li {
   display: grid;
-  grid-template-columns: 76px minmax(0, 200px) minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   gap: var(--wb-space-4);
   padding: var(--wb-space-2) var(--wb-space-4);
   font: 400 12px/1.5 var(--wb-font-ui);
 }
 .wb-mission-run-log li + li { border-top: 1px solid var(--wb-border); }
 .wb-mission-run-log time, .wb-mission-run-log small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
-.wb-mission-run-log b { min-width: 0; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
-.wb-mission-run-log small { overflow-wrap: anywhere; }
-.wb-mission-run-log li:is([data-kind="failed"], [data-kind="blocked"], [data-kind="interrupted"]) span { color: var(--wb-fail); }
-.wb-mission-run-log li[data-kind="awaiting_input"] span { color: var(--wb-wait); }
-@media (max-width: 820px) {
-  .wb-mission-run-log li { grid-template-columns: 64px minmax(0, 1fr); }
-  .wb-mission-run-log li span, .wb-mission-run-log li small { grid-column: 2; }
-}
+.wb-mission-run-what { min-width: 0; overflow-wrap: anywhere; }
+.wb-mission-run-what > b { margin-inline-end: var(--wb-space-4); font-weight: 400; }
+.wb-mission-run-what > small { margin-inline-start: var(--wb-space-4); }
+.wb-mission-run-log li:is([data-kind="failed"], [data-kind="blocked"], [data-kind="interrupted"]) .wb-mission-run-what > span { color: var(--wb-fail); }
+.wb-mission-run-log li[data-kind="awaiting_input"] .wb-mission-run-what > span { color: var(--wb-wait); }
 
 /* Why a queued task has not started yet (also used by workflow rows). */
 .wb-mission-wait { color: var(--wb-wait); font-size: 12px; }

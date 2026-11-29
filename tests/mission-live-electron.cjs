@@ -134,7 +134,7 @@ void (async () => {
 
   // The running row offers Live output; opening it shows the streamed text and the tool start.
   const row = ".wb-mission-plan-tasks li[data-task-key=survey]";
-  await until(() => js(`Boolean(document.querySelector('${row} .wb-mission-live summary'))`), Boolean, "live output offered", 60_000);
+  await until(() => js(`(() => { const item = document.querySelector('${row} details.wb-mission-item'); if (item && !item.open) item.open = true; return Boolean(document.querySelector('${row} .wb-mission-live summary')); })()`), Boolean, "live output offered once the row is open", 60_000);
   await js(`document.querySelector('${row} .wb-mission-live summary').focus(); true`);
   assert.equal(await js("document.activeElement?.tagName"), "SUMMARY", "the live output toggle is keyboard reachable");
   await js(`document.querySelector('${row} .wb-mission-live summary').click(); true`);

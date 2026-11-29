@@ -175,6 +175,16 @@ void (async () => {
     element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
     return element.value === text;
   }, selector, value), Boolean, "set " + selector);
+  // The kit's select is a button that opens a menu: open it and click the option whose value is `wanted`.
+  const pick = (field, wanted) => until(() => evaluate((name, value) => {
+    const button = document.querySelector('.wb-workflow-dialog [data-field="' + name + '"]');
+    if (!button || button.disabled) return false;
+    if (button.dataset.value === value) return true;
+    const item = [...document.querySelectorAll("[data-menu-item]")].find((node) => node.dataset.menuItem === "option:" + value);
+    if (item) item.click();
+    else if (button.getAttribute("aria-expanded") !== "true") button.click();
+    return false;
+  }, field, wanted), Boolean, "pick " + field + " = " + wanted);
   const capture = async (name) => {
     await evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); });
     await window.webContents.capturePage();
@@ -204,11 +214,13 @@ void (async () => {
 
   // O10: /plan opens the Planner form; the read-only Planner publishes a blueprint.
   await slash("/plan [[script:planner-blueprint]] Ship the fixture feature with tests and notes.");
-  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.value"), (value) => value === "planner", "planner mode");
-  const row = (index) => `.wb-workflow-dialog form > div.wb-workflow-form-row:nth-of-type(${index})`;
-  await setValue(row(1) + " label:nth-of-type(2) input", "Blueprint flow");
-  await setValue(row(3) + " label:nth-of-type(1) select", JSON.stringify(["fixture", "executor-model"]));
-  await setValue(row(3) + " label:nth-of-type(2) select", "low");
+  await until(() => js("document.querySelector('.wb-workflow-dialog [data-field=mode]')?.dataset.value"), (value) => value === "planner", "planner mode");
+  await setValue(".wb-workflow-dialog [data-field=title]", "Blueprint flow");
+  await pick("executor", JSON.stringify(["fixture", "executor-model"]));
+  await pick("executor-thinking", "low");
+  // The form is the kit's: no native select, no textarea with a resize grip.
+  assert.deepEqual(await js("({ selects: document.querySelectorAll('.wb-workflow-dialog select').length, resizable: [...document.querySelectorAll('.wb-workflow-dialog textarea')].filter((node) => getComputedStyle(node).resize !== 'none').length, sentenceCase: [...document.querySelectorAll('.wb-workflow-dialog .wb-field > span')].map((node) => node.textContent).filter((text) => /Reasoning/.test(text)).length })"),
+    { selects: 0, resizable: 0, sentenceCase: 0 }, "the New workflow dialog uses the control kit");
   await capture("workflow-plan-form.png");
   await click(".wb-workflow-dialog button[type=submit]", "Save draft");
   const planner = await until(workflows, (list) => list.some((item) => item.title === "Blueprint flow"), "planner draft").then((list) => list.find((item) => item.title === "Blueprint flow"));
@@ -320,7 +332,7 @@ void (async () => {
 
   // Adopt the blueprint and review its modules, impact and checks.
   await click(".wb-workflow-body button", "Use the planner's plan");
-  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Fixture blueprint/.test(text ?? ""), "blueprint option");
+  await until(() => js("document.querySelector('.wb-workflow-dialog [data-field=artifact]')?.textContent"), (text) => /Fixture blueprint/.test(text ?? ""), "blueprint option");
   await click(".wb-workflow-dialog button[type=submit]", "Use the planner's plan");
   const blueprint = await until(workflows, (list) => list.some((item) => item.origin.kind === "plan"), "adopted draft").then((list) => list.find((item) => item.origin.kind === "plan"));
   report.blueprint = { id: blueprint.id, steps: blueprint.tasks.map(({ key, role, fileScope, verification, dependsOn, workspaceKey, model }) =>
@@ -358,7 +370,7 @@ void (async () => {
   const started = Date.now();
   // A queued step says what it waits for while its prerequisite runs.
   await js(`window.__waits = new Set(); window.__waitTimer = setInterval(() => {
-    const text = [...document.querySelectorAll('.wb-workflow-tasks li[data-task-key=release] .wb-mission-wait')].map((node) => node.textContent).join();
+    const text = [...document.querySelectorAll('.wb-workflow-tasks li[data-task-key=release] .wb-mission-next')].map((node) => node.textContent).join();
     if (text) window.__waits.add(text);
   }, 40); true`);
   await click(".wb-workflow-body button", "Start");
@@ -394,11 +406,23 @@ void (async () => {
     .map(({ taskKey, rules, hooks }) => [taskKey, rules, hooks]).sort(), [["core", "reviewed", "reviewed"], ["docs", "reviewed", "reviewed"]]);
   assert.equal(await evaluate(() => document.querySelector(".wb-workflow-tasks li[data-task-key=core] .wb-workflow-policy-receipt")?.textContent),
     "Rules and hooks as reviewed");
+  // The steps are human rows (the Agents page's row), not a developer console: no raw model ids, digests, native selects or resize grips.
+  report.stepRows = await js(`(() => {
+    const panel = document.querySelector('.wb-workflow-panel');
+    const rows = [...panel.querySelectorAll('.wb-workflow-tasks > li')];
+    const visible = (node) => node.innerText;
+    return { count: rows.length, heights: rows.map((row) => Math.round(row.querySelector('.wb-mission-task-main').getBoundingClientRect().height)),
+      raw: /[a-z-]+\\/[a-z-]+-model|\\b[0-9a-f]{40,}\\b/.test(visible(panel)), selects: panel.querySelectorAll('select:not([hidden])').length,
+      resizable: [...panel.querySelectorAll('textarea')].filter((node) => getComputedStyle(node).resize !== 'none').length,
+      collapsed: rows.every((row) => row.querySelector('details.wb-mission-item')?.open === false) };
+  })()`);
+  assert(report.stepRows.count >= 3 && report.stepRows.heights.every((height) => height <= 64), "each step is one row: " + JSON.stringify(report.stepRows));
+  assert.deepEqual([report.stepRows.raw, report.stepRows.selects, report.stepRows.resizable, report.stepRows.collapsed], [false, 0, 0, true], "no model ids, digests or native controls on the Workflows tab");
   await capture("workflow-verification-failed.png");
   // Keep the failing evidence: link the verification artifact the tests step published.
   await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
     ?.querySelector("button")?.click());
-  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Checks failed/.test(text ?? ""), "failed evidence");
+  await until(() => js("document.querySelector('.wb-workflow-dialog [data-field=artifact]')?.textContent"), (text) => /Checks failed/.test(text ?? ""), "failed evidence");
   await click(".wb-workflow-dialog button[type=submit]", "Link verification");
   await until(() => details(blueprint.id), (value) => value.verification.length === 1, "failed evidence linked");
 
@@ -420,7 +444,7 @@ void (async () => {
   assert(Object.values(report.resume.dataFlow).every(Boolean), JSON.stringify(report.resume.dataFlow));
   await evaluate(() => [...document.querySelectorAll(".wb-workflow-tasks li")].find((item) => item.dataset.taskKey === "tests")
     ?.querySelector("button")?.click());
-  await until(() => js("document.querySelector('.wb-workflow-dialog select')?.selectedOptions[0]?.textContent"), (text) => /Checks passed/.test(text ?? ""), "passing evidence");
+  await until(() => js("document.querySelector('.wb-workflow-dialog [data-field=artifact]')?.textContent"), (text) => /Checks passed/.test(text ?? ""), "passing evidence");
   await click(".wb-workflow-dialog button[type=submit]", "Link verification");
   current = await until(() => details(blueprint.id), (value) => value.verification.length === 2, "both evidence records kept");
   report.resume.evidence = current.verification.map(({ attemptId, summary }) => ({ attemptId, ...summary }));
@@ -465,13 +489,13 @@ void (async () => {
 
   // O09: GUARDRAILS.md pauses the second matching failure; escalation raises reasoning and the retry passes.
   await slash("/run-workflow [[script:wf-guard]] Check the README under the guardrail policy.");
-  await setValue(".wb-workflow-dialog form > div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(2) input", "Guarded check");
+  await setValue(".wb-workflow-dialog [data-field=title]", "Guarded check");
   const step = ".wb-workflow-dialog fieldset";
-  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(1) input", "guard");
-  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(2) input", "Guarded README check");
-  await setValue(step + " div.wb-workflow-form-row:nth-of-type(1) label:nth-of-type(3) select", "reviewer");
-  await setValue(step + " div.wb-workflow-form-row:nth-of-type(3) label:nth-of-type(1) select", JSON.stringify(["fixture", "executor-model"]));
-  await setValue(step + " div.wb-workflow-form-row:nth-of-type(3) label:nth-of-type(2) select", "low");
+  await setValue(step + " [data-field=key]", "guard");
+  await setValue(step + " [data-field=step-title]", "Guarded README check");
+  await pick("role", "reviewer");
+  await pick("model", JSON.stringify(["fixture", "executor-model"]));
+  await pick("model-thinking", "low");
   await click(".wb-workflow-dialog button[type=submit]", "Save draft");
   const guarded = await until(workflows, (list) => list.some((item) => item.title === "Guarded check"), "guarded draft").then((list) => list.find((item) => item.title === "Guarded check"));
   assert.equal(guarded.guardrails.pauseAfter, 2);
@@ -485,8 +509,8 @@ void (async () => {
   const pausedText = await until(() => js("document.querySelector('.wb-workflow-guardrail')?.innerText"), (text) => /low → medium/.test(text ?? ""), "policy and escalation shown");
   report.guardrail = { pausedText };
   await capture("workflow-guardrail-paused.png");
-  await click(".wb-workflow-guardrail button", "Raise reasoning");
-  await until(() => js("document.querySelector('.wb-workflow-panel [role=status]')?.textContent"), (text) => /Reasoning raised/.test(text ?? ""), "escalated notice");
+  await click(".wb-workflow-guardrail button", "Raise thinking level");
+  await until(() => js("document.querySelector('.wb-workflow-panel [role=status]')?.textContent"), (text) => /Thinking level raised/.test(text ?? ""), "escalated notice");
   current = await details(guarded.id);
   report.guardrail.afterEscalation = { state: current.workflow.state, thinking: current.workflow.tasks[0].model.thinkingLevel,
     decision: current.events.at(-1).detail };
