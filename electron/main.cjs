@@ -1383,19 +1383,20 @@ function scratchFolder() {
   return folder;
 }
 
-// If the scratch folder cannot be created, the home folder and then the temp folder stand in for it.
+// If the scratch folder cannot be created, a scratch folder under the temp directory stands in for it.
+// Never the home folder: that is a far broader tree than the agent should start in.
 function defaultWorkingFolder() {
-  try {
-    const folder = scratchFolder();
-    if (fs.statSync(folder).isDirectory()) return folder;
-  } catch {
-    // Fall back below.
-  }
-  try {
-    const folder = app.getPath("home");
-    if (folder && fs.statSync(folder).isDirectory()) return folder;
-  } catch {
-    // Fall back to the temp folder.
+  for (const candidate of [() => scratchFolder(), () => {
+    const folder = path.join(os.tmpdir(), "beichen-pi-scratch");
+    fs.mkdirSync(folder, { recursive: true });
+    return folder;
+  }]) {
+    try {
+      const folder = candidate();
+      if (fs.statSync(folder).isDirectory()) return folder;
+    } catch {
+      // Try the next candidate.
+    }
   }
   return os.tmpdir();
 }
@@ -1405,10 +1406,10 @@ function createInitialConfig(overrides = {}) {
   const piDefaults = getPiDefaults();
   const stored = appSettings.defaults || {};
   // createInitialConfig is only called from createWindow after app.whenReady(),
-  // so Electron's platform-aware Documents path is available here.
-  const documentsCwd = defaultWorkingFolder();
-  const requestedCwd = overrides.cwd || stored.cwd || documentsCwd;
-  let cwd = documentsCwd;
+  // so Electron's userData path is available here.
+  const defaultCwd = defaultWorkingFolder();
+  const requestedCwd = overrides.cwd || stored.cwd || defaultCwd;
+  let cwd = defaultCwd;
   if (typeof requestedCwd === "string" && requestedCwd.trim()) {
     try {
       if (fs.statSync(requestedCwd).isDirectory()) cwd = requestedCwd;
