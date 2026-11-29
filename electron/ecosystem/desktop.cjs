@@ -1,7 +1,9 @@
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { normalizeServer } = require("./server-config.cjs");
 const { EcosystemStore } = require("./store.cjs");
 const { createEcosystemImporter } = require("./importer.cjs");
 const { registerEcosystemIpc } = require("./ipc.cjs");
@@ -75,11 +77,53 @@ async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord,
       store, gateway, notify });
     // Host-side consumers (the skill library adoption) read authorized snapshots only.
     const snapshots = Object.freeze({ list: () => store.list(), item: (id) => store.item(id), readItem: (id, kind) => store.readItem(id, kind) });
-    return { broker, close, store: snapshots };
+    return { broker, close, store: snapshots, pluginServers: createPluginServerRegistrar({ store, gateway }) };
   } catch (error) {
     await close();
     throw error;
   }
 }
 
-module.exports = { startDesktopEcosystem, bindDesktopMcp };
+// r4-plugins: MCP servers of approved plugins join the same catalog as imported servers, under the
+// namespaced id "<pluginId>.<serverId>". The plugin's disclosure approves starting the server; each of
+// its tools is still granted in Customize › MCP like any other server's tools.
+function pluginServerItemId(name) {
+  return crypto.createHash("sha256").update(JSON.stringify(["mcp", "plugin", name])).digest("hex");
+}
+
+function createPluginServerRegistrar({ store, gateway }) {
+  let queue = Promise.resolve();
+  async function apply(servers) {
+    const wanted = new Map();
+    for (const server of servers) {
+      const name = `${server.pluginId}.${server.serverId}`;
+      try {
+        const normalized = normalizeServer(name, { command: server.command, args: server.args, env: server.env, cwd: server.cwd },
+          { vendor: "plugin", baseDirectory: server.cwd });
+        const item = { id: pluginServerItemId(name), kind: "mcp", vendor: "plugin", title: name, source: `plugin:${server.pluginId}`,
+          ...normalized.publicFields };
+        wanted.set(item.id, { item, payload: normalized.payload });
+      } catch { process.stderr.write(`Plugin MCP server ${name} is not valid.\n`); }
+    }
+    const saved = wanted.size ? store.save([...wanted.values()]) : [];
+    await gateway.invalidateChanged(saved);
+    for (const item of saved) {
+      if (!item.enabled) await gateway.setServerEnabled(item.id, { revision: item.revision, enabled: true, environmentGrants: [] }, {});
+    }
+    for (const item of store.list()) {
+      if (item.kind !== "mcp" || item.vendor !== "plugin" || wanted.has(item.id)) continue;
+      if (item.enabled) await gateway.setServerEnabled(item.id, { revision: item.revision, enabled: false }, {}).catch(() => undefined);
+      store.remove(item.id);
+    }
+  }
+  return Object.freeze({
+    /** Replace the set of plugin servers; calls are applied one after another. */
+    sync(servers) {
+      queue = queue.catch(() => undefined).then(() => apply(Array.isArray(servers) ? servers : []));
+      return queue;
+    },
+    list: () => store.list().filter((item) => item.kind === "mcp" && item.vendor === "plugin"),
+  });
+}
+
+module.exports = { startDesktopEcosystem, bindDesktopMcp, pluginServerItemId };

@@ -126,6 +126,13 @@
           "rg.exe",
           "fd.exe"
         ]
+      },
+      {
+        "from": "resources/plugins",
+        "to": "plugins",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "extraMetadata": {

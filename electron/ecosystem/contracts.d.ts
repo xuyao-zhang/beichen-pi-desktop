@@ -1,4 +1,4 @@
-export type EcosystemVendor = "claude" | "codex" | "gemini";
+export type EcosystemVendor = "claude" | "codex" | "gemini" | "plugin";
 export type McpTransport = "stdio" | "http" | "sse";
 
 interface CandidateBase {

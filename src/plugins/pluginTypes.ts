@@ -51,6 +51,31 @@ export interface PluginSummary {
   /** True when the plugin contributes anything that runs code (Pi extensions, MCP servers). */
   executable: boolean;
   problems: PluginProblem[];
+  /** Additive (r4): what the plugin adds, with file paths and, for commands and skills, the full text. */
+  inventory?: PluginInventoryItem[];
+  /** Additive (r4): true while its extensions / MCP servers / executable skills actually run. */
+  executableActive?: boolean;
+  manifestSha256?: string;
+  /** Additive (r4): every executable item, as the disclosure dialog lists it. */
+  executables?: PluginExecutable[];
+}
+
+export interface PluginInventoryItem {
+  kind: "theme" | "command" | "skill" | "promptTemplate" | "keybinding" | "setting" | "extension" | "mcp" | "executableFiles";
+  id: string;
+  label: string;
+  /** Path relative to the plugin folder (or "beichen-plugin.json#/pointer"). */
+  path: string;
+  /** Full Markdown of a command or skill file. */
+  body?: string;
+  /** Non-Markdown files of an executable skill folder. */
+  files?: string[];
+}
+
+export interface PluginExecutable {
+  kind: "extension" | "mcp" | "skill";
+  id: string;
+  detail: string;
 }
 
 export interface PluginThemeContribution {
@@ -76,8 +101,8 @@ export interface PluginCommandContribution {
 
 export interface PluginKeybindingContribution {
   pluginId: string;
-  /** "plugin:<pluginId>:<command>" for a plugin command, or a host shortcut id. */
-  command: string;
+  /** Always "plugin:<pluginId>:<command>": plugins bind only their own commands (host shortcuts stay the host's). */
+  command: `plugin:${string}:${string}`;
   key: string;
 }
 
@@ -91,6 +116,9 @@ export interface PluginSettingContribution {
   default: string | number | boolean;
   enum?: string[];
   value: string | number | boolean;
+  /** Sealed with the OS credential store; value is always "" and hasValue says whether one is stored. */
+  sensitive?: boolean;
+  hasValue?: boolean;
 }
 
 export interface PluginSnapshot {
@@ -109,17 +137,27 @@ export interface PluginApproval {
   /** Must equal the manifest hash the disclosure dialog showed; a changed plugin needs a new approval. */
   manifestSha256: string;
   capabilities: PluginCapability[];
+  /** Tree hash the disclosure showed; when given it must still match. */
+  filesSha256?: string;
+}
+
+export interface PluginDowngrade {
+  id: string;
+  from: string;
+  to: string;
+  /** Pass back as installFromFolder({ confirmDowngrade }) to go ahead. */
+  token: string;
 }
 
 /** window.beichen.plugins, absent in builds without the plugin host. */
 export interface PluginApi {
   list(): Promise<PluginSnapshot>;
   /** Shows the disclosure for an executable plugin; resolves with what enabling it would approve. */
-  describe(id: string): Promise<{ manifestSha256: string; capabilities: PluginCapability[]; executables: Array<{ kind: "extension" | "mcp"; id: string; detail: string }> }>;
+  describe(id: string): Promise<{ manifestSha256: string; filesSha256?: string; capabilities: PluginCapability[]; executables: PluginExecutable[] }>;
   setEnabled(id: string, enabled: boolean, approval?: PluginApproval): Promise<PluginSnapshot>;
   /** Opens a folder picker; validates and copies the plugin into the user root. Resolves null when cancelled. */
-  installFromFolder(): Promise<{ snapshot: PluginSnapshot; installed: string } | null>;
-  uninstall(id: string): Promise<PluginSnapshot>;
+  installFromFolder(options?: { confirmDowngrade: string }): Promise<{ snapshot: PluginSnapshot; installed: string } | { downgrade: PluginDowngrade } | null>;
+  uninstall(id: string, options?: { keepData: boolean }): Promise<PluginSnapshot>;
   setSetting(key: string, value: string | number | boolean): Promise<PluginSnapshot>;
   setRestricted(restricted: boolean): Promise<PluginSnapshot>;
   reload(): Promise<PluginSnapshot>;
