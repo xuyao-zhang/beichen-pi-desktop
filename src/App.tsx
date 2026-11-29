@@ -810,7 +810,7 @@ export default function App() {
   const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
   const workbenchRules = fullCode && sessionStats?.sessionId ? window.beichen.rules : undefined;
   const worktreeArchiveApi = fullCode && sessionStats?.sessionId ? window.beichen.worktreeArchives : undefined;
-  const rulesTitle = locale === "zh" ? "规则" : "Rules";
+  const rulesTitle = locale === "zh" ? "规则" : "Instructions";
   const archiveTitle = locale === "zh" ? "工作树归档" : "Worktree archives";
   const rulesScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId,
     config?.contextPolicy, config?.contextTargetTokens, config?.permissionMode]);
@@ -1643,7 +1643,7 @@ export default function App() {
         if (indexScopeRef.current !== indexScope) return;
         setInput((draft) => draft || message);
         setToast(locale === "zh" ? "无法打开决策访谈，请重试。" :
-          "Could not open the decision interview. Try again.");
+          "Could not open the interview. Try again.");
       }
       return;
     }
@@ -3013,7 +3013,7 @@ export default function App() {
     onResetLayout: workbench ? () => updateWorkbenchLayout(() => ({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: null })) : undefined,
   };
   // A model is ready when a provider is connected or a custom API is configured (the first-run model step says so).
-  const modelReady = providers.some((provider) => provider.ready) || customApis.length > 0;
+  const modelReady = providers.some((provider) => provider.ready) || customApis.length > 0 || engineModels.length > 0;
 
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{

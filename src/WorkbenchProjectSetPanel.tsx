@@ -87,7 +87,7 @@ export function WorkbenchProjectSetPanel({ api, locale, scopeKey, onAttach }: {
       <div className="wb-project-execution">
         <small>{text.execution}</small><code>{data.active.cwd}</code>
         {data.active.worktree ? <small><GitBranch size={13} aria-hidden="true" />{data.active.worktree.branch}</small> : null}
-        {env ? <small>{text.environment} · {env.label ?? text[env.kind]}{!env.verified ? ` · ${text.pending}` : ""}</small> : null}
+        {env ? <small>{text.environment} · {text[env.kind] ?? env.kind}{!env.verified ? ` · ${text.pending}` : ""}</small> : null}
       </div>
       <ul className="wb-project-folders">
         {data.folders.map((folder) => <li key={folder.id}>

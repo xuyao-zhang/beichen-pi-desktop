@@ -58,6 +58,9 @@ function draft(form: Form): EnvironmentDraft {
     hostKey: form.hostKey.trim(), identityFile: form.identityFile.trim() } };
 }
 
+// Operating-system names as a person says them, not as Node reports them.
+const PLATFORM: Record<string, string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+
 export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork }: {
   api: WorkbenchEnvironmentApi; locale: Locale; scopeKey: string; localNetwork?: "blocked" | "internet-client";
 }) {
@@ -123,13 +126,13 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
     {problem ? <p className="wb-environment-error" role="alert" title={problem}>{friendlyIssue(locale, problem, problem).message}</p> : null}
     {!cap && !problem ? <p role="status">{text.loading}</p> : null}
     {cap && data ? <>
-      <div className="wb-environment-host"><span>{text.host}</span><code>{cap.host.platform} · {cap.host.arch} · {cap.host.release}</code></div>
+      <div className="wb-environment-host"><span>{text.host}</span><code>{PLATFORM[cap.host.platform] ?? cap.host.platform} · {cap.host.arch} · {cap.host.release}</code></div>
       <dl className="wb-environment-capabilities">
         {([
           ["local", Monitor, cap.local], ["wsl", TerminalSquare, cap.wsl], ["container", Box, cap.container], ["ssh", Cable, cap.ssh],
         ] as const).map(([key, Icon, observed]) => <div key={key}>
           <dt><Icon size={14} />{text[key]}</dt><dd className={observed.verified ? "wb-environment-good" : ""} title={observed.reason}>{stateName(observed, text)}</dd>
-          {observed.backend || observed.version ? <small>{observed.backend ?? observed.version}</small> : null}
+          {observed.backend || observed.version ? <small>{observed.backend === "windows-appcontainer" ? (locale === "zh" ? "沙箱" : "Sandboxed") : observed.backend ?? observed.version}</small> : null}
           {key === "local" && observed.verified ? <div className="wb-environment-boundary"><span>{text.localScope}</span>
             <span>{localNetwork === "internet-client" ? text.internet : text.net}{data.selection.id === "local" ? ` · ${text.selected}` : ""}</span></div> : null}
         </div>)}

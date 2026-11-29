@@ -46,6 +46,7 @@ test("an expected 'not available right now' failure crosses the bridge as a mark
     assert.deepEqual(await wrapped(), { [UNAVAILABLE]: true, message: code }, code);
   }
   assert.deepEqual(await quietWhenClosing(() => { throw new Error("规则会话已变更"); }, () => false)(), { [UNAVAILABLE]: true, message: "规则会话已变更" });
+  assert.deepEqual(await quietWhenClosing(async () => { throw new Error("The current rules session changed"); }, () => false)(), { [UNAVAILABLE]: true, message: "The current rules session changed" });
   assert.equal(expectedUnavailable(new TypeError("x is not a function")), undefined);
   assert.equal(expectedUnavailable(Object.assign(new Error("disk full"), { code: "ENOSPC" })), undefined);
   await assert.rejects(quietWhenClosing(async () => { throw new TypeError("x is not a function"); }, () => false)(), TypeError);

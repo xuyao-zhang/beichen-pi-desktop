@@ -1,0 +1,329 @@
+"use strict";
+
+// Round 7 coverage: screens no other desktop test looks at, in English and Chinese, Obsidian (dark) and Paper (light).
+//   1. Chat view: empty, and with one reply.
+//   2. Agents > Automations: empty, a list of jobs, the Enable dialog, the New job form and the Edit job dialog.
+//   3. Agents > Workflows: the list, an expanded step row and the New workflow dialog.
+//   4. Settings (General, Appearance, About, Keyboard while recording a shortcut) and Customize, also at 2560x1440
+//      and in forced colors.
+//   5. Every inspector pane listed under "More panels".
+// Each screen is shot and audited by page-side checks (tests/fixtures/coverage.cjs): no clipped text, nothing outside
+// the window, no engineering words, no text in the other language. Boots the production main process against a disposable
+// profile, a temporary Git project and seeded Pi sessions; the loopback canary proves no provider request is made.
+//
+//   BEICHEN_SCREENS_QA=<new empty temp folder named beichen-screens-qa-*> electron tests/screens-coverage-electron.cjs [--require-RTX5080]
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { app } = require("electron");
+const { launchVisualWorkbench, seedSession, until, delay, assistant } = require("./fixtures/visual-workbench.cjs");
+const shellUi = require("./fixtures/shell-ui.cjs");
+const { screenAudit, clickText, hits } = require("./fixtures/coverage.cjs");
+
+const requireRtx = process.argv.includes("--require-RTX5080");
+const SHORT = "A quick question about the build";
+
+async function seed(context) {
+  const seeded = await seedSession(context);
+  // A second session with exactly one reply, for the Chat view.
+  const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+  const native = SessionManager.create(context.cwd, context.sessionDir);
+  native.appendModelChange("fixture", "visual");
+  native.appendThinkingLevelChange("off");
+  const stamp = Date.now() - 5 * 60_000;
+  native.appendMessage({ role: "user", timestamp: stamp, content: [{ type: "text", text: SHORT }] });
+  native.appendMessage(assistant(stamp + 1, [{ type: "text", text: "The build runs `npm run build`, then writes the result to `dist`." }], 10));
+  return seeded;
+}
+
+const harness = launchVisualWorkbench({ prefix: "beichen-screens-qa-", envName: "BEICHEN_SCREENS_QA", locale: "en", git: true, seed });
+const { report } = harness;
+report.screens = {};
+report.audits = {};
+report.panes = [];
+let failed = null;
+app.on("will-quit", () => { if (failed) app.exit(1); });
+
+const T = {
+  en: { newSession: "New session", newJob: "New job", editJob: "Edit job", enable: "Enable", newWorkflow: "New workflow", ask: "Ask anything", general: "General", cancel: "Cancel" },
+  zh: { newSession: "新建会话", newJob: "新建任务", editJob: "编辑任务", enable: "启用", newWorkflow: "新建工作流", ask: "", general: "通用", cancel: "取消" },
+};
+
+void (async () => {
+  const s = await harness.boot();
+  const { js, page, shot, web, win } = s;
+  if (requireRtx) { assert.match(s.gpu.renderer, /NVIDIA GeForce RTX 5080/i); assert.match(s.gpu.compositing, /^enabled/); }
+  let locale = "en";
+  const check = async (name, scope, options = {}) => {
+    await delay(450); // menus and dialogs fade in; shoot the settled state
+    report.screens[name] = path.basename(await shot(name));
+    const audit = await page(screenAudit, scope || "", locale);
+    report.audits[name] = audit;
+    assert.deepEqual(audit.words, [], name + ": no engineering words");
+    if (!options.allowLeak) assert.deepEqual(audit.leaked, [], name + ": no other-language text");
+    assert.deepEqual(audit.outside, [], name + ": nothing leaves the window");
+    if (!options.allowClip) assert.deepEqual(audit.clipped, [], name + ": no clipped text");
+    assert.equal(audit.pageScroll, false, name + ": no horizontal page scroll");
+  };
+  const exists = (selector) => js(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+  const text = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
+  const resize = async (width, height) => {
+    win.setContentSize(width, height);
+    await until(() => js("innerWidth"), (value) => Math.abs(value - width) <= 2, "window " + width);
+    await delay(250);
+  };
+  const press = (key, modifiers) => { s.key(key, modifiers); return s.settle(); };
+  const goCode = async () => { await js(clickText('.shell-view[data-view="code"] button', ".")); await s.settle(); };
+  const goChat = async () => { await js(clickText(".wb-view-switch button", locale === "zh" ? "^对话$" : "^Chat$")); await delay(500); await s.settle(); };
+  const goAgentsTab = async (tab) => {
+    await goCode();
+    await js(shellUi.openView({ automation: "Automations", workflow: "Workflows", mission: "Missions" }[tab]));
+    await s.settle();
+  };
+  const settingsOpen = () => exists(".wb-settings[role=dialog]");
+  const openSettings = async (pageId) => {
+    if (!await settingsOpen()) { await press(",", ["control"]); await until(settingsOpen, Boolean, "settings opens"); }
+    await js(`document.querySelector('.wb-settings-nav-row[data-page=${pageId}]').click()`);
+    await until(() => js(`document.querySelector('.wb-settings')?.dataset.page === ${JSON.stringify(pageId)} && !document.querySelector('.wb-settings-column [role=status].wb-settings-empty')`), Boolean, "page " + pageId);
+    await s.settle();
+  };
+  const closeSettings = async () => { if (await settingsOpen()) { await press("Escape"); await until(async () => !(await settingsOpen()), Boolean, "settings closes"); } };
+  const customizeOpen = () => js("Boolean(document.querySelector('.cz-page, .customize-page')?.getClientRects().length)");
+  const openCustomize = async () => {
+    if (!await customizeOpen()) { await js(clickText("#wb-navigation button", locale === "zh" ? "^自定义$" : "^Customize$")); await until(customizeOpen, Boolean, "customize opens"); }
+    await s.settle();
+  };
+  const setLook = async (nextLocale, tone) => {
+    await js(shellUi.setLanguage(nextLocale));
+    locale = nextLocale;
+    await js(shellUi.setTone(tone));
+    await until(() => js("document.querySelector('.app-shell')?.dataset.workbenchTone"), (value) => value === tone, "tone " + tone);
+    await s.settle();
+  };
+  const T_ = () => T[locale];
+
+  // --- Fixtures: three automation jobs and one workflow, created through the same IPC the panels use.
+  const model = { provider: "fixture", modelId: "visual", thinkingLevel: "off" };
+  const created = await js(`(async () => {
+    const model = ${JSON.stringify(model)};
+    const jobs = [
+      { title: "Nightly checks", role: "executor", instructions: "Run the test suite and report failures.", selection: model, triggers: { schedule: { kind: "interval", everyMinutes: 60 } } },
+      { title: "Main branch review", role: "reviewer", instructions: "Review each push to main.", selection: model, triggers: { gitRef: "refs/heads/main", paths: ["src/sum.ts"] } },
+      { title: "Manual cleanup", role: "executor", instructions: "Tidy the workspace.", selection: model, triggers: {} },
+    ];
+    const made = [];
+    for (const job of jobs) made.push((await window.beichen.automations.create(job)).id);
+    const workflow = await window.beichen.workflows.create({ source: "authored", title: "Release notes", models: { planner: model, executor: model, reviewer: model },
+      tasks: [{ key: "read", title: "Read the changelog", role: "reviewer", text: "Read CHANGELOG.md", fileScope: ["CHANGELOG.md"] },
+        { key: "write", title: "Draft the notes", role: "executor", text: "Draft the release notes", dependsOn: ["read"], fileScope: ["NOTES.md"] }] });
+    return { jobs: made, workflow: workflow.id };
+  })()`);
+  assert.equal(created.jobs.length, 3);
+
+  // Empty states first: Automations and Workflows have nothing in a project that was never used. The jobs above are
+  // hidden behind a fresh project only in the product's own empty copy, so the empty screens are shot from the
+  // no-model test's profile (tests/no-model-electron.cjs); here the lists are the evidence.
+
+  for (const locale_ of ["en", "zh"]) {
+    for (const tone of ["charcoal", "parchment"]) {
+      await setLook(locale_, tone);
+      const dark = tone === "charcoal";
+      const suffix = `${locale_}-${dark ? "dark" : "light"}`;
+      const t = T_();
+
+      // 1. Chat view: empty (New session), then one reply.
+      await goChat();
+      await js(clickText("#wb-navigation button", "^" + t.newSession));
+      await until(() => js("document.querySelectorAll('.message-content').length === 0 && Boolean(document.querySelector('.composer textarea'))"), Boolean, suffix + ": an empty chat");
+      assert.equal(await exists(".composer textarea"), true);
+      assert.equal(await js(hits(".composer textarea")), true, suffix + ": the chat composer is hit-testable");
+      assert.equal(await js("document.querySelector('.composer .send-button')?.disabled"), true, suffix + ": nothing to send yet");
+      await check("chat-empty-" + suffix);
+      await js(clickText(".wb-session-open", SHORT.slice(0, 20)));
+      await until(() => js("document.body.innerText.includes('npm run build')"), Boolean, suffix + ": the one-reply chat");
+      assert.equal(await js("document.querySelectorAll('.message-content').length"), 2, suffix + ": one question and one reply");
+      assert.equal(await js(hits(".composer textarea")), true);
+      await check("chat-one-reply-" + suffix);
+
+      // 2. Automations.
+      await goAgentsTab("automation");
+      await until(() => js("document.querySelectorAll('.wb-automation-list > li').length >= 3"), Boolean, suffix + ": three jobs listed");
+      assert.equal(await js("document.querySelectorAll('.wb-automation-list > li .wb-automation-job').length"), 3);
+      assert.match(await text(".wb-automation-header p"), locale_ === "zh" ? /0 个已启用任务|已启用任务/ : /0 enabled jobs/, suffix + ": the count reads in lower case");
+      assert.equal(await js("(() => { const strip = document.querySelector('.wb-automation-tabs').getBoundingClientRect(); const panel = document.querySelector('.wb-automation-panel').getBoundingClientRect(); return strip.width < panel.width * 0.6; })()"), true, "the Jobs / Runs / Triage strip hugs its content");
+      assert.equal(await js(hits(".wb-automation-primary")), true);
+      await check("automations-list-" + suffix);
+      if (dark) {
+        // The Enable dialog (background runs need an explicit yes), the New job form and the Edit job dialog.
+        await js(clickText(".wb-automation-list .wb-btn", "^" + t.enable + "$"));
+        await until(() => exists(".wb-automation-dialog"), Boolean, suffix + ": the Enable dialog");
+        await check("automations-enable-dialog-" + suffix, ".wb-automation-dialog");
+        await js(clickText(".wb-automation-dialog .wb-btn", "^" + t.cancel + "$"));
+        await until(async () => !(await exists(".wb-automation-dialog")), Boolean, "dialog closed");
+        await js(clickText(".wb-automation-panel .wb-automation-primary", "."));
+        await until(() => exists(".wb-automation-dialog [data-field=title]"), Boolean, suffix + ": the New job form");
+        assert.equal(await js("document.querySelectorAll('.wb-automation-dialog .wb-btn--primary').length"), 1, "one primary button in the form");
+        assert.equal(await js("document.activeElement?.dataset?.field"), "title", "focus starts in the title field");
+        await check("automations-new-job-" + suffix, ".wb-automation-dialog");
+        await js(clickText(".wb-automation-dialog .wb-btn", "^" + t.cancel + "$"));
+        await until(async () => !(await exists(".wb-automation-dialog")), Boolean, "form closed");
+        await js(clickText(".wb-automation-list .wb-btn", "^" + t.editJob + "$"));
+        await until(() => exists(".wb-automation-dialog [data-field=title]"), Boolean, suffix + ": the Edit job dialog");
+        assert.notEqual(await js("document.querySelector('.wb-automation-dialog [data-field=title]').value"), "", "the job's own title is filled in");
+        await check("automations-edit-job-" + suffix, ".wb-automation-dialog");
+        await js(clickText(".wb-automation-dialog .wb-btn", "^" + t.cancel + "$"));
+        await until(async () => !(await exists(".wb-automation-dialog")), Boolean, "edit closed");
+      }
+
+      // 3. Workflows.
+      await goAgentsTab("workflow");
+      await until(() => exists(".wb-workflow-body"), Boolean, suffix + ": a workflow is shown");
+      assert.equal(await js("document.querySelectorAll('.wb-workflow-tasks > li').length"), 2, suffix + ": two steps");
+      await check("workflows-list-" + suffix);
+      if (dark) {
+        const row = ".wb-workflow-tasks > li:first-child";
+        await js(`(() => { const row = document.querySelector(${JSON.stringify(row)}); (row.querySelector('summary, button') || row).click(); })()`);
+        await until(() => js(`Boolean(document.querySelector(${JSON.stringify(row)} + ' [aria-expanded=true], ' + ${JSON.stringify(row)} + ' details[open]'))`), Boolean, suffix + ": the step row expands");
+        await check("workflows-step-expanded-" + suffix);
+        await js(clickText(".wb-workflow-panel .wb-workflow-primary", "."));
+        await until(() => exists(".wb-workflow-dialog"), Boolean, suffix + ": the New workflow dialog");
+        assert.equal(await js("document.querySelectorAll('.wb-workflow-dialog .wb-btn--primary').length >= 1"), true);
+        await check("workflows-new-dialog-" + suffix, ".wb-workflow-dialog");
+        await js(clickText(".wb-workflow-dialog button", "^" + t.cancel + "$"));
+        await until(async () => !(await exists(".wb-workflow-dialog")), Boolean, "workflow dialog closed");
+      }
+      await goCode();
+    }
+  }
+
+  // 4. Settings, Customize, About and Keyboard.
+  for (const locale_ of ["en", "zh"]) {
+    for (const tone of ["charcoal", "parchment"]) {
+      await setLook(locale_, tone);
+      const suffix = `${locale_}-${tone === "charcoal" ? "dark" : "light"}`;
+      await openSettings("about");
+      assert.match(await text(".wb-settings-column"), /v\d+\.\d+/, suffix + ": About shows the version");
+      await check("settings-about-" + suffix, ".wb-settings");
+      await openSettings("keyboard");
+      await js("document.querySelector('.wb-shortcut-recorder[data-shortcut=\"command-center\"] button.wb-shortcut-chord').click()");
+      await until(() => exists(".wb-shortcut-recorder[data-shortcut=\"command-center\"] .wb-shortcut-chord.is-recording"), Boolean, suffix + ": recording a shortcut");
+      assert.equal(await js("document.activeElement?.classList.contains('is-recording')"), true, "the recording chord holds focus");
+      assert.notEqual((await text(".wb-shortcut-recorder[data-shortcut=\"command-center\"] .wb-shortcut-chord.is-recording")).trim(), "", suffix + ": the recording chord says what to do");
+      await check("settings-keyboard-recording-" + suffix, ".wb-settings");
+      await press("Escape"); // leaves recording, then the next Escape closes Settings
+      await until(async () => !(await exists(".wb-shortcut-chord.is-recording")), Boolean, "recording ends");
+      await closeSettings();
+    }
+  }
+
+  // Settings (General, Appearance) and Customize at 2560x1440 and in forced colors, in both languages.
+  await setLook("en", "charcoal");
+  await resize(2560, 1440);
+  for (const locale_ of ["en", "zh"]) {
+    await setLook(locale_, "charcoal");
+    for (const pageId of ["general", "appearance"]) {
+      await openSettings(pageId);
+      const box = await js("(() => { const column = document.querySelector('.wb-settings-column').getBoundingClientRect(); const nav = document.querySelector('.wb-settings-nav').getBoundingClientRect();"
+        + " return { column: Math.round(column.width), left: Math.round(column.left), right: Math.round(column.right), nav: Math.round(nav.width), width: innerWidth }; })()");
+      report.audits[`settings-${pageId}-2560-${locale_}-box`] = box;
+      assert(box.column <= 1200, `${pageId} 2560 ${locale_}: the reading column stays readable, not stretched across the window ` + JSON.stringify(box));
+      await check(`settings-${pageId}-2560-${locale_}`, ".wb-settings");
+    }
+    await closeSettings();
+    await openCustomize();
+    const czBox = await js("(() => { const page = document.querySelector('.cz-page, .customize-page').getBoundingClientRect(); return { width: Math.round(page.width), left: Math.round(page.left), window: innerWidth }; })()");
+    report.audits[`customize-2560-${locale_}-box`] = czBox;
+    await check(`customize-2560-${locale_}`);
+    await goCode();
+  }
+  await resize(1240, 780);
+
+  // Forced colors: the system palette replaces ours; every page keeps readable text and a visible boundary on controls.
+  web.debugger.attach("1.3");
+  try {
+    await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await delay(400);
+    assert.equal(await js("matchMedia('(forced-colors: active)').matches"), true, "forced-colors emulation is active");
+    for (const locale_ of ["en", "zh"]) {
+      await setLook(locale_, "charcoal");
+      for (const pageId of ["general", "appearance"]) {
+        await openSettings(pageId);
+        const controls = await js(`(() => [...document.querySelectorAll('.wb-settings-column button, .wb-settings-column select, .wb-settings-column input')]
+          .filter((node) => node.getClientRects().length).slice(0, 40).map((node) => { const style = getComputedStyle(node);
+            return { tag: node.tagName, border: style.borderTopWidth, outline: style.outlineStyle, type: node.type }; }))()`);
+        assert(controls.length > 3, "controls found on " + pageId);
+        await check(`settings-${pageId}-forced-colors-${locale_}`, ".wb-settings", { allowClip: false });
+      }
+      await closeSettings();
+      await openCustomize();
+      await check(`customize-forced-colors-${locale_}`);
+      await goCode();
+    }
+  } finally {
+    await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] }).catch(() => undefined);
+    web.debugger.detach();
+  }
+
+  // 5. Every inspector pane listed under "More panels".
+  const openLauncher = async () => {
+    const inspectorOpen = await js("Boolean(document.querySelector('#wb-inspector:not([hidden]) .wb-inspector-launcher'))");
+    if (!inspectorOpen) {
+      await js("document.querySelector('.shell-titlebar-actions button[aria-pressed=false]:not([aria-haspopup])')?.click()");
+      await until(() => exists("#wb-inspector:not([hidden]) .wb-inspector-launcher"), Boolean, "inspector opens");
+    }
+    await js("document.querySelector('.wb-inspector-launcher').click()");
+    await until(() => exists(".shell-launcher-menu [data-menu-item]"), Boolean, "launcher opens");
+  };
+  for (const locale_ of ["en", "zh"]) {
+    await setLook(locale_, "charcoal");
+    await goCode();
+    await js(clickText(".wb-session-open", "Review the")).catch(() => {});
+    await openLauncher();
+    await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]')?.click()");
+    await until(() => js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]')?.getAttribute('aria-expanded') === 'true'"), Boolean, "More panels expands");
+    const entries = await js("[...document.querySelectorAll('.shell-launcher-menu [data-menu-item]')].map((node) => ({ id: node.dataset.menuItem, label: node.textContent.trim() })).filter((node) => node.id !== 'more-panels' && node.id !== 'dock-side')");
+    const primary = ["changes", "files", "terminal", "browser", "details", "side-chat"];
+    const more = entries.filter((entry) => !primary.includes(entry.id));
+    report.panes.push({ locale: locale_, more: more.map((entry) => entry.id + ":" + entry.label) });
+    assert(more.length >= 3, "More panels lists panes: " + JSON.stringify(entries));
+    await press("Escape");
+    for (const entry of more) {
+      await openLauncher();
+      await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"more-panels\"]')?.click()");
+      await until(() => exists(`.shell-launcher-menu [data-menu-item="${entry.id}"]`), Boolean, "entry " + entry.id);
+      await js(`document.querySelector('.shell-launcher-menu [data-menu-item="${entry.id}"]').click()`);
+      // Rules, Skills, MCP and Commands live in Customize: the launcher opens that page rather than an inspector tab.
+      await delay(600);
+      if (await customizeOpen()) {
+        report.panes.push({ locale: locale_, [entry.id]: "opens Customize" });
+        const tab = { rules: /Instructions|规则/, skills: /Skills|技能/, mcp: /MCP/, commands: /Commands|命令/ }[entry.id];
+        if (tab) {
+          assert.match(await text(".cz-tabs"), tab, entry.id + ": Customize has the tab for it");
+          assert.match(await js("document.querySelector('.cz-tabs [aria-selected=true]')?.textContent ?? ''"), tab, entry.id + ": and it is the selected one");
+        }
+        await check(`pane-${entry.id}-in-customize-${locale_}`);
+        await goCode();
+        await js(clickText(".wb-session-open", "Review the")).catch(() => {});
+        continue;
+      }
+      // Web tools are a Settings page, not a pane.
+      if (await settingsOpen()) {
+        report.panes.push({ locale: locale_, [entry.id]: "opens Settings" });
+        await check(`pane-${entry.id}-in-settings-${locale_}`, ".wb-settings");
+        await closeSettings();
+        await js(clickText(".wb-session-open", "Review the")).catch(() => {});
+        continue;
+      }
+      await until(() => js("Boolean(document.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]'))"), Boolean, "pane " + entry.id + " is selected");
+      await delay(500);
+      const label = await js("document.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]')?.textContent.trim()");
+      // Code review opens the Changes pane in review mode; every other entry opens a tab of its own name.
+      if (entry.id !== "code-review") assert.equal(label, entry.label, entry.id + ": the selected tab is the one chosen");
+      assert.equal(await js("(() => { const inspector = document.querySelector('#wb-inspector').getBoundingClientRect(); return inspector.right <= innerWidth + 1 && inspector.width > 200; })()"), true, entry.id + ": the pane fits the window");
+      await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
+    }
+  }
+  assert.equal(report.providerRequests, 0, "no provider request");
+  assert.deepEqual(report.forbiddenNativeWrites, []);
+})().catch((error) => { failed = error; report.failure = String(error?.stack || error); console.error(error); })
+  .finally(() => harness.finish(() => console.log(JSON.stringify({ ok: !failed, root: harness.root, screens: Object.keys(report.screens).length }))));

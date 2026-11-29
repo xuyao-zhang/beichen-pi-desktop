@@ -864,7 +864,8 @@ test("renderer commands cannot restart Pi after shutdown begins", async (t) => {
   harness.app.emit("before-quit", { preventDefault() {} });
 
   const command = harness.handlers.get("pi:command");
-  await assert.rejects(command({ sender: { id: senderId } }, { type: "get_state" }), /应用正在退出/);
+  // The handler refuses to start Pi; while the app closes the refusal is answered quietly (no logged handler error).
+  assert.equal(await command({ sender: { id: senderId } }, { type: "get_state" }), undefined);
   assert.equal(harness.spawned.length, 0);
   assert.equal(unexpectedChild.stdin.ended, false);
 });

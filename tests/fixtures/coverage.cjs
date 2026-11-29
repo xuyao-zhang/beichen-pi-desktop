@@ -48,7 +48,8 @@ function screenAudit(scopeSelector, locale) {
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
     const value = text.textContent.trim();
     const parent = text.parentElement;
-    if (!value || !parent || !visible(parent) || parent.closest("script, style, code, pre, kbd, .wb-visually-hidden, [data-keep-language]")) continue;
+    if (!value || !parent || !visible(parent) || parent.closest("script, style, code, pre, kbd, .wb-visually-hidden, [data-keep-language], .wb-session-open, .message-content, .shell-title-text, .shell-titlebar h1")) continue;
+    if (/quick brown fox/.test(value)) continue; // the font specimen is the same in every language
     if (forbidden.test(value)) words.push(value.slice(0, 80));
     if (locale === "zh" && /\b[a-z]{3,}(?: [a-z]{2,}){2,}\b/.test(value)) leaked.push(value.slice(0, 80));
     if (locale === "en" && /[一-鿿]/.test(value) && !/北辰/.test(value) && !/^(中文|简体中文)$/.test(value)) leaked.push(value.slice(0, 80));

@@ -212,6 +212,7 @@ export function WorkbenchDialog({ children, label, close, className = "" }: {
     const caret = field && typeof field.selectionStart === "number"
       ? [field.selectionStart, field.selectionEnd ?? field.selectionStart, field.selectionDirection ?? "none"] as const : null;
     dialog?.showModal();
+    dialog?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       dialog?.close();
       if (!(previous instanceof HTMLElement) || !previous.isConnected) return;

@@ -259,7 +259,7 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
           <p className="wb-workflow-meta">{copy.planReviewHelp}</p>
           <WorkbenchArtifacts key={body.id} active source={plannerSource} title={copy.planReview} canDeliver={false} locale={locale} />
         </section> : null}
-        <WorkflowSteps copy={copy} locale={locale} details={details} link={(taskKey) => run("dialog", () => api.verificationArtifacts({ id: body.id, taskKey }),
+        <WorkflowSteps copy={copy} locale={locale} details={details} models={models} link={(taskKey) => run("dialog", () => api.verificationArtifacts({ id: body.id, taskKey }),
           (artifacts) => setDialog({ kind: "verify", id: body.id, taskKey, artifacts }))} />
         {details.integrationAvailable || details.integration ? <WorkflowIntegrationSection copy={copy} locale={locale} integration={details.integration}
           available={Boolean(details.integrationAvailable)} busy={busy.includes("integration")}
@@ -316,7 +316,7 @@ function GuardrailSummary({ copy, preview }: { copy: WorkflowCopy; preview: NonN
   </div>;
 }
 
-function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; locale: Locale; details: WorkflowDetails; link: (key: string) => void }) {
+function WorkflowSteps({ copy, locale, details, link, models }: { copy: WorkflowCopy; locale: Locale; details: WorkflowDetails; link: (key: string) => void; models: ModelInfo[] }) {
   const text = missionText(locale);
   const native = new Map(details.mission?.tasks.map((step) => [step.key, step.task]) ?? []);
   const titles = new Map(details.workflow.tasks.map((step) => [step.key, step.title]));
@@ -332,7 +332,7 @@ function WorkflowSteps({ copy, locale, details, link }: { copy: WorkflowCopy; lo
         const canLink = task?.sessionId && task.resource.worktreeId && !task.resourcesHeld &&
           ["completed", "failed", "cancelled", "interrupted"].includes(task.state);
         // One row per step: the role, the state, the time and the next step in words. Everything else is behind the row.
-        const facts: Array<[string, ReactNode]> = [[copy.model, `${step.model.modelId} · ${missionLevelText(text, step.model.thinkingLevel)}`]];
+        const facts: Array<[string, ReactNode]> = [[copy.model, `${models.find((item) => item.provider === step.model.provider && item.id === step.model.modelId)?.name ?? step.model.modelId} · ${missionLevelText(text, step.model.thinkingLevel)}`]];
         if (step.dependsOn.length) facts.push([text.waitsFor, step.dependsOn.map((key) => titles.get(key) ?? key).join(", ")]);
         if (step.fileScope.length) facts.push([copy.impact, step.fileScope.join(", ")]);
         if (step.verification?.length) facts.push([copy.checks, step.verification.join("; ")]);
