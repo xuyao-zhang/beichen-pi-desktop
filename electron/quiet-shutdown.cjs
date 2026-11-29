@@ -11,7 +11,7 @@
 
 const UNAVAILABLE = "__beichen_unavailable__";
 const EXPECTED_CODE = /^[a-z]+(?:_[a-z]+)*_(?:scope_unavailable|scope_changed|unavailable)$/;
-const EXPECTED_TEXT = new Set(["应用正在退出", "规则会话已变更", "The current rules session changed", "The current rules project changed"]);
+const EXPECTED_TEXT = new Set(["应用正在退出", "规则会话已变更", "The current rules session changed", "The current rules project changed", "Pi 引擎正在停止", "Workspace review requires an active full Code session."]);
 
 /** The text of an expected "not available right now" failure, or undefined for any other error. */
 function expectedUnavailable(error) {
