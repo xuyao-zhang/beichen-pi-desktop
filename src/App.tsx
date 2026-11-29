@@ -106,6 +106,11 @@ import { blockedLocalCommand } from "./localCommandGuard";
 import { adjacentTurn, turnKey } from "./turnNavigation";
 // r3-ux: one keymap for the window handler, command center hints, terminal routing and the Ctrl+/ sheet.
 import { matchShortcuts, shortcutText, type ShortcutId } from "./keyboard/workbenchKeymap.ts";
+import { useEffectiveShortcuts } from "./keyboard/useEffectiveShortcuts.ts";
+import type { SettingsPanelProps } from "./settings/pageTypes.ts";
+import { setShellLocale, setShellTheme, useShellPreferences } from "./settings/useShellPreferences.ts";
+import { getPreferences, setPreference } from "./settings/usePreferences.ts";
+import { withSendKeyHint } from "./settings/sendKey.ts";
 import { keyboardCopy } from "./keyboard/keyboardCopy.ts";
 // r3-ux composer: prompt history, per-message queue edits and undo notices.
 import { usePromptHistory } from "./composer/usePromptHistory.ts";
@@ -125,7 +130,7 @@ import { describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTok
   queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
 import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./sessionControlsTypes";
 import { useInspectorDock } from "./workbench-dock/useInspectorDock";
-import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
+import { DEFAULT_WORKBENCH_LAYOUT, matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 // Skill library and composer assist (E22/E23/W16/W19).
 import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggestion, WorkbenchComposerSuggestionToggle } from "./WorkbenchComposerSuggestion";
 import { quoteComposerHint, transcriptQuoteError, WorkbenchQuoteChips, WorkbenchSentQuotes, WorkbenchTranscriptQuote } from "./WorkbenchTranscriptQuote";
@@ -189,8 +194,6 @@ const DeferredBrowserPreview = lazy(() => import("./WorkbenchBrowser").then(({ W
   ({ default: WorkbenchBrowser })));
 const DeferredOperatorPanel = lazy(() => import("./WorkbenchOperatorPanel").then(({ WorkbenchOperatorPanel }) =>
   ({ default: WorkbenchOperatorPanel })));
-const DeferredWebSettings = lazy(() => import("./WorkbenchWebToolsSettings").then(({ WorkbenchWebToolsSettings }) =>
-  ({ default: WorkbenchWebToolsSettings })));
 // Mission plans load with Mission Control, not with the first Code render.
 const DeferredMissions = lazy(() => import("./WorkbenchMissions").then(({ WorkbenchMissions }) => ({ default: WorkbenchMissions })));
 const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
@@ -203,7 +206,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredFirstRun, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent, formatTokenCount, profileSubtitle } from "./app/appFormat";
 // ---- end r3-ux entry budget ----
 
@@ -1025,8 +1028,14 @@ function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<VisualTheme>(() => (window.localStorage.getItem("beichen-theme-v1.1") as VisualTheme) || "codex");
-  const [locale, setLocale] = useState<Locale>(() => (window.localStorage.getItem("beichen-locale-v1.1") as Locale) || "zh");
+  // r4-settings: theme, locale, fonts, sizes, density and the keymap come from the preferences store (src/settings/).
+  const pluginSnapshot = usePluginSnapshot();
+  const { preferences, theme, locale, appearance } = useShellPreferences(pluginSnapshot.themes);
+  const setTheme = setShellTheme;
+  const setLocale = setShellLocale;
+  const shortcuts = useEffectiveShortcuts();
+  const zoomLevel = preferences["appearance.zoom"];
+  useEffect(() => { window.beichen.setZoomLevel?.(zoomLevel); }, [zoomLevel]);
   // r3-safety: Pi event handlers are registered once; they read the current language here.
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -1080,8 +1089,7 @@ export default function App() {
   }, [liveStore, toolUpdates]);
   // ---- end streaming render pipeline ----
   const [commands, setCommands] = useState<PiCommandInfo[]>([]);
-  // r4-plugins: plugin snapshot (themes, commands, keys) and the Customize page.
-  const pluginSnapshot = usePluginSnapshot();
+  // r4-plugins: the Customize page (the plugin snapshot is read once, at the top of App).
   const [customizeTab, setCustomizeTab] = useState<CustomizeTab | null>(null);
   const pluginCommandsRef = useRef<{ commands: readonly PluginCommandContribution[]; reserved: string[] }>({ commands: [], reserved: [] });
   const [pluginRuntime, setPluginRuntime] = useState<typeof import("./plugins/pluginRuntime") | null>(null);
@@ -1131,6 +1139,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sessionSearch, setSessionSearch] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [firstRunOpen, setFirstRunOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("general");
   const [authMode, setAuthMode] = useState<"api" | "subscription">("subscription");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
@@ -1714,6 +1723,7 @@ export default function App() {
         setProfiles(data.profiles);
         setCustomApis(data.customApis || []);
         setSecurityNoticeAccepted(data.securityNoticeAccepted);
+        if (data.firstRunPending) setFirstRunOpen(true);
         setStarSeen(data.starSeen);
         await loadEngineState();
         setSessions(await window.beichen.listSessions());
@@ -2115,7 +2125,8 @@ export default function App() {
       timestamp: Date.now(),
       local: true,
     };
-    const steering = isStreaming && codeSurface;
+    // general.followUp: "queue" holds the message until the running turn ends instead of steering it.
+    const steering = isStreaming && codeSurface && getPreferences()["general.followUp"] !== "queue";
     autoScrollRef.current = true;
     if (!steering) transcriptViewport.current?.setFollowing(true);
     if (!steering) setMessages((current) => [...current, localMessage]);
@@ -2175,8 +2186,11 @@ export default function App() {
     if (shouldSubmitComposer({
       key: event.key,
       shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
       isComposing: event.nativeEvent.isComposing,
       keyCode: event.nativeEvent.keyCode,
+      sendKey: preferences["general.sendKey"],
     })) {
       event.preventDefault();
       void sendPrompt();
@@ -2531,10 +2545,10 @@ export default function App() {
   };
 
   const cycleTheme = () => {
-    const order: VisualTheme[] = ["codex", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
+    const order: VisualTheme[] = ["codex", "paper", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
     setTheme(order[(order.indexOf(theme) + 1) % order.length]);
   };
-  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => current === "cream" ? "codex" : "cream"));
+  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => current === "paper" ? "codex" : "paper"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(
@@ -2637,7 +2651,7 @@ export default function App() {
     (tab === "documents" && !documentsApi) ||
     (tab === "rewind" && !rewindAvailable) || (tab === "browser" && !browserAvailable) ||
     (tab === "browser-verification" && !browserVerification) ||
-    (tab === "web" && !webSettings) || (tab === "operator" && !operatorApi) ||
+    tab === "web" || (tab === "operator" && !operatorApi) ||
     (tab === "artifacts" && !artifactsAvailable) || (tab === "side-chat" && !sideChatOpen) ||
     (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
     (tab === "rules" && !workbenchRules) || (tab === "ecosystem" && !ecosystemApi) ||
@@ -2653,11 +2667,9 @@ export default function App() {
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorShows("browser-verification"));
   const browserVisible = browserAvailable && inspectorShows("browser");
-  const webSettingsVisible = Boolean(webSettings && inspectorShows("web"));
   const artifactsVisible = artifactsAvailable && inspectorShows("artifacts");
   const mountBrowserVerification = useVisitedInspector(browserVerificationVisible, indexScope);
   const mountBrowserPreview = useVisitedInspector(browserVisible, "window");
-  const mountWebSettings = useVisitedInspector(webSettingsVisible, indexScope);
   const operatorInspectorVisible = inspectorShows("operator");
   const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
   // A started skill role keeps its panel (and Stop control) while another tab is shown.
@@ -2670,7 +2682,7 @@ export default function App() {
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? workbenchTurns[0]?.label ?? wb.newSession;
-  const workbenchTone = theme === "codex" ? "charcoal" : theme === "cream" ? "parchment" : "custom";
+  const workbenchTone = theme === "codex" ? "charcoal" : theme === "paper" ? "parchment" : "custom";
 
   const toggleMaxPane = (pane: WorkbenchPane) => {
     const visible = pane === "navigation" ? workbenchLayout.navigation : pane === "inspector" ? workbenchLayout.inspector : true;
@@ -2746,6 +2758,8 @@ export default function App() {
     setToast(attentionText.allRead);
   };
   const openInspectorTab = (tab: InspectorTab) => {
+    // Web tools live in Settings › Agent now; old links and shortcuts to the tab land there.
+    if (tab === "web") { openSettingsTab("web"); return; }
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
   };
@@ -2930,10 +2944,13 @@ export default function App() {
   };
   const commandActions: WorkbenchCommand[] = [
     { id: "composer", label: wb.focusComposer, action: focusComposer },
-    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: shortcutText("new-session", macKeys), action: () => void newSession() }]),
+    ...(busy ? [] : [{ id: "new-session", label: wb.newSession, shortcut: shortcutText("new-session", macKeys, shortcuts), action: () => void newSession() }]),
     ...(!busy && canCreateManaged ? [{ id: "new-managed", label: wb.newManagedSession, action: requestManagedSession }] : []),
     { id: "new-window", label: wb.newWindow, action: () => void window.beichen.newWindow() },
-    { id: "settings", label: wb.settings, action: () => openSettingsTab("general") },
+    { id: "settings", label: wb.settings, shortcut: shortcutText("settings", macKeys, shortcuts), action: () => setSettingsOpen(true) },
+    { id: "settings-appearance", label: locale === "zh" ? "外观设置：主题、强调色、字体" : "Appearance: theme, accent and fonts", action: () => openSettingsTab("appearance") },
+    { id: "settings-keyboard", label: locale === "zh" ? "自定义键盘快捷键" : "Customize keyboard shortcuts", action: () => openSettingsTab("keyboard") },
+    { id: "language", label: locale === "zh" ? "切换界面语言为 English" : "Switch the language to 中文", action: () => setLocale(locale === "zh" ? "en" : "zh") },
     { id: "model", label: wb.chooseModel, action: () => openSettingsTab("models") },
     { id: "plugins", label: wb.extensions, action: () => openSettingsTab("plugins") },
     ...(pluginRuntime?.pluginCommandActions(pluginSnapshot.commands, locale, insertPluginCommand, () => setCustomizeTab("plugins")) ?? []),
@@ -2957,15 +2974,15 @@ export default function App() {
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle,
       action: () => openInspectorTab("browser-verification") }] : []),
-    ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openInspectorTab("web") }] : []),
+    ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openSettingsTab("web") }] : []),
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, detail: "commit · push · PR · CI", action: () => openInspectorTab("publish") }] : []),
-    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", shortcut: shortcutText("side-chat", macKeys), action: () => showSideChat() }] : []),
-    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: shortcutText("terminal", macKeys), action: focusTerminal }] : []),
-    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: shortcutText("maximize", macKeys), action: () => toggleMaxPane(focusedPaneRef.current) },
-    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: shortcutText("restore-pane", macKeys), action: restorePanel }] : []),
-    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: shortcutText("toggle-view", macKeys),
+    ...(sideChatApi ? [{ id: "side-chat", label: side.open, detail: "/btw", shortcut: shortcutText("side-chat", macKeys, shortcuts), action: () => showSideChat() }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, shortcut: shortcutText("terminal", macKeys, shortcuts), action: focusTerminal }] : []),
+    { id: "maximize", label: maxPane ? wb.restore : wb.expand, shortcut: shortcutText("maximize", macKeys, shortcuts), action: () => toggleMaxPane(focusedPaneRef.current) },
+    ...(workbenchLayout.closed.length ? [{ id: "restore-pane", label: wb.restoreClosed, shortcut: shortcutText("restore-pane", macKeys, shortcuts), action: restorePanel }] : []),
+    ...(missionAvailable ? [{ id: "view", label: missionVisible ? wb.switchToCode : wb.switchToMission, shortcut: shortcutText("toggle-view", macKeys, shortcuts),
       action: () => setView(missionVisible ? "code" : "mission") }] : []),
     ...(automationLabel ? [{ id: "automation", label: automationLabel, action: () => setView("automation") }] : []),
     ...(workflowLabel ? [{ id: "workflows", label: workflowLabel, detail: "/plan · /swarm · /run-workflow", action: () => setView("workflow") }] : []),
@@ -2974,15 +2991,15 @@ export default function App() {
     }] : []),
     ...(!busy && messages.length ? [{ id: "compact", label: wb.compactContext, action: () => void compactSession() }] : []),
     ...(sessionAttention.items.length ? [
-      { id: "attention-next", label: attentionText.next, shortcut: shortcutText("attention-next", macKeys), action: () => jumpToAttention() },
-      { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys), action: markAllSessionsRead },
+      { id: "attention-next", label: attentionText.next, shortcut: shortcutText("attention-next", macKeys, shortcuts), action: () => jumpToAttention() },
+      { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys, shortcuts), action: markAllSessionsRead },
     ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
-    { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
-    { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
-      action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
-    ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys), action: () => void stopRun() }] : []),
-    { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys), action: () => setShortcutSheetOpen(true) },
+    { id: "theme", label: theme === "paper" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
+    { id: "density", label: preferences["appearance.density"] === "compact" ? wb.comfortable : wb.compact,
+      action: () => setPreference("appearance.density", preferences["appearance.density"] === "compact" ? "comfortable" : "compact") },
+    ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys, shortcuts), action: () => void stopRun() }] : []),
+    { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys, shortcuts), action: () => setShortcutSheetOpen(true) },
   ];
   const commandResults = busy ? [] : commandSessions.sessions.slice(0, 30).map((session) => ({
     id: `session-${session.id}`, label: session.title, detail: session.cwd, action: () => void selectSession(session),
@@ -3023,8 +3040,11 @@ export default function App() {
     disabled: !slashCodeSurface || !securityNoticeAccepted });
   // The ghost suggestion and the slash or @ menus never show together.
   const composerGhost = slash.open || (workspaceIndex && mentions.open) ? undefined : composerSuggestion.visible;
+  // general.preventSleep: the main process holds a power-save blocker while a turn runs in this window.
+  const keepAwake = Boolean(isStreaming && preferences["general.preventSleep"]);
+  useEffect(() => { void window.beichen.setPreventSleep?.(keepAwake); }, [keepAwake]);
   workbenchKeyHandler.current = (event) => {
-    const modal = Boolean(settingsOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
+    const modal = Boolean(settingsOpen || firstRunOpen || authPrompt || extensionDialog || workbenchSessionEditor || commandCenterOpen ||
       shortcutSheetOpen || workbenchFork || document.querySelector("dialog[open]"));
     const tap = rewindEscapeTap(lastRewindEscape.current, performance.now(), {
       key: event.key,
@@ -3075,6 +3095,55 @@ export default function App() {
     const runShortcut = (id: ShortcutId): boolean => {
       switch (id) {
         case "command-center": openCommandCenter(); return true;
+        case "settings": setSettingsOpen(true); return true;
+        case "toggle-sidebar": toggleNavigation(); return true;
+        case "toggle-inspector": if (secondaryViewVisible) return false; toggleInspector(); return true;
+        // The find bar listens for this event (it searches the virtualised transcript rows).
+        case "find": if (!conversationVisible) return false; window.dispatchEvent(new CustomEvent("beichen:find")); return true;
+        case "close-pane": {
+          // Ctrl+W closes the focused inspector panel and does nothing anywhere else (it never closes the window).
+          const focused = document.activeElement;
+          if (!(focused instanceof HTMLElement) || !focused.closest("[data-workbench-pane=inspector]")) return false;
+          let node: HTMLElement | null = focused;
+          while (node && !node.querySelector(".wb-dock-tab[data-active=true] .wb-dock-tab-close")) node = node.parentElement;
+          const close = node?.querySelector<HTMLButtonElement>(".wb-dock-tab[data-active=true] .wb-dock-tab-close");
+          if (!close) return false;
+          close.click();
+          return true;
+        }
+        case "session-next":
+        case "session-previous": {
+          const list = navigationData.sessions;
+          if (busy || list.length < 2) return false;
+          const index = list.findIndex((session) => session.id === sessionStats?.sessionId);
+          const step = id === "session-next" ? 1 : -1;
+          void selectSession(list[(index + step + list.length) % list.length]);
+          return true;
+        }
+        case "go-to-session": {
+          const target = navigationData.sessions[Number(/^Digit([1-9])$/.exec(event.code)?.[1] ?? event.key) - 1];
+          if (busy || !target) return false;
+          if (target.id !== sessionStats?.sessionId) void selectSession(target);
+          return true;
+        }
+        case "changes": if (!reviewChangesAvailable) return false; openInspectorTab("changes"); return true;
+        case "browser": if (!browserAvailable) return false; openInspectorTab("browser"); return true;
+        case "model-menu": {
+          const pill = document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)");
+          if (!pill) return false;
+          pill.focus();
+          if (pill.getAttribute("aria-expanded") !== "true") pill.click();
+          return true;
+        }
+        case "rename-session": {
+          const current = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId);
+          if (!current || !window.beichen.updateWorkbenchSession) return false;
+          setWorkbenchSessionEditor(current);
+          return true;
+        }
+        case "zoom-in": setPreference("appearance.zoom", Math.min(4, preferences["appearance.zoom"] + 0.5)); return true;
+        case "zoom-out": setPreference("appearance.zoom", Math.max(-3, preferences["appearance.zoom"] - 0.5)); return true;
+        case "zoom-reset": setPreference("appearance.zoom", 0); return true;
         case "shortcuts": setShortcutSheetOpen(true); return true;
         case "terminal": if (!terminalApi) return false; focusTerminal(); return true;
         case "new-session": if (busy) return false; void newSession(); return true;
@@ -3087,7 +3156,7 @@ export default function App() {
         case "mark-all-read": markAllSessionsRead(); return true;
         case "stop":
           // Esc stops the run from the composer (work so far is kept); menus and dialogs consume Esc before this.
-          if (!isStreaming || stopping || (document.activeElement !== composerRef.current && document.activeElement !== document.body)) return false;
+          if (!isStreaming || stopping || document.activeElement !== composerRef.current) return false;
           void stopRun();
           return true;
         case "restore-layout": if (!maxPane) return false; setMaxPane(null); return true;
@@ -3104,7 +3173,7 @@ export default function App() {
       }
     };
     for (const id of matchShortcuts({ type: event.type, key: event.key, code: event.code, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
-      shiftKey: event.shiftKey, altKey: event.altKey, altGraph: event.getModifierState("AltGraph") })) {
+      shiftKey: event.shiftKey, altKey: event.altKey, altGraph: event.getModifierState("AltGraph") }, shortcuts)) {
       if (runShortcut(id)) {
         event.preventDefault();
         return;
@@ -3127,6 +3196,63 @@ export default function App() {
       </div>
     );
   }
+
+  // r4-settings: one props object for the Settings center and the first-run setup (which reuses the Models page).
+  const settingsProps: Omit<SettingsPanelProps, "open" | "onClose"> = {
+    activeTab: settingsTab,
+    setActiveTab: setSettingsTab,
+    config,
+    profiles,
+    providers,
+    selectedProvider,
+    setSelectedProvider,
+    authMode,
+    setAuthMode,
+    models: providerModels,
+    selectedModel,
+    setSelectedModel,
+    customApis,
+    customApiFormOpen: bootstrap.customApiFormOverride,
+    commands,
+    busy,
+    onPickDirectory: () => void pickDirectory(),
+    onNewWindow: () => window.beichen.newWindow(),
+    onConnect: () => void connectProvider(),
+    onLogout: () => void logoutProvider(),
+    onApplyModel: () => void applySelectedModel(),
+    onSaveCustomApi: saveCustomApi,
+    onDeleteCustomApi: removeCustomApi,
+    onProfile: applyProfile,
+    onContextPolicy: (contextPolicy) => changeContextSettings({ contextPolicy }),
+    onContextTarget: (contextTargetTokens) => changeContextSettings({ contextTargetTokens }),
+    onInsertCommand: insertCommand,
+    onOpenPluginRoot: () => void window.beichen.openPluginRoot(),
+    locale,
+    theme,
+    t,
+    onTheme: (next) => switchThemeAtomically(() => setTheme(next as VisualTheme)),
+    appVersion: bootstrap.appVersion,
+    platform: bootstrap.platform,
+    thinkingLevel,
+    thinkingOptions,
+    onThinking: (level) => void changeRuntimeThinking(level),
+    permissionMode: permissionStatus?.mode ?? config.permissionMode,
+    onPermissionMode: permissionStatus && window.beichen.setWorkbenchPermissionMode ? (mode) => void changePermissionMode(mode) : undefined,
+    composerSuggestions: config.composerSuggestions === true,
+    onComposerSuggestions: composerAssistApi ? (enabled) => void restartWith({ composerSuggestions: enabled }) : undefined,
+    webSettings,
+    webScopeKey: indexScope,
+    layout: workbench ? { navigation: workbenchLayout.navigation, inspector: Boolean(workbenchLayout.inspector), inspectorSide: workbenchLayout.inspectorSide } : undefined,
+    onLayout: workbench ? (patch) => updateWorkbenchLayout((layout) => ({
+          ...layout,
+          ...(patch.navigation === undefined ? {} : { navigation: patch.navigation }),
+          ...(patch.inspector === undefined ? {} : { inspector: patch.inspector ? layout.inspector ?? "details" : null }),
+          ...(patch.inspectorSide === undefined ? {} : { inspectorSide: patch.inspectorSide }),
+        })) : undefined,
+    onResetLayout: workbench ? () => updateWorkbenchLayout(() => ({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: null })) : undefined,
+  };
+  // A model is ready when a provider is connected or a custom API is configured (the first-run model step says so).
+  const modelReady = providers.some((provider) => provider.ready) || customApis.length > 0;
 
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
@@ -3225,12 +3351,6 @@ export default function App() {
         <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} placement="inspector" />
       </Suspense> : null,
     }] : []),
-    ...(webSettings ? [{
-      tab: "web" as const, label: webSettingsLabel,
-      panel: mountWebSettings ? <Suspense fallback={null}>
-        <DeferredWebSettings api={webSettings} locale={locale} scopeKey={indexScope} />
-      </Suspense> : null,
-    }] : []),
     ...(artifactsAvailable ? [{
       tab: "artifacts" as const, label: artifacts.title,
       panel: mountArtifacts ? <Suspense fallback={null}>
@@ -3278,9 +3398,9 @@ export default function App() {
   ];
 
   return (
-    <div className={`app-shell theme-${theme} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
+    <div {...appearance} className={`app-shell theme-${theme}${theme === "paper" ? " theme-cream" : ""} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
       data-workbench-tone={workbench ? workbenchTone : undefined}
-      data-workbench-density={workbench ? workbenchLayout.density : undefined}
+      data-workbench-density={workbench ? preferences["appearance.density"] : undefined}
       onFocusCapture={(event) => {
         const panel = event.target.closest<HTMLElement>("[data-workbench-pane]")?.dataset.workbenchPane;
         if (panel) focusedPaneRef.current = panel as WorkbenchPane;
@@ -3315,10 +3435,10 @@ export default function App() {
       {workbench ? (
         <WorkbenchHeader text={wb} view={workflowVisible ? "workflow" : automationVisible ? "automation" : missionVisible ? "mission" : "code"}
           missionAvailable={missionAvailable} workflowLabel={workflowLabel} automationLabel={automationLabel}
-          navigation={navigationVisible} inspector={inspectorVisible} compact={workbenchLayout.density === "compact"}
+          navigation={navigationVisible} inspector={inspectorVisible} compact={preferences["appearance.density"] === "compact"}
           primaryKey={primaryKey} canSwitchSurface={!busy} onView={setView} onChat={() => switchSurface("chatgpt")}
           onNavigation={toggleNavigation} onInspector={toggleInspector} onCommands={openCommandCenter}
-          onDensity={() => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" }))}
+          onDensity={() => setPreference("appearance.density", preferences["appearance.density"] === "compact" ? "comfortable" : "compact")}
         />
       ) : null}
       <div className={`app-body ${workbench ? "wb-body" : ""}`}
@@ -3356,8 +3476,8 @@ export default function App() {
             onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
             onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
             statusFor={sessionAttention.statusFor}
-            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys)}
-              markShortcut={shortcutText("mark-all-read", macKeys)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
+            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys, shortcuts)}
+              markShortcut={shortcutText("mark-all-read", macKeys, shortcuts)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
           />
           {navigationVisible && !maxPane ? (
             <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
@@ -3488,11 +3608,11 @@ export default function App() {
               </button>
               <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
               {/* Visual system: atomic hot switch between Warm Obsidian and Parchment. */}
-              <button type="button" className="icon-button theme-toggle" data-theme-target={workbench ? (theme === "cream" ? "charcoal" : "parchment") : undefined}
-                aria-label={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
-                title={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
+              <button type="button" className="icon-button theme-toggle" data-theme-target={workbench ? (theme === "paper" ? "charcoal" : "parchment") : undefined}
+                aria-label={workbench ? (theme === "paper" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
+                title={workbench ? (theme === "paper" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
                 onClick={workbench ? toggleWorkbenchTone : cycleTheme}>
-                {workbench ? theme === "cream" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" /> : <Palette size={16} aria-hidden="true" />}
+                {workbench ? theme === "paper" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" /> : <Palette size={16} aria-hidden="true" />}
               </button>
               <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
               {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
@@ -3618,9 +3738,10 @@ export default function App() {
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
+                placeholder={withSendKeyHint(composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
                   : workbench && isStreaming ? controls.steerPlaceholder
-                  : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
+                  : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`,
+                  locale, preferences["general.sendKey"], bootstrap.platform === "darwin")}
                 rows={1}
               />
               <WorkbenchSlashMenu controller={slash} locale={locale} />
@@ -3788,40 +3909,15 @@ export default function App() {
       ) : null}
 
       {settingsOpen ? <Suspense fallback={<SettingsLoading locale={locale} onClose={() => setSettingsOpen(false)} />}><DeferredSettingsPanel
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        activeTab={settingsTab}
-        setActiveTab={setSettingsTab}
-        config={config}
-        profiles={profiles}
-        providers={providers}
-        selectedProvider={selectedProvider}
-        setSelectedProvider={setSelectedProvider}
-        authMode={authMode}
-        setAuthMode={setAuthMode}
-        models={providerModels}
-        selectedModel={selectedModel}
-        setSelectedModel={setSelectedModel}
-        customApis={customApis}
-        customApiFormOpen={bootstrap.customApiFormOverride}
-        commands={commands}
-        busy={busy}
-        onPickDirectory={() => void pickDirectory()}
-        onNewWindow={() => window.beichen.newWindow()}
-        onConnect={() => void connectProvider()}
-        onLogout={() => void logoutProvider()}
-        onApplyModel={() => void applySelectedModel()}
-        onSaveCustomApi={saveCustomApi}
-        onDeleteCustomApi={removeCustomApi}
-        onProfile={applyProfile}
-        onContextPolicy={(contextPolicy) => changeContextSettings({ contextPolicy })}
-        onContextTarget={(contextTargetTokens) => changeContextSettings({ contextTargetTokens })}
-        onInsertCommand={insertCommand}
-        onOpenPluginRoot={() => void window.beichen.openPluginRoot()}
-        locale={locale}
-        theme={theme}
-        t={t}
-        onTheme={(next) => switchThemeAtomically(() => setTheme(next))}
+        {...settingsProps} open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        onRunSetup={() => { setSettingsOpen(false); setFirstRunOpen(true); }}
+      /></Suspense> : null}
+      {firstRunOpen && securityNoticeAccepted && !settingsOpen ? <Suspense fallback={null}><DeferredFirstRun
+        {...settingsProps} open onClose={() => setFirstRunOpen(false)} onDone={() => setFirstRunOpen(false)} modelReady={modelReady}
+        onScratch={() => void (async () => {
+          const folder = await window.beichen.firstRun?.scratchFolder();
+          if (folder && folder !== config.cwd) await restartWith({ cwd: folder, routeTier: "full" });
+        })()}
       /></Suspense> : null}
 
       {authPrompt ? (
@@ -3871,7 +3967,7 @@ export default function App() {
       {switching ? (
         <div className="switching-overlay"><div className="switching-orb"><span /><span /><span /></div></div>
       ) : null}
-      {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys)}
+      {workbench ? <UndoNotice offer={undoNotice.offer} locale={locale} shortcut={shortcutText("undo", macKeys, shortcuts)}
         onUndo={undoNotice.take} onDismiss={undoNotice.dismiss} /> : null}
       {/* A polite live region: screen readers hear each toast without losing their place. */}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">

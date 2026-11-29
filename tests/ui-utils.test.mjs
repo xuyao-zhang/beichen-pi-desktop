@@ -40,6 +40,12 @@ test("composer Enter respects IME composition and Shift+Enter", () => {
   assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: true }), false);
   assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, isComposing: true }), false);
   assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, keyCode: 229 }), false);
+  // general.sendKey = Ctrl/⌘+Enter: a plain Enter adds a line, the chord sends, IME composition still never sends.
+  assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, sendKey: "mod-enter" }), false);
+  assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, ctrlKey: true, sendKey: "mod-enter" }), true);
+  assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, metaKey: true, sendKey: "mod-enter" }), true);
+  assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, ctrlKey: true, isComposing: true, sendKey: "mod-enter" }), false);
+  assert.equal(shouldSubmitComposer({ key: "Enter", shiftKey: false, ctrlKey: true, sendKey: "enter" }), true);
 });
 
 test("new sessions recover a light or interrupted backend before clearing history", () => {

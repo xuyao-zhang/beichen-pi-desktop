@@ -1,6 +1,6 @@
 "use strict";
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 function subscribe(channel, callback) {
   const listener = (_event, payload) => callback(payload);
@@ -371,9 +371,17 @@ contextBridge.exposeInMainWorld("beichen", {
   showItem: (filePath) => ipcRenderer.invoke("shell:show-item", filePath),
   markStarSeen: () => ipcRenderer.invoke("app:mark-star"),
   acceptSecurityNotice: () => ipcRenderer.invoke("app:accept-security-notice"),
+  // r4-settings: first-run setup (scratch folder for "Start without a project", completion flag).
+  firstRun: Object.freeze({
+    scratchFolder: () => ipcRenderer.invoke("first-run:scratch-folder"),
+    complete: () => ipcRenderer.invoke("first-run:complete"),
+  }),
   newWindow: () => ipcRenderer.invoke("window:new"),
   setUiLocale: (locale) => ipcRenderer.invoke("app:ui-locale", locale),
   minimize: () => ipcRenderer.invoke("window:minimize"),
+  // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.
+  setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4 && webFrame.getZoomLevel() !== level) webFrame.setZoomLevel(level); },
+  setPreventSleep: (active) => ipcRenderer.invoke("power:prevent-sleep", active === true),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
   close: () => ipcRenderer.invoke("window:close"),
   onPiEvent: (callback) => subscribe("pi:event", callback),

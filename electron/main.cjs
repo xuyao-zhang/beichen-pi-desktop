@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -1375,16 +1375,27 @@ class PiBackend {
   }
 }
 
-// Documents can be unavailable (a redirected or removed known folder makes getPath throw); the first window
-// must still open, so the home folder and then the temp folder stand in for it.
+// r4-settings: with no remembered workspace the agent starts in a scratch folder of its own
+// (<userData>/scratch), never in the whole Documents tree. The first-run setup offers to pick a project.
+function scratchFolder() {
+  const folder = path.join(app.getPath("userData"), "scratch");
+  fs.mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+// If the scratch folder cannot be created, the home folder and then the temp folder stand in for it.
 function defaultWorkingFolder() {
-  for (const name of ["documents", "home"]) {
-    try {
-      const folder = app.getPath(name);
-      if (folder && fs.statSync(folder).isDirectory()) return folder;
-    } catch {
-      // Try the next location.
-    }
+  try {
+    const folder = scratchFolder();
+    if (fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back below.
+  }
+  try {
+    const folder = app.getPath("home");
+    if (folder && fs.statSync(folder).isDirectory()) return folder;
+  } catch {
+    // Fall back to the temp folder.
   }
   return os.tmpdir();
 }
@@ -1402,7 +1413,7 @@ function createInitialConfig(overrides = {}) {
     try {
       if (fs.statSync(requestedCwd).isDirectory()) cwd = requestedCwd;
     } catch {
-      // Missing or inaccessible saved workspaces fall back to Documents.
+      // Missing or inaccessible saved workspaces fall back to the scratch folder.
     }
   }
   const profile = visibleProfileId(overrides.profile || stored.profile || "codex");
@@ -2702,6 +2713,9 @@ ipcMain.handle("app:bootstrap", async (event) => {
       ? false
       : automatedUiRun || settings.securityNoticeAcceptedVersion === SECURITY_NOTICE_VERSION,
     starSeen: settings.starSeenVersion === app.getVersion(),
+    // r4-settings: the three-step setup shows once, for a new profile (or when a test asks for it).
+    firstRunPending: process.argv.includes("--capture-first-run")
+      || (!automatedUiRun && settings.firstRunCompletedVersion !== 1 && settings.securityNoticeAcceptedVersion !== SECURITY_NOTICE_VERSION),
     platform: process.platform,
     initialWorkbenchReview: record.initialWorkbenchReview,
     visualThemeOverride: visualThemeArg?.slice("--capture-theme=".length),
@@ -3731,6 +3745,11 @@ ipcMain.handle("app:mark-star", () => {
   writeAppSettings((current) => ({ ...current, starSeenVersion: app.getVersion() }));
   return true;
 });
+ipcMain.handle("first-run:scratch-folder", () => scratchFolder());
+ipcMain.handle("first-run:complete", () => {
+  writeAppSettings((current) => ({ ...current, firstRunCompletedVersion: 1 }));
+  return true;
+});
 ipcMain.handle("app:accept-security-notice", () => {
   writeAppSettings((current) => ({ ...current, securityNoticeAcceptedVersion: SECURITY_NOTICE_VERSION }));
   return true;
@@ -3749,6 +3768,20 @@ ipcMain.handle("app:ui-locale", (event, locale) => {
   return true;
 });
 ipcMain.handle("window:minimize", (event) => recordForEvent(event).window.minimize());
+// r4-settings: Settings › General › Keep the computer awake while a turn runs (one blocker per renderer).
+const sleepBlockers = new Map();
+ipcMain.handle("power:prevent-sleep", (event, active) => {
+  const id = event.sender.id;
+  const current = sleepBlockers.get(id);
+  if (active === true && current === undefined) {
+    sleepBlockers.set(id, powerSaveBlocker.start("prevent-app-suspension"));
+    event.sender.once("destroyed", () => { const blocker = sleepBlockers.get(id); if (blocker !== undefined) powerSaveBlocker.stop(blocker); sleepBlockers.delete(id); });
+  } else if (active !== true && current !== undefined) {
+    powerSaveBlocker.stop(current);
+    sleepBlockers.delete(id);
+  }
+  return sleepBlockers.has(id);
+});
 ipcMain.handle("window:toggle-maximize", (event) => {
   const win = recordForEvent(event).window;
   if (win.isMaximized()) win.unmaximize();

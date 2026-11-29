@@ -3,7 +3,7 @@ import type { PdfPageEvidence } from "../electron/documents/contracts";
 
 export type SurfaceMode = "chatgpt" | "codex";
 export type ProfileId = "codex" | "benchmark" | "efficiency" | "ultra" | "quantum" | "ghost";
-export type VisualTheme = "codex" | "ink" | "cyber" | "wuxia" | "nekomimi" | "cream" | "midnight";
+export type VisualTheme = "codex" | "paper" | "ink" | "cyber" | "wuxia" | "nekomimi" | "cream" | "midnight";
 export type Locale = "zh" | "en";
 export type RouteTier = "full" | "light";
 export type ContextPolicy = "auto" | "on" | "off";
@@ -54,6 +54,8 @@ export interface BootstrapData {
   customApis: CustomApiInfo[];
   securityNoticeAccepted: boolean;
   starSeen: boolean;
+  /** The first-run setup has not been completed on this profile. */
+  firstRunPending?: boolean;
   platform: string;
   initialWorkbenchReview?: { tab: "files" | "changes"; path?: string };
   visualThemeOverride?: VisualTheme;

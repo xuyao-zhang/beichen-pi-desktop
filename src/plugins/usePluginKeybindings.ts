@@ -6,7 +6,7 @@ import type { PluginCommandContribution, PluginSnapshot } from "./pluginTypes.ts
 // The person's shortcut overrides ("keyboard.overrides" in src/settings/preferences.ts), read straight from the
 // stored record so the entry bundle does not pull in the whole preferences module for one key.
 const PREFERENCES_KEY = "beichen-preferences-v2";
-function storedOverrides(): Record<string, string> {
+function storedOverrides(): Record<string, unknown> {
   try {
     const value = JSON.parse(window.localStorage.getItem(PREFERENCES_KEY) ?? "{}")?.["keyboard.overrides"];
     return value && typeof value === "object" && !Array.isArray(value) ? value : {};

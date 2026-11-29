@@ -51,4 +51,9 @@ test("plugin keybindings never take a host chord, a user override or another plu
   assert.deepEqual(active.map((item) => item.binding.command), ["plugin:a:z"]);
   assert.deepEqual(conflicts.map((item) => [item.binding.command, item.reason]),
     [["plugin:a:x", "host"], ["plugin:a:y", "user"], ["plugin:b:z", "plugin"], ["plugin:b:w", "host"]]);
+  // Round-4 overrides are recorded chords; a remapped host shortcut also keeps its new chord.
+  const recorded = resolvePluginKeybindings(bindings.slice(1, 3), { "new-session": { key: "u", code: "KeyU", mod: true, shift: true },
+    terminal: { key: "r", code: "KeyR", mod: true, alt: true } });
+  assert.deepEqual(recorded.conflicts.map((item) => [item.binding.command, item.reason]), [["plugin:a:y", "user"], ["plugin:a:z", "user"]]);
+  assert.deepEqual(recorded.active, []);
 });

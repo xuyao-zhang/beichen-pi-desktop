@@ -196,6 +196,9 @@ declare global {
       /** Tells the main process the interface language, for native menus. */
       setUiLocale?(locale: "zh" | "en"): Promise<boolean>;
       minimize(): Promise<void>;
+      setZoomLevel?(level: number): void;
+      firstRun?: { scratchFolder(): Promise<string>; complete(): Promise<boolean> };
+      setPreventSleep?(active: boolean): Promise<boolean>;
       toggleMaximize(): Promise<boolean>;
       close(): Promise<void>;
       onPiEvent(callback: (payload: Record<string, unknown>) => void): () => void;

@@ -1,8 +1,9 @@
 import type { Locale } from "../types.ts";
 
 /**
- * The workbench keymap: one table for the window-level shortcuts the shell dispatches, the keys that
- * work inside the composer, menus and the command center, and the chords that leave the terminal.
+ * The workbench keymap: one table for the window-level shortcuts the shell dispatches and the chords that leave
+ * the terminal. The keys handled by focused controls (composer, menus), the cheat-sheet rows and the editing helpers
+ * the Keyboard settings page uses live in keymapTools.ts, which only lazy UI loads (entry bundle budget).
  * The window key handler (src/App.tsx), the command center's key hints, the terminal key route
  * (src/terminalKeys.ts) and the Ctrl+/ cheat sheet (ShortcutSheet.tsx) all read it, so a shortcut
  * cannot be listed in one place and bound differently in another.
@@ -10,7 +11,9 @@ import type { Locale } from "../types.ts";
 export type ShortcutId =
   | "command-center" | "shortcuts" | "new-session" | "terminal" | "side-chat" | "permission-mode" | "maximize"
   | "restore-pane" | "toggle-view" | "attention-next" | "mark-all-read" | "stop" | "restore-layout"
-  | "turn-previous" | "turn-next" | "pane-next" | "pane-previous" | "undo";
+  | "turn-previous" | "turn-next" | "pane-next" | "pane-previous" | "undo" | "settings" | "toggle-sidebar" | "toggle-inspector"
+  | "find" | "close-pane" | "session-next" | "session-previous" | "go-to-session" | "changes" | "browser" | "model-menu"
+  | "rename-session" | "zoom-in" | "zoom-out" | "zoom-reset";
 
 export type ShortcutGroup = "general" | "run" | "layout" | "navigation" | "composer" | "lists";
 
@@ -37,20 +40,21 @@ export interface ShortcutKey {
   altGraph?: boolean;
 }
 
-interface Copy { zh: string; en: string }
 
 export interface ShortcutBinding {
   id: ShortcutId;
   group: ShortcutGroup;
   chords: Chord[];
-  label: Copy;
-  /** When the shortcut applies, if not everywhere in the workbench. */
-  when?: Copy;
   /** Also handled while the integrated terminal has focus (otherwise the key goes to the shell). */
   leavesTerminal?: boolean;
   /** Keys that are not modifier chords (for example "[" on any layout) are matched by their own rule. */
   match?: (event: ShortcutKey) => boolean;
+  /** Cannot be remapped (a protected key, or a family of chords such as Ctrl+1–9). */
+  fixed?: boolean;
 }
+
+/** Copy of a shortcut (keymapTools.ts SHORTCUT_COPY, kept out of the entry bundle). */
+export interface Copy { zh: string; en: string }
 
 /** Keys handled by a focused control rather than the window (listed in the cheat sheet only). */
 export interface ShortcutReference {
@@ -65,78 +69,48 @@ export interface ShortcutReference {
 const turnBracket = (bracket: "[" | "]") => (event: ShortcutKey) =>
   event.key === bracket && (!(event.ctrlKey || event.metaKey || event.altKey) || Boolean(event.altGraph));
 
+/**
+ * Esc precedence (first that applies wins): an open popup or menu closes (it consumes the key before the window
+ * sees it); the shortcut recorder cancels; a maximized pane is restored; the running turn stops, only while the
+ * composer has focus and no popup is open. The two Esc bindings lead the table so that order holds.
+ */
 export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
-  { id: "command-center", group: "general", chords: [{ key: "k", mod: true }],
-    label: { zh: "打开命令中心", en: "Open the command center" } },
-  { id: "shortcuts", group: "general", chords: [{ key: "/", code: "Slash", mod: true }],
-    label: { zh: "显示键盘快捷键", en: "Show keyboard shortcuts" } },
-  { id: "undo", group: "general", chords: [{ key: "z", code: "KeyZ", mod: true }],
-    label: { zh: "撤销刚才的移除", en: "Undo the last removal" },
-    when: { zh: "显示“撤销”提示时，焦点不在输入框", en: "While the Undo notice shows, outside text fields" } },
-  { id: "new-session", group: "general", chords: [{ key: "n", mod: true }],
-    label: { zh: "新会话", en: "New session" }, when: { zh: "没有运行中的回合", en: "No turn running" } },
-  { id: "stop", group: "run", chords: [{ key: "escape" }],
-    label: { zh: "停止当前回合（保留已完成的工作）", en: "Stop the running turn (work so far is kept)" },
-    when: { zh: "运行中，焦点在输入舱", en: "While running, composer focused" } },
-  { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true,
-    label: { zh: "选择权限模式", en: "Choose the permission mode" } },
-  { id: "side-chat", group: "run", chords: [{ key: ";", code: "Semicolon", mod: true }],
-    label: { zh: "打开侧聊", en: "Open side chat" } },
-  { id: "terminal", group: "layout", chords: [{ key: "`", code: "Backquote", mod: true }],
-    label: { zh: "聚焦终端", en: "Focus the terminal" } },
-  { id: "maximize", group: "layout", chords: [{ key: "m", code: "KeyM", mod: true, alt: true }], leavesTerminal: true,
-    label: { zh: "最大化或还原当前面板", en: "Maximize or restore the focused pane" } },
-  { id: "restore-layout", group: "layout", chords: [{ key: "escape" }],
-    label: { zh: "还原最大化的面板", en: "Restore a maximized pane" }, when: { zh: "有面板最大化时", en: "While a pane is maximized" } },
-  { id: "restore-pane", group: "layout", chords: [{ key: "t", mod: true, shift: true }], leavesTerminal: true,
-    label: { zh: "恢复最近关闭的面板", en: "Reopen the last closed panel" } },
-  { id: "toggle-view", group: "layout", chords: [{ key: "l", mod: true, shift: true }], leavesTerminal: true,
-    label: { zh: "在编码视图和 Mission Control 之间切换", en: "Switch between Code and Mission Control" } },
-  { id: "pane-next", group: "navigation", chords: [{ key: "f6" }], leavesTerminal: true,
-    label: { zh: "焦点移到下一个区域", en: "Move focus to the next area" } },
-  { id: "pane-previous", group: "navigation", chords: [{ key: "f6", shift: true }], leavesTerminal: true,
-    label: { zh: "焦点移到上一个区域", en: "Move focus to the previous area" } },
-  { id: "attention-next", group: "navigation", chords: [{ key: "a", code: "KeyA", mod: true, alt: true }],
-    label: { zh: "打开下一个需要处理的会话", en: "Open the next session that needs you" } },
-  { id: "mark-all-read", group: "navigation", chords: [{ key: "escape", shift: true }],
-    label: { zh: "全部标为已读", en: "Mark all sessions read" } },
-  { id: "turn-previous", group: "navigation", chords: [{ key: "[" }], match: turnBracket("["),
-    label: { zh: "上一个用户回合", en: "Previous user turn" }, when: { zh: "焦点不在输入框", en: "Outside text fields" } },
-  { id: "turn-next", group: "navigation", chords: [{ key: "]" }], match: turnBracket("]"),
-    label: { zh: "下一个用户回合", en: "Next user turn" }, when: { zh: "焦点不在输入框", en: "Outside text fields" } },
+  { id: "restore-layout", group: "layout", chords: [{ key: "escape" }] },
+  { id: "stop", group: "run", chords: [{ key: "escape" }] },
+  { id: "command-center", group: "general", chords: [{ key: "k", mod: true }] },
+  { id: "shortcuts", group: "general", chords: [{ key: "/", code: "Slash", mod: true }] },
+  { id: "undo", group: "general", chords: [{ key: "z", code: "KeyZ", mod: true }] },
+  { id: "settings", group: "general", chords: [{ key: ",", code: "Comma", mod: true }] },
+  { id: "new-session", group: "general", chords: [{ key: "n", mod: true }] },
+  { id: "zoom-in", group: "general", chords: [{ key: "=", code: "Equal", mod: true }, { key: "+", code: "NumpadAdd", mod: true }] },
+  { id: "zoom-out", group: "general", chords: [{ key: "-", code: "Minus", mod: true }, { key: "-", code: "NumpadSubtract", mod: true }] },
+  { id: "zoom-reset", group: "general", chords: [{ key: "0", code: "Digit0", mod: true }] },
+  { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true },
+  { id: "side-chat", group: "run", chords: [{ key: ";", code: "Semicolon", mod: true }] },
+  { id: "model-menu", group: "run", chords: [{ key: "i", code: "KeyI", mod: true, shift: true }] },
+  { id: "terminal", group: "layout", chords: [{ key: "`", code: "Backquote", mod: true }] },
+  { id: "toggle-sidebar", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true }] },
+  { id: "toggle-inspector", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true, alt: true }] },
+  { id: "changes", group: "layout", chords: [{ key: "d", code: "KeyD", mod: true, shift: true }] },
+  { id: "browser", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true, shift: true }] },
+  { id: "close-pane", group: "layout", chords: [{ key: "w", code: "KeyW", mod: true }] },
+  { id: "maximize", group: "layout", chords: [{ key: "m", code: "KeyM", mod: true, alt: true }], leavesTerminal: true },
+  { id: "restore-pane", group: "layout", chords: [{ key: "t", mod: true, shift: true }], leavesTerminal: true },
+  { id: "toggle-view", group: "layout", chords: [{ key: "l", mod: true, shift: true }], leavesTerminal: true },
+  { id: "pane-next", group: "navigation", chords: [{ key: "f6" }], leavesTerminal: true },
+  { id: "pane-previous", group: "navigation", chords: [{ key: "f6", shift: true }], leavesTerminal: true },
+  { id: "find", group: "navigation", chords: [{ key: "f", code: "KeyF", mod: true }] },
+  { id: "session-next", group: "navigation", chords: [{ key: "tab", mod: true }] },
+  { id: "session-previous", group: "navigation", chords: [{ key: "tab", mod: true, shift: true }] },
+  { id: "go-to-session", group: "navigation", fixed: true,
+    chords: [1, 2, 3, 4, 5, 6, 7, 8, 9].map((digit) => ({ key: String(digit), code: `Digit${digit}`, mod: true })) },
+  { id: "rename-session", group: "navigation", chords: [{ key: "f2" }] },
+  { id: "attention-next", group: "navigation", chords: [{ key: "a", code: "KeyA", mod: true, alt: true }] },
+  { id: "mark-all-read", group: "navigation", chords: [{ key: "escape", shift: true }] },
+  { id: "turn-previous", group: "navigation", chords: [{ key: "[" }], match: turnBracket("[") },
+  { id: "turn-next", group: "navigation", chords: [{ key: "]" }], match: turnBracket("]") },
 ];
 
-export const REFERENCE_SHORTCUTS: readonly ShortcutReference[] = [
-  { id: "send", group: "composer", keys: [[{ key: "enter" }]], label: { zh: "发送；运行中则排入引导队列", en: "Send; queue as steering while running" } },
-  { id: "newline", group: "composer", keys: [[{ key: "enter", shift: true }]], label: { zh: "换行", en: "New line" } },
-  { id: "history", group: "composer", keys: [[{ key: "arrowup" }], [{ key: "arrowdown" }]],
-    label: { zh: "上一条 / 下一条已发送的提示", en: "Previous / next sent prompt" }, when: { zh: "输入框为空或正在浏览历史", en: "Empty composer or while browsing history" } },
-  { id: "slash", group: "composer", keys: [["/"]], label: { zh: "斜杠命令菜单", en: "Slash command menu" } },
-  { id: "mention", group: "composer", keys: [["@"]], label: { zh: "引用文件、符号、分支或会话", en: "Reference a file, symbol, branch or session" } },
-  { id: "accept-suggestion", group: "composer", keys: [[{ key: "tab" }]], label: { zh: "采用输入建议", en: "Accept the suggestion" } },
-  { id: "rewind", group: "composer", keys: [[{ key: "escape" }, { key: "escape" }]], label: { zh: "打开回退时间轴", en: "Open the Rewind timeline" },
-    when: { zh: "输入框为空", en: "Empty composer" } },
-  { id: "list-move", group: "lists", keys: [[{ key: "arrowup" }], [{ key: "arrowdown" }]], label: { zh: "在菜单和列表中移动", en: "Move in menus and lists" } },
-  { id: "list-page", group: "lists", keys: [[{ key: "pageup" }], [{ key: "pagedown" }], [{ key: "home", mod: true }], [{ key: "end", mod: true }]],
-    label: { zh: "翻页 / 跳到首项或末项", en: "Page / jump to the first or last item" } },
-  { id: "list-run", group: "lists", keys: [[{ key: "enter" }]], label: { zh: "执行选中项", en: "Run the selected item" } },
-  { id: "list-scope", group: "lists", keys: [[{ key: "tab" }], [{ key: "tab", shift: true }]], label: { zh: "切换命令中心范围", en: "Switch the command center scope" },
-    when: { zh: "命令中心", en: "Command center" } },
-  { id: "list-close", group: "lists", keys: [[{ key: "escape" }]], label: { zh: "关闭菜单或对话框", en: "Close a menu or dialog" } },
-];
-
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ["general", "run", "layout", "navigation", "composer", "lists"];
-
-const GROUP_LABELS: Record<ShortcutGroup, Copy> = {
-  general: { zh: "常用", en: "General" },
-  run: { zh: "运行", en: "Run" },
-  layout: { zh: "布局", en: "Layout" },
-  navigation: { zh: "导航", en: "Navigation" },
-  composer: { zh: "输入舱", en: "Composer" },
-  lists: { zh: "菜单与命令中心", en: "Menus and the command center" },
-};
-
-export const groupLabel = (group: ShortcutGroup, locale: Locale) => GROUP_LABELS[group][locale];
 
 export function chordMatches(chord: Chord, event: ShortcutKey) {
   const mod = event.ctrlKey || event.metaKey;
@@ -155,14 +129,20 @@ export function matchShortcuts(event: ShortcutKey, bindings: readonly ShortcutBi
 }
 
 /** True for a key the workbench takes back from the integrated terminal. */
-export function leavesTerminal(event: ShortcutKey) {
-  return WORKBENCH_SHORTCUTS.some((binding) => binding.leavesTerminal && binding.chords.some((chord) => chordMatches(chord, event)));
+export function leavesTerminal(event: ShortcutKey, bindings: readonly ShortcutBinding[] = WORKBENCH_SHORTCUTS) {
+  return bindings.some((binding) => binding.leavesTerminal && binding.chords.some((chord) => chordMatches(chord, event)));
 }
 
 const KEY_NAMES: Record<string, string> = {
-  escape: "Esc", enter: "Enter", tab: "Tab", arrowup: "↑", arrowdown: "↓", pageup: "PageUp", pagedown: "PageDown",
-  home: "Home", end: "End", f6: "F6", "`": "`",
+  escape: "Esc", enter: "Enter", tab: "Tab", arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", pageup: "PageUp",
+  pagedown: "PageDown", home: "Home", end: "End", " ": "Space", backspace: "Backspace", delete: "Delete", insert: "Insert", "`": "`",
 };
+
+function keyName(key: string) {
+  if (KEY_NAMES[key]) return KEY_NAMES[key];
+  if (/^f\d{1,2}$/.test(key)) return key.toUpperCase();
+  return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
+}
 
 /** The key caps of one chord, e.g. ["Ctrl", "Alt", "M"] or ["⌘", "⌥", "M"]. */
 export function chordKeys(chord: Chord | string, mac = false): string[] {
@@ -171,38 +151,67 @@ export function chordKeys(chord: Chord | string, mac = false): string[] {
   if (chord.mod) keys.push(mac ? "⌘" : "Ctrl");
   if (chord.alt) keys.push(mac ? "⌥" : "Alt");
   if (chord.shift) keys.push(mac ? "⇧" : "Shift");
-  const key = chord.key ?? "";
-  keys.push(KEY_NAMES[key] ?? (key.length === 1 ? key.toUpperCase() : key));
+  keys.push(keyName(chord.key ?? ""));
   return keys;
 }
 
 export const chordText = (chord: Chord | string, mac = false) => chordKeys(chord, mac).join(mac ? "" : "+");
 
-/** The first chord of a binding as text, for menus and the command center. */
-export function shortcutText(id: ShortcutId, mac = false) {
+/** The first chord of a binding as text, for menus and the command center ("" when it is unbound). */
+export function shortcutText(id: ShortcutId, mac = false, bindings: readonly ShortcutBinding[] = WORKBENCH_SHORTCUTS) {
+  const binding = bindings.find((item) => item.id === id);
+  return binding?.chords[0] ? chordText(binding.chords[0], mac) : "";
+}
+
+// ---- Overrides: keyboard.overrides maps a shortcut id to a recorded chord, or null to unbind it. ----
+
+export type ShortcutOverrides = Readonly<Record<string, Chord | null>>;
+
+/** A stored override as a chord (a recorded chord object), or null when it is not one. */
+export function normalizeChord(value: unknown): Chord | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const key = typeof input.key === "string" && input.key.length <= 24 ? input.key.toLowerCase() : undefined;
+  const code = typeof input.code === "string" && /^[A-Za-z0-9]{1,24}$/.test(input.code) ? input.code : undefined;
+  if (!key && !code) return null;
+  const chord: Chord = {};
+  if (key) chord.key = key;
+  if (code) chord.code = code;
+  if (input.mod === true) chord.mod = true;
+  if (input.shift === true) chord.shift = true;
+  if (input.alt === true) chord.alt = true;
+  return chord;
+}
+
+/**
+ * Keys that can never be rebound or taken: Esc and Enter (stop, confirm, close), F6 (moving between areas), the
+ * text-editing keys every field needs (Ctrl+C/V/X/Z/Y/A, Ctrl+Shift+Z) and Alt+F4.
+ */
+export function isProtectedChord(chord: Chord) {
+  const key = chord.key ?? "";
+  if (key === "escape" || key === "enter" || key === "f6") return true;
+  if (chord.mod && !chord.alt && !chord.shift && ["c", "v", "x", "z", "a", "y"].includes(key)) return true;
+  if (chord.mod && chord.shift && !chord.alt && key === "z") return true;
+  return chord.alt && !chord.mod && (key === "f4" || key === "tab");
+}
+
+/** A shortcut whose chords are protected (Stop, pane cycling, Undo) or a fixed family (Ctrl+1–9) keeps its keys. */
+export function isFixedShortcut(id: string) {
   const binding = WORKBENCH_SHORTCUTS.find((item) => item.id === id);
-  return binding ? chordText(binding.chords[0], mac) : "";
+  return Boolean(binding && (binding.fixed || binding.chords.some(isProtectedChord)));
 }
 
-export interface ShortcutRow {
-  id: string;
-  group: ShortcutGroup;
-  label: string;
-  when?: string;
-  /** One or more alternatives, each a sequence of chords, each chord a list of key caps. */
-  keys: string[][][];
-}
-
-/** The cheat sheet rows for a locale and platform, grouped in display order. */
-export function shortcutRows(locale: Locale, mac = false): ShortcutRow[] {
-  const bindings: ShortcutRow[] = WORKBENCH_SHORTCUTS.map((binding) => ({
-    id: binding.id, group: binding.group, label: binding.label[locale], when: binding.when?.[locale],
-    keys: binding.chords.map((chord) => [chordKeys(chord, mac)]),
-  }));
-  const references: ShortcutRow[] = REFERENCE_SHORTCUTS.map((reference) => ({
-    id: reference.id, group: reference.group, label: reference.label[locale], when: reference.when?.[locale],
-    keys: reference.keys.map((sequence) => sequence.map((chord) => chordKeys(chord, mac))),
-  }));
-  const all = [...bindings, ...references];
-  return SHORTCUT_GROUPS.flatMap((group) => all.filter((row) => row.group === group));
+/**
+ * The keymap in effect: each override replaces the binding's chords with the recorded chord, and null unbinds it
+ * (a custom match rule goes with the default chord). Unknown ids, fixed shortcuts, protected chords and values that
+ * are not chords are ignored, so a damaged or hostile record can never take Esc, Enter or the editing keys.
+ */
+export function effectiveShortcuts(overrides: ShortcutOverrides = {}): ShortcutBinding[] {
+  return WORKBENCH_SHORTCUTS.map((binding) => {
+    if (!Object.hasOwn(overrides, binding.id) || isFixedShortcut(binding.id)) return binding;
+    const value = overrides[binding.id];
+    if (value === null) return { ...binding, chords: [], match: undefined };
+    const chord = normalizeChord(value);
+    return chord && !isProtectedChord(chord) ? { ...binding, chords: [chord], match: undefined } : binding;
+  });
 }

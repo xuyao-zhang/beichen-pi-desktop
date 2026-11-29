@@ -5,7 +5,7 @@
  * small in the entry bundle and testable under plain Node.
  */
 import type { SlashCommand } from "../slashCommands.ts";
-import { WORKBENCH_SHORTCUTS, chordMatches, type Chord, type ShortcutKey } from "../keyboard/workbenchKeymap.ts";
+import { WORKBENCH_SHORTCUTS, chordMatches, effectiveShortcuts, normalizeChord, type Chord, type ShortcutKey } from "../keyboard/workbenchKeymap.ts";
 import type { PluginCommandContribution, PluginKeybindingContribution } from "./pluginTypes.ts";
 
 /** The prompt a command inserts: $ARGUMENTS becomes the text typed after the command. */
@@ -67,21 +67,23 @@ function eventOf(chord: Chord): ShortcutKey {
     altKey: Boolean(chord.alt) } as ShortcutKey;
 }
 
-/** Normalise a user override ("Ctrl+Shift+K") to the plugin key form ("ctrl+shift+k"). */
-const normalizeChordText = (text: string) => {
-  const parts = text.toLowerCase().split("+").map((part) => part.trim()).filter(Boolean);
-  const key = parts.pop() ?? "";
-  return [...["ctrl", "alt", "shift"].filter((part) => parts.includes(part) || (part === "ctrl" && (parts.includes("mod") || parts.includes("cmd")))), key].join("+");
-};
+/** A user override as a chord: a recorded chord object (round 4) or legacy chord text ("Ctrl+Shift+K"). */
+function overrideChord(value: unknown): Chord | null {
+  if (typeof value === "string") return value ? chordOf(value.toLowerCase().replace(/\s+/g, "")) ?? null : null;
+  return normalizeChord(value);
+}
 
 export interface PluginKeyConflict { binding: PluginKeybindingContribution; reason: "host" | "user" | "plugin" }
 
 /**
- * Plugin bindings that may run and those that may not: a chord used by a host shortcut, a user override
- * or an earlier plugin binding stays with its owner. The details page lists the conflicts.
+ * Plugin bindings that may run and those that may not: a chord used by a host shortcut (default or remapped),
+ * a user override or an earlier plugin binding stays with its owner. The details page lists the conflicts.
  */
-export function resolvePluginKeybindings(bindings: readonly PluginKeybindingContribution[], overrides: Record<string, string> = {}) {
-  const userChords = new Set(Object.values(overrides).filter(Boolean).map(normalizeChordText));
+export function resolvePluginKeybindings(bindings: readonly PluginKeybindingContribution[], overrides: Readonly<Record<string, unknown>> = {}) {
+  const userChords = Object.values(overrides).map(overrideChord).filter((chord): chord is Chord => chord !== null);
+  const recorded: Record<string, Chord | null> = {};
+  for (const [id, value] of Object.entries(overrides)) recorded[id] = value === null ? null : overrideChord(value);
+  const hostChords = [...WORKBENCH_SHORTCUTS, ...effectiveShortcuts(recorded)].flatMap((shortcut) => shortcut.chords);
   const active: Array<{ binding: PluginKeybindingContribution; chord: Chord }> = [];
   const conflicts: PluginKeyConflict[] = [];
   const used = new Set<string>();
@@ -89,10 +91,10 @@ export function resolvePluginKeybindings(bindings: readonly PluginKeybindingCont
     const chord = chordOf(binding.key);
     if (!chord) continue;
     const event = eventOf(chord);
-    if (WORKBENCH_SHORTCUTS.some((shortcut) => shortcut.chords.some((hostChord) => chordMatches(hostChord, event)))) {
-      conflicts.push({ binding, reason: "host" });
-    } else if (userChords.has(binding.key)) {
+    if (userChords.some((userChord) => chordMatches(userChord, event))) {
       conflicts.push({ binding, reason: "user" });
+    } else if (hostChords.some((hostChord) => chordMatches(hostChord, event))) {
+      conflicts.push({ binding, reason: "host" });
     } else if (used.has(binding.key)) {
       conflicts.push({ binding, reason: "plugin" });
     } else {

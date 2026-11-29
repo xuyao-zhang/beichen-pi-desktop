@@ -22,7 +22,7 @@ interface BoundaryState {
 
 /** The window fallback follows the theme the app last stored, since the shell that applies it is gone. */
 function storedTone() {
-  try { return window.localStorage.getItem("beichen-theme-v1.1") === "cream" ? "parchment" : "charcoal"; } catch { return "charcoal"; }
+  try { return ["paper", "cream"].includes(window.localStorage.getItem("beichen-theme-v1.1") ?? "") ? "parchment" : "charcoal"; } catch { return "charcoal"; }
 }
 
 function copyWithSelection(text: string) {
