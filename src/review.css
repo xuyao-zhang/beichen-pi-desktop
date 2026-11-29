@@ -47,7 +47,7 @@
   background: var(--wb-panel);
   border: 1px solid var(--wb-border);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .wb-review-toolbar button[aria-pressed="true"],
@@ -84,7 +84,7 @@
 .wb-review-files button[aria-current="true"] { box-shadow: inset 2px 0 var(--wb-accent); }
 .wb-review-files span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-review-files small { margin-inline-start: auto; flex: none; color: var(--wb-meta); }
-.wb-review-files code { color: var(--wb-accent); white-space: pre; }
+.wb-review-files code { color: var(--wb-accent-fg, var(--wb-accent)); white-space: pre; }
 
 .wb-file-editor,
 .wb-line-comment textarea {
@@ -120,7 +120,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   white-space: pre;
-  font: 11px/1.4 var(--wb-mono);
+  font: 12px/1.4 var(--wb-mono);
 }
 
 .wb-diff-row.split:not(.hunk) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -200,12 +200,12 @@
 }
 .wb-checkpoint-list time, .wb-checkpoint-list small, .wb-checkpoint-changes small {
   color: var(--wb-meta);
-  font-size: 10px;
+  font-size: 12px;
 }
 .wb-checkpoint-list time { text-align: end; }
 .wb-checkpoint-list small { grid-column: 1 / -1; }
 .wb-checkpoint-summary { display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: baseline; }
-.wb-checkpoint-summary span { color: var(--wb-accent); }
+.wb-checkpoint-summary span { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-checkpoint-summary small { flex-basis: 100%; color: var(--wb-meta); }
 .wb-checkpoint-changes li {
   display: grid;
@@ -214,8 +214,8 @@
   padding: 6px;
   border-bottom: 1px solid var(--wb-border);
 }
-.wb-checkpoint-changes code { font: 11px var(--wb-mono); }
-.wb-checkpoint-changes span { color: var(--wb-meta); font-size: 10px; }
+.wb-checkpoint-changes code { font: 12px var(--wb-mono); }
+.wb-checkpoint-changes span { color: var(--wb-meta); font-size: 12px; }
 .wb-branch-summary {
   margin: 0 0 var(--wb-space);
   padding: 8px 10px;
@@ -225,4 +225,4 @@
   border-radius: 6px;
   font-size: var(--wb-size);
 }
-.wb-branch-summary summary { color: var(--wb-accent); cursor: pointer; }
+.wb-branch-summary summary { color: var(--wb-accent-fg, var(--wb-accent)); cursor: pointer; }

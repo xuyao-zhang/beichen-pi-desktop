@@ -361,6 +361,8 @@ contextBridge.exposeInMainWorld("beichen", {
   newWindow: () => ipcRenderer.invoke("window:new"),
   minimize: () => ipcRenderer.invoke("window:minimize"),
   toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),
+  setTitleBarOverlay: (overlay) => ipcRenderer.invoke("window:set-title-bar-overlay", overlay),
+  titleBarOverlay: process.platform === "win32",
   close: () => ipcRenderer.invoke("window:close"),
   onPiEvent: (callback) => subscribe("pi:event", callback),
   onContextReport: (callback) => subscribe("context:report", callback),

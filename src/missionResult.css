@@ -18,7 +18,7 @@
   align-items: baseline;
   margin: 2px 0 0;
   color: var(--wb-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .wb-task-result h4 small, .wb-task-result-missing { color: var(--wb-meta); font-weight: 400; }
@@ -43,7 +43,7 @@
   gap: 4px;
   align-items: center;
   color: var(--wb-meta);
-  font-size: 11px;
+  font-size: 12px;
 }
 .wb-task-result-checks li[data-evidence="bound"] .wb-task-result-evidence { color: var(--wb-good); }
 .wb-task-result-checks li[data-evidence="contradicted"] .wb-task-result-evidence { color: var(--wb-fail); }
@@ -70,4 +70,4 @@
 /* r3-missions: fan-out steps — own checkout, joined prerequisites, join conflicts. */
 .wb-task-result :is(.wb-task-result-checkout, .wb-task-result-join) { display: flex; gap: 5px; align-items: center; color: var(--wb-meta); }
 .wb-task-result .wb-task-result-join { color: var(--wb-fail); }
-.wb-task-result-conflicts li { color: var(--wb-text); font-family: var(--wb-mono); font-size: 11px; overflow-wrap: anywhere; }
+.wb-task-result-conflicts li { color: var(--wb-text); font-family: var(--wb-mono); font-size: 12px; overflow-wrap: anywhere; }

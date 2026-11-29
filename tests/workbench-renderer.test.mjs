@@ -54,7 +54,7 @@ test("renderer ignores malformed or out-of-bounds saved workspace layout data", 
   }));
   assert.equal(layout.navigationWidth, 400);
   assert.equal(layout.inspectorWidth, 224);
-  assert.equal(layout.inspector, "overview");
+  assert.equal(layout.inspector, null, "an unknown saved pane leaves the inspector closed");
   assert.deepEqual(layout.closed, ["details"]);
 });
 

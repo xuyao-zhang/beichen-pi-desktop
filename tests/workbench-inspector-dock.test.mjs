@@ -122,8 +122,18 @@ test("closing records the dock position and the shared closed history; minimizin
   assert.equal(closeInspectorDockPane(only, "files", undefined).inspector, null);
 });
 
-test("saved inspector arrangements restore after restart, drop transient maximize and adopt new tabs", () => {
-  const dock = { ...hideDockPane(arranged(), "details", "closed", { scroll: [{ key: "p0.1", top: 88, left: 0 }] }), maximized: "files" };
+function arrangedWorkbench() {
+  // artifacts+details | files over terminal, with browser in the files group (round-4 panes: no Overview tab)
+  return initialDockLayout({
+    kind: "split", id: "root", axis: "inline", ratio: .4,
+    first: dockGroup("left", ["artifacts", "details"]),
+    second: { kind: "split", id: "right", axis: "block", ratio: .6,
+      first: dockGroup("top", ["files", "browser"], "files"), second: dockGroup("bottom", ["terminal"]) },
+  });
+}
+
+test("saved inspector arrangements restore after restart, drop transient maximize and place only open panes", () => {
+  const dock = { ...hideDockPane(arrangedWorkbench(), "details", "closed", { scroll: [{ key: "p0.1", top: 88, left: 0 }] }), maximized: "files" };
   const saved = JSON.stringify({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files", inspectorWidth: 640, closed: ["details"], dock });
   const restored = parseWorkbenchLayout(saved);
   assert.equal(restored.inspector, "files");
@@ -134,24 +144,35 @@ test("saved inspector arrangements restore after restart, drop transient maximiz
   assert.deepEqual(restored.dock.closed[0].snapshot.scroll, [{ key: "p0.1", top: 88, left: 0 }]);
   assert.equal(JSON.stringify(parseWorkbenchLayout(JSON.stringify(restored))), JSON.stringify(restored), "a restored layout round-trips identically");
   const all = dockPaneIds(restored.dock.tree);
-  for (const tab of ["changes", "documents", "index", "rules", "ecosystem", "archives", "rewind", "browser-verification", "operator", "web", "artifacts", "side-chat", "worktrees"]) {
-    assert(all.includes(tab), tab + " joins the saved arrangement");
-  }
+  // The tab strip shows only open panes: panes the person never opened are not added on restart.
+  assert.deepEqual(all.sort(), ["artifacts", "browser", "files", "terminal"]);
   assert(!all.includes("details"), "a closed tab stays closed after restart");
   const reopened = restoreWorkbenchPanel(restored);
   assert.equal(reopened.inspector, "details");
-  assert.deepEqual(groupForPane(reopened.dock.tree, "details").panes.slice(0, 2), ["overview", "details"], "it returns at its saved tab index");
+  assert.deepEqual(groupForPane(reopened.dock.tree, "details").panes.slice(0, 2), ["artifacts", "details"], "it returns at its saved tab index");
   // A saved inspector that is no longer docked hands focus to a docked panel.
   const stray = parseWorkbenchLayout(JSON.stringify({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: "details", dock }));
-  assert.equal(stray.inspector, "overview");
-  // Malformed arrangements fall back to the default single group.
-  const broken = parseWorkbenchLayout(JSON.stringify({ ...DEFAULT_WORKBENCH_LAYOUT, dock: { version: 9, tree: "x" } }));
+  assert.equal(stray.inspector, "artifacts");
+  // Malformed arrangements fall back to a group holding just the open pane.
+  const broken = parseWorkbenchLayout(JSON.stringify({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files", dock: { version: 9, tree: "x" } }));
   assert.equal(broken.dock.tree.kind, "group");
-  assert.equal(broken.dock.tree.panes[0], "overview");
+  assert.deepEqual(broken.dock.tree.panes, ["files"]);
+});
+
+test("layouts saved before round 4 migrate: the old Overview default closes the inspector and the strip restarts", () => {
+  const legacyDock = initialDockLayout(dockGroup("inspector-primary", ["overview", "details", "files", "rules", "web"], "overview"));
+  const legacy = parseWorkbenchLayout(JSON.stringify({ navigation: true, inspector: "overview", navigationWidth: 238, inspectorWidth: 300, dock: legacyDock }));
+  assert.equal(legacy.inspector, null, "Overview saved as the default leaves the inspector closed");
+  assert.equal(legacy.dock, undefined, "the all-panes arrangement is dropped");
+  assert.equal(legacy.shell, 4);
+  const files = parseWorkbenchLayout(JSON.stringify({ inspector: "files", dock: legacyDock }));
+  assert.equal(files.inspector, "files", "a real pane stays open");
+  assert.deepEqual(dockPaneIds(workbenchInspectorDock(files).tree), ["files"]);
+  assert.equal(DEFAULT_WORKBENCH_LAYOUT.inspector, null, "new profiles start with the inspector closed");
 });
 
 test("workbench tab selection reveals panes from the dock tray or closed history", () => {
-  let layout = { ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files", dock: arranged() };
+  let layout = { ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files", dock: arrangedWorkbench() };
   layout = { ...layout, ...closeInspectorDockPane({ ...layout, dock: workbenchInspectorDock(layout) }, "files", { scroll: [{ key: "pane", top: 64, left: 0 }] }) };
   assert.equal(layout.inspector, "browser");
   layout = setWorkbenchInspector(layout, "terminal");
@@ -160,11 +181,12 @@ test("workbench tab selection reveals panes from the dock tray or closed history
   assert.equal(layout.inspector, "files");
   assert.deepEqual(groupForPane(layout.dock.tree, "files").panes, ["files", "browser"]);
   assert.equal(layout.dock.closed.length, 0);
-  // Without a saved arrangement the default group follows the selected tab.
-  const plain = setWorkbenchInspector(DEFAULT_WORKBENCH_LAYOUT, "details");
-  assert.equal(plain.dock, undefined);
-  assert.equal(workbenchInspectorDock(plain).tree.active, "details");
-  assert.equal(workbenchInspectorDock(plain), workbenchInspectorDock({ ...plain }), "the default arrangement is memoized");
+  // Without a saved arrangement, opening panes builds the strip one open pane at a time.
+  const first = setWorkbenchInspector(DEFAULT_WORKBENCH_LAYOUT, "details");
+  assert.deepEqual(dockPaneIds(first.dock.tree), ["details"]);
+  const second = setWorkbenchInspector(first, "changes");
+  assert.deepEqual(dockPaneIds(second.dock.tree), ["details", "changes"]);
+  assert.equal(workbenchInspectorDock({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files" }), workbenchInspectorDock({ ...DEFAULT_WORKBENCH_LAYOUT, inspector: "files" }), "the default arrangement is memoized");
 });
 
 test("dock copy is complete and parallel in Chinese and English", () => {

@@ -134,3 +134,10 @@ export function CommandCenterLoading({ label, close, locale }: { label: string; 
 export function DialogLoading({ locale }: { locale: Locale }) {
   return <div className="modal-backdrop" aria-busy="true"><p className="wb-empty" role="status">{LOADING_COPY[locale].dialog}</p></div>;
 }
+
+// Round 4 shell: the Customize page and the title-bar environment popover are their own chunks.
+const loadCustomize = () => import("../customize/CustomizePage");
+const loadEnvironmentPopover = () => import("../shell/EnvironmentPopover");
+export const DeferredCustomizePage = lazy(loadCustomize);
+export const DeferredEnvironmentPopover = lazy(() => loadEnvironmentPopover().then((module) => ({ default: module.EnvironmentPopover })));
+prefetchWhenIdle(loadEnvironmentPopover, loadCustomize);

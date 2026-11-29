@@ -72,7 +72,7 @@
 .wb-ecosystem-imported > li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wb-ecosystem-titles { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .wb-ecosystem-titles strong { font-size: var(--wb-size); font-weight: 620; }
-.wb-ecosystem-titles small, .wb-ecosystem-status { color: var(--wb-meta); font-size: 11px; }
+.wb-ecosystem-titles small, .wb-ecosystem-status { color: var(--wb-meta); font-size: 12px; }
 .wb-ecosystem-panel code, .wb-ecosystem-dialog code { font-family: var(--wb-mono); overflow-wrap: anywhere; }
 .wb-ecosystem-status[data-state="connected"] { color: var(--wb-good); }
 .wb-ecosystem-status[data-state="connecting"] { color: var(--wb-wait); }

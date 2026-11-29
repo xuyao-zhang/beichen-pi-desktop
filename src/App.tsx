@@ -12,6 +12,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import {
   AppWindow,
@@ -47,19 +48,33 @@ import {
   User,
   X,
   Zap,
+  Radar,
+  Workflow,
+  Repeat,
+  FileText,
+  AtSign,
+  SquareSlash,
 } from "lucide-react";
 import logoUrl from "../output/北辰标志_极简漩涡聚焦版_v10.png";
 import { shouldUseLightRoute } from "./autoRouter";
+import { eagerLazy } from "./app/eagerLazy.ts";
 // r3-ux streaming render pipeline: deltas reach the live row once per animation frame.
 import { createLiveMessageStore, type LiveMessageShape, type LiveMessageStore } from "./streaming/liveMessageStore";
 import { createToolUpdateBatcher } from "./streaming/toolUpdateBatcher";
 import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
-import { PaneWindowControls, useWorkbenchLayout, WorkbenchHeader, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
+import { useWorkbenchLayout, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
-import { WorkbenchNavigation, WorkbenchSessionEditor } from "./WorkbenchNavigation";
-import { WorkbenchInspector } from "./WorkbenchPanels";
-import { WorkbenchToolActivity } from "./WorkbenchToolActivity";
+import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
+import { TitleBar } from "./shell/TitleBar";
+import { ContextRing } from "./shell/ContextRing";
+import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
+import { shellCopy } from "./shell/shellCopy";
+import type { CustomizeTab } from "./customize/CustomizePage";
+import type { LauncherEntry } from "./WorkbenchPanels";
+// Round 4 entry budget: the inspector (closed by default) and the tool-activity rows load in parallel with the shell.
+const WorkbenchInspector = eagerLazy(() => import("./WorkbenchPanels").then((module) => module.WorkbenchInspector));
+const WorkbenchToolActivity = eagerLazy(() => import("./WorkbenchToolActivity").then((module) => module.WorkbenchToolActivity));
 import { createConversationRows, type ConversationRow } from "./transcript/conversationRows";
 import { useTranscriptDisclosure, type TranscriptDisclosures } from "./transcript/TranscriptDisclosure";
 import { TranscriptMarkdown } from "./transcript/TranscriptMarkdown";
@@ -75,21 +90,24 @@ import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWor
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
 import type { IndexHit } from "../electron/indexing/contracts";
-import { codeReviewCopy, codeReviewIssue } from "./workbenchCodeReviewCopy";
 import type { CodeReviewPanelIntent } from "./workbenchCodeReviewTypes";
-import { artifactText } from "./artifactCopy";
 import { surfaceLabels } from "./workbenchSurfaceLabels";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { ArtifactMetadata } from "../electron/artifacts/contracts";
 import { sideChatText } from "./sideChatCopy";
-import { WorkbenchApprovalDock, WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+import { WorkbenchPermissions, WorkbenchShellRestriction } from "./WorkbenchPermissions";
+const loadApprovalDock = () => import("./WorkbenchApprovalDock");
+const WorkbenchApprovalDock = lazy(() => loadApprovalDock().then((module) => ({ default: module.WorkbenchApprovalDock })));
+if (typeof window !== "undefined") window.setTimeout(() => { void loadApprovalDock().catch(() => undefined); }, 600);
 // r3-safety: the in-session Plan loop card and live permission-mode messages.
 import type { PlanDecision } from "./WorkbenchPlanApproval";
 import { describePermissionError, parsePlanCard, parseSettledApproval, permissionCopy } from "./permissionCopy";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 // project-env: composer run context, reference-folder excerpts and outside-Worktree approvals.
-import { ProjectReferenceChips, useProjectReferences, useRunContext, WorkbenchRunContextBar } from "./WorkbenchRunContext";
+import { ProjectReferenceChips, useProjectReferences, useRunContext } from "./WorkbenchRunContext";
+const WorkbenchRunContextBar = lazy(() => import("./WorkbenchRunContextBar").then((module) => ({ default: module.WorkbenchRunContextBar })));
 import { friendlyIssue, projectEnvironmentText } from "./projectEnvironmentCopy";
+import { shellReasonText } from "./shellReasons";
 import type { WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { browserText } from "./browserCopy";
 import { rewindEscapeTap } from "./rewindState";
@@ -114,7 +132,15 @@ import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
 import type { AttentionItem } from "./sessionAttention";
 // Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
-import { WorkbenchMessageMenu, messageMenuRequest, type MessageMenuRequest } from "./WorkbenchMessageMenu";
+import type { MessageMenuRequest } from "./WorkbenchMessageMenu";
+const WorkbenchMessageMenu = lazy(() => import("./WorkbenchMessageMenu").then((module) => ({ default: module.WorkbenchMessageMenu })));
+function messageMenuRequest(event: { clientX: number; clientY: number; currentTarget: HTMLElement; target: EventTarget | null },
+  entryId: string | undefined, text: string): MessageMenuRequest {
+  const keyboard = event.clientX === 0 && event.clientY === 0;
+  const box = event.currentTarget.getBoundingClientRect();
+  return { x: keyboard ? box.right - 196 : event.clientX, y: keyboard ? box.top + 8 : event.clientY, entryId, text,
+    returnFocus: (event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, [tabindex]") : null) ?? event.currentTarget };
+}
 import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
 import { WorkbenchCompactionMarker } from "./WorkbenchCompactionMarker";
 import { sessionControlsCopy } from "./sessionControlsCopy";
@@ -122,10 +148,14 @@ import { describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTok
   queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
 import type { HistorySearchHit, HistorySearchSession, SteeringQueue } from "./sessionControlsTypes";
 import { useInspectorDock } from "./workbench-dock/useInspectorDock";
-import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
+import { isConfigureTab, matchWorkbenchSessionNodes, openWorkbenchInspector, organizeWorkbenchToolRuns, restoreWorkbenchPanel, setWorkbenchInspector, toggleWorkbenchNavigation, WORKBENCH_PANE_DRAG, workbenchTurnLabel, type ConfigureTab, type InspectorTab, type WorkbenchPane, type WorkbenchView } from "./workbenchState";
 // Skill library and composer assist (E22/E23/W16/W19).
 import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggestion, WorkbenchComposerSuggestionToggle } from "./WorkbenchComposerSuggestion";
-import { quoteComposerHint, transcriptQuoteError, WorkbenchQuoteChips, WorkbenchSentQuotes, WorkbenchTranscriptQuote } from "./WorkbenchTranscriptQuote";
+import { quoteComposerHint, transcriptQuoteError } from "./transcriptQuoteCopy";
+// Quote UI loads in parallel with the shell (entry budget); a quoteable message renders plain until it arrives.
+const WorkbenchTranscriptQuote = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchTranscriptQuote));
+const WorkbenchQuoteChips = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchQuoteChips));
+const WorkbenchSentQuotes = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchSentQuotes));
 import { projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
 import type { ComposerAssistApi, TranscriptQuote } from "./composerAssistTypes";
 import { accumulateReportedTokens, isNearScrollBottom, isSilentProfileActive, isTerminalBackendStatus, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, workspaceLabel } from "./uiUtils";
@@ -153,13 +183,13 @@ import type {
   SessionStats,
   WindowConfig,
   WorkbenchSession,
+  WorkbenchSessionPatch,
   WorkbenchSessionTree,
 } from "./types";
 
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 type TranscriptMemory = { position?: TranscriptPosition; disclosures: TranscriptDisclosures };
 
-const DeferredMarkdownRenderer = lazy(() => import("./MarkdownRenderer"));
 const DeferredTranscript = lazy(() => import("./transcript/WorkbenchTranscriptViewport").then(({ WorkbenchTranscriptViewport }) =>
   ({ default: WorkbenchTranscriptViewport<ConversationRow> })));
 const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
@@ -198,8 +228,11 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent, formatTokenCount, profileSubtitle } from "./app/appFormat";
+import { appearanceAttributes, DARK_THEMES, resolveTheme } from "./settings/preferences.ts";
+import { getPreferences, setPreference, setPreferences, useMediaQuery, usePreferences, usePreferencesResync } from "./settings/usePreferences.ts";
+import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 // ---- end r3-ux entry budget ----
 
 function useVisitedInspector(visible: boolean, scope: string) {
@@ -214,130 +247,9 @@ const MAX_ATTACHMENTS = 4;
 const MAX_TRANSCRIPT_QUOTES = 6;
 const MAX_TRANSCRIPT_QUOTE_BYTES = 16 * 1024;
 const NO_TRANSCRIPT_QUOTES: TranscriptQuote[] = [];
-const UI = {
-  zh: {
-    settings: "设置",
-    general: "通用",
-    models: "模型与接入",
-    plugins: "插件与技能",
-    performance: "性能模式",
-    newTask: "新任务",
-    searchTasks: "搜索任务",
-    perfLab: "性能实验室",
-    workspace: "工作区",
-    tasks: "任务",
-    newWindow: "新窗口",
-    chooseModel: "选择模型",
-    modelSelector: "模型",
-    thinkingStrength: "思考强度",
-    freeThinking: "自由选择思考强度",
-    ask: "询问北辰 Pi",
-    workIn: "中工作",
-    attach: "添加图片",
-    attachmentLimit: "最多添加 4 项附件。",
-    attachmentReadError: "部分图片读取失败，未能添加。",
-    voice: "语音输入（即将推出）",
-    stop: "停止",
-    contextReady: "上下文就绪",
-    compacting: "正在压缩上下文",
-    context: "上下文",
-    contextPolicy: "结构化整理",
-    tokenRate: "token 速率",
-    justNow: "刚刚",
-    minutesAgo: "分钟前",
-    hoursAgo: "小时前",
-    chatEmpty: "有什么可以帮忙的？",
-    codexEmpty: "你想构建什么？",
-    chatEmptySub: "自然对话、分析与创作；需要修改项目时可切换到 Codex。",
-    codexEmptySub: "描述目标，北辰 Pi 会在当前工作区中直接执行。",
-    suggestionChat1: "解释一个复杂概念",
-    suggestionChat2: "帮我完善这段文字",
-    suggestionChat3: "分析一个方案的利弊",
-    suggestionCode1: "扫描项目并给出改进建议",
-    suggestionCode2: "实现一个完整功能并运行测试",
-    suggestionCode3: "定位当前错误并修复",
-    appearanceDesc: "极简 Codex、水墨与原赛博科技版可即时切换。",
-    customApiSaved: "自定义 API 已保存并应用",
-    customApiDeleted: "自定义 API 已删除",
-    subscription: "会员订阅",
-    provider: "服务商",
-    confirm: "确认",
-    silentWorking: "正在静默执行",
-    style: "主题",
-    language: "语言",
-    tokenDashboard: "Token 完整仪表",
-    contextUsed: "上下文已用",
-    contextLimit: "上下文上限",
-    contextRemaining: "上下文剩余",
-    totalTokens: "总 Token",
-    elapsed: "已运行",
-    unavailable: "不可用",
-    sessionId: "会话 ID",
-    active: "进行中",
-  },
-  en: {
-    settings: "Settings",
-    general: "General",
-    models: "Models & access",
-    plugins: "Plugins & skills",
-    performance: "Performance",
-    newTask: "New thread",
-    searchTasks: "Search threads",
-    perfLab: "Performance lab",
-    workspace: "Workspace",
-    tasks: "Threads",
-    newWindow: "New window",
-    chooseModel: "Choose model",
-    modelSelector: "Model",
-    thinkingStrength: "Thinking",
-    freeThinking: "User-selected thinking",
-    ask: "Ask Beichen Pi",
-    workIn: "Work in",
-    attach: "Attach image",
-    attachmentLimit: "You can attach up to four items.",
-    attachmentReadError: "Some images could not be read and were not added.",
-    voice: "Voice input (coming soon)",
-    stop: "Stop",
-    contextReady: "Context ready",
-    compacting: "Compacting context",
-    context: "Context",
-    contextPolicy: "Structural optimization",
-    tokenRate: "Token rate",
-    justNow: "Just now",
-    minutesAgo: "m ago",
-    hoursAgo: "h ago",
-    chatEmpty: "How can I help?",
-    codexEmpty: "What do you want to build?",
-    chatEmptySub: "Chat, analyze, and create. Switch to Codex whenever the project needs changes.",
-    codexEmptySub: "Describe the outcome and Beichen Pi will work directly in this workspace.",
-    suggestionChat1: "Explain a complex idea",
-    suggestionChat2: "Improve this draft",
-    suggestionChat3: "Compare the tradeoffs",
-    suggestionCode1: "Review this project and suggest improvements",
-    suggestionCode2: "Implement a complete feature and test it",
-    suggestionCode3: "Find and fix the current error",
-    appearanceDesc: "Switch instantly between Minimal Codex, Ink Wash, and the original Cyber Tech theme.",
-    customApiSaved: "Custom API saved and applied",
-    customApiDeleted: "Custom API deleted",
-    subscription: "Subscription",
-    provider: "Provider",
-    confirm: "Confirm",
-    silentWorking: "Working silently",
-    style: "Theme",
-    language: "Language",
-    tokenDashboard: "Complete token telemetry",
-    contextUsed: "Context used",
-    contextLimit: "Context limit",
-    contextRemaining: "Context remaining",
-    totalTokens: "Total tokens",
-    elapsed: "Elapsed",
-    unavailable: "Unavailable",
-    sessionId: "Session ID",
-    active: "Active",
-  },
-} as const;
 
-export type UIKey = keyof typeof UI.zh;
+
+export type UIKey = import("./app/appCopy").UIKey;
 export type Translate = (key: UIKey) => string;
 
 function sleep(ms: number) {
@@ -366,13 +278,6 @@ function toolCallsFromContent(content: AgentMessage["content"]): ContentBlock[] 
   return content.filter((block) => block.type === "toolCall");
 }
 
-function formatRelativeTime(timestamp: number, locale: Locale) {
-  const delta = Date.now() - timestamp;
-  if (delta < 60_000) return UI[locale].justNow;
-  if (delta < 3_600_000) return locale === "zh" ? `${Math.floor(delta / 60_000)} ${UI.zh.minutesAgo}` : `${Math.floor(delta / 60_000)}${UI.en.minutesAgo}`;
-  if (delta < 86_400_000) return locale === "zh" ? `${Math.floor(delta / 3_600_000)} ${UI.zh.hoursAgo}` : `${Math.floor(delta / 3_600_000)}${UI.en.hoursAgo}`;
-  return new Date(timestamp).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", { month: "short", day: "numeric" });
-}
 
 function sortThinkingLevels(levels: string[]) {
   return [...new Set(levels)].sort((left, right) => {
@@ -442,103 +347,6 @@ function compactProfileLabel(profile: PerformanceProfile | undefined) {
   if (profile.id === "quantum") return "Quantum";
   if (profile.id === "ghost") return "Ghost";
   return profile.label;
-}
-
-function ContextModeSlider({
-  profiles,
-  current,
-  onCommit,
-  busy,
-  locale,
-}: {
-  profiles: PerformanceProfile[];
-  current: ProfileId;
-  onCommit: (profile: ProfileId) => void;
-  busy: boolean;
-  locale: Locale;
-}) {
-  const currentIndex = Math.max(0, profiles.findIndex((profile) => profile.id === current));
-  const [draftIndex, setDraftIndex] = useState(currentIndex);
-  useEffect(() => setDraftIndex(currentIndex), [currentIndex]);
-  const draft = profiles[draftIndex] || profiles[0];
-  const progress = profiles.length > 1 ? (draftIndex / (profiles.length - 1)) * 100 : 0;
-  const violet = ["ultra", "quantum", "ghost"].includes(draft?.id || "");
-  const commit = () => {
-    const profile = profiles[draftIndex];
-    if (profile && profile.id !== current && !busy) onCommit(profile.id);
-  };
-
-  return (
-    <div className={`context-mode-slider ${violet ? "is-violet" : "is-blue"}`}>
-      <div className="context-mode-slider-head">
-        <span>{locale === "zh" ? "上下文模式" : "Context mode"}</span>
-        <strong>{compactProfileLabel(draft)}</strong>
-        <Zap size={15} />
-      </div>
-      <div className="context-mode-track">
-        <div className="context-mode-fill" style={{ width: `${progress}%` }} />
-        {violet ? (
-          <div className="context-mode-stars" style={{ width: `calc(${progress}% + 21px)` }} aria-hidden="true">
-            {Array.from({ length: 13 }, (_, index) => <i key={index} />)}
-          </div>
-        ) : null}
-        <div className="context-mode-dots" aria-hidden="true">
-          {profiles.map((profile, index) => <i key={profile.id} className={index <= draftIndex ? "active" : ""} />)}
-        </div>
-        <input
-          aria-label={locale === "zh" ? "上下文模式" : "Context mode"}
-          type="range"
-          min={0}
-          max={Math.max(0, profiles.length - 1)}
-          step={1}
-          value={draftIndex}
-          disabled={busy}
-          onChange={(event) => setDraftIndex(Number(event.target.value))}
-          onPointerUp={commit}
-          onKeyUp={commit}
-        />
-      </div>
-      <div className="context-mode-footer">
-        <span>{draft ? profileSubtitle(draft.id, locale) : ""}</span>
-        <div>
-          {profiles.map((profile, index) => (
-            <button
-              key={profile.id}
-              className={index === draftIndex ? "active" : ""}
-              title={profile.label}
-              disabled={busy}
-              onClick={() => {
-                setDraftIndex(index);
-                if (profile.id !== current && !busy) onCommit(profile.id);
-              }}
-            >
-              {compactProfileLabel(profile)}
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PerformanceRail({
-  profiles,
-  current,
-  onCommit,
-  busy,
-  locale,
-}: {
-  profiles: PerformanceProfile[];
-  current: ProfileId;
-  onCommit: (profile: ProfileId) => void;
-  busy: boolean;
-  locale: Locale;
-}) {
-  return (
-    <div className="performance-popover" onClick={(event) => event.stopPropagation()}>
-      <ContextModeSlider profiles={profiles} current={current} onCommit={onCommit} busy={busy} locale={locale} />
-    </div>
-  );
 }
 
 function ModelReasoningControl({
@@ -741,119 +549,6 @@ function ModelReasoningControl({
   );
 }
 
-function ContextRing({
-  percent,
-  tokens,
-  contextWindow,
-  locale,
-}: {
-  percent: number | null;
-  tokens: number | null;
-  contextWindow: number | null;
-  locale: Locale;
-}) {
-  const value = Math.max(0, Math.min(100, percent ?? 0));
-  const circumference = 2 * Math.PI * 15;
-  const dashOffset = circumference * (1 - value / 100);
-  const title = `${UI[locale].context}: ${percent == null ? "—" : `${formatPercent(percent)}%`}${tokens != null && contextWindow ? ` · ${formatTokenCount(tokens)} / ${formatTokenCount(contextWindow)}` : ""}`;
-  return (
-    <div className="context-ring" title={title} aria-label={title}>
-      <svg viewBox="0 0 36 36" aria-hidden="true">
-        <circle className="context-ring-track" cx="18" cy="18" r="15" />
-        <circle
-          className="context-ring-value"
-          cx="18"
-          cy="18"
-          r="15"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
-      <span>{percent == null ? "·" : formatPercent(percent)}</span>
-    </div>
-  );
-}
-
-function TokenInspector({
-  stats,
-  contextReport,
-  latestUsage,
-  model,
-  locale,
-  tokenRate,
-  runTokens,
-  runElapsed,
-  rateHistory,
-  usageSource,
-  thinkingLevel,
-  isStreaming,
-  isCompacting,
-  autoCompactionEnabled,
-  open,
-  onToggle,
-}: {
-  stats: SessionStats | null;
-  contextReport: ContextReport | null;
-  latestUsage?: MessageUsage;
-  model?: ModelInfo;
-  locale: Locale;
-  tokenRate: number;
-  runTokens: number;
-  runElapsed: number;
-  rateHistory: number[];
-  usageSource: "reported" | "estimated";
-  thinkingLevel: string;
-  isStreaming: boolean;
-  isCompacting: boolean;
-  autoCompactionEnabled: boolean;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const t = (key: UIKey) => UI[locale][key];
-  // The drawer body mounts on first open and stays mounted for the closing transition.
-  const [drawerMounted, setDrawerMounted] = useState(open);
-  if (open && !drawerMounted) setDrawerMounted(true);
-  const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? contextReport?.contextWindow ?? null;
-  const contextUsed = stats?.contextUsage?.tokens ?? null;
-  const contextPercent = stats?.contextUsage?.percent ?? (contextUsed != null && contextWindow ? (contextUsed / contextWindow) * 100 : null);
-  const contextRemaining = contextUsed != null && contextWindow != null ? Math.max(0, contextWindow - contextUsed) : null;
-  const formattedRate = `${tokenRate.toFixed(1)} tok/s`;
-  return (
-    <div className={`token-dock ${open ? "open" : ""}`}>
-      <button className="token-dock-bar" onClick={onToggle} aria-expanded={open} aria-controls="token-dashboard-drawer">
-        <span className="token-dock-title">
-          <ContextRing percent={contextPercent} tokens={contextUsed} contextWindow={contextWindow} locale={locale} />
-          <span><strong>{t("tokenDashboard")}</strong><small>{model ? model.name : "—"}</small></span>
-        </span>
-        <span className="token-dock-summary">
-          <span>{t("contextUsed")}<strong>{formatTokenCount(contextUsed)}</strong></span>
-          <span>{t("contextLimit")}<strong>{formatTokenCount(contextWindow)}</strong></span>
-          <span>{t("contextRemaining")}<strong>{formatTokenCount(contextRemaining)}</strong></span>
-          <span>{t("tokenRate")}<strong className="live-token-rate" title={formattedRate}>{formattedRate}</strong></span>
-        </span>
-        <ChevronDown className="token-dock-chevron" size={16} />
-      </button>
-
-      <div className="token-drawer" id="token-dashboard-drawer" aria-hidden={!open}>
-        {drawerMounted ? <Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
-          <DeferredTokenDrawer stats={stats} contextReport={contextReport} latestUsage={latestUsage} model={model} locale={locale}
-            tokenRate={tokenRate} runTokens={runTokens} runElapsed={runElapsed} rateHistory={rateHistory} usageSource={usageSource}
-            thinkingLevel={thinkingLevel} isStreaming={isStreaming} isCompacting={isCompacting}
-            autoCompactionEnabled={autoCompactionEnabled} open={open} t={t} />
-        </Suspense> : null}
-      </div>
-    </div>
-  );
-}
-
-function MarkdownBody({ children }: { children: string }) {
-  return (
-    <Suspense fallback={<div className="markdown-text-preview">{children}</div>}>
-      <DeferredMarkdownRenderer>{children}</DeferredMarkdownRenderer>
-    </Suspense>
-  );
-}
-
 function BranchSummary({ label, summary }: { label: string; summary: string }) {
   const [open, setOpen] = useTranscriptDisclosure("branch-summary");
   return <details className="wb-branch-summary" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -869,7 +564,7 @@ const MessageCard = memo(function MessageCard({
   profile,
   thinkingOnly = false,
   contextSettled = true,
-  workbench = false,
+  workbench = true,
   projectionTag,
   quoteApi,
   quoteEntryId,
@@ -911,9 +606,6 @@ const MessageCard = memo(function MessageCard({
 
   return (
     <article className={`message-card ${isUser ? "user-message" : "assistant-message"} ${isError ? "error-message" : ""} ${live ? "live" : ""} ${thinkingOnly ? "thinking-only-message" : ""}${stopped ? " stopped-message" : ""}`}>
-      <div className="message-avatar">
-        {isUser ? <User size={16} /> : <img src={logoUrl} alt="北辰" />}
-      </div>
       <div className="message-content">
         {!isUser && thinking ? (
           <div className="reasoning-section">
@@ -930,11 +622,9 @@ const MessageCard = memo(function MessageCard({
             </button>
             {thinkingOpen ? (
               <div className={`reasoning-context-visual ${disposition ? `has-${disposition.kind}` : ""}`}>
-                {workbench ? <TranscriptReasoningViewport label={reasoningLabel} className="thinking-content" live={live}>
+                <TranscriptReasoningViewport label={reasoningLabel} className="thinking-content" live={live}>
                   {thinking}
-                </TranscriptReasoningViewport> : <div className="thinking-content">
-                  {thinking}{live ? <span className="thinking-stream-caret" /> : null}
-                </div>}
+                </TranscriptReasoningViewport>
                 {disposition ? (
                   <>
                     <svg className="reasoning-brace" viewBox="0 0 28 100" preserveAspectRatio="none" aria-hidden="true">
@@ -961,25 +651,12 @@ const MessageCard = memo(function MessageCard({
             ) : null}
           </div>
         ) : null}
-        {!thinkingOnly && text ? workbench
-          ? quoteable && quoteApi && quoteEntryId && quoteScope && onQuote
-            ? <WorkbenchTranscriptQuote api={quoteApi} entryId={quoteEntryId} scopeKey={quoteScope} locale={locale} onQuote={onQuote}>
-              <TranscriptMarkdown source={text} />
-            </WorkbenchTranscriptQuote>
-            : <TranscriptMarkdown source={text} streaming={live && !isUser} />
-          : <MarkdownBody>{text}</MarkdownBody> : null}
-        {!thinkingOnly && sentQuotes ? <WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /> : null}
-        {!thinkingOnly && !workbench && toolCalls.length > 0 ? (
-          <div className="message-tool-list">
-            {toolCalls.map((tool, index) => (
-              <div className="message-tool-chip" key={tool.id || `${tool.name}-${index}`}>
-                <SquareTerminal size={13} />
-                <span>{tool.name || "tool"}</span>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {live && !thinkingOnly && !workbench ? <span className="stream-caret" aria-hidden="true" /> : null}
+        {!thinkingOnly && text ? quoteable && quoteApi && quoteEntryId && quoteScope && onQuote
+          ? <Suspense fallback={<TranscriptMarkdown source={text} />}><WorkbenchTranscriptQuote api={quoteApi} entryId={quoteEntryId} scopeKey={quoteScope} locale={locale} onQuote={onQuote}>
+            <TranscriptMarkdown source={text} />
+          </WorkbenchTranscriptQuote></Suspense>
+          : <TranscriptMarkdown source={text} streaming={live && !isUser} /> : null}
+        {!thinkingOnly && sentQuotes ? <Suspense fallback={null}><WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /></Suspense> : null}
         {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
       </div>
     </article>
@@ -999,29 +676,26 @@ const TranscriptMessage = memo(function TranscriptMessage({ store, message, live
   return shown ? <MessageCard {...props} message={shown} live={live} /> : null;
 });
 
-function ToolTimeline({ runs, locale }: { runs: ToolRun[]; locale: Locale }) {
-  if (!runs.length) return null;
-  return (
-    <div className="tool-timeline">
-      {runs.slice(-4).map((run) => (
-        <details className={`tool-run tool-${run.status}`} key={run.id} open={run.status === "running"}>
-          <summary>
-            <span className="tool-status-dot" />
-            <SquareTerminal size={14} />
-            <strong>{run.name}</strong>
-            <span>{run.status === "running" ? (locale === "zh" ? "执行中" : "Running") : run.status === "error" ? (locale === "zh" ? "失败" : "Failed") : (locale === "zh" ? "完成" : "Done")}</span>
-            <ChevronDown size={13} />
-          </summary>
-          <pre>{stringifyCompact(run.result ?? run.partial ?? run.args)}</pre>
-        </details>
-      ))}
-    </div>
-  );
-}
-
 export default function App() {
-  const [theme, setTheme] = useState<VisualTheme>(() => (window.localStorage.getItem("beichen-theme-v1.1") as VisualTheme) || "codex");
-  const [locale, setLocale] = useState<Locale>(() => (window.localStorage.getItem("beichen-locale-v1.1") as Locale) || "zh");
+  // Round 4: theme and language come from the preferences store (Settings is its writer); every window follows.
+  const prefs = usePreferences();
+  usePreferencesResync();
+  const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const systemReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const pluginSnapshot = usePluginSnapshot();
+  const resolvedTheme = resolveTheme(prefs, systemDark);
+  const pluginTheme = resolvedTheme.startsWith("plugin:") ? pluginSnapshot.themes.find((item) => item.id === resolvedTheme) : undefined;
+  // A plugin theme paints over the built-in tone of its mode; an unknown plugin id falls back to Obsidian.
+  const theme: VisualTheme = resolvedTheme.startsWith("plugin:") ? (pluginTheme?.mode === "light" ? "cream" : "codex") : resolvedTheme as VisualTheme;
+  const appearance = appearanceAttributes(prefs, systemDark, systemReducedMotion, pluginTheme?.tokens, pluginTheme ? pluginTheme.mode === "dark" : undefined);
+  const setTheme = useCallback((next: VisualTheme | ((current: VisualTheme) => VisualTheme)) => {
+    const value = typeof next === "function" ? next(theme) : next;
+    setPreferences({ "appearance.theme": value, "appearance.followSystem": false });
+  }, [theme]);
+  const locale = prefs["general.locale"];
+  const setLocale = useCallback((next: Locale | ((current: Locale) => Locale)) => {
+    setPreference("general.locale", typeof next === "function" ? next(getPreferences()["general.locale"]) : next);
+  }, []);
   // r3-safety: Pi event handlers are registered once; they read the current language here.
   const localeRef = useRef(locale);
   localeRef.current = locale;
@@ -1112,7 +786,7 @@ export default function App() {
   useDeferredUiPrefetch(Boolean(config && bootstrap));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
-  const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting", message: "正在启动" });
+  const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting" });
   const [toast, setToast] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1156,7 +830,10 @@ export default function App() {
     attachmentsRef.current = next;
     setAttachments(next);
   }, []);
-  const t = useCallback<Translate>((key) => UI[locale][key], [locale]);
+  // The copy table loads in parallel with the bootstrap call; the boot screen covers the gap.
+  const [ui, setUi] = useState<import("./app/appCopy").UICopy | null>(null);
+  useEffect(() => { void import("./app/appCopy").then((module) => setUi(module.UI)); }, []);
+  const t = useCallback<Translate>((key) => ui?.[locale][key] ?? "", [locale, ui]);
   const workbench = config?.surface === "codex";
   const fullCode = workbench && config?.routeTier === "full";
   const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
@@ -1229,6 +906,8 @@ export default function App() {
   const canCreateManaged = fullCode && Boolean(window.beichen.createManagedWorkbenchSession) && managedSessionScope === config?.cwd;
   const lifecycleApi = canCreateManaged ? window.beichen.workspaceLifecycle : undefined;
   const wb = workbenchText(locale);
+  const shell = shellCopy(locale);
+  const toggleDensity = () => setPreference("appearance.density", prefs["appearance.density"] === "compact" ? "comfortable" : "compact");
   const missionAvailable = typeof window.beichen.listWorkbenchTasks === "function" && typeof window.beichen.openWorkbenchTask === "function";
   const automationApi = fullCode ? window.beichen.automations : undefined;
   const automationLabel = automationApi ? surfaceLabels(locale).automation : undefined;
@@ -1322,7 +1001,8 @@ export default function App() {
     setMessageMenu(null);
   }, [sessionStats?.sessionId]);
   const browser = browserText(locale);
-  const artifacts = artifactText(locale);
+  const artifacts = { title: locale === "zh" ? "交付物" : "Artifacts" };
+  const codeReviewTitle = locale === "zh" ? "代码审查" : "Code Review";
   const showRewind = useCallback(() => {
     setWorkbenchView("code");
     setMaxPane(null);
@@ -1337,12 +1017,15 @@ export default function App() {
   }, [sideChatApi, sideScope, updateWorkbenchLayout]);
   const dismissSideChat = () => {
     setSideChatContext(undefined);
-    updateWorkbenchLayout((layout) => layout.inspector === "side-chat" ? setWorkbenchInspector(layout, "overview") : layout);
+    updateWorkbenchLayout((layout) => layout.inspector === "side-chat" ? setWorkbenchInspector(layout, "details") : layout);
   };
   const missionVisible = workbench && missionAvailable && workbenchView === "mission";
   const automationVisible = Boolean(automationApi && workbenchView === "automation");
   const workflowVisible = Boolean(workflowApi && workbenchView === "workflow");
-  const secondaryViewVisible = missionVisible || automationVisible || workflowVisible;
+  const customizeVisible = workbenchView === "customize";
+  const [customizeTab, setCustomizeTab] = useState<CustomizeTab>("plugins");
+  const lastAgentsTab = useRef<"mission" | "workflow" | "automation">("mission");
+  const secondaryViewVisible = missionVisible || automationVisible || workflowVisible || customizeVisible;
   // Tasks feed Mission Control and the sidebar's per-session status, so they load whenever the workbench shows.
   const taskData = useWorkbenchTasks(workbench);
   // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
@@ -1409,11 +1092,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem("beichen-theme-v1.1", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    window.localStorage.setItem("beichen-locale-v1.1", locale);
     document.documentElement.lang = locale === "zh" ? "zh-CN" : "en";
   }, [locale]);
 
@@ -1979,7 +1657,7 @@ export default function App() {
         setInput("");
         openInspectorTab("changes");
       } catch (error) {
-        if (indexScopeRef.current === indexScope) setToast(codeReviewIssue(codeReviewCopy(locale), error));
+        if (indexScopeRef.current === indexScope) void import("./workbenchCodeReviewCopy").then(({ codeReviewIssue, codeReviewCopy }) => setToast(codeReviewIssue(codeReviewCopy(locale), error)));
       }
       return;
     }
@@ -2501,7 +2179,9 @@ export default function App() {
   };
 
   const clickStar = () => {
-    if (starSeen || starFlight) return;
+    // Round 4 (P1-2): never on its own, only on a double-click of the brand star, and never with reduced motion.
+    void starSeen;
+    if (starFlight || appearance["data-motion"] === "reduce") return;
     setStarFlight(true);
     void window.beichen.markStarSeen();
     window.setTimeout(() => {
@@ -2514,12 +2194,12 @@ export default function App() {
     const order: VisualTheme[] = ["codex", "ink", "wuxia", "nekomimi", "cream", "midnight", "cyber"];
     setTheme(order[(order.indexOf(theme) + 1) % order.length]);
   };
-  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => current === "cream" ? "codex" : "cream"));
+  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => DARK_THEMES.has(current) ? "paper" : "codex"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(
-    () => buildConversationEntries(messages, silentProfileActive, isStreaming, workbench),
-    [isStreaming, messages, silentProfileActive, workbench],
+    () => buildConversationEntries(messages, silentProfileActive, isStreaming, true),
+    [isStreaming, messages, silentProfileActive],
   );
   const treeInView = sessionStats?.sessionId === workbenchTree?.sessionId ? workbenchTree : null;
   const messageNodes = useMemo(() => matchWorkbenchSessionNodes(messages, treeInView), [messages, treeInView]);
@@ -2545,7 +2225,7 @@ export default function App() {
     return state;
   }, [transcriptScope]);
   const saveTranscriptPosition = useCallback((value: TranscriptPosition) => { transcriptState.position = value; }, [transcriptState]);
-  const conversationRows = useMemo(() => createConversationRows(workbench ? conversationEntries : []), [conversationEntries, workbench]);
+  const conversationRows = useMemo(() => createConversationRows(conversationEntries), [conversationEntries]);
   const workbenchTurns = useMemo(() => conversationRows.rows.flatMap(({ id, value }) =>
     value.kind === "message" && value.entry.message.role === "user" ?
       [{ id, label: workbenchTurnLabel(value.entry.message, wb.attachmentTurn), timestamp: value.entry.message.timestamp }] : [],
@@ -2570,7 +2250,7 @@ export default function App() {
   const silentWorking = t("silentWorking");
   const renderTranscriptRow = useCallback(({ id: rowId, value }: TranscriptRow<ConversationRow>) => {
     if (value.kind === "tool-activity") {
-      return workbenchTools?.detached.length ? <WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /> : null;
+      return workbenchTools?.detached.length ? <Suspense fallback={null}><WorkbenchToolActivity runs={workbenchTools.detached} text={wb} locale={locale} /></Suspense> : null;
     }
     if (value.kind === "silent-run") return <div className={`silent-run silent-${contextProfile}`} aria-label={silentWorking}>
       <span className="silent-orbit"><i /><i /><i /></span>
@@ -2601,7 +2281,7 @@ export default function App() {
         thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} workbench
         projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
-      {runs?.length ? <WorkbenchToolActivity runs={runs} text={wb} locale={locale} /> : null}
+      {runs?.length ? <Suspense fallback={null}><WorkbenchToolActivity runs={runs} text={wb} locale={locale} /></Suspense> : null}
     </div>;
   }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, composerAssistView?.projectionTag, contextProfile, historyHighlight, indexScope, liveStore, locale, messageNodes, requestWorkbenchFork, rewind.summaryLabel, silentWorking, wb, workbenchTools]);
   const dockedApproval = fullCode && window.beichen.getWorkbenchPermissions && extensionDialog?.method === "confirm"
@@ -2611,19 +2291,17 @@ export default function App() {
     parsePlanCard(extensionDialog.title) ? extensionDialog : null;
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && (!maxPane || maxPane === "inspector");
-  const preferredInspectorTab = workbenchLayout.inspector ?? "overview";
+  const preferredInspectorTab = workbenchLayout.inspector ?? "details";
   const inspectorPaneAvailable = (tab: InspectorTab) => !((tab === "worktrees" && !worktreesAvailable && !lifecycleApi) ||
     (tab === "files" && !reviewFilesAvailable) || (tab === "changes" && !reviewChangesAvailable) ||
     (tab === "documents" && !documentsApi) ||
     (tab === "rewind" && !rewindAvailable) || (tab === "browser" && !browserAvailable) ||
     (tab === "browser-verification" && !browserVerification) ||
-    (tab === "web" && !webSettings) || (tab === "operator" && !operatorApi) ||
+    (tab === "operator" && !operatorApi) ||
     (tab === "artifacts" && !artifactsAvailable) || (tab === "side-chat" && !sideChatOpen) ||
     (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
-    (tab === "rules" && !workbenchRules) || (tab === "ecosystem" && !ecosystemApi) ||
-    (tab === "skills" && !skillLibraryApi) ||
     (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi) || (tab === "project" && !runContextApi));
-  const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "overview";
+  const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "details";
   // ---- Inspector dock (W11–W13): arrangement, per-pane visibility and pane maximize ----
   const selectInspectorTabRef = useRef<(tab: InspectorTab) => void>(() => undefined);
   const inspectorDock = useInspectorDock({ layout: workbenchLayout, update: updateWorkbenchLayout, available: inspectorPaneAvailable,
@@ -2633,7 +2311,7 @@ export default function App() {
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
   const browserVerificationVisible = Boolean(browserVerification && inspectorShows("browser-verification"));
   const browserVisible = browserAvailable && inspectorShows("browser");
-  const webSettingsVisible = Boolean(webSettings && inspectorShows("web"));
+  const webSettingsVisible = false;
   const artifactsVisible = artifactsAvailable && inspectorShows("artifacts");
   const mountBrowserVerification = useVisitedInspector(browserVerificationVisible, indexScope);
   const mountBrowserPreview = useVisitedInspector(browserVisible, "window");
@@ -2641,8 +2319,11 @@ export default function App() {
   const operatorInspectorVisible = inspectorShows("operator");
   const mountArtifacts = useVisitedInspector(artifactsVisible, indexScope);
   // A started skill role keeps its panel (and Stop control) while another tab is shown.
-  const skillLibraryVisible = Boolean(skillLibraryApi && inspectorShows("skills"));
+  const skillLibraryVisible = Boolean(skillLibraryApi && customizeVisible && customizeTab === "skills");
   const mountSkillLibrary = useVisitedInspector(skillLibraryVisible, indexScope);
+  const mountRules = useVisitedInspector(Boolean(workbenchRules && customizeVisible && customizeTab === "rules"), indexScope);
+  const mountEcosystem = useVisitedInspector(Boolean(ecosystemApi && customizeVisible && customizeTab === "mcp"), indexScope);
+  const mountCustomize = useVisitedInspector(customizeVisible, "window");
   const terminalVisible = Boolean(terminalApi && inspectorShows("terminal"));
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
@@ -2650,7 +2331,7 @@ export default function App() {
   const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
     ?? workbenchTurns[0]?.label ?? wb.newSession;
-  const workbenchTone = theme === "codex" ? "charcoal" : theme === "cream" ? "parchment" : "custom";
+  const workbenchTone = (pluginTheme ? pluginTheme.mode === "dark" : DARK_THEMES.has(theme)) ? "charcoal" : "parchment";
 
   const toggleMaxPane = (pane: WorkbenchPane) => {
     const visible = pane === "navigation" ? workbenchLayout.navigation : pane === "inspector" ? workbenchLayout.inspector : true;
@@ -2684,9 +2365,10 @@ export default function App() {
   const toggleInspector = () => {
     setMaxPane(null);
     if (maxPane && maxPane !== "inspector" && workbenchLayout.inspector) return;
-    updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, layout.inspector ? null : "overview"));
+    updateWorkbenchLayout((layout) => layout.inspector ? setWorkbenchInspector(layout, null) : openWorkbenchInspector(layout));
   };
   const setView = (view: WorkbenchView) => {
+    if (view === "mission" || view === "workflow" || view === "automation") lastAgentsTab.current = view;
     setWorkbenchView(view);
     setMaxPane(null);
   };
@@ -2711,7 +2393,14 @@ export default function App() {
     sessionAttention.markAllRead();
     setToast(attentionText.allRead);
   };
-  const openInspectorTab = (tab: InspectorTab) => {
+  const openInspectorTab = (tab: InspectorTab | ConfigureTab) => {
+    if (isConfigureTab(tab)) {
+      // Configuration left the inspector: Rules, Skills and MCP open Customize; Web tools open Settings › Agent.
+      if (tab === "web") { openSettingsTab("agent"); return; }
+      setCustomizeTab(tab === "ecosystem" ? "mcp" : tab);
+      setView("customize");
+      return;
+    }
     setView("code");
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
   };
@@ -2749,6 +2438,7 @@ export default function App() {
     setTerminalFocusRequest((value) => value + 1);
   };
   const selectInspectorTab = (tab: InspectorTab) => {
+    if (isConfigureTab(tab)) { openInspectorTab(tab); return; }
     if (tab === "side-chat") showSideChat();
     else if (tab === "terminal") focusTerminal();
     else updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
@@ -2876,8 +2566,7 @@ export default function App() {
   const macKeys = bootstrap?.platform === "darwin";
   const openUsage = () => {
     setMaxPane(null);
-    setTokenPanelOpen(true);
-    window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".token-dock-bar")?.focus());
+    setUsagePin((value) => value + 1);
   };
   const compactSession = async (customInstructions?: string) => {
     try {
@@ -2908,7 +2597,7 @@ export default function App() {
     ...(reviewFilesAvailable ? [{ id: "files", label: review.files, action: () => openInspectorTab("files") }] : []),
     ...(documentsApi ? [{ id: "documents", label: documentTitle, action: () => openInspectorTab("documents") }] : []),
     ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, action: () => openInspectorTab("changes") }] : []),
-    ...(reviewChangesAvailable && window.beichen.codeReview ? [{ id: "code-review", label: codeReviewCopy(locale).title, detail: "/code-review",
+    ...(reviewChangesAvailable && window.beichen.codeReview ? [{ id: "code-review", label: codeReviewTitle, detail: "/code-review",
       action: () => {
         setCodeReviewIntent({ scope: indexScope, request: { mode: "all", instruction: "", requestId: crypto.randomUUID() } });
         openInspectorTab("changes");
@@ -2922,7 +2611,8 @@ export default function App() {
     ...(browserAvailable ? [{ id: "browser", label: browser.title, action: () => openInspectorTab("browser") }] : []),
     ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle,
       action: () => openInspectorTab("browser-verification") }] : []),
-    ...(webSettings ? [{ id: "web", label: webSettingsLabel, action: () => openInspectorTab("web") }] : []),
+    ...(webSettings ? [{ id: "web", label: webSettingsLabel, detail: wb.settings, action: () => openInspectorTab("web") }] : []),
+    { id: "customize", label: shell.customize, action: () => setView("customize") },
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, detail: "/grill-me", action: () => openInspectorTab("operator") }] : []),
     ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, action: () => openInspectorTab("artifacts") }] : []),
     ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, detail: "commit · push · PR · CI", action: () => openInspectorTab("publish") }] : []),
@@ -2943,9 +2633,9 @@ export default function App() {
       { id: "attention-read", label: attentionText.markAll, shortcut: shortcutText("mark-all-read", macKeys), action: markAllSessionsRead },
     ] : []),
     { id: "usage", label: wb.openUsage, action: () => { setView("code"); openUsage(); } },
-    { id: "theme", label: theme === "cream" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
-    { id: "density", label: workbenchLayout.density === "compact" ? wb.comfortable : wb.compact,
-      action: () => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" })) },
+    { id: "theme", label: workbenchTone === "parchment" ? wb.charcoal : wb.parchment, action: toggleWorkbenchTone },
+    { id: "locale", label: locale === "zh" ? "Switch to English" : "切换到中文", action: () => setLocale(locale === "zh" ? "en" : "zh") },
+    { id: "density", label: prefs["appearance.density"] === "compact" ? wb.comfortable : wb.compact, action: toggleDensity },
     ...(isStreaming ? [{ id: "stop", label: wb.stop, shortcut: shortcutText("stop", macKeys), action: () => void stopRun() }] : []),
     { id: "shortcuts", label: keyboardCopy(locale).title, shortcut: shortcutText("shortcuts", macKeys), action: () => setShortcutSheetOpen(true) },
   ];
@@ -3080,15 +2770,112 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
 
-  if (!config || !bootstrap) {
+  // ---- Round 4 shell state (hooks stay above the boot-screen return) ----
+  const [usagePin, setUsagePin] = useState(0);
+  const [environmentOpen, setEnvironmentOpen] = useState(false);
+  const [changesSummary, setChangesSummary] = useState<{ scope: string; branch?: string; added: number; removed: number; files: number } | null>(null);
+  const changesApi = reviewChangesAvailable && sessionStats?.sessionId ? window.beichen.listWorkbenchChanges : undefined;
+  const runStartFiles = useRef<number | null>(null);
+  const autoOpenChanges = useRef<() => void>(() => undefined);
+  autoOpenChanges.current = () => {
+    if (prefs["interface.inspectorAutoOpen"] && !workbenchLayout.inspector && workbenchView === "code" && !maxPane) {
+      updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "changes"));
+    }
+  };
+  useEffect(() => {
+    if (isStreaming) runStartFiles.current = changesSummary?.scope === indexScope ? changesSummary.files : 0;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isStreaming]);
+  useEffect(() => {
+    if (!changesApi || isStreaming) return;
+    let live = true;
+    const scope = indexScope;
+    const timer = window.setTimeout(() => {
+      void changesApi().then((value) => {
+        if (!live) return;
+        const files = value.totals?.files ?? value.entries.length;
+        setChangesSummary({ scope, branch: value.branch ?? undefined, files, added: value.totals?.added ?? 0, removed: value.totals?.removed ?? 0 });
+        // Open the inspector on its own when the turn that just ended produced changes (interface.inspectorAutoOpen).
+        const before = runStartFiles.current;
+        runStartFiles.current = null;
+        if (before !== null && files > before) autoOpenChanges.current();
+      }, () => { if (live) setChangesSummary(null); });
+    }, 250);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [changesApi, indexScope, isStreaming, workbenchRevision]);
+  const changes = changesSummary?.scope === indexScope ? changesSummary : null;
+  useEffect(() => { setEnvironmentOpen(false); }, [indexScope]);
+
+  // Native caption buttons take the colour of the surface under them and the muted text colour.
+  useEffect(() => {
+    const set = window.beichen.setTitleBarOverlay;
+    if (!set) return;
+    const frame = window.requestAnimationFrame(() => {
+      const shellNode = document.querySelector<HTMLElement>(".app-shell");
+      if (!shellNode) return;
+      const probe = document.createElement("span");
+      shellNode.append(probe);
+      const resolve = (token: string) => {
+        probe.style.color = `var(${token})`;
+        const match = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
+        return match ? "#" + match.slice(0, 3).map((part) => Math.round(Number(part)).toString(16).padStart(2, "0")).join("") : "";
+      };
+      const color = resolve("--wb-canvas");
+      const symbolColor = resolve("--wb-muted");
+      probe.remove();
+      const height = prefs["appearance.density"] === "compact" ? 40 : prefs["appearance.density"] === "spacious" ? 48 : 44;
+      if (color && symbolColor) void set({ color, symbolColor, height }).catch(() => undefined);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [theme, pluginTheme, prefs, bootstrap]);
+  const [bootSlow, setBootSlow] = useState(false);
+  useEffect(() => {
+    if (config && bootstrap) return;
+    const timer = window.setTimeout(() => setBootSlow(true), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [config, bootstrap]);
+
+  if (!config || !bootstrap || !ui) {
+    const failed = isTerminalBackendStatus(backendStatus.state);
+    const bootCopy = locale === "zh"
+      ? { starting: "正在启动…", slow: "仍在启动，比平时慢一些。", failed: "启动失败", retry: "重试", logs: "打开日志", models: "设置 › 模型", copy: "复制诊断信息" }
+      : { starting: "Starting…", slow: "Still starting. This is taking longer than usual.", failed: "Could not start", retry: "Retry", logs: "Open logs", models: "Settings › Models", copy: "Copy diagnostics" };
     return (
-      <div className={`boot-screen theme-${theme}`}>
-        <div className="boot-mark"><img src={logoUrl} alt="北辰 Pi" /><span /></div>
-        <h1>北辰 Pi</h1>
-        <p>{backendStatus.message}</p>
+      <div className={`app-shell workbench-shell theme-${theme} locale-${locale}`} {...appearance}
+        data-workbench-tone={DARK_THEMES.has(theme) ? "charcoal" : "parchment"}>
+        <div className="shell-boot boot-screen" role="status" aria-live="polite">
+          <img src={logoUrl} alt="" />
+          <h1>{failed ? bootCopy.failed : "北辰 Pi"}</h1>
+          <p>{failed ? (backendStatus.message || bootCopy.failed) : bootSlow ? bootCopy.slow : bootCopy.starting}</p>
+          {failed || bootSlow ? <div className="shell-boot-actions">
+            <button type="button" onClick={() => window.location.reload()}>{bootCopy.retry}</button>
+            <button type="button" onClick={() => void navigator.clipboard.writeText(`北辰 Pi\n${navigator.userAgent}\n${backendStatus.state}: ${backendStatus.message ?? ""}`)}>{bootCopy.copy}</button>
+          </div> : null}
+        </div>
       </div>
     );
   }
+
+  // Round 4: Rules, Skills and MCP are configuration; they live on the Customize page (spec §4.5, §6.1).
+  const customizePanels: Partial<Record<"skills" | "mcp" | "rules" | "commands", ReactNode>> = {
+    ...(workbenchRules ? { rules: mountRules ? <Suspense fallback={null}>
+      <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
+    </Suspense> : null } : {}),
+    ...(skillLibraryApi ? { skills: mountSkillLibrary ? <Suspense fallback={null}>
+      <DeferredSkillLibraryPanel key={indexScope} api={skillLibraryApi} locale={locale} scopeKey={indexScope} active={skillLibraryVisible} />
+    </Suspense> : null } : {}),
+    ...(ecosystemApi ? { mcp: mountEcosystem ? <Suspense fallback={null}>
+      <DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
+        onOpenProject={async (selected) => {
+          if (busy) throw new Error("ecosystem_unavailable");
+          const { projectRoot } = await ecosystemApi.resolveProject(selected);
+          if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
+        }} />
+    </Suspense> : null } : {}),
+  };
+  // Web tools move to Settings › Agent; this element is what that page renders (kept here until it does).
+  const webToolsPanel = webSettings ? <Suspense fallback={null}><DeferredWebSettings api={webSettings} locale={locale} scopeKey={indexScope} /></Suspense> : null;
+  void webToolsPanel;
 
   const reviewPanels = [
     ...(reviewFilesAvailable ? [{
@@ -3130,29 +2917,6 @@ export default function App() {
           branch={indexBranch?.scope === indexScope ? indexBranch.hit : undefined} onOpen={openIndexSource} />
       </Suspense> : null,
     }] : []),
-    ...(workbenchRules ? [{
-      tab: "rules" as const, label: rulesTitle,
-      panel: inspectorShows("rules") ? <Suspense fallback={null}>
-        <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
-      </Suspense> : null,
-    }] : []),
-    ...(skillLibraryApi ? [{
-      tab: "skills" as const, label: skillsTitle,
-      panel: mountSkillLibrary ? <Suspense fallback={null}>
-        <DeferredSkillLibraryPanel key={indexScope} api={skillLibraryApi} locale={locale} scopeKey={indexScope} active={skillLibraryVisible} />
-      </Suspense> : null,
-    }] : []),
-    ...(ecosystemApi ? [{
-      tab: "ecosystem" as const, label: ecosystem.title,
-      panel: inspectorShows("ecosystem") ? <Suspense fallback={null}>
-        <DeferredEcosystemPanel api={ecosystemApi} locale={locale} projectRoot={config.cwd}
-          onOpenProject={async (selected) => {
-            if (busy) throw new Error("ecosystem_unavailable");
-            const { projectRoot } = await ecosystemApi.resolveProject(selected);
-            if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
-          }} />
-      </Suspense> : null,
-    }] : []),
     ...(worktreeArchiveApi && sessionStats?.sessionId ? [{
       tab: "archives" as const, label: archiveTitle,
       panel: inspectorShows("archives") ? <Suspense fallback={null}>
@@ -3185,12 +2949,6 @@ export default function App() {
       tab: "operator" as const, label: operatorLabel,
       panel: operatorInspectorVisible ? <Suspense fallback={null}>
         <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} placement="inspector" />
-      </Suspense> : null,
-    }] : []),
-    ...(webSettings ? [{
-      tab: "web" as const, label: webSettingsLabel,
-      panel: mountWebSettings ? <Suspense fallback={null}>
-        <DeferredWebSettings api={webSettings} locale={locale} scopeKey={indexScope} />
       </Suspense> : null,
     }] : []),
     ...(artifactsAvailable ? [{
@@ -3233,16 +2991,139 @@ export default function App() {
         <DeferredTerminalPanel api={terminalApi} cwd={config.cwd} sessionId={sessionStats?.sessionId} locale={locale}
           tone={workbenchTone === "parchment" ? "parchment" : "charcoal"} visible={terminalVisible}
           focusRequest={terminalFocusRequest} onVisibilityChange={(visible) => {
-            if (!visible) updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "overview"));
+            if (!visible) updateWorkbenchLayout((layout) => layout.inspector === "terminal" ? setWorkbenchInspector(layout, "details") : layout);
           }} />
       </Suspense> : null,
     }] : []),
   ];
 
+  // ---- Round 4 shell: title bar, sidebar, environment popover, composer controls, inspector launcher ----
+  const chatSurface = !workbench;
+  const runCtx = runContext.context;
+  const envCopy = projectEnvironmentText(locale);
+  const runWarning = runContextApi && runContext.failure ? (locale === "zh" ? "运行环境读取失败" : "Run context could not be read")
+    : permissionStatus?.mode === "bypass" ? (locale === "zh" ? "已绕过权限审批" : "Bypass permissions is on")
+    : runCtx?.network.policy === "internet-client" ? (locale === "zh" ? "本会话允许联网" : "Network access is allowed")
+    : permissionStatus && !permissionStatus.shell.available ? (shellReasonText(permissionStatus.shell.reason, locale) || (locale === "zh" ? "原生命令不可用" : "Native shell unavailable"))
+    : runCtx && !runCtx.environment.verified ? (locale === "zh" ? "沙箱尚未验证" : "Sandbox not verified") : undefined;
+  const breadcrumb = workbench && prefs["interface.breadcrumb"] ? {
+    project: workspaceLabel(config.cwd), path: config.cwd,
+    branch: runCtx?.worktree?.branch || changes?.branch || undefined,
+    environment: runCtx ? (envCopy as unknown as Record<string, string>)[runCtx.environment.kind] ?? runCtx.environment.kind : undefined,
+    warning: runWarning,
+  } : null;
+  const currentSession = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId);
+  const updateSession = window.beichen.updateWorkbenchSession;
+  const patchSession = updateSession ? (session: WorkbenchSession, patch: WorkbenchSessionPatch) => {
+    void updateSession(session.id, patch).then(() => setWorkbenchRevision((value) => value + 1),
+      (error: unknown) => setToast(describeRunError(error, locale)));
+  } : undefined;
+  const renameSession = currentSession && updateSession ? async (title: string) => {
+    await updateSession(currentSession.id, { title });
+    setWorkbenchRevision((value) => value + 1);
+  } : undefined;
+  const liveSessionId = sessionStats?.sessionId;
+  const sessionMenu = (): ShellMenuItem[] => [
+    ...(renameSession ? [{ id: "rename", label: shell.rename, onSelect: () => undefined }] : []),
+    ...(!busy && workbenchTree?.leafId && window.beichen.forkWorkbenchSession ? [{ id: "fork", label: shell.fork,
+      onSelect: () => { if (workbenchTree.leafId) void requestWorkbenchFork(workbenchTree.leafId); } }] : []),
+    ...(currentSession && patchSession ? [{ id: "archive", label: currentSession.archived ? shell.unarchive : shell.archive,
+      onSelect: () => patchSession(currentSession, { archived: !currentSession.archived }) }] : []),
+    ...(liveSessionId ? [{ id: "copy-id", label: shell.copySessionId,
+      onSelect: () => void navigator.clipboard.writeText(liveSessionId).then(() => setToast(shell.sessionIdCopied), () => undefined) }] : []),
+    ...(fullCode ? [{ id: "details", label: shell.sessionDetails, separatorBefore: true, onSelect: () => openInspectorTab("details") }] : []),
+  ];
+  const overflow = (): ShellMenuItem[] => [
+    { id: "new-window", label: shell.newWindow, icon: <AppWindow size={14} />, onSelect: () => void window.beichen.newWindow() },
+    { id: "shortcuts", label: shell.shortcuts, icon: <Command size={14} />, shortcut: shortcutText("shortcuts", macKeys), onSelect: () => setShortcutSheetOpen(true) },
+    { id: "density", label: shell.density(prefs["appearance.density"] === "compact"), onSelect: toggleDensity },
+    ...(workbench && !secondaryViewVisible ? [{ id: "maximize", label: maxPane ? shell.restorePane : shell.maximizePane,
+      shortcut: shortcutText("maximize", macKeys), onSelect: () => toggleMaxPane(focusedPaneRef.current) }] : []),
+    { id: "settings", label: shell.openSettings, icon: <Settings size={14} />, separatorBefore: true, onSelect: () => openSettingsTab("general") },
+  ];
+  const waitingCount = sessionAttention.items.filter((item) => item.status === "waiting").length;
+  const agentTabs: Array<{ id: "mission" | "workflow" | "automation"; label: string }> = [
+    ...(workbench && missionAvailable ? [{ id: "mission" as const, label: shell.missions }] : []),
+    ...(workflowLabel ? [{ id: "workflow" as const, label: shell.workflows }] : []),
+    ...(automationLabel ? [{ id: "automation" as const, label: shell.automations }] : []),
+  ];
+  const agentsHeader = (current: "mission" | "workflow" | "automation") => <header className="shell-agents-tabs">
+    <h1>{shell.agents}</h1>
+    <p>{shell.agentsDescription[current]}</p>
+    <div className="shell-tabs" role="tablist" aria-label={shell.agents}>
+      {agentTabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === current}
+        tabIndex={tab.id === current ? 0 : -1} data-agents-tab={tab.id} onClick={() => setView(tab.id)}
+        onKeyDown={(event) => {
+          const index = agentTabs.findIndex((item) => item.id === tab.id);
+          const next = event.key === "ArrowRight" ? agentTabs[(index + 1) % agentTabs.length] : event.key === "ArrowLeft" ? agentTabs[(index + agentTabs.length - 1) % agentTabs.length] : undefined;
+          if (!next) return;
+          event.preventDefault();
+          setView(next.id);
+          window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-agents-tab="${next.id}"]`)?.focus());
+        }}>{tab.label}</button>)}
+    </div>
+  </header>;
+  const navigationViews: NavigationView[] = [
+    { id: "code", label: wb.code, icon: <SquareTerminal size={16} strokeWidth={1.75} aria-hidden="true" />,
+      active: workbench && workbenchView === "code", disabled: chatSurface && busy,
+      onSelect: () => { if (workbench) setView("code"); else switchSurface("codex"); } },
+    ...(agentTabs.length ? [{ id: "agents", label: shell.agents, icon: <Radar size={16} strokeWidth={1.75} aria-hidden="true" />,
+      active: missionVisible || workflowVisible || automationVisible, badge: waitingCount || undefined,
+      onSelect: () => setView(agentTabs.some((tab) => tab.id === lastAgentsTab.current) ? lastAgentsTab.current : agentTabs[0].id) }] : []),
+    { id: "chat", label: wb.chat, icon: <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />,
+      active: chatSurface && !customizeVisible, disabled: workbench && busy,
+      onSelect: () => { if (workbench) switchSurface("chatgpt"); else setView("code"); } },
+  ];
+  const chatSessions: WorkbenchSession[] = chatSurface ? filteredSessions.map((session) => ({ ...session, pinned: false, archived: false })) : [];
+  const launcher: LauncherEntry[] = workbench ? [
+    ...(reviewChangesAvailable ? [{ id: "changes", label: review.changes, group: "review" as const, open: inspectorShows("changes"), onSelect: () => openInspectorTab("changes") }] : []),
+    ...(reviewFilesAvailable ? [{ id: "files", label: review.files, group: "review" as const, open: inspectorShows("files"), onSelect: () => openInspectorTab("files") }] : []),
+    ...(reviewChangesAvailable && window.beichen.codeReview ? [{ id: "code-review", label: codeReviewTitle, group: "review" as const, onSelect: () => {
+      setCodeReviewIntent({ scope: indexScope, request: { mode: "all", instruction: "", requestId: crypto.randomUUID() } });
+      openInspectorTab("changes");
+    } }] : []),
+    ...(rewindAvailable ? [{ id: "rewind", label: rewind.title, group: "review" as const, open: inspectorShows("rewind"), onSelect: showRewind }] : []),
+    ...(terminalApi ? [{ id: "terminal", label: terminalLabel, group: "run" as const, open: inspectorShows("terminal"), onSelect: focusTerminal }] : []),
+    ...(browserAvailable ? [{ id: "browser", label: browser.title, group: "run" as const, open: inspectorShows("browser"), onSelect: () => openInspectorTab("browser") }] : []),
+    ...(browserVerification ? [{ id: "browser-verification", label: browser.verificationTitle, group: "run" as const, open: inspectorShows("browser-verification"),
+      onSelect: () => openInspectorTab("browser-verification") }] : []),
+    ...(documentsApi ? [{ id: "documents", label: documentTitle, group: "run" as const, open: inspectorShows("documents"), onSelect: () => openInspectorTab("documents") }] : []),
+    { id: "details", label: wb.details, group: "session" as const, open: inspectorShows("details"), onSelect: () => openInspectorTab("details") },
+    ...(artifactsAvailable ? [{ id: "artifacts", label: artifacts.title, group: "session" as const, open: inspectorShows("artifacts"), onSelect: () => openInspectorTab("artifacts") }] : []),
+    ...(sideChatApi ? [{ id: "side-chat", label: side.title, group: "session" as const, open: inspectorShows("side-chat"), onSelect: () => showSideChat() }] : []),
+    ...(worktreesAvailable || lifecycleApi ? [{ id: "worktrees", label: wb.worktrees, group: "session" as const, open: inspectorShows("worktrees"), onSelect: () => openInspectorTab("worktrees") }] : []),
+    ...(gitPublishApi ? [{ id: "publish", label: gitPublishLabel, group: "session" as const, open: inspectorShows("publish"), onSelect: () => openInspectorTab("publish") }] : []),
+    ...(worktreeArchiveApi ? [{ id: "archives", label: archiveTitle, group: "session" as const, open: inspectorShows("archives"), onSelect: () => openInspectorTab("archives") }] : []),
+    ...(operatorApi ? [{ id: "operator", label: operatorLabel, group: "agent" as const, open: inspectorShows("operator"), onSelect: () => openInspectorTab("operator") }] : []),
+    ...(runContextApi ? [{ id: "project", label: projectEnvLabel, group: "agent" as const, open: inspectorShows("project"), onSelect: () => openInspectorTab("project") }] : []),
+    ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), group: "agent" as const, open: inspectorShows("index"), onSelect: () => openInspectorTab("index") }] : []),
+    ...(workbenchRules ? [{ id: "rules", label: rulesTitle, group: "configure" as const, onSelect: () => openInspectorTab("rules") }] : []),
+    ...(skillLibraryApi ? [{ id: "skills", label: skillsTitle, group: "configure" as const, onSelect: () => openInspectorTab("skills") }] : []),
+    ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, group: "configure" as const, onSelect: () => openInspectorTab("ecosystem") }] : []),
+    ...(webSettings ? [{ id: "web", label: shell.webTools, group: "configure" as const, onSelect: () => openInspectorTab("web") }] : []),
+  ] : [];
+  const contextMeter = isCompacting ? t("compacting") : contextPercent == null
+    ? compactionEstimate != null && contextWindow ? `${t("context")} ≈${formatPercent(compactionEstimate / contextWindow * 100)}%` : t("contextReady")
+    : `${t("context")} ${formatPercent(contextPercent)}%`;
+  const insertComposerText = (value: string) => {
+    const field = composerRef.current;
+    if (!field) return;
+    field.focus();
+    // execCommand keeps the native undo stack and fires the input event the mention and slash menus read.
+    if (!document.execCommand("insertText", false, value)) setInput((current) => current + value);
+  };
+  const showRunStrip = Boolean(runContextApi && prefs["interface.runContext"]);
+  const suggestions = workbench ? [t("suggestionCode1"), t("suggestionCode2"), t("suggestionCode3")] : [t("suggestionChat1"), t("suggestionChat2"), t("suggestionChat3")];
+
   return (
-    <div className={`app-shell theme-${theme} locale-${locale} ${workbench ? "workbench-shell" : sidebarCollapsed ? "sidebar-collapsed" : ""} ${forceTokenPanel ? "force-token-panel" : ""}`}
-      data-workbench-tone={workbench ? workbenchTone : undefined}
-      data-workbench-density={workbench ? workbenchLayout.density : undefined}
+    // Paper keeps the legacy light-theme rules of older panels through theme-cream; its own palette wins.
+    <div className={`app-shell workbench-shell theme-${theme === "paper" ? "cream theme-paper" : theme} locale-${locale}`} {...appearance}
+      style={{ ...appearance.style, "--wb-navigation-width": `${workbenchLayout.navigationWidth}px` } as CSSProperties}
+      data-navigation={navigationVisible ? "open" : "closed"}
+      data-surface={workbench ? "code" : "chat"}
+      data-workbench-tone={workbenchTone}
+      data-workbench-density={prefs["appearance.density"] === "compact" ? "compact" : "comfortable"}
+      data-plugin-theme={pluginTheme ? pluginTheme.id : undefined}
       onFocusCapture={(event) => {
         const panel = event.target.closest<HTMLElement>("[data-workbench-pane]")?.dataset.workbenchPane;
         if (panel) focusedPaneRef.current = panel as WorkbenchPane;
@@ -3252,44 +3133,34 @@ export default function App() {
         if (panel) focusedPaneRef.current = panel as WorkbenchPane;
       }}
     >
-      <header className="titlebar">
-        <div className="titlebar-brand">
-          <img src={logoUrl} alt="" />
-          <span>北辰 Pi</span>
-        </div>
-        <button className={`beichen-star ${starFlight ? "flying" : ""}`} onClick={clickStar} aria-label={locale === "zh" ? "北辰流星" : "Beichen meteor"}>
-          <span className="star-halo" />
-          <span className="star-core">✦</span>
-          {starFlight ? (
-            <span className="meteor-promo">
-              <i />
-              <strong>关注 B 站的北辰捡垃圾</strong>
-            </span>
-          ) : null}
-        </button>
-        <div className="window-controls">
-          <button type="button" aria-label={locale === "zh" ? "最小化窗口" : "Minimize window"} title={locale === "zh" ? "最小化窗口" : "Minimize window"} onClick={() => window.beichen.minimize()}><Minimize2 size={14} aria-hidden="true" /></button>
-          <button type="button" aria-label={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} title={locale === "zh" ? "最大化或还原窗口" : "Maximize or restore window"} onClick={() => window.beichen.toggleMaximize()}><Square size={12} aria-hidden="true" /></button>
-          <button type="button" className="close-button" aria-label={locale === "zh" ? "关闭窗口" : "Close window"} title={locale === "zh" ? "关闭窗口" : "Close window"} onClick={() => window.beichen.close()}><X size={15} aria-hidden="true" /></button>
-        </div>
-      </header>
-
-      {workbench ? (
-        <WorkbenchHeader text={wb} view={workflowVisible ? "workflow" : automationVisible ? "automation" : missionVisible ? "mission" : "code"}
-          missionAvailable={missionAvailable} workflowLabel={workflowLabel} automationLabel={automationLabel}
-          navigation={navigationVisible} inspector={inspectorVisible} compact={workbenchLayout.density === "compact"}
-          primaryKey={primaryKey} canSwitchSurface={!busy} onView={setView} onChat={() => switchSurface("chatgpt")}
-          onNavigation={toggleNavigation} onInspector={toggleInspector} onCommands={openCommandCenter}
-          onDensity={() => updateWorkbenchLayout((layout) => ({ ...layout, density: layout.density === "compact" ? "comfortable" : "compact" }))}
-        />
-      ) : null}
-      <div className={`app-body ${workbench ? "wb-body" : ""}`}
+      <TitleBar locale={locale} logoUrl={logoUrl} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
+        starFlight={starFlight} onStar={clickStar}
+        title={secondaryViewVisible ? "" : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
+        editable={workbench && !secondaryViewVisible} onRename={renameSession}
+        sessionMenu={workbench && !secondaryViewVisible ? sessionMenu : undefined}
+        breadcrumb={!secondaryViewVisible ? breadcrumb : null} environmentOpen={environmentOpen}
+        onBreadcrumb={() => setEnvironmentOpen((open) => !open)}
+        environment={<Suspense fallback={null}><DeferredEnvironmentPopover locale={locale} path={config.cwd} warning={runWarning}
+          context={runCtx} failure={runContext.failure} onRetry={runContext.refresh}
+          onClose={(refocus) => {
+            setEnvironmentOpen(false);
+            if (refocus) window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".shell-breadcrumb")?.focus());
+          }}
+          onSwitchWorkspace={busy ? undefined : () => void pickDirectory()}
+          onWorktree={!busy && canCreateManaged ? requestManagedSession : undefined}
+          onProject={runContextApi ? () => openInspectorTab("project") : undefined}
+          onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
+        onCommands={workbench ? openCommandCenter : undefined} commandShortcut={`${primaryKey} K`}
+        changes={workbench && reviewChangesAvailable ? changes : null} onChanges={() => openInspectorTab("changes")}
+        inspector={workbench && !secondaryViewVisible ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
+        overflow={overflow} />
+      <div className="app-body wb-body"
         data-max-pane={maxPane ?? undefined}
         data-inspector-side={workbenchLayout.inspectorSide}
-        style={workbench ? {
+        style={{
           "--wb-navigation-width": `${workbenchLayout.navigationWidth}px`,
           "--wb-inspector-width": `${workbenchLayout.inspectorWidth}px`,
-        } as CSSProperties : undefined}
+        } as CSSProperties}
         onDragOver={(event) => {
           if (!workbench || !event.dataTransfer.types.includes(WORKBENCH_PANE_DRAG)) return;
           event.preventDefault();
@@ -3303,81 +3174,38 @@ export default function App() {
           updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide }));
         }}
       >
-        {workbench ? <>
-          <WorkbenchNavigation text={wb} locale={locale} cwd={config.cwd} visible={navigationVisible}
-            sessions={navigationData.sessions} sessionId={sessionStats?.sessionId} query={sessionSearch} loading={navigationData.loading} error={navigationData.error}
-            archived={workbenchArchived} canArchive={Boolean(window.beichen.listWorkbenchSessions && window.beichen.updateWorkbenchSession)}
-            busy={busy} maximized={maxPane === "navigation"} onQuery={setSessionSearch}
-            onArchive={() => setWorkbenchArchived((value) => !value)}
-            onNew={() => void newSession()} onNewManaged={canCreateManaged ? requestManagedSession : undefined}
-            onWorkspace={() => void pickDirectory()}
-            onOpen={(session) => void selectSession(session)}
-            onOptions={window.beichen.updateWorkbenchSession ? setWorkbenchSessionEditor : undefined}
-            onMaximize={() => toggleMaxPane("navigation")}
-            revision={workbenchRevision}
-            onOpenHit={window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
-            onRestoreHit={window.beichen.updateWorkbenchSession ? (target) => void restoreHistorySession(target) : undefined}
-            statusFor={sessionAttention.statusFor}
-            attention={<WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys)}
-              markShortcut={shortcutText("mark-all-read", macKeys)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} />}
-          />
-          {navigationVisible && !maxPane ? (
-            <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
-              onChange={(navigationWidth) => updateWorkbenchLayout((layout) => ({ ...layout, navigationWidth }))} />
-          ) : null}
-        </> : <aside className="sidebar">
-          <div className="sidebar-top">
-            <button className="sidebar-logo-button" onClick={() => setSidebarCollapsed((value) => !value)}>
-              <img src={logoUrl} alt="北辰" />
-              <PanelLeft size={17} />
-            </button>
-            <button className="nav-item primary-nav" onClick={() => void newSession()}>
-              <SquarePen size={17} /><span>{t("newTask")}</span>
-            </button>
-            <button className={`nav-item ${searchOpen ? "active" : ""}`} onClick={() => setSearchOpen((value) => !value)}>
-              <Search size={17} /><span>{t("searchTasks")}</span>
-            </button>
-            <button className="nav-item" onClick={() => { setSettingsTab("plugins"); setSettingsOpen(true); }}>
-              <Puzzle size={17} /><span>{t("plugins")}</span><em>{commands.length || ""}</em>
-            </button>
-            <button className="nav-item" onClick={() => { setSettingsTab("performance"); setSettingsOpen(true); }}>
-              <FlaskConical size={17} /><span>{t("perfLab")}</span>
-            </button>
-          </div>
-
-          <div className="sidebar-project">
-            <div className="sidebar-section-label"><span>{t("workspace")}</span><button onClick={() => void pickDirectory()}><Plus size={14} /></button></div>
-            <button className="project-button" onClick={() => void pickDirectory()}>
-              <span className="project-icon"><Folder size={15} /></span>
-              <span><strong>{workspaceLabel(config.cwd)}</strong><small>{config.cwd}</small></span>
-              <ChevronDown size={13} />
-            </button>
-          </div>
-
-          <div className="sidebar-history">
-            <div className="sidebar-section-label"><span>{t("tasks")}</span></div>
-            {searchOpen ? (
-              <div className="sidebar-search"><Search size={14} /><input autoFocus value={sessionSearch} onChange={(event) => setSessionSearch(event.target.value)} placeholder={locale === "zh" ? "搜索" : "Search"} /></div>
-            ) : null}
-            <div className="session-list">
-              {filteredSessions.map((session) => (
-                <button key={session.path} onClick={() => void selectSession(session)} title={session.cwd}>
-                  <span>{session.title}</span>
-                  <small>{formatRelativeTime(session.updatedAt, locale)}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="sidebar-bottom">
-            <button className="nav-item" onClick={() => window.beichen.newWindow()}><AppWindow size={17} /><span>{t("newWindow")}</span></button>
-            <button className="nav-item" onClick={() => { setSettingsTab("general"); setSettingsOpen(true); }}><Settings size={17} /><span>{t("settings")}</span></button>
-            <div className="sidebar-version"><img src={logoUrl} alt="" /><span>北辰 Pi<small>v{bootstrap.appVersion}</small></span></div>
-          </div>
-        </aside>}
+        <WorkbenchNavigation text={wb} locale={locale} cwd={config.cwd} visible={navigationVisible}
+          sessions={workbench ? navigationData.sessions : chatSessions} sessionId={sessionStats?.sessionId} query={sessionSearch}
+          loading={workbench ? navigationData.loading : false} error={workbench ? navigationData.error : ""}
+          archived={workbench && workbenchArchived} canArchive={workbench && Boolean(window.beichen.listWorkbenchSessions && updateSession)}
+          busy={busy} onQuery={setSessionSearch}
+          onArchive={() => setWorkbenchArchived((value) => !value)}
+          onNew={() => void newSession()} onNewManaged={canCreateManaged ? requestManagedSession : undefined}
+          onNewWindow={() => void window.beichen.newWindow()}
+          onWorkspace={() => void pickDirectory()}
+          onOpen={(session) => { setView(chatSurface ? "code" : workbenchView === "customize" ? "code" : workbenchView); void selectSession(session); }}
+          onOptions={workbench && updateSession ? setWorkbenchSessionEditor : undefined}
+          onPatch={workbench ? patchSession : undefined}
+          revision={workbenchRevision}
+          onOpenHit={workbench && window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
+          onRestoreHit={workbench && updateSession ? (target) => void restoreHistorySession(target) : undefined}
+          statusFor={workbench ? sessionAttention.statusFor : undefined}
+          views={navigationViews} newShortcut={shortcutText("new-session", macKeys)}
+          onSettings={() => openSettingsTab("general")} settingsShortcut={`${primaryKey} ,`}
+          onCustomize={() => setView(customizeVisible ? "code" : "customize")} customizeActive={customizeVisible}
+          connection={{ state: backendStatus.state === "ready" ? "ready" : isTerminalBackendStatus(backendStatus.state) ? "error" : "starting",
+            label: `${activeModel?.name || config.modelId || t("chooseModel")} · ${backendStatus.state === "ready" ? wb.idle : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}` }}
+          attention={workbench ? <WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys)}
+            markShortcut={shortcutText("mark-all-read", macKeys)} onOpen={jumpToAttention} onNext={() => jumpToAttention()} onMarkAllRead={markAllSessionsRead} /> : null}
+        />
+        {navigationVisible && !maxPane ? (
+          <WorkbenchSeparator pane="navigation" label={wb.narrowNavigation} controls="wb-navigation" width={workbenchLayout.navigationWidth}
+            onChange={(navigationWidth) => updateWorkbenchLayout((layout) => ({ ...layout, navigationWidth }))} />
+        ) : null}
 
         {missionVisible && (!maxPane || maxPane === "conversation") ? (
-          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+          <main className="wb-mission-shell wb-pane shell-page-host" data-workbench-pane="conversation" aria-label={shell.agents}>
+            {agentsHeader("mission")}
             <Suspense fallback={<p className="wb-empty" role="status">{deferredUiCopy(locale).missionControl}</p>}>
             <DeferredMissionControl text={wb} locale={locale} tasks={taskData.tasks} loading={taskData.loading} error={taskData.error}
               onRetry={taskData.refresh}
@@ -3392,7 +3220,8 @@ export default function App() {
           </main>
         ) : null}
         {automationVisible && automationApi && (!maxPane || maxPane === "conversation") ? (
-          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+          <main className="wb-mission-shell wb-pane shell-page-host" data-workbench-pane="conversation" aria-label={shell.agents}>
+            {agentsHeader("automation")}
             <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取自动化…" : "Loading automations…"}</p>}>
               <DeferredAutomationPanel api={automationApi} projectRoot={config.cwd} locale={locale} models={engineModels}
                 allowedThinkingLevels={thinkingOptions}
@@ -3401,7 +3230,8 @@ export default function App() {
           </main>
         ) : null}
         {workflowVisible && workflowApi && (!maxPane || maxPane === "conversation") ? (
-          <main className="wb-mission-shell wb-pane" data-workbench-pane="conversation">
+          <main className="wb-mission-shell wb-pane shell-page-host" data-workbench-pane="conversation" aria-label={shell.agents}>
+            {agentsHeader("workflow")}
             <Suspense fallback={<p className="wb-empty" role="status">{locale === "zh" ? "正在读取工作流…" : "Loading workflows…"}</p>}>
               <DeferredWorkflowPanel api={workflowApi} projectRoot={config.cwd} locale={locale} models={engineModels}
                 allowedThinkingLevels={thinkingOptions}
@@ -3412,107 +3242,56 @@ export default function App() {
             </Suspense>
           </main>
         ) : null}
+        {mountCustomize ? (
+          <main className="wb-mission-shell wb-pane shell-page-host wb-customize-shell" data-workbench-pane="conversation" hidden={!customizeVisible}
+            aria-label={shell.customizeTitle}>
+            <Suspense fallback={<p className="wb-empty" role="status">{deferredUiCopy(locale).dialog}</p>}>
+              <DeferredCustomizePage locale={locale} tab={customizeTab} onTab={setCustomizeTab} panels={customizePanels} />
+            </Suspense>
+          </main>
+        ) : null}
 
-        <main className={`workspace ${(tokenPanelOpen || forceTokenPanel) ? "token-dock-open" : ""} ${workbench ? "wb-pane wb-conversation" : ""}`}
-          data-workbench-pane={workbench ? "conversation" : undefined} aria-label={workbench ? wb.conversation : undefined}
-          hidden={workbench && !conversationVisible}
+        <main className={`workspace wb-pane wb-conversation`}
+          data-workbench-pane="conversation" aria-label={wb.conversation}
+          hidden={!conversationVisible}
         >
-          <div className="workspace-toolbar">
-            <div className="toolbar-left">
-              {workbench ? <h1 className="wb-session-title" title={sessionTitle}>{sessionTitle}</h1> : <>
-              {sidebarCollapsed ? <button className="icon-button" onClick={() => setSidebarCollapsed(false)}><PanelLeft size={18} /></button> : null}
-              <div className="surface-switch">
-                <button disabled={switching || isStreaming || routeRestoring} className={config.surface === "chatgpt" ? "active" : ""} onClick={() => switchSurface("chatgpt")}>ChatGPT</button>
-                <button disabled={switching || isStreaming || routeRestoring} className={config.surface === "codex" ? "active" : ""} onClick={() => switchSurface("codex")}>{wb.code}</button>
-              </div></>}
-              {config.surface === "codex" ? (
-                <div className="mode-host">
-                  <button className={`mode-chip mode-${config.profile}`} disabled={switching} aria-label={t("performance")}
-                    onClick={() => openSettingsTab("performance")}>
-                    <span className="mode-chip-spark">✦</span>
-                    <strong>{activeProfile?.label || "CODEX"}</strong>
-                    <ChevronDown size={13} />
-                  </button>
-                  <PerformanceRail profiles={profiles} current={config.profile} onCommit={applyProfile} busy={switching || isStreaming || routeRestoring} locale={locale} />
-                </div>
-              ) : null}
-            </div>
-            <div className="toolbar-right">
-              <div className="live-metrics toolbar-metrics">
-                <span className="token-rate"><Zap size={12} />{tokenRate.toFixed(1)} tok/s</span>
-                <ContextRing percent={contextPercent} tokens={contextTokens} contextWindow={contextWindow} locale={locale} />
-              </div>
-              <button className="model-chip" onClick={() => { setSettingsTab("models"); setSettingsOpen(true); }}>
-                <span className={`backend-dot status-${backendStatus.state}`} />
-                <strong>{activeModel?.name || config.modelId || t("chooseModel")}</strong>
-                <small>{thinkingLevel}</small>
-                <ChevronDown size={13} />
-              </button>
-              <button className="locale-toggle" title={t("language")} onClick={() => setLocale((value) => value === "zh" ? "en" : "zh")}>{locale === "zh" ? "EN" : "中"}</button>
-              {/* Visual system: atomic hot switch between Warm Obsidian and Parchment. */}
-              <button type="button" className="icon-button theme-toggle" data-theme-target={workbench ? (theme === "cream" ? "charcoal" : "parchment") : undefined}
-                aria-label={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
-                title={workbench ? (theme === "cream" ? wb.charcoal : wb.parchment) : `${t("style")}: ${theme}`}
-                onClick={workbench ? toggleWorkbenchTone : cycleTheme}>
-                {workbench ? theme === "cream" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" /> : <Palette size={16} aria-hidden="true" />}
-              </button>
-              <button className="icon-button" title={t("newWindow")} onClick={() => window.beichen.newWindow()}><Plus size={18} /></button>
-              {workbench ? <PaneWindowControls text={wb} maximized={maxPane === "conversation"} onMaximize={() => toggleMaxPane("conversation")} /> : null}
-            </div>
-          </div>
-
           {(() => {
             const welcome = empty ? (
                 <div className="empty-state">
-                  <div className="empty-logo"><img src={logoUrl} alt="北辰 Pi" /><span /></div>
-                  <h1>{config.surface === "chatgpt" ? t("chatEmpty") : t("codexEmpty")}</h1>
-                  <p>
-                    {config.surface === "chatgpt"
-                      ? t("chatEmptySub")
-                      : t("codexEmptySub")}
-                  </p>
-                  <div className="suggestion-grid">
-                    {(config.surface === "chatgpt"
-                      ? [t("suggestionChat1"), t("suggestionChat2"), t("suggestionChat3")]
-                      : [t("suggestionCode1"), t("suggestionCode2"), t("suggestionCode3")]
-                    ).map((suggestion) => (
-                      <button key={suggestion} onClick={() => setInput(suggestion)}>
-                        {config.surface === "chatgpt" ? <MessageSquare size={16} /> : <FileCode2 size={16} />}
-                        {suggestion}
-                        <ArrowUp size={14} />
+                  <div className="empty-logo"><img src={logoUrl} alt="" /></div>
+                  <h1>{workbench ? shell.emptyTitle : shell.chatEmptyTitle}</h1>
+                  {workbench ? <p title={config.cwd}>{workspaceLabel(config.cwd)}</p> : null}
+                  {prefs["interface.welcomeSuggestions"] ? <div className="suggestion-grid">
+                    {suggestions.map((suggestion) => (
+                      <button key={suggestion} type="button" onClick={() => setInput(suggestion)}>
+                        {workbench ? <FileCode2 size={16} strokeWidth={1.75} aria-hidden="true" /> : <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />}
+                        <span>{suggestion}</span>
                       </button>
                     ))}
-                  </div>
+                  </div> : null}
                 </div>
             ) : null;
             // r2-safety: a transcript rendering failure is contained; the composer and the Agent keep working.
-            if (workbench) return <WorkbenchErrorBoundary scope="transcript" variant="pane" resetKeys={[transcriptScope]}><Suspense fallback={<div className="transcript" aria-busy="true" />}>
+            return <WorkbenchErrorBoundary scope="transcript" variant="pane" resetKeys={[transcriptScope]}><Suspense fallback={<div className="transcript" aria-busy="true" />}>
               <DeferredTranscript key={transcriptScope} rows={conversationRows.rows} live={liveRow} trailing={trailingRows}
                 renderRow={renderTranscriptRow} className="transcript" contentClassName="transcript-inner" empty={welcome}
                 label={locale === "zh" ? "会话记录" : "Transcript"} apiRef={transcriptViewport}
                 initialPosition={transcriptState.position} disclosures={transcriptState.disclosures} onPositionChange={saveTranscriptPosition} />
             </Suspense></WorkbenchErrorBoundary>;
-            return <div className="transcript" ref={transcriptRef}
-              onScroll={(event) => { autoScrollRef.current = isNearScrollBottom(event.currentTarget); }}>
-              <div className="transcript-inner">
-                {welcome}
-                {conversationEntries.map(({ message, thinkingOnly, contextSettled }, index) =>
-                  <MessageCard key={`${message.timestamp || 0}-${index}-${message.role}`} message={message} locale={locale}
-                    thinkingOnly={thinkingOnly} contextSettled={contextSettled} />)}
-                {showLive && liveShape ? <TranscriptMessage store={liveStore} message={liveShape.message} locale={locale} live /> : null}
-                {!silentProfileActive ? <ToolTimeline runs={toolRuns} locale={locale} /> : null}
-              </div>
-            </div>;
           })()}
+          {workbench && workbenchTurns.length >= 6 ? <nav className="wb-turn-rail" aria-label={shell.turns}>
+            {workbenchTurns.map((turn, index) => <button key={turn.id} type="button" onClick={() => jumpToTurn(turn.id)}
+              aria-label={`${index + 1}. ${turn.label}`} data-tooltip={turn.label}><i aria-hidden="true" /></button>)}
+          </nav> : null}
 
           <div className="composer-zone">
-            {dockedApproval ? <WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
+            {dockedApproval ? <Suspense fallback={null}><WorkbenchApprovalDock key={dockedApproval.id} dialog={dockedApproval}
               locale={locale} mode={permissionStatus?.mode} onRespond={respondToExtension}
               onDenyWithNote={window.beichen.denyWorkbenchApproval ? async (note) => {
                 // r3-safety: the note reaches the model with the refusal.
                 await window.beichen.denyWorkbenchApproval!({ id: dockedApproval.id, comment: note });
                 setExtensionDialog((current) => current?.id === dockedApproval.id ? null : current);
-              } : undefined} /> : null}
+              } : undefined} /></Suspense> : null}
             {planDialog ? <Suspense fallback={null}><DeferredPlanApproval key={planDialog.id} dialog={planDialog} locale={locale} onDecide={decidePlan} /></Suspense> : null}
             {operatorApi && !operatorInspectorVisible ? <Suspense fallback={null}>
               <DeferredOperatorPanel key={indexScope} api={operatorApi} locale={locale} scopeKey={indexScope} />
@@ -3534,8 +3313,8 @@ export default function App() {
               {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
                 onEditItem={(index) => void takeQueuedMessage(index, "edit")} onRemoveItem={(index) => void takeQueuedMessage(index, "remove")}
                 onEdit={() => void editQueuedMessages()} /> : null}
-              {runContextApi ? <WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
-                onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /> : null}
+              {showRunStrip ? <Suspense fallback={null}><WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
+                onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /></Suspense> : null}
               <ProjectReferenceChips references={projectRefs.references} locale={locale} onRemove={projectRefs.remove} />
               {attachments.length ? (
                 <div className="attachment-strip">
@@ -3562,7 +3341,7 @@ export default function App() {
                   ))}
                 </div>
               ) : null}
-              <WorkbenchQuoteChips quotes={pendingQuotes} locale={locale} disabled={switching || routeRestoring} onRemove={removeTranscriptQuote} />
+              {pendingQuotes.length ? <Suspense fallback={null}><WorkbenchQuoteChips quotes={pendingQuotes} locale={locale} disabled={switching || routeRestoring} onRemove={removeTranscriptQuote} /></Suspense> : null}
               <textarea
                 ref={composerRef}
                 aria-label={workbench ? wb.focusComposer : t("ask")}
@@ -3580,9 +3359,8 @@ export default function App() {
                   const files = Array.from(event.clipboardData.files);
                   if (files.length) receiveComposerFiles(files);
                 }}
-                placeholder={composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : config.surface === "chatgpt" ? t("ask")
-                  : workbench && isStreaming ? controls.steerPlaceholder
-                  : `${locale === "zh" ? "在" : t("workIn")} ${workspaceLabel(config.cwd)}${locale === "zh" ? ` ${t("workIn")}` : ""}`}
+                placeholder={composerGhost ? undefined : pendingQuotes.length ? quoteComposerHint(locale) : chatSurface ? shell.chatPlaceholder
+                  : isStreaming ? controls.steerPlaceholder : shell.placeholder}
                 rows={1}
               />
               <WorkbenchSlashMenu controller={slash} locale={locale} />
@@ -3607,19 +3385,24 @@ export default function App() {
                       else void addAttachments(files);
                     }}
                   />
-                  <button type="button" aria-label={t("attach")} title={t("attach")} onClick={() => fileInputRef.current?.click()}><Paperclip size={18} aria-hidden="true" /></button>
-                  {documentsApi ? <button type="button" aria-label={documentTitle} title={documentTitle} onClick={() => openInspectorTab("documents")}>
-                    <FileCode2 size={18} />
-                  </button> : null}
-                  {!workbench ? <button title={t("voice")}><Mic size={18} /></button> : null}
-                  {config.surface === "codex" ? (
-                    <button className="cwd-mini" title={config.cwd} onClick={() => void pickDirectory()}><Folder size={14} /><span>{workspaceLabel(config.cwd)}</span></button>
-                  ) : null}
-                  {permissionStatus && window.beichen.setWorkbenchPermissionMode ? (
+                  <ShellMenuButton label={shell.addMenu} className="wb-composer-add" side="above" items={() => [
+                    { id: "attach", label: workbench && documentsApi ? shell.attach : t("attach"), icon: <Paperclip size={14} />, onSelect: () => fileInputRef.current?.click() },
+                    ...(documentsApi ? [{ id: "documents", label: shell.documentPreview, icon: <FileText size={14} />, onSelect: () => openInspectorTab("documents") }] : []),
+                    ...(workspaceIndex ? [{ id: "reference", label: shell.reference, icon: <AtSign size={14} />, onSelect: () => insertComposerText("@") }] : []),
+                    ...(slashCodeSurface ? [{ id: "commands", label: shell.commands, icon: <SquareSlash size={14} />, onSelect: () => insertComposerText(input ? " /" : "/") }] : []),
+                    ...(composerAssistApi ? [{ id: "suggestions", label: shell.suggestions, separatorBefore: true, checked: config.composerSuggestions === true,
+                      disabled: switching || isStreaming || isCompacting || routeRestoring || rewinding,
+                      onSelect: () => void restartWith({ composerSuggestions: config.composerSuggestions !== true }) }] : []),
+                  ]}>
+                    <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </ShellMenuButton>
+                  {permissionStatus && window.beichen.setWorkbenchPermissionMode && prefs["interface.composer.permission"] ? (
                     <WorkbenchPermissions status={permissionStatus} locale={locale} busy={switching || Boolean(planDialog)}
                       onMode={(mode) => void changePermissionMode(mode)} loadRules={window.beichen.getWorkbenchEffectiveRules} />
                   ) : null}
-                  <ModelReasoningControl
+                </div>
+                <div className="composer-right">
+                  {prefs["interface.composer.model"] ? <ModelReasoningControl
                     models={engineModels}
                     activeModel={activeModel}
                     configuredModelId={config.modelId}
@@ -3631,56 +3414,40 @@ export default function App() {
                     onThinking={(level) => void changeRuntimeThinking(level)}
                     initialOpen={Boolean(bootstrap.modelControlOverride)}
                     initialSubmenu={bootstrap.modelControlSubmenuOverride}
-                  />
-                  {composerAssistApi ? <WorkbenchComposerSuggestionToggle enabled={config.composerSuggestions === true} locale={locale}
-                    disabled={switching || isStreaming || isCompacting || routeRestoring || rewinding}
-                    onChange={(enabled) => void restartWith({ composerSuggestions: enabled })} /> : null}
-                </div>
-                {isStreaming ? (
-                  <div className={workbench ? "wb-composer-run-controls" : undefined}>
-                    {workbench && (input.trim() || attachments.length) ? (
-                      <button type="button" className="send-button wb-steer" aria-label={wb.steer} title={wb.steer}
-                        disabled={stopping || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}>
-                        <CornerDownLeft size={17} />
+                  /> : null}
+                  {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
+                  {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent} used={contextTokens} limit={contextWindow}
+                    rate={tokenRate} meter={contextMeter} pinRequest={usagePin}
+                    onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}
+                    details={<Suspense fallback={<p className="wb-empty" role="status">{t("tokenDashboard")}…</p>}>
+                      <DeferredTokenDrawer stats={sessionStats} contextReport={contextReport} latestUsage={latestUsage} model={activeModel} locale={locale}
+                        tokenRate={tokenRate} runTokens={runTokens} runElapsed={runElapsed} rateHistory={rateHistory} usageSource={usageSource}
+                        thinkingLevel={thinkingLevel} isStreaming={isStreaming} isCompacting={isCompacting}
+                        autoCompactionEnabled={autoCompactionEnabled} open t={t} />
+                    </Suspense>} /> : <span className="wb-visually-hidden" data-context-meter="composer">{contextMeter}</span>}
+                  {isStreaming ? (
+                    <div className="wb-composer-run-controls">
+                      {workbench && (input.trim() || attachments.length) ? (
+                        <button type="button" className="send-button wb-steer" aria-label={wb.steer} title={wb.steer}
+                          disabled={stopping || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}>
+                          <CornerDownLeft size={16} />
+                        </button>
+                      ) : null}
+                      <button className="send-button stop" aria-label={t("stop")} title={`${t("stop")} (Esc)`} aria-keyshortcuts="Escape"
+                        disabled={stopping} onClick={() => void stopRun()}>
+                        <Square size={12} fill="currentColor" aria-hidden="true" />
                       </button>
-                    ) : null}
-                    <button className="send-button stop" aria-label={t("stop")} title={`${t("stop")} (Esc)`} aria-keyshortcuts="Escape"
-                      disabled={stopping} onClick={() => void stopRun()}>
-                      <CircleStop size={19} />
-                    </button>
-                  </div>
-                ) : (
-                  <button className="send-button" disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={19} /></button>
-                )}
+                    </div>
+                  ) : (
+                    <button className="send-button" aria-label={locale === "zh" ? "发送" : "Send"} title={locale === "zh" ? "发送" : "Send"}
+                      disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={17} aria-hidden="true" /></button>
+                  )}
+                </div>
               </div>
               {permissionStatus && window.beichen.setWorkbenchPermissionMode && !planDialog ? <WorkbenchShellRestriction status={permissionStatus} locale={locale}
-                busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} /> : null}
-            </div>
-            <div className="composer-meta">
-              <span>{config.surface === "codex" ? activeProfile?.label : "CHATGPT"} · {t("thinkingStrength")} {thinkingLevel.toUpperCase()}</span>
-              <span data-context-meter="composer">{isCompacting ? t("compacting") : contextPercent == null
-                ? compactionEstimate != null && contextWindow ? `${t("context")} ≈${formatPercent(compactionEstimate / contextWindow * 100)}%` : t("contextReady")
-                : `${t("context")} ${formatPercent(contextPercent)}%`}</span>
+                busy={switching || Boolean(planDialog)} onMode={(mode) => void changePermissionMode(mode)} quietShell /> : null}
             </div>
           </div>
-          <TokenInspector
-            stats={sessionStats}
-            contextReport={contextReport}
-            latestUsage={latestUsage}
-            model={activeModel}
-            locale={locale}
-            tokenRate={tokenRate}
-            runTokens={runTokens}
-            runElapsed={runElapsed}
-            rateHistory={rateHistory}
-            usageSource={usageSource}
-            thinkingLevel={thinkingLevel}
-            isStreaming={isStreaming}
-            isCompacting={isCompacting}
-            autoCompactionEnabled={autoCompactionEnabled}
-            open={tokenPanelOpen || forceTokenPanel}
-            onToggle={() => setTokenPanelOpen((value) => !value)}
-          />
         </main>
         {workbench ? <>
           {inspectorVisible && !maxPane ? (
@@ -3688,16 +3455,16 @@ export default function App() {
               direction={workbenchLayout.inspectorSide === "end" ? -1 : 1}
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
-          <WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
+          <Suspense fallback={null}><WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
               : isTerminalBackendStatus(backendStatus.state) ? wb.failed : wb.starting}
-            visible={inspectorVisible} side={workbenchLayout.inspectorSide} dock={{ ...inspectorDock.controls,
+            visible={inspectorVisible} side={workbenchLayout.inspectorSide} launcher={launcher} dock={{ ...inspectorDock.controls,
               // r3-ux: closing a dock pane offers Undo (the same as Ctrl+Shift+T while it is the last one closed).
               onClose: (pane, snapshot) => {
                 inspectorDock.controls.onClose(pane, snapshot);
                 const label = reviewPanels.find((entry) => entry.tab === pane)?.label
-                  ?? (pane === "overview" ? wb.overview : pane === "details" ? wb.details : pane === "worktrees" ? wb.worktrees : pane);
+                  ?? (pane === "details" ? wb.details : pane === "worktrees" ? wb.worktrees : pane);
                 paneUndoRef.current = undoNotice.show(composerText.paneClosed(label), () => {
                   if (closedPanelsRef.current.at(-1) === pane) restorePanel();
                 });
@@ -3711,7 +3478,7 @@ export default function App() {
             review={reviewPanels}
             onTab={selectInspectorTab}
             onDock={() => updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: layout.inspectorSide === "end" ? "start" : "end" }))}
-            onClose={toggleInspector} onJump={jumpToTurn} onUsage={openUsage} />
+            onClose={toggleInspector} onJump={jumpToTurn} onUsage={openUsage} /></Suspense>
         </> : null}
       </div>
 
@@ -3726,8 +3493,8 @@ export default function App() {
           <DeferredShortcutSheet locale={locale} mac={macKeys} close={() => setShortcutSheetOpen(false)} />
         </Suspense>
       ) : null}
-      {workbench && messageMenu ? <WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
-        onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /> : null}
+      {messageMenu ? <Suspense fallback={null}><WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
+        onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /></Suspense> : null}
       {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (
         <WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
           close={() => setWorkbenchSessionEditor(null)}

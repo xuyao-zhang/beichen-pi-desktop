@@ -1,29 +1,31 @@
 /*
- * Beichen workbench visual system.
+ * Polaris palettes (docs/REDESIGN_SPEC.md §3.3).
  *
- * Two independently tuned palettes share one set of semantic tokens:
- *   - Warm Obsidian (data-workbench-tone="charcoal"): warm brown-grey layers, lifted by lightness.
- *   - Parchment (data-workbench-tone="parchment"): warm paper layers, recessed by darkness.
- * A single low-saturation clay accent marks focus, selection and the primary action.
- * Status colours (good / wait / fail / info) are reserved for state, syntax colours for code.
- * Everything below references tokens only, so the "custom" tone (legacy themes) derives
- * readable values from the base palette.
+ * Every theme fills the same roles. Obsidian (id codex, data-workbench-tone="charcoal") and Paper (id cream,
+ * data-workbench-tone="parchment") are the two defaults; the art presets (Ink Wash, Wuxia, Catgirl,
+ * Midnight Glass, Cyber Tech) re-base on one of the two tones and override the roles below, so the layout
+ * reads the same in every theme. Scale tokens (space, radius, motion, type) live in src/design/tokens.css.
+ * Plugin themes and the person's accent arrive as inline custom properties on .app-shell and win.
+ *
+ * Roles: canvas (main), sidebar, panel (inspector, settings nav), raised (composer, menus, cards), hover,
+ * selected, border (panes, composer, menus), strong-border (inputs, 3:1), text, muted (secondary), meta
+ * (tertiary, timestamps), accent (focus, selection, primary action), accent-text, good / wait / fail /
+ * info (state only), code and syntax.
  */
 
+/* palette:start */
 .workbench-shell {
-  --wb-font-ui: Inter, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
-  --wb-font-mono: "JetBrains Mono", "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
   --wb-mono: var(--wb-font-mono);
-  --wb-ease: cubic-bezier(.16, 1, .3, 1);
-  --wb-duration: 160ms;
-  --wb-info: color-mix(in srgb, var(--wb-text) 55%, #6f8fb8);
+  --wb-accent-ink: var(--wb-accent-text);
+  --wb-panel-2: var(--wb-raised);
   --wb-focus: var(--wb-accent);
   --wb-focus-halo: color-mix(in srgb, var(--wb-accent) 22%, transparent);
   --wb-selection: color-mix(in srgb, var(--wb-accent) 30%, transparent);
-  --wb-scroll-thumb: color-mix(in srgb, var(--wb-text) 26%, transparent);
-  --wb-overlay: color-mix(in srgb, var(--wb-canvas) 40%, #0b0907b3);
-  --wb-shadow-pop: 0 10px 28px color-mix(in srgb, #120c08 30%, transparent);
-  --wb-shadow-modal: 0 24px 70px color-mix(in srgb, #120c08 42%, transparent);
+  --wb-accent-soft: color-mix(in srgb, var(--wb-accent) 14%, transparent);
+  --wb-scroll-thumb: color-mix(in srgb, var(--wb-text) 22%, transparent);
+  --wb-overlay: color-mix(in srgb, var(--wb-canvas) 30%, rgb(0 0 0 / 55%));
+  --wb-shadow-pop: var(--wb-elevation-2);
+  --wb-shadow-modal: var(--wb-elevation-3);
   --wb-code-bg: color-mix(in srgb, var(--wb-canvas) 82%, #000);
   --wb-code-text: var(--wb-text);
   --wb-code-border: var(--wb-border);
@@ -38,59 +40,289 @@
   --wb-syn-function: var(--wb-info);
   --wb-syn-type: var(--wb-info);
   --wb-syn-constant: var(--wb-wait);
+  /* Legacy names some panels still read. */
+  --wb-size: var(--wb-font-size-ui);
+  --wb-row: var(--wb-h-row);
+  --wb-space: var(--wb-space-6);
   font-family: var(--wb-font-ui);
+  font-size: var(--wb-font-size-ui);
+  line-height: var(--wb-line-height-ui);
   scrollbar-color: var(--wb-scroll-thumb) transparent;
 }
 
-/* Warm Obsidian — dark. Layers rise in lightness: canvas < panel < raised < hover. */
+/* Obsidian, default dark (id codex) */
 .workbench-shell[data-workbench-tone="charcoal"] {
-  --wb-good: #a9b58d;
-  --wb-wait: #d4af74;
-  --wb-fail: #e29a8e;
-  --wb-info: #9cb0c8;
-  --wb-selection: #5a3f3199;
-  --wb-scroll-thumb: #4c453e;
-  --wb-overlay: #0e0c0ab8;
-  --wb-shadow-pop: 0 10px 28px #0000005c;
-  --wb-shadow-modal: 0 26px 72px #00000085;
-  --wb-code-bg: #161513;
-  --wb-code-text: #e6ddcf;
-  --wb-code-border: #302c27;
-  --wb-inline-code-bg: #2c2824;
-  --wb-inline-code-text: #f0d6c4;
-  --wb-link: #e3a688;
-  --wb-quote: #5b5047;
-  --wb-syn-keyword: #dba085;
-  --wb-syn-string: #adb88d;
-  --wb-syn-number: #d6b47c;
-  --wb-syn-comment: #a79c8e;
-  --wb-syn-function: #9fb3cb;
-  --wb-syn-type: #8fb3aa;
-  --wb-syn-constant: #cf9db5;
+  --wb-sidebar: #161615;
+  --wb-canvas: #1c1c1b;
+  --wb-panel: #1f1f1e;
+  --wb-raised: #262625;
+  --wb-hover: #2c2c2a;
+  --wb-selected: #333230;
+  --wb-border: #2e2d2b;
+  --wb-strong-border: #77736c;
+  --wb-text: #ecebe7;
+  --wb-muted: #bfbcb5;
+  --wb-meta: #a19d96;
+  --wb-accent: #d97757;
+  --wb-accent-hover: #e0866a;
+  --wb-accent-text: #1c1c1b;
+  --wb-accent-fg: #e8957a;
+  --wb-accent-soft: #d977571f;
+  --wb-good: #8fbf86;
+  --wb-wait: #dcae63;
+  --wb-fail: #f08c7d;
+  --wb-info: #8db3e2;
+  --wb-code-bg: #171716;
+  --wb-code-header: #1f1f1e;
+  --wb-code-text: #e3e1db;
+  --wb-inline-code-bg: #2c2c2a;
+  --wb-inline-code-text: #efd2c4;
+  --wb-link: #e8957a;
+  --wb-selection: #d9775740;
+  --wb-scroll-thumb: #ffffff26;
+  --wb-scroll-thumb-hover: #ffffff40;
+  --wb-overlay: #0a0a0a99;
+  --wb-focus: #e0866a;
+  --wb-diff-add-bg: #8fbf861a;
+  --wb-diff-del-bg: #f08c7d1a;
+  --wb-diff-add-fg: #8fbf86;
+  --wb-diff-del-fg: #f08c7d;
+  --wb-syn-keyword: #e39a7f;
+  --wb-syn-string: #a8c48f;
+  --wb-syn-number: #dcb36f;
+  --wb-syn-comment: #a19d96;
+  --wb-syn-function: #93b6e0;
+  --wb-syn-type: #86c0b4;
+  --wb-syn-constant: #d3a0c4;
+  --wb-syn-punct: #bfbcb5;
+  --wb-bubble: #2a2a28;
+  --wb-border-hover: #42413e;
+  --wb-tooltip-bg: #3b3a37;
+  --wb-tooltip-text: #f3f2ee;
+  --wb-switch-thumb: #1c1c1b;
+  --wb-switch-thumb-off: #a19d96;
+  --wb-close-hover: #c42b1c;
+  --wb-shadow-color: rgb(0 0 0 / 38%);
+  --wb-quote: #4a4844;
+  --wb-elevation-1: 0 1px 2px #0000004d;
+  --wb-elevation-2: 0 4px 12px #00000059, inset 0 1px 0 #ffffff0a;
+  --wb-elevation-3: 0 16px 40px #00000080, inset 0 1px 0 #ffffff0a;
+  color-scheme: dark;
+  color: var(--wb-text);
 }
 
-/* Parchment — light. Layers recess in darkness: raised > canvas > panel > hover. */
+/* Paper, default light (id paper) */
 .workbench-shell[data-workbench-tone="parchment"] {
-  --wb-info: #3d5d86;
-  --wb-selection: #e7c9b7;
-  --wb-scroll-thumb: #c6b8a6;
-  --wb-overlay: #3b2c2147;
-  --wb-shadow-pop: 0 10px 28px #5a3f2a24;
-  --wb-shadow-modal: 0 26px 72px #5a3f2a38;
-  --wb-code-bg: #f3eee2;
-  --wb-code-text: #2f2923;
-  --wb-code-border: #e2d8c8;
-  --wb-inline-code-bg: #efe6d7;
-  --wb-inline-code-text: #7a3725;
-  --wb-link: #974a33;
-  --wb-quote: #c9b9a4;
-  --wb-syn-keyword: #9a4630;
-  --wb-syn-string: #4c6a3d;
-  --wb-syn-number: #7f5717;
-  --wb-syn-comment: #6c6155;
-  --wb-syn-function: #355a86;
-  --wb-syn-type: #2d6664;
-  --wb-syn-constant: #85456a;
+  --wb-sidebar: #f3f2ee;
+  --wb-canvas: #faf9f7;
+  --wb-panel: #f6f5f2;
+  --wb-raised: #ffffff;
+  --wb-hover: #edebe6;
+  --wb-selected: #e3dfd6;
+  --wb-border: #e5e2db;
+  --wb-strong-border: #8c8880;
+  --wb-text: #1f1e1c;
+  --wb-muted: #4b4843;
+  --wb-meta: #5f5c56;
+  --wb-accent: #b4532f;
+  --wb-accent-hover: #a04727;
+  --wb-accent-text: #ffffff;
+  --wb-accent-fg: #9c4626;
+  --wb-accent-soft: #b4532f17;
+  --wb-good: #3b6936;
+  --wb-wait: #83591a;
+  --wb-fail: #b03a2e;
+  --wb-info: #2f5f99;
+  --wb-code-bg: #f4f2ee;
+  --wb-code-header: #eeebe5;
+  --wb-code-text: #2a2825;
+  --wb-inline-code-bg: #efece6;
+  --wb-inline-code-text: #8a3c22;
+  --wb-link: #9c4626;
+  --wb-selection: #b4532f33;
+  --wb-scroll-thumb: #00000024;
+  --wb-scroll-thumb-hover: #0000003d;
+  --wb-overlay: #1f1e1c47;
+  --wb-focus: #b4532f;
+  --wb-diff-add-bg: #3b693614;
+  --wb-diff-del-bg: #b03a2e12;
+  --wb-diff-add-fg: #3b6936;
+  --wb-diff-del-fg: #b03a2e;
+  --wb-syn-keyword: #a3462a;
+  --wb-syn-string: #4b6b33;
+  --wb-syn-number: #86581a;
+  --wb-syn-comment: #5f5c56;
+  --wb-syn-function: #305f97;
+  --wb-syn-type: #2a6a64;
+  --wb-syn-constant: #8a3f73;
+  --wb-syn-punct: #55524c;
+  --wb-bubble: #efede8;
+  --wb-border-hover: #d3cfc6;
+  --wb-tooltip-bg: #2b2a27;
+  --wb-tooltip-text: #f6f5f2;
+  --wb-switch-thumb: #ffffff;
+  --wb-switch-thumb-off: #5f5c56;
+  --wb-close-hover: #c42b1c;
+  --wb-shadow-color: rgb(31 30 28 / 9%);
+  --wb-quote: #cdc8bd;
+  --wb-elevation-1: 0 1px 2px #1f1e1c0f;
+  --wb-elevation-2: 0 4px 12px #1f1e1c14, 0 0 0 1px #1f1e1c08;
+  --wb-elevation-3: 0 16px 40px #1f1e1c24;
+  color-scheme: light;
+  color: var(--wb-text);
+}
+
+/* ink: re-based on Paper; status, syntax and code roles inherit */
+.workbench-shell.theme-ink[data-workbench-tone="parchment"] {
+  --wb-sidebar: #ece7dd;
+  --wb-canvas: #f4f0e8;
+  --wb-panel: #efeae1;
+  --wb-raised: #fbf9f4;
+  --wb-hover: #e6e0d5;
+  --wb-selected: #ddd6c9;
+  --wb-border: #ddd6ca;
+  --wb-strong-border: #857e72;
+  --wb-text: #26221d;
+  --wb-muted: #524c43;
+  --wb-meta: #5f584e;
+  --wb-accent: #a8382a;
+  --wb-accent-text: #ffffff;
+  --wb-accent-fg: #9a3326;
+  --wb-art: url("./assets/ink-wash-bg.png");
+  --wb-art-pos: right bottom;
+  --wb-art-sidebar: 0.1;
+  --wb-art-canvas: 0.22;
+}
+
+/* wuxia: re-based on Obsidian; status, syntax and code roles inherit */
+.workbench-shell.theme-wuxia[data-workbench-tone="charcoal"] {
+  --wb-sidebar: #0e0f0f;
+  --wb-canvas: #131414;
+  --wb-panel: #161717;
+  --wb-raised: #1c1d1d;
+  --wb-hover: #232423;
+  --wb-selected: #2a2b2a;
+  --wb-border: #252626;
+  --wb-strong-border: #6c6c67;
+  --wb-text: #e8e4da;
+  --wb-muted: #bab6ac;
+  --wb-meta: #9f9b92;
+  --wb-accent: #c9a46a;
+  --wb-accent-text: #131414;
+  --wb-accent-fg: #d4b47f;
+  --wb-art: url("./assets/theme-wuxia.png");
+  --wb-art-pos: right center;
+  --wb-art-sidebar: 0.08;
+  --wb-art-canvas: 0.2;
+}
+
+/* nekomimi: re-based on Paper; status, syntax and code roles inherit */
+.workbench-shell.theme-nekomimi[data-workbench-tone="parchment"] {
+  --wb-sidebar: #f6eff1;
+  --wb-canvas: #fcf8f9;
+  --wb-panel: #f9f3f5;
+  --wb-raised: #ffffff;
+  --wb-hover: #f1e7eb;
+  --wb-selected: #eadbe1;
+  --wb-border: #ebdfe4;
+  --wb-strong-border: #95858c;
+  --wb-text: #2b2226;
+  --wb-muted: #5b4e54;
+  --wb-meta: #6c5f65;
+  --wb-accent: #b4466c;
+  --wb-accent-text: #ffffff;
+  --wb-accent-fg: #9f3a5e;
+  --wb-art: url("./assets/theme-nekomimi.png");
+  --wb-art-pos: right bottom;
+  --wb-art-sidebar: 0.08;
+  --wb-art-canvas: 0.18;
+}
+
+/* midnight: re-based on Obsidian; status, syntax and code roles inherit */
+.workbench-shell.theme-midnight[data-workbench-tone="charcoal"] {
+  --wb-sidebar: #08111f;
+  --wb-canvas: #0b1526;
+  --wb-panel: #0e192c;
+  --wb-raised: #132036;
+  --wb-hover: #18273f;
+  --wb-selected: #1e2f4a;
+  --wb-border: #1b2a42;
+  --wb-strong-border: #5f7495;
+  --wb-text: #e6eefb;
+  --wb-muted: #b2c0d5;
+  --wb-meta: #95a5bd;
+  --wb-accent: #8fb4ff;
+  --wb-accent-text: #0b1526;
+  --wb-accent-fg: #a3c1ff;
+  --wb-art: url("./assets/theme-midnight-glass.png");
+  --wb-art-pos: center;
+  --wb-art-sidebar: 0.12;
+  --wb-art-canvas: 0.3;
+}
+
+/* cream: re-based on Paper; status, syntax and code roles inherit */
+.workbench-shell.theme-cream:not(.theme-paper)[data-workbench-tone="parchment"] {
+  --wb-sidebar: #f4efe6;
+  --wb-canvas: #faf6ef;
+  --wb-panel: #f6f1e9;
+  --wb-raised: #fffdf9;
+  --wb-hover: #efe8dc;
+  --wb-selected: #e7dfd0;
+  --wb-border: #e8e0d2;
+  --wb-strong-border: #8d8576;
+  --wb-text: #2e2822;
+  --wb-muted: #5a5148;
+  --wb-meta: #685e54;
+  --wb-accent: #9a5a2e;
+  --wb-accent-text: #ffffff;
+  --wb-accent-fg: #8e5229;
+  --wb-art: url("./assets/theme-cream.png");
+  --wb-art-pos: right bottom;
+  --wb-art-sidebar: 0.08;
+  --wb-art-canvas: 0.2;
+}
+
+/* cyber: re-based on Obsidian; status, syntax and code roles inherit */
+.workbench-shell.theme-cyber[data-workbench-tone="charcoal"] {
+  --wb-sidebar: #0b0910;
+  --wb-canvas: #0f0d15;
+  --wb-panel: #13101a;
+  --wb-raised: #19151f;
+  --wb-hover: #201b28;
+  --wb-selected: #282131;
+  --wb-border: #241e2d;
+  --wb-strong-border: #6e6481;
+  --wb-text: #ece8f4;
+  --wb-muted: #bfb7ce;
+  --wb-meta: #a39ab5;
+  --wb-accent: #b388ff;
+  --wb-accent-text: #0f0d15;
+  --wb-accent-fg: #c3a1ff;
+  --wb-art: radial-gradient(600px 400px at 85% 10%, #b388ff1f, transparent);
+  --wb-art-pos: center;
+  --wb-art-sidebar: 0;
+  --wb-art-canvas: 1;
+}
+
+/* palette:end */
+
+/* Theme art (design direction §2): only behind the sidebar and in the canvas gutters, masked to nothing across
+   the 96 px next to the reading column, so no transcript line ever sits on art. Hidden in forced colours. */
+.workbench-shell :is(.wb-navigation, .wb-conversation) { position: relative; isolation: isolate; }
+.workbench-shell :is(.wb-navigation, .wb-conversation)::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background: var(--wb-art, none) var(--wb-art-pos, center) / cover no-repeat;
+  opacity: var(--wb-art-sidebar, 0);
+  pointer-events: none;
+}
+.workbench-shell .wb-conversation::before {
+  opacity: var(--wb-art-canvas, 0);
+  -webkit-mask-image: linear-gradient(90deg, black 0, black calc(50% - var(--wb-transcript-width) / 2 - 96px),
+    transparent calc(50% - var(--wb-transcript-width) / 2), transparent calc(50% + var(--wb-transcript-width) / 2),
+    black calc(50% + var(--wb-transcript-width) / 2 + 96px));
 }
 
 /* Hot theme switch: the new palette lands in one frame, never via animated in-between colours. */
@@ -121,7 +353,7 @@
 .workbench-shell .wb-conversation .composer textarea:focus-visible { outline: none; }
 .workbench-shell :focus-visible { outline-color: var(--wb-focus); }
 .workbench-shell [role="option"]:focus-visible,
-.workbench-shell summary:focus-visible { outline-offset: -2px; border-radius: 5px; }
+.workbench-shell summary:focus-visible { outline-offset: -2px; border-radius: var(--wb-radius-sm); }
 
 /* Typography: one UI stack, one code stack, tabular numerals everywhere numbers line up. */
 .workbench-shell :is(code, pre, kbd, samp, .inline-code, .wb-diff-segment code, .wb-file-editor, .xterm) { font-family: var(--wb-font-mono); }
@@ -138,7 +370,7 @@
   color: var(--wb-code-text);
   background: var(--wb-code-bg);
   border: 1px solid var(--wb-code-border);
-  border-radius: 7px;
+  border-radius: var(--wb-radius-md);
   font: 12px/1.6 var(--wb-font-mono);
 }
 .workbench-shell .message-content pre code,
@@ -153,7 +385,7 @@
   color: var(--wb-inline-code-text);
   background: var(--wb-inline-code-bg);
   border: 1px solid var(--wb-code-border);
-  border-radius: 4px;
+  border-radius: var(--wb-radius-xs);
 }
 .workbench-shell .message-content blockquote { color: var(--wb-meta); border-left-color: var(--wb-quote); }
 .workbench-shell .message-content :is(table, th, td) { border-color: var(--wb-border); }
@@ -180,15 +412,15 @@
 .workbench-shell[data-workbench-tone="parchment"] .message-avatar img,
 .workbench-shell[data-workbench-tone="parchment"] .titlebar-brand img { filter: brightness(.34) sepia(.25); }
 .workbench-shell .context-ring-value { stroke: var(--wb-accent); }
-.workbench-shell .context-ring > span { color: var(--wb-meta); font-size: 8px; }
+.workbench-shell .context-ring > span { color: var(--wb-meta); font-size: 12px; }
 .workbench-shell .backend-dot { background: var(--wb-strong-border); box-shadow: none; }
 .workbench-shell .backend-dot.status-ready { background: var(--wb-good); box-shadow: none; }
 .workbench-shell .backend-dot.status-starting { background: var(--wb-wait); }
 .workbench-shell .backend-dot:is(.status-error, .status-stopped) { background: var(--wb-fail); }
-.workbench-shell .wb-conversation .token-dock-title strong { color: var(--wb-text); font-size: 11px; }
+.workbench-shell .wb-conversation .token-dock-title strong { color: var(--wb-text); font-size: 12px; }
 .workbench-shell .wb-conversation .token-dock-title small,
-.workbench-shell .wb-conversation .token-dock-summary > span { color: var(--wb-meta); font-size: 10px; }
-.workbench-shell .wb-conversation .token-dock-summary strong { color: var(--wb-text); font-size: 11px; }
+.workbench-shell .wb-conversation .token-dock-summary > span { color: var(--wb-meta); font-size: 12px; }
+.workbench-shell .wb-conversation .token-dock-summary strong { color: var(--wb-text); font-size: 12px; }
 .workbench-shell .wb-conversation .token-dock-chevron { color: var(--wb-meta); }
 .workbench-shell .wb-conversation .token-dock-bar:hover { background: var(--wb-hover); }
 .workbench-shell .window-controls button { color: var(--wb-meta); }
@@ -249,12 +481,12 @@
 .workbench-shell .theme-gallery-card { color: var(--wb-meta); }
 .workbench-shell .theme-gallery-card.active,
 .workbench-shell .theme-card-copy strong { color: var(--wb-text); }
-.workbench-shell .theme-card-copy small { color: var(--wb-meta); font-size: 9px; }
+.workbench-shell .theme-card-copy small { color: var(--wb-meta); font-size: 12px; }
 .workbench-shell .workspace-card strong,
 .workbench-shell .plugin-list strong { color: var(--wb-text); }
 .workbench-shell .plugin-list > button { color: var(--wb-text); border-color: var(--wb-border); }
 .workbench-shell .plugin-list > button:hover { background: var(--wb-hover); }
-.workbench-shell .setting-card-icon { color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); border-color: color-mix(in srgb, var(--wb-accent) 26%, transparent); }
+.workbench-shell .setting-card-icon { color: var(--wb-accent-fg, var(--wb-accent)); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); border-color: color-mix(in srgb, var(--wb-accent) 26%, transparent); }
 .workbench-shell :is(.workspace-card, .setting-row) > button {
   color: var(--wb-text);
   background: var(--wb-panel);
@@ -269,7 +501,7 @@
 .workbench-shell .mode-comparison-table { color: var(--wb-text); background: var(--wb-raised); border-color: var(--wb-border); }
 .workbench-shell .mode-comparison-table :is(th, td) { border-color: var(--wb-border); }
 .workbench-shell .settings-panel :is(small, .field-label, .empty-setting, .custom-api-key-state, .guide-subheading) { color: var(--wb-meta); }
-.workbench-shell .settings-panel .field-label { font-family: var(--wb-font-ui); letter-spacing: .04em; }
+.workbench-shell .settings-panel .field-label { font-family: var(--wb-font-ui); }
 .workbench-shell .settings-panel :is(.empty-setting, .custom-api-card, .custom-api-manager) { background: var(--wb-raised); border-color: var(--wb-border); }
 .workbench-shell .settings-panel :is(.custom-api-card, .provider-grid > button, .auth-status-card) strong { color: var(--wb-text); }
 .workbench-shell .settings-panel .segmented-control { background: var(--wb-canvas); border: 1px solid var(--wb-border); }
@@ -294,9 +526,9 @@
 .workbench-shell .settings-panel .outline-button.danger,
 .workbench-shell .settings-panel .danger { color: var(--wb-fail); }
 .workbench-shell .settings-panel :is(.custom-api-presets button, .custom-api-actions button) { color: var(--wb-text); background: var(--wb-panel); border-color: var(--wb-strong-border); }
-.workbench-shell .settings-panel .custom-api-icon { color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); }
+.workbench-shell .settings-panel .custom-api-icon { color: var(--wb-accent-fg, var(--wb-accent)); background: color-mix(in srgb, var(--wb-accent) 12%, transparent); }
 .workbench-shell .settings-panel .profile-setting-card em { color: var(--wb-meta); border-color: var(--wb-border); }
-.workbench-shell .settings-panel .profile-setting-card > svg { color: var(--wb-accent); }
+.workbench-shell .settings-panel .profile-setting-card > svg { color: var(--wb-accent-fg, var(--wb-accent)); }
 .workbench-shell .settings-panel .truth-note :is(span, p) { color: var(--wb-meta); }
 .workbench-shell .settings-panel :is(.mode-comparison-table, .mode-guide-list) { background: var(--wb-raised); border: 1px solid var(--wb-border); }
 .workbench-shell .settings-panel :is(.mode-comparison-head, .mode-guide-details[open] summary, .mode-fact-grid > div, .mode-switch-advice) { background: var(--wb-panel); }
@@ -310,15 +542,15 @@
 
 /* Command center groups and key hint. */
 .workbench-shell .wb-command-group + .wb-command-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--wb-border); }
-.workbench-shell .wb-command-heading { padding: 5px 9px 3px; color: var(--wb-meta); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
-.workbench-shell .wb-command-hint { margin: 0; padding: 6px 12px 8px; color: var(--wb-meta); border-top: 1px solid var(--wb-border); font-size: 11px; }
+.workbench-shell .wb-command-heading { padding: 5px 9px 3px; color: var(--wb-meta); font-size: 12px; font-weight: 600; }
+.workbench-shell .wb-command-hint { margin: 0; padding: 6px 12px 8px; color: var(--wb-meta); border-top: 1px solid var(--wb-border); font-size: 12px; }
 .workbench-shell .wb-command-option kbd {
   padding: 1px 6px;
   color: var(--wb-meta);
   background: var(--wb-canvas);
   border: 1px solid var(--wb-border);
-  border-radius: 4px;
-  font: 11px var(--wb-font-mono);
+  border-radius: var(--wb-radius-xs);
+  font: 12px var(--wb-font-mono);
   white-space: nowrap;
 }
 
@@ -329,7 +561,7 @@
   background: color-mix(in srgb, var(--wb-wait) 7%, var(--wb-raised));
   border-color: color-mix(in srgb, var(--wb-wait) 38%, var(--wb-border));
   border-inline-start: 3px solid var(--wb-wait);
-  border-radius: 7px;
+  border-radius: var(--wb-radius-md);
   box-shadow: var(--wb-shadow-pop);
   animation: wb-layer-in var(--wb-duration) var(--wb-ease);
 }
@@ -339,7 +571,7 @@
   color: var(--wb-code-text);
   background: var(--wb-code-bg);
   border: 1px solid var(--wb-code-border);
-  border-radius: 5px;
+  border-radius: var(--wb-radius-sm);
 }
 .workbench-shell .wb-approval-dock .wb-review-actions { display: flex; gap: 6px; }
 .workbench-shell .wb-approval-dock .wb-review-actions button {
@@ -348,7 +580,7 @@
   color: var(--wb-text);
   background: var(--wb-panel);
   border: 1px solid var(--wb-strong-border);
-  border-radius: 5px;
+  border-radius: var(--wb-radius-sm);
 }
 .workbench-shell .wb-approval-dock .wb-review-actions button:last-child {
   color: var(--wb-accent-ink);
@@ -361,7 +593,7 @@
 .workbench-shell .wb-tool-group > summary { min-height: 32px; }
 .workbench-shell .wb-tool-counts > span { white-space: nowrap; }
 .workbench-shell .wb-tool-counts .wb-tool-failed { color: var(--wb-fail); }
-.workbench-shell .wb-tool-group time { color: var(--wb-meta); font-size: 11px; }
+.workbench-shell .wb-tool-group time { color: var(--wb-meta); font-size: 12px; }
 .workbench-shell .wb-tool-step > summary { min-height: 28px; gap: 7px; }
 .workbench-shell .wb-tool-step > summary code { flex: none; min-width: 46px; color: var(--wb-text); }
 .workbench-shell .wb-tool-step > summary .wb-tool-detail {
@@ -370,22 +602,22 @@
   margin: 0;
   overflow: hidden;
   color: var(--wb-meta);
-  font: 11.5px var(--wb-font-mono);
+  font: 12px var(--wb-font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workbench-shell .wb-tool-step > summary .wb-tool-state { flex: none; margin-inline-start: auto; font-size: 11px; }
+.workbench-shell .wb-tool-step > summary .wb-tool-state { flex: none; margin-inline-start: auto; font-size: 12px; }
 .workbench-shell .wb-tool-step > summary[data-status="error"] .wb-tool-state { color: var(--wb-fail); }
-.workbench-shell .wb-tool-step > summary[data-status="running"] .wb-tool-state { color: var(--wb-accent); }
+.workbench-shell .wb-tool-step > summary[data-status="running"] .wb-tool-state { color: var(--wb-accent-fg, var(--wb-accent)); }
 .workbench-shell .wb-tool-evidence { display: grid; gap: 6px; padding: 0 6px 7px 26px; }
-.workbench-shell .wb-tool-evidence pre { margin: 0; color: var(--wb-code-text); background: var(--wb-code-bg); border: 1px solid var(--wb-code-border); border-radius: 5px; }
+.workbench-shell .wb-tool-evidence pre { margin: 0; color: var(--wb-code-text); background: var(--wb-code-bg); border: 1px solid var(--wb-code-border); border-radius: var(--wb-radius-sm); }
 .workbench-shell .wb-tool-input {
   max-height: 120px;
   overflow: auto;
   padding: 5px 7px;
   color: var(--wb-meta);
   border-inline-start: 2px solid var(--wb-strong-border);
-  font: 11.5px/1.5 var(--wb-font-mono);
+  font: 12px/1.5 var(--wb-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;

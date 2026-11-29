@@ -10,6 +10,9 @@ import "./browser.css";
 import "./mission.css";
 import "./permissions.css";
 import "./accessibility.css";
+// Round 4: Polaris scale tokens, then the shell layer that settles the older stylesheets.
+import "./design/tokens.css";
+import "./design/shell.css";
 
 const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
   console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");

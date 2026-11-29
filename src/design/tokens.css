@@ -1,0 +1,126 @@
+/*
+ * Polaris scale tokens (docs/REDESIGN_SPEC.md §3.1–§3.2).
+ *
+ * Palettes (colours) live in src/workbenchTheme.css; this file holds everything that does not depend on
+ * the theme: type ramp, space, control heights by density, radius, elevation, motion and focus. The
+ * preference layer (src/settings/preferences.ts → appearanceAttributes) sets the font stacks, base sizes,
+ * line height and reading width inline on .app-shell, so these fall-backs only apply before it renders.
+ */
+
+.app-shell {
+  /* Type */
+  --wb-font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  --wb-font-mono: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --wb-font-size-ui: 13px;
+  --wb-font-size-body: 14px;
+  --wb-font-size-code: 13px;
+  --wb-line-height-body: 1.7;
+  --wb-line-height-ui: 1.4;
+  --wb-transcript-width: 760px;
+  /* Integer sizes only and nothing below 12 px (Windows minimum; critic P0-13). */
+  --wb-text-xs: 12px;
+  --wb-text-sm: max(12px, calc(var(--wb-font-size-ui) - 1px));
+  --wb-text-md: var(--wb-font-size-ui);
+  --wb-text-body: var(--wb-font-size-body);
+  --wb-text-lg: calc(var(--wb-font-size-ui) + 3px);
+  --wb-text-xl: calc(var(--wb-font-size-ui) + 7px);
+  --wb-text-2xl: calc(var(--wb-font-size-ui) + 15px);
+  --wb-text-code: var(--wb-font-size-code);
+  --wb-text-diff: max(12px, calc(var(--wb-font-size-code) - 1px));
+  --wb-weight-regular: 400;
+  --wb-weight-medium: 500;
+  --wb-weight-strong: 600;
+
+  /* Space (4 px grid) */
+  --wb-space-1: 2px;
+  --wb-space-2: 4px;
+  --wb-space-3: 6px;
+  --wb-space-4: 8px;
+  --wb-space-5: 12px;
+  --wb-space-6: 16px;
+  --wb-space-7: 20px;
+  --wb-space-8: 24px;
+  --wb-space-9: 32px;
+  --wb-space-10: 40px;
+  --wb-space-11: 48px;
+  --wb-space-12: 64px;
+
+  /* Control heights: comfortable (default) */
+  --wb-h-row: 32px;
+  --wb-h-button: 30px;
+  --wb-h-icon: 28px;
+  --wb-h-titlebar: 44px;
+  --wb-h-composer: 96px;
+  --wb-h-menu-row: 30px;
+  --wb-h-tabstrip: 36px;
+  --wb-icon: 16px;
+  --wb-icon-sm: 14px;
+  --wb-icon-lg: 20px;
+  --wb-sidebar-width: 248px;
+
+  /* Radius */
+  --wb-radius-xs: 4px;
+  --wb-radius-sm: 6px;
+  --wb-radius-md: 8px;
+  --wb-radius-lg: 12px;
+  --wb-radius-xl: 16px;
+  --wb-radius-pill: 999px;
+
+  /* Elevation (colours come from the palette's --wb-shadow-color) */
+  --wb-shadow-color: rgb(16 24 40 / 10%);
+  --wb-elevation-highlight: inset 0 0 0 transparent;
+  --wb-elevation-0: none;
+  --wb-elevation-1: 0 1px 2px var(--wb-shadow-color);
+  --wb-elevation-2: var(--wb-elevation-highlight), 0 4px 12px var(--wb-shadow-color), 0 1px 2px var(--wb-shadow-color);
+  --wb-elevation-3: var(--wb-elevation-highlight), 0 12px 32px var(--wb-shadow-color), 0 2px 6px var(--wb-shadow-color);
+
+  /* Motion */
+  --wb-motion-fast: 120ms;
+  --wb-motion-base: 180ms;
+  --wb-motion-slow: 240ms;
+  --wb-ease-enter: cubic-bezier(.2, 0, 0, 1);
+  --wb-ease-exit: cubic-bezier(.4, 0, 1, 1);
+  /* Older stylesheets read these two names. */
+  --wb-ease: var(--wb-ease-enter);
+  --wb-duration: var(--wb-motion-base);
+  --wb-motion: var(--wb-motion-base) var(--wb-ease-enter);
+
+  /* Focus */
+  --wb-focus-width: 2px;
+  --wb-focus-offset: 2px;
+}
+
+.app-shell[data-density="compact"] {
+  --wb-h-row: 28px;
+  --wb-h-button: 26px;
+  --wb-h-icon: 26px;
+  --wb-h-titlebar: 40px;
+  --wb-h-composer: 88px;
+  --wb-h-menu-row: 28px;
+  --wb-h-tabstrip: 32px;
+}
+
+.app-shell[data-density="spacious"] {
+  --wb-h-row: 36px;
+  --wb-h-button: 34px;
+  --wb-h-icon: 32px;
+  --wb-h-titlebar: 48px;
+  --wb-h-composer: 104px;
+  --wb-h-menu-row: 34px;
+  --wb-h-tabstrip: 40px;
+}
+
+.app-shell[data-motion="reduce"] {
+  --wb-motion-fast: 0ms;
+  --wb-motion-base: 0ms;
+  --wb-motion-slow: 0ms;
+}
+
+.app-shell[data-motion="reduce"] *,
+.app-shell[data-motion="reduce"] *::before,
+.app-shell[data-motion="reduce"] *::after {
+  animation-duration: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0ms !important;
+  scroll-behavior: auto !important;
+}

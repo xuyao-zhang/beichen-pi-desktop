@@ -10,7 +10,7 @@
 .wb-sidechat > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .wb-sidechat > header div { display: grid; gap: 4px; }
 .wb-sidechat > header strong { font-size: 13px; font-weight: 640; }
-.wb-sidechat > header span, .wb-sidechat-context, .wb-sidechat-meta { color: var(--wb-meta); font-size: 11px; }
+.wb-sidechat > header span, .wb-sidechat-context, .wb-sidechat-meta { color: var(--wb-meta); font-size: 12px; }
 .wb-sidechat-context { display: flex; flex-wrap: wrap; gap: 4px 9px; margin: 0; overflow-wrap: anywhere; }
 .wb-sidechat-context code, .wb-sidechat-meta code { font-family: var(--wb-mono); }
 .wb-sidechat-transcript { min-height: 80px; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -20,11 +20,11 @@
 .wb-sidechat-answer { line-height: 1.55; }
 .wb-sidechat-answer > p { margin: 6px 0; }
 .wb-sidechat-answer pre { white-space: pre; overflow: auto; padding: 6px; background: var(--wb-hover); border-radius: 5px; }
-.wb-sidechat-answer a { color: var(--wb-accent); }
+.wb-sidechat-answer a { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-sidechat-meta { margin: 5px 0; }
 .wb-sidechat-composer { display: flex; align-items: end; gap: 6px; padding: 6px; border: 1px solid var(--wb-border); border-radius: 7px; background: var(--wb-panel); }
 .wb-sidechat-composer:focus-within { border-color: var(--wb-accent); }
 .wb-sidechat-composer textarea { min-width: 0; flex: 1; resize: vertical; padding: 4px; border: 0; outline: none; color: var(--wb-text); background: transparent; font: inherit; }
-.wb-sidechat-composer button, .wb-sidechat-retry { display: inline-flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid var(--wb-border); border-radius: 5px; color: var(--wb-accent); background: var(--wb-hover); }
+.wb-sidechat-composer button, .wb-sidechat-retry { display: inline-flex; align-items: center; gap: 5px; padding: 5px; border: 1px solid var(--wb-border); border-radius: 5px; color: var(--wb-accent-fg, var(--wb-accent)); background: var(--wb-hover); }
 .wb-sidechat-retry { align-self: flex-start; }
 .wb-sidechat-composer button:disabled { color: var(--wb-meta); opacity: .5; }

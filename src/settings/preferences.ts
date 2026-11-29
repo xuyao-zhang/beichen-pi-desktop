@@ -102,7 +102,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "keyboard.overrides": {},
 } satisfies Preferences);
 
-const BUILTIN_THEMES: readonly VisualTheme[] = ["codex", "cream", "ink", "cyber", "wuxia", "nekomimi", "midnight"];
+const BUILTIN_THEMES: readonly VisualTheme[] = ["codex", "cream", "ink", "cyber", "wuxia", "nekomimi", "midnight", "paper"];
 /** Built-in themes whose base is dark. Plugin themes declare their own mode. */
 export const DARK_THEMES: ReadonlySet<string> = new Set(["codex", "cyber", "wuxia", "midnight"]);
 
