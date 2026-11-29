@@ -398,7 +398,7 @@ void (async () => {
     const deniedWrite = await askAndAnswer("write", { path: "src/denied.ts", content: "denied\n" }, false, "manual-write-approval");
     assert.equal(deniedWrite.shown.tool, "write");
     assert.equal(deniedWrite.shown.title, labels.write);
-    assert.equal(deniedWrite.shown.mode, labels.manual);
+    assert.equal(deniedWrite.shown.mode, `${labels.manual} mode · needs confirmation`);
     assert.equal(deniedWrite.shown.summary, "src/denied.ts");
     // Manual cards show the exact change, not just the path.
     assert.match(deniedWrite.shown.diff ?? "", /\+denied/);

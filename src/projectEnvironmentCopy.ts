@@ -38,7 +38,7 @@ const text = {
     networkTitle: "Network access", networkScope: "Applies only to isolated PowerShell in this session and Worktree. Loopback and private networks stay blocked, and the system firewall is unchanged.",
     allowNetwork: "Allow Internet client access…", blockNetwork: "Block network", confirmNetworkTitle: "Allow Internet access for this session?",
     confirmNetwork: "The managed PowerShell AppContainer token gains only the Internet client capability (S-1-15-3-1). It applies from the next run and can be revoked at any time.",
-    confirm: "Allow", cancel: "Cancel", networkNeedsWorktree: "A managed Git Worktree is required to set the network policy.", networkPlan: "Plan mode keeps the network blocked.",
+    confirm: "Allow", cancel: "Cancel", networkNeedsWorktree: "A managed Git worktree is required to set the network policy.", networkPlan: "Plan mode keeps the network blocked.",
     networkGranted: "Granted", networkNative: "Native token", auditTitle: "Execution audit", auditEmpty: "No native commands have run in this session yet.",
     networkEvents: "Network policy history", granted: "Internet client granted", revoked: "Network grant revoked", exit: "Exit code", capabilities: "Capability SIDs",
     running: "Running", completed: "Completed", failed: "Failed", cancelled: "Stopped", refused: "Refused", interrupted: "Interrupted",
@@ -51,7 +51,7 @@ const text = {
     refLimit: "Up to 6 reference excerpts can be attached.", refAttached: "Reference excerpt attached to the composer.", folderProject: "Multi-folder project",
     grantsTitle: "Grants and revocation", environmentsTitle: "Execution environments",
     envOnlyLocal: "This build routes commands to Local only. WSL 2, containers and SSH can be verified but cannot be selected as targets.",
-    networkSupport: "Network policy applies only to managed Worktrees on Windows x64.", networkPending: "Updating network policy…",
+    networkSupport: "Network policy applies only to managed worktrees on Windows x64.", networkPending: "Updating network policy…",
   },
 } as const;
 
@@ -60,7 +60,7 @@ export function projectEnvironmentText(locale: Locale): ProjectEnvironmentText {
 
 const permissionLabels: Record<Locale, Record<WorkbenchPermissionMode, string>> = {
   zh: { manual: "手动审批", "accept-edits": "接受编辑", plan: "规划", auto: "自动", bypass: "跳过逐项审批" },
-  en: { manual: "Manual", "accept-edits": "Accept Edits", plan: "Plan", auto: "Auto", bypass: "Bypass Permissions" },
+  en: { manual: "Manual", "accept-edits": "Accept edits", plan: "Plan", auto: "Auto", bypass: "Bypass permissions" },
 };
 export function permissionModeLabel(locale: Locale, mode: WorkbenchPermissionMode) { return permissionLabels[locale][mode] ?? mode; }
 
@@ -80,7 +80,7 @@ const issues: Record<string, { zh: string; en: string }> = {
   authorization_required: { zh: "此操作需要明确授权。", en: "This action needs explicit authorization." },
   route_unavailable: { zh: "此环境只能核验，命令尚不能路由到该目标。", en: "This environment can be verified, but commands cannot be routed to it yet." },
   native_probe_required: { zh: "请先运行原生核验。", en: "Run the native verification first." },
-  managed_worktree_required: { zh: "需要受管 Git 工作树。", en: "A managed Git Worktree is required." },
+  managed_worktree_required: { zh: "需要受管 Git 工作树。", en: "A managed Git worktree is required." },
   plan_read_only: { zh: "规划模式只允许读取。", en: "Plan mode is read-only." },
   native_unavailable: { zh: "此宿主无法生成 Internet 客户端令牌。", en: "This host cannot produce an Internet client token." },
   native_shell_unavailable: { zh: "原生隔离 PowerShell 暂不可用。请重新构建 Windows 隔离组件或重启北辰。", en: "Isolated native PowerShell is unavailable. Rebuild the Windows isolation helper or restart Beichen." },

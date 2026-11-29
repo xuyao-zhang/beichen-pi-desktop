@@ -206,8 +206,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   align-items: center;
   gap: var(--wb-space-2);
   padding: 0 var(--wb-space-3);
-  color: var(--wb-wait);
-  background: color-mix(in srgb, var(--wb-wait) 14%, transparent);
+  color: color-mix(in srgb, var(--wb-wait) 65%, var(--wb-text));
+  background: color-mix(in srgb, var(--wb-wait) 12%, transparent);
   border-radius: var(--wb-radius-xs);
   font-size: var(--wb-text-xs);
   font-weight: var(--wb-weight-strong);

@@ -649,6 +649,9 @@ void (async () => {
     // Back to the seeded session for the audits that follow.
     await js(`document.querySelector('[data-session-id="${s.seeded.id}"] .wb-session-open')?.click()`);
     await until(() => js("Boolean(document.querySelector('.message-content table'))"), Boolean, "seeded session reopened", 30_000);
+    // The audits that follow read the table and tool-count rows near the top of the transcript.
+    await js("document.querySelector('.transcript')?.scrollTo({ top: 0 })");
+    await until(() => js("Boolean(document.querySelector('.message-content td') && document.querySelector('.wb-tool-counts strong') && document.querySelector('.shell-changes'))"), Boolean, "table, tool counts and the changes counter mounted", 20_000);
     await useLocale(locale);
   }
 
