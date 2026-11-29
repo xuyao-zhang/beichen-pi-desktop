@@ -1,0 +1,110 @@
+import { Check, ChevronDown, Cloud, ExternalLink, LogOut, RefreshCw } from "lucide-react";
+import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
+import { formatContextWindow } from "../../app/appFormat";
+import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
+import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
+import type { SettingsPageProps } from "../pageTypes.ts";
+import { CustomApiManager } from "./CustomApiManager.tsx";
+
+export default function ModelsPage(props: SettingsPageProps) {
+  const { locale, tt: t } = props;
+  const zh = locale === "zh";
+  const providers = props.providers.filter((provider) =>
+    props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey));
+  const active = props.providers.find((provider) => provider.id === props.selectedProvider);
+  const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
+  return (
+    <>
+      <SettingSection title={zh ? "模型接入" : "Model access"}>
+        <SettingRow id="models.access" locale={locale}>
+          <Segmented value={props.authMode} onChange={props.setAuthMode} options={[
+            { value: "subscription", label: zh ? "会员订阅" : "Subscription" }, { value: "api", label: zh ? "API 密钥" : "API key" }]} />
+        </SettingRow>
+        <SettingBlock id="models.providers">
+          {providers.length ? (
+            <div className="wb-provider-list" role="radiogroup" aria-label={zh ? "服务商" : "Provider"}>
+              {providers.map((provider) => {
+                const checked = provider.id === props.selectedProvider;
+                return (
+                  <button key={provider.id} type="button" role="radio" aria-checked={checked} className={`wb-provider${checked ? " is-checked" : ""}`}
+                    onClick={() => props.setSelectedProvider(provider.id)}>
+                    <Cloud size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <span className="wb-provider-text">
+                      <strong>{provider.name}</strong>
+                      <small>{provider.modelCount} {zh ? "个模型" : provider.modelCount === 1 ? "model" : "models"}</small>
+                    </span>
+                    <span className={`wb-setting-status${provider.ready ? " is-good" : ""}`}>
+                      {provider.ready ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : null}
+                      {provider.ready ? (zh ? "已连接" : "Connected") : (zh ? "未连接" : "Not connected")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : <p className="wb-setting-empty">{t("noProvider")}</p>}
+        </SettingBlock>
+        {active ? (
+          <SettingRow id="models.connection" locale={locale}
+            description={`${(props.authMode === "subscription" ? active.oauth?.name : active.apiKey?.name) ?? active.name} · ${active.authSource || (zh ? "本机凭据" : "Local credential")}`}>
+            {active.ready ? (
+              <button type="button" className="wb-button is-danger" onClick={props.onLogout}><LogOut size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "断开" : "Disconnect"}</button>
+            ) : (
+              <button type="button" className="wb-button is-primary" disabled={props.busy} onClick={props.onConnect}>
+                {props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}
+                <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            )}
+          </SettingRow>
+        ) : null}
+      </SettingSection>
+
+      <SettingSection title={zh ? "默认模型" : "Default model"}>
+        <SettingRow id="models.windowModel" locale={locale}>
+          <div className="wb-inline-controls">
+            <Select value={props.selectedModel} onChange={props.setSelectedModel} options={[
+              { value: "", label: zh ? "选择模型" : "Choose a model" },
+              ...props.models.map((model) => ({ value: model.id, label: `${model.name} · ${formatContextWindow(model.contextWindow)}` })),
+            ]} />
+            <button type="button" className="wb-button is-primary" disabled={!props.selectedModel || props.busy} onClick={props.onApplyModel}>
+              {props.busy ? <RefreshCw className="spin" size={14} aria-hidden="true" /> : null}{zh ? "设为默认" : "Set as default"}
+            </button>
+          </div>
+        </SettingRow>
+        {props.onThinking && props.thinkingOptions?.length ? (
+          <SettingRow id="models.effort" locale={locale}>
+            <Select value={props.thinkingLevel ?? props.thinkingOptions[0]} onChange={props.onThinking}
+              options={props.thinkingOptions.map((level) => ({ value: level, label: thinkingLevelLabel(locale, level) }))} />
+          </SettingRow>
+        ) : null}
+        <SettingBlock id="models.customApi">
+          <CustomApiManager entries={props.customApis} busy={props.busy} locale={locale} t={t}
+            onSave={props.onSaveCustomApi} onDelete={props.onDeleteCustomApi} initiallyOpen={props.customApiFormOpen} />
+        </SettingBlock>
+      </SettingSection>
+
+      <SettingSection title={zh ? "回复风格" : "Response profile"}
+        description={zh ? "决定代理怎样汇报进度，以及回合结束后保留多少思考。" : "How the agent reports progress, and how much reasoning it keeps after a turn."}>
+        <SettingBlock id="models.profile">
+          <div className="wb-profile-list" role="radiogroup" aria-label={zh ? "回复风格" : "Response profile"}>
+            {profiles.map((profile) => {
+              const copy = profileCopy(profile.id, locale);
+              const checked = props.config.profile === profile.id;
+              return (
+                <div key={profile.id} className={`wb-profile${checked ? " is-checked" : ""}`} data-profile={profile.id}>
+                  <button type="button" role="radio" aria-checked={checked} className="wb-profile-choice" onClick={() => props.onProfile(profile.id)}>
+                    <span className="wb-radio-dot" aria-hidden="true" />
+                    <span className="wb-profile-text"><strong>{copy.name}</strong><small>{copy.effect}</small></span>
+                  </button>
+                  <details className="wb-profile-advanced">
+                    <summary>{zh ? "高级" : "Advanced"}<ChevronDown size={12} aria-hidden="true" /></summary>
+                    <p>{copy.advanced}</p>
+                  </details>
+                </div>
+              );
+            })}
+          </div>
+        </SettingBlock>
+      </SettingSection>
+    </>
+  );
+}
