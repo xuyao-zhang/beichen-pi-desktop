@@ -2248,7 +2248,13 @@ export default function App() {
   const navigationVisible = workbenchLayout.navigation && (!maxPane || maxPane === "navigation");
   // An empty session stays calm: the inspector opens with the first message, or when the user asks for it (A-P1-4).
   const [emptyInspectorPin, setEmptyInspectorPin] = useState(false);
-  useEffect(() => { if (!empty) setEmptyInspectorPin(false); }, [empty]);
+  // The pin outlives a refused send (the optimistic message disappears again); it ends when another session is shown.
+  const pinSession = useRef(sessionStats?.sessionId);
+  useEffect(() => {
+    const id = sessionStats?.sessionId;
+    if (pinSession.current && id && id !== pinSession.current) setEmptyInspectorPin(false);
+    if (id) pinSession.current = id;
+  }, [sessionStats?.sessionId]);
   const inspectorQuiet = empty && !emptyInspectorPin;
   const inspectorVisible = !secondaryViewVisible && !!workbenchLayout.inspector && !inspectorQuiet && (!maxPane || maxPane === "inspector");
   const preferredInspectorTab = workbenchLayout.inspector ?? "details";

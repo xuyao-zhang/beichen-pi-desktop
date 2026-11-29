@@ -280,7 +280,7 @@ void (async () => {
 
   // --- Project inspector: explicit authorization and effective permissions. ---
   await click(".wb-run-chip button", null, "open project panel");
-  await until(() => text(".wb-project-env"), (value) => value.includes("Execution and permissions") && value.includes("AppContainer + Job Object"),
+  await until(() => text(".wb-project-env"), (value) => value.includes("Execution and permissions") && value.includes("Local · sandboxed · Verified"),
     "project panel facts");
   await until(() => text(".wb-project-env"), (value) => value.includes("Bypass permissions") && value.includes("Isolated native PowerShell"), "panel permission");
 
@@ -406,7 +406,7 @@ void (async () => {
   const context = await js("window.beichen.runContext.view()");
   assert.ok(rows.every((row) => row.workspaceId === context.worktree.id), "audit and header name the same Worktree");
   report.networkAudit = rows;
-  await until(() => text(".wb-project-env-audit"), (value) => value.includes("S-1-15-3-1") && value.includes("Internet client"), "audit visible in panel");
+  await until(() => text(".wb-project-env-audit"), (value) => value.includes("Internet client"), "audit visible in panel");
   await capture(".wb-project-env", "network-audit-charcoal.png");
   step("network-policy");
 

@@ -123,7 +123,8 @@
 .app-shell.workbench-shell .wb-conversation .wb-tool-group-chevron { flex: none; width: 12px; margin-inline-start: -20px; color: var(--wb-meta); transition: transform var(--wb-motion-fast) var(--wb-ease-enter); }
 .app-shell.workbench-shell .wb-conversation .wb-tool-substeps[open] > summary .wb-tool-group-chevron { transform: rotate(90deg); }
 /* Inside a group: flat 24 px lines in a list that stops at 240 px and scrolls, so thirty reads never push the reply away. */
-.app-shell.workbench-shell .wb-conversation .wb-tool-nested { max-height: 240px; margin-inline-start: 22px; overflow: auto; }
+/* The list is its own scroller inside the transcript scroller; without its own layer the compositor re-rasterizes both while the transcript scrolls, and a 120 Hz display loses a quarter of its frames. */
+.app-shell.workbench-shell .wb-conversation .wb-tool-nested { max-height: 240px; margin-inline-start: 22px; overflow: auto; will-change: transform; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-line {
   display: flex;
   height: 24px;

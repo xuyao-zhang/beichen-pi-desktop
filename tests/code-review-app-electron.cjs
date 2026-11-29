@@ -106,7 +106,7 @@ CodeReviewStore.prototype.launchWorker = function heldLaunch(authority, send) {
 };
 
 let win;
-const js = (code) => win.webContents.executeJavaScript(code);
+const js = (code) => Promise.race([win.webContents.executeJavaScript(code), delay(20_000).then(() => { throw new Error("renderer did not answer within 20 s: " + String(code).slice(0, 120)); })]);
 async function wait(check, description, timeout = 15_000) {
   const end = Date.now() + timeout;
   while (Date.now() < end) {
@@ -153,10 +153,13 @@ const press = async (keyCode, modifiers = []) => {
   win.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
   await delay(30);
 };
+// A hidden or occluded window never runs requestAnimationFrame, and capturePage can stall behind it, so every step is bounded:
+// a failing run must still reach its report instead of waiting for the runner's kill.
+const within = (promise, ms, what) => Promise.race([promise, delay(ms).then(() => { throw new Error(what + " timed out after " + ms + " ms"); })]);
 async function shot(name) {
-  await js("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  await within(js("new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); setTimeout(resolve, 1000); })"), 3000, "frame before " + name);
   await delay(120);
-  const image = await win.webContents.capturePage();
+  const image = await within(win.webContents.capturePage(), 8000, "capture " + name);
   const file = path.join(dirs.screens, name + ".png");
   fs.writeFileSync(file, image.toPNG());
   return file;

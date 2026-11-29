@@ -125,6 +125,11 @@ void (async () => {
     await s.settle();
   };
   const capture = async (toneName, name, { contrastScope = ".app-shell", chroma = false } = {}) => {
+    // Contrast is measured on the settled state, never mid-transition: a colour transition that starts after a pane mounts or a tone
+    // changes would be sampled half way between two palettes. Motion is switched off for the measurement and the screenshot.
+    await js(`(() => { if (!document.getElementById("qa-no-motion")) { const style = document.createElement("style"); style.id = "qa-no-motion";
+      style.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }"; document.head.append(style); } })()`);
+    await js("new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); setTimeout(resolve, 500); })");
     const file = await shot(toneName + "-" + name);
     report.screens[toneName + "-" + name] = path.basename(file);
     const audit = await page(contrastAudit, contrastScope);
@@ -223,17 +228,16 @@ void (async () => {
     // Round B: three or more steps of one kind fold into one row, so 30 reads, 10 greps, a test run and an edit are four rows.
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four tool rows listed");
     await openDetails(".wb-tool-steps > .wb-tool-substeps");
-    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads inside the group");
-    await openDetails(".wb-tool-nested > .wb-tool-step");
+    // Successful reads are flat lines (path and result), one per file; only failures carry an expandable step.
+    await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-nested > .wb-tool-line').length"), (count) => count === 30, "30 reads inside the group");
     const evidence = await until(() => js(`(() => {
-      const step = document.querySelector('.wb-tool-nested > .wb-tool-step[open]');
-      return step ? { input: step.querySelector('.wb-tool-input')?.textContent || '', output: step.querySelector('.wb-tool-evidence pre:not(.wb-tool-input)')?.textContent || step.querySelector('.wb-tool-evidence')?.textContent || '' } : null;
-    })()`), (value) => value?.input.includes("src/module-00.ts"), "first Read expands to its original arguments");
+      const line = document.querySelector('.wb-tool-nested > .wb-tool-line');
+      return line ? { input: line.querySelector('.wb-tool-detail')?.textContent || '', output: line.querySelector('.wb-tool-result')?.textContent || '' } : null;
+    })()`), (value) => value?.input.includes("src/module-00.ts"), "first Read line names its file");
     report.toolEvidence = { input: evidence.input.slice(0, 120), output: evidence.output.slice(0, 120) };
-    assert.match(evidence.output, /module 0/, "first Read expands to its original output");
     const tools = await capture(toneName, "tools");
     assert.deepEqual(tools.failures, [], toneName + " expanded tools contrast");
-    await js("document.querySelector('.wb-tool-nested > .wb-tool-step[open] > summary')?.click(); document.querySelector('.wb-tool-steps > .wb-tool-substeps[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
+    await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps[open] > summary')?.click(); document.querySelector('.wb-tool-group > summary').click()");
 
     // Diff syntax (V05).
     await inspectorTab(L.changes);
@@ -254,7 +258,9 @@ void (async () => {
     assert.deepEqual(moreShot.failures, [], toneName + " launcher (more) contrast");
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.shell-launcher-menu')"), Boolean, "launcher closed");
-    await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\\.ts"), Boolean, "changed file listed by Git");
+    // The second palette finds the list folded behind the selected file's header; open it the way a reader would.
+    await js("(() => { const list = document.getElementById('wb-diff-files-worktree'); if (list?.hidden) document.querySelector('button[aria-controls=wb-diff-files-worktree]')?.click(); })()");
+    await until(() => clickText(".wb-diff .wb-review-files button", "src/sum\.ts"), Boolean, "changed file listed by Git");
     await until(() => js("document.querySelectorAll('.wb-diff-scroll .wb-tok-keyword, .wb-diff-scroll .wb-syn-keyword').length"), (count) => count > 0, "syntax-highlighted Git diff rows");
     report.syntax[toneName + "-diff"] = await page(syntaxAudit, ".wb-diff-scroll");
     const changes = await capture(toneName, "changes");

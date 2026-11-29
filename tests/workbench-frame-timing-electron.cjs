@@ -40,17 +40,51 @@ void (async () => {
   await js("document.querySelector('.wb-tool-group:not([open]) > summary')?.click()");
   await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-step').length"), (count) => count === 4, "tool rows open (30 reads and 10 searches fold into one row each)");
 
+  // The first palette switch of a process pays for one-time work (the render path and the style and layout caches are cold), so the
+  // measured switches below are the ones a reader repeats: switch out and back once, unmeasured, before the tiers.
+  for (let pass = 0; pass < 2; pass++) { await js(shellUi.toggleTone()); await delay(500); }
+
   for (const rate of [60, 120]) {
     web.setFrameRate(rate);
     await delay(400);
+    // A frame-rate change takes a few hundred milliseconds to reach the page: measure only once ten frames in a row arrive at the new cadence.
+    await js(`new Promise((resolve) => { const limit = ${(1000 / rate) * 1.25}; const end = performance.now() + 4000; let last = 0, good = 0;
+      const tick = (now) => { good = last && now - last <= limit ? good + 1 : 0; last = now; if (good >= 10 || performance.now() > end) resolve(); else requestAnimationFrame(tick); };
+      requestAnimationFrame(tick); })`);
     const budget = 1000 / rate;
+    const point = await js(`(() => { const rect = document.querySelector('.wb-virtual-transcript, .transcript').getBoundingClientRect(); return { x: Math.round(rect.left + 12), y: Math.round(rect.top + 200) }; })()`);
+    // Prime the input pipeline with a short unmeasured burst at the tier's pace. Electron's offscreen host sometimes keeps a new frame
+    // rate in a stalled state (the page's callbacks tick at the full rate while the compositor presents about four frames a second
+    // and the wheel does not scroll), whatever the page does. The burst detects that state; the rate is then set again, and each
+    // recovery is recorded. A page that cannot keep the cadence while it is scrolling is still measured and still fails below.
+    report.rateRecoveries = report.rateRecoveries ?? [];
+    for (let attempt = 0; ; attempt++) {
+      web.focus();
+      web.sendInputEvent({ type: "mouseMove", x: point.x, y: point.y });
+      await delay(50);
+      const before = await js("document.querySelector('.wb-virtual-transcript, .transcript').scrollTop");
+      const primeStart = performance.now();
+      harness.frames.log.length = 0;
+      for (let prime = 0; prime < 24; prime++) { web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: (Math.floor(prime / 3) % 2 ? -1 : 1) * 40, canScroll: true }); await delay(budget); }
+      web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 0, phase: "ended", canScroll: true });
+      const moved = (await js("document.querySelector('.wb-virtual-transcript, .transcript').scrollTop")) !== before;
+      const presented = harness.frames.log.length / ((performance.now() - primeStart) / budget);
+      if ((moved && presented > 0.5) || attempt >= 3) break;
+      report.rateRecoveries.push({ rate, attempt, moved, presented: Number(presented.toFixed(2)), state: await js(`(() => { const t = document.querySelector('.wb-virtual-transcript, .transcript'); const cs = getComputedStyle(t); return { st: t.scrollTop, sh: t.scrollHeight, ch: t.clientHeight, ov: cs.overflowY, anim: t.getAnimations().length, docAnim: document.getAnimations().length, vis: document.visibilityState, focus: document.hasFocus(), top: document.elementFromPoint(${point.x}, ${point.y})?.className.toString().slice(0, 40) }; })()`) });
+      web.stopPainting();
+      { const bounds = s.win.getBounds(); s.win.setBounds({ ...bounds, width: bounds.width + 2 }); await delay(150); s.win.setBounds(bounds); }
+      web.setFrameRate(rate === 120 ? 60 : 120);
+      await delay(400);
+      web.setFrameRate(rate);
+      web.startPainting();
+      web.invalidate();
+      await delay(600);
+    }
+    await delay(300);
     harness.frames.log.length = 0;
     const started = performance.now();
     // Continuous reading motion: one wheel notch per frame, reversing every few frames, over the transcript's own left margin so an
-    // expanded tool output that scrolls by itself never takes the wheel. A user scrolls with input events, which the
-    // compositor handles itself. Assigning scrollTop from a rAF callback is not a user path: on a page with no other animation the
-    // offscreen compositor then presents only some of the frames (the page's own callbacks stay at the full rate).
-    const point = await js(`(() => { const rect = document.querySelector('.wb-virtual-transcript, .transcript').getBoundingClientRect(); return { x: Math.round(rect.left + 12), y: Math.round(rect.top + 200) }; })()`);
+    // expanded tool output that scrolls by itself never takes the wheel. A user scrolls with input events, which the compositor handles.
     let notch = 0;
     const wheel = setInterval(() => web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: (Math.floor(notch++ / 3) % 2 ? -1 : 1) * 40, canScroll: true }), budget);
     const page = await js(`new Promise((resolve) => {
@@ -78,6 +112,8 @@ void (async () => {
       requestAnimationFrame(step);
     })`);
     clearInterval(wheel);
+    // End the wheel gesture, so the next tier starts a new one instead of continuing a latched sequence.
+    web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 0, phase: "ended", canScroll: true });
     const window = harness.frames.log.filter((entry) => entry.at >= started && entry.compositorMs !== null);
     const compositor = window.slice(1).map((entry, index) => entry.compositorMs - window[index].compositorMs);
     const callbacks = page.deltas.slice(1);
