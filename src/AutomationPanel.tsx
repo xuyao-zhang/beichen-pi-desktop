@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Inbox, Pause, Play, Plus, RefreshCw, Square, Webhook } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Inbox, Pause, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
+import { MenuSelect } from "./design/MenuSelect";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
 import { automationTriggerDraft, automationTriggers, canApproveAutomation, canCancelAutomation } from "./automationPanelState";
@@ -70,6 +71,13 @@ function ReceiptState({ receipt, copy }: { receipt: AutomationReceipt; copy: Aut
   </span>;
 }
 
+/** The kit's dialog header: a title and a close button. */
+function DialogHeader({ title, copy, close, disabled }: { title: ReactNode; copy: AutomationCopy; close: () => void; disabled?: boolean }) {
+  return <header className="wb-form-header"><h2>{title}</h2>
+    <button type="button" className="wb-icon-btn" aria-label={copy.close} title={copy.close} disabled={disabled} onClick={close}><X size={16} aria-hidden="true" /></button>
+  </header>;
+}
+
 function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, job, busy, issue, close, onSave }: {
   copy: AutomationCopy; models: ModelInfo[]; currentModel?: AutomationSelection; allowedThinkingLevels?: string[];
   job?: AutomationJob; busy: boolean; issue?: string; close: () => void; onSave: (definition: AutomationDefinition) => Promise<boolean>;
@@ -84,9 +92,11 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
   const configured = models.find((model) => model.provider === selection?.provider && model.id === selection?.modelId);
   const isCurrent = selection?.provider === currentModel?.provider && selection?.modelId === currentModel?.modelId;
   const levels = [...new Set(["off", ...(isCurrent ? allowedThinkingLevels ?? [] : []), ...(selection ? [selection.thinkingLevel] : [])])];
+  const levelName = (level: string) => (copy.levels as Record<string, string>)[level] ?? level;
+  const heading = job ? copy.edit : copy.create;
 
-  return <WorkbenchDialog label={job ? copy.edit : copy.create} close={close} className="wb-automation-dialog">
-    <form className="wb-session-editor wb-automation-form" onSubmit={async (event) => {
+  return <WorkbenchDialog label={heading} close={() => { if (!busy) close(); }} className="wb-automation-dialog">
+    <form className="wb-form wb-automation-form" aria-busy={busy || undefined} onSubmit={async (event) => {
       event.preventDefault();
       if (!selection || busy) return;
       setError("");
@@ -97,69 +107,74 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
         setError(issueText(copy, failure));
       }
     }}>
-      <h2>{job ? copy.edit : copy.create}</h2>
-      <label>{copy.title}<input autoFocus required maxLength={120} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
-      <label>{copy.instructions}<textarea required rows={4} maxLength={32_000} value={instructions}
-        onChange={(event) => setInstructions(event.currentTarget.value)} /></label>
-      {role === "executor" ? <label>{copy.commands}<textarea rows={2} spellCheck={false} value={commandText} aria-describedby="wb-automation-commands-help"
-        onChange={(event) => setCommandText(event.currentTarget.value)} /><small id="wb-automation-commands-help">{copy.commandsHelp}</small></label> : null}
-      <div className="wb-automation-row">
-        <label>{copy.role}<select value={role} onChange={(event) => setRole(event.currentTarget.value as AutomationDefinition["role"])}>
-          <option value="executor">{copy.executor}</option><option value="reviewer">{copy.reviewer}</option>
-        </select></label>
-        <label>{copy.model}<select required value={selection ? modelKey(selection.provider, selection.modelId) : ""} onChange={(event) => {
-          const model = models.find((item) => modelKey(item.provider, item.id) === event.currentTarget.value);
-          const level = model?.provider === currentModel?.provider && model?.id === currentModel?.modelId ? currentModel?.thinkingLevel : "off";
-          setSelection(model ? { provider: model.provider, modelId: model.id, thinkingLevel: level ?? "off" } : undefined);
-        }}>
-          <option value="">{copy.chooseModel}</option>
-          {selection && !configured ? <option value={modelKey(selection.provider, selection.modelId)}>{selection.modelId} · {selection.provider}</option> : null}
-          {models.map((model) => <option key={modelKey(model.provider, model.id)} value={modelKey(model.provider, model.id)}>
-            {model.name} · {model.provider}
-          </option>)}
-        </select></label>
-        {selection && levels.length > 1 ? <label>{copy.thinking}<select value={selection.thinkingLevel}
-          onChange={(event) => setSelection({ ...selection, thinkingLevel: event.currentTarget.value })}>
-          {levels.map((level) => <option key={level}>{level}</option>)}
-        </select></label> : null}
-      </div>
-      <fieldset className="wb-automation-triggers">
-        <legend>{copy.triggerCount}</legend>
-        <div className="wb-automation-row">
-          <label>{copy.schedule}<select value={triggers.scheduleMode} onChange={(event) => {
-            setTriggers({ ...triggers, scheduleMode: event.currentTarget.value as typeof triggers.scheduleMode });
-          }}>
-            <option value="none">{copy.none}</option><option value="calendar">{copy.calendar}</option><option value="interval">{copy.interval}</option>
-          </select></label>
-          {triggers.scheduleMode === "calendar" ? <>
-            <label>{copy.wallTime}<input type="time" required value={triggers.wallTime}
-              onChange={(event) => setTriggers({ ...triggers, wallTime: event.currentTarget.value })} /></label>
-            <label>{copy.zone}<input required maxLength={96} value={triggers.timeZone}
-              onChange={(event) => setTriggers({ ...triggers, timeZone: event.currentTarget.value })} /></label>
-          </> : null}
-          {triggers.scheduleMode === "interval" ? <label>{copy.frequency}<input type="number" min={1} max={10_080} required
-            value={triggers.interval} onChange={(event) => setTriggers({ ...triggers, interval: event.currentTarget.value })} /></label> : null}
+      <DialogHeader title={heading} copy={copy} close={close} disabled={busy} />
+      <div className="wb-form-body">
+        <label className="wb-field">{copy.title}<input className="wb-input" data-field="title" data-autofocus required maxLength={120} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
+        <label className="wb-field">{copy.instructions}<textarea className="wb-textarea" data-field="instructions" required maxLength={32_000} value={instructions}
+          onChange={(event) => setInstructions(event.currentTarget.value)} /></label>
+        <div className="wb-form-row">
+          <div className="wb-field wb-automation-role"><span>{copy.role}</span>
+            <MenuSelect label={copy.role} field="role" value={role} onChange={(value) => setRole(value as AutomationDefinition["role"])}
+              options={[{ value: "executor", label: copy.executor }, { value: "reviewer", label: copy.reviewer }]} />
+          </div>
+          <div className="wb-field"><span>{copy.model}</span>
+            <MenuSelect label={copy.model} field="model" value={selection ? modelKey(selection.provider, selection.modelId) : ""} onChange={(value) => {
+              const model = models.find((item) => modelKey(item.provider, item.id) === value);
+              const level = model?.provider === currentModel?.provider && model?.id === currentModel?.modelId ? currentModel?.thinkingLevel : "off";
+              setSelection(model ? { provider: model.provider, modelId: model.id, thinkingLevel: level ?? "off" } : undefined);
+            }} options={[{ value: "", label: copy.chooseModel },
+              ...(selection && !configured ? [{ value: modelKey(selection.provider, selection.modelId), label: selection.modelId, detail: selection.provider }] : []),
+              ...models.map((model) => ({ value: modelKey(model.provider, model.id), label: model.name, detail: model.provider }))]} />
+          </div>
+          {selection && levels.length > 1 ? <div className="wb-field"><span>{copy.thinking}</span>
+            <MenuSelect label={copy.thinking} field="thinking" value={selection.thinkingLevel} onChange={(level) => setSelection({ ...selection, thinkingLevel: level })}
+              options={levels.map((level) => ({ value: level, label: levelName(level) }))} />
+          </div> : null}
         </div>
-        {triggers.scheduleMode === "calendar" ? <fieldset className="wb-automation-days">
-          <legend>{copy.weekdays}</legend>
-          {copy.days.map((day, index) => <label key={day} className="wb-check">
-            <input type="checkbox" checked={triggers.weekdays.includes(index)} onChange={(event) => {
-              setTriggers({ ...triggers, weekdays: event.currentTarget.checked
-                ? [...triggers.weekdays, index] : triggers.weekdays.filter((selected) => selected !== index) });
-            }} />{day}
-          </label>)}
-        </fieldset> : null}
-        <label>{copy.gitRef}<input placeholder="HEAD" maxLength={256} value={triggers.gitRef}
-          onChange={(event) => setTriggers({ ...triggers, gitRef: event.currentTarget.value })} /></label>
-        <label>{copy.paths}<textarea rows={2} maxLength={8_016} value={triggers.paths}
-          onChange={(event) => setTriggers({ ...triggers, paths: event.currentTarget.value })} /></label>
-        <label className="wb-check"><input type="checkbox" checked={triggers.webhook}
-          onChange={(event) => setTriggers({ ...triggers, webhook: event.currentTarget.checked })} />{copy.webhook}</label>
-      </fieldset>
-      {error || issue ? <p className="wb-error" role="alert">{error || issue}</p> : null}
-      <p className="wb-automation-meta">{copy.newHelp}</p>
-      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>
-        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !selection}>{copy.save}</button></div>
+        <fieldset className="wb-card wb-automation-triggers">
+          <legend>{copy.triggerCount}</legend>
+          <div className="wb-form-row">
+            <div className="wb-field"><span>{copy.schedule}</span>
+              <MenuSelect label={copy.schedule} field="schedule" value={triggers.scheduleMode} onChange={(value) => setTriggers({ ...triggers, scheduleMode: value as typeof triggers.scheduleMode })}
+                options={[{ value: "none", label: copy.none }, { value: "calendar", label: copy.calendar }, { value: "interval", label: copy.interval }]} />
+            </div>
+            {triggers.scheduleMode === "calendar" ? <>
+              <label className="wb-field">{copy.wallTime}<input className="wb-input" type="time" required value={triggers.wallTime}
+                onChange={(event) => setTriggers({ ...triggers, wallTime: event.currentTarget.value })} /></label>
+              <label className="wb-field">{copy.zone}<input className="wb-input" required maxLength={96} value={triggers.timeZone}
+                onChange={(event) => setTriggers({ ...triggers, timeZone: event.currentTarget.value })} /></label>
+            </> : null}
+            {triggers.scheduleMode === "interval" ? <label className="wb-field">{copy.frequency}<input className="wb-input" type="number" min={1} max={10_080} required
+              value={triggers.interval} onChange={(event) => setTriggers({ ...triggers, interval: event.currentTarget.value })} /></label> : null}
+          </div>
+          {triggers.scheduleMode === "calendar" ? <fieldset className="wb-automation-days">
+            <legend>{copy.weekdays}</legend>
+            {copy.days.map((day, index) => <label key={day} className="wb-check-row">
+              <input type="checkbox" checked={triggers.weekdays.includes(index)} onChange={(event) => {
+                setTriggers({ ...triggers, weekdays: event.currentTarget.checked
+                  ? [...triggers.weekdays, index] : triggers.weekdays.filter((selected) => selected !== index) });
+              }} />{day}
+            </label>)}
+          </fieldset> : null}
+        </fieldset>
+        <details className="wb-disclosure wb-automation-advanced">
+          <summary>{copy.advanced}</summary>
+          <div className="wb-automation-advanced-body">
+            {role === "executor" ? <label className="wb-field">{copy.commands}<textarea className="wb-textarea" data-field="commands" spellCheck={false} value={commandText} aria-describedby="wb-automation-commands-help"
+              onChange={(event) => setCommandText(event.currentTarget.value)} /><small id="wb-automation-commands-help">{copy.commandsHelp}</small></label> : null}
+            <label className="wb-field">{copy.gitRef}<input className="wb-input" data-field="git-ref" placeholder="HEAD" maxLength={256} value={triggers.gitRef}
+              onChange={(event) => setTriggers({ ...triggers, gitRef: event.currentTarget.value })} /></label>
+            <label className="wb-field">{copy.paths}<textarea className="wb-textarea" data-field="paths" maxLength={8_016} value={triggers.paths}
+              onChange={(event) => setTriggers({ ...triggers, paths: event.currentTarget.value })} /></label>
+            <label className="wb-check-row"><input type="checkbox" checked={triggers.webhook}
+              onChange={(event) => setTriggers({ ...triggers, webhook: event.currentTarget.checked })} />{copy.webhook}</label>
+          </div>
+        </details>
+        {error || issue ? <p className="wb-error" role="alert">{error || issue}</p> : null}
+        <p className="wb-automation-meta">{copy.newHelp}</p>
+      </div>
+      <footer className="wb-form-footer"><button className="wb-btn" type="button" disabled={busy} onClick={close}>{copy.cancel}</button>
+        <button className="wb-btn wb-btn--primary" type="submit" disabled={busy || !selection}>{copy.save}</button></footer>
     </form>
   </WorkbenchDialog>;
 }
@@ -174,10 +189,11 @@ function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close
   const [error, setError] = useState(false);
   const endpoint = secret?.url ?? (origin && job.enabled ? origin + "/v1/automations/" + job.id : undefined);
   return <WorkbenchDialog label={copy.rotateTitle} close={close} className="wb-automation-dialog">
-    <div className="wb-session-editor">
-      <h2>{copy.rotateTitle}</h2>
+    <div className="wb-form">
+      <DialogHeader title={copy.rotateTitle} copy={copy} close={close} />
+      <div className="wb-form-body">
       <p className="wb-automation-meta">{copy.rotateHelp}</p>
-      {endpoint ? <label>{copy.endpoint}<code className="wb-automation-value">{endpoint}</code></label> : <p>{copy.endpointPending}</p>}
+      {endpoint ? <label className="wb-field">{copy.endpoint}<code className="wb-automation-value">{endpoint}</code></label> : <p>{copy.endpointPending}</p>}
       {secret ? <>
         <p>{copy.tokenOnce}</p>
         {revealed ? <code className="wb-automation-value">{secret.token}</code> : null}
@@ -193,7 +209,8 @@ function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close
         if (result) setSecret(result);
       }}>{copy.createToken}</button>}
       {error || issue ? <p className="wb-error" role="alert">{issue ?? copy.error}</p> : null}
-      <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button></div>
+      </div>
+      <footer className="wb-form-footer"><button className="wb-btn" type="button" onClick={close}>{copy.close}</button></footer>
     </div>
   </WorkbenchDialog>;
 }
@@ -205,8 +222,9 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review, 
 }) {
   const merged = item.report.merge;
   return <WorkbenchDialog label={copy.details} close={close} className="wb-automation-dialog wb-automation-report">
-    <div className="wb-session-editor">
-      <div className="wb-automation-title-row"><h2>{item.receipt.jobTitle}</h2><ReceiptState receipt={item.receipt} copy={copy} /></div>
+    <div className="wb-form">
+      <DialogHeader title={<>{item.receipt.jobTitle} <ReceiptState receipt={item.receipt} copy={copy} /></>} copy={copy} close={close} />
+      <div className="wb-form-body">
       <p className="wb-automation-meta">{copy[item.state]}</p>
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
       <dl className="wb-automation-evidence">
@@ -229,13 +247,14 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review, 
             <ul>{merged.blocked.map((file) => <li key={file}><code>{file}</code></li>)}</ul></>}
         {merged.applied ? <ul>{merged.files.map((file) => <li key={file.path}><code>{file.path}</code> <span>+{file.added} −{file.removed}</span></li>)}</ul> : null}
       </section> : null}
-      <div className="wb-modal-actions">
-        <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
-        {item.state === "pending" ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
-        {canApproveAutomation(item) ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
-        {merge && item.state === "approved" && item.diff && !item.diff.truncated && item.diff.changes > 0
-          ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void merge()}>{copy.merge}</button> : null}
       </div>
+      <footer className="wb-form-footer">
+        <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        {item.state === "pending" ? <button className="wb-btn wb-btn--ghost" type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
+        {canApproveAutomation(item) ? <button className="wb-btn wb-btn--primary" type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
+        {merge && item.state === "approved" && item.diff && !item.diff.truncated && item.diff.changes > 0
+          ? <button className="wb-btn wb-btn--primary" type="button" disabled={busy} onClick={() => void merge()}>{copy.merge}</button> : null}
+      </footer>
     </div>
   </WorkbenchDialog>;
 }
@@ -396,14 +415,17 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
         return Boolean(reply);
       }} /> : null}
     {dialog?.kind === "enable" ? <WorkbenchDialog label={copy.enableTitle} close={close} className="wb-automation-dialog">
-      <div className="wb-session-editor">
-        <h2>{copy.enableTitle}</h2><p>{copy.enableHelp}</p>
-        <code className="wb-automation-value">{dialog.job.selection.provider} / {dialog.job.selection.modelId} · {dialog.job.selection.thinkingLevel}</code>
-        {inspectionError}
-        <div className="wb-modal-actions"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>
-          <button className="wb-btn" type="button" disabled={busy} onClick={async () => {
+      <div className="wb-form">
+        <DialogHeader title={copy.enableTitle} copy={copy} close={close} />
+        <div className="wb-form-body">
+          <p className="wb-automation-meta">{copy.enableHelp}</p>
+          <p className="wb-automation-meta">{dialog.job.selection.modelId} · {(copy.levels as Record<string, string>)[dialog.job.selection.thinkingLevel] ?? dialog.job.selection.thinkingLevel}</p>
+          {inspectionError}
+        </div>
+        <footer className="wb-form-footer"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>
+          <button className="wb-btn wb-btn--primary" type="button" disabled={busy} onClick={async () => {
             if (await action(() => api.enable({ id: dialog.job.id, revision: dialog.job.revision, enabled: true }))) close();
-          }}>{copy.enable}</button></div>
+          }}>{copy.enable}</button></footer>
       </div>
     </WorkbenchDialog> : null}
     {dialog?.kind === "webhook" && dialogJob ? <AutomationWebhookDialog copy={copy} job={dialogJob}

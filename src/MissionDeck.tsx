@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Ban, Check, Clock, FileText, MoreHorizontal, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, ChevronRight, Clock, FileText, MoreHorizontal, TriangleAlert, X } from "lucide-react";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { ArtifactDocument } from "./ArtifactDocument";
@@ -289,7 +289,8 @@ export function MissionRunLog({ missionId, locale, revision, titles = {} }: { mi
         {events.map((event) => {
           const label = (text as Record<string, string>)[`event_${event.kind}`] ?? event.kind;
           return <li key={event.sequence} data-kind={event.kind}>
-            <time>{clock.format(event.at)}</time><b>{titles[event.taskKey] ?? ""}</b><span>{label}</span><small>{eventDetail(event, text, locale)}</small>
+            <time>{clock.format(event.at)}</time>
+            <span className="wb-mission-run-what">{titles[event.taskKey] ? <b>{titles[event.taskKey]}</b> : null}<span>{label}</span>{eventDetail(event, text, locale) ? <small>{eventDetail(event, text, locale)}</small> : null}</span>
           </li>;
         })}
       </ol> : null}
@@ -392,7 +393,7 @@ export interface MissionRowAction { id: string; label: string; icon?: ReactNode;
  * single action that needs you plus a ⋯ menu. Role, model, worktree and counters sit behind a collapsed "Details".
  */
 export function MissionRow({ text, locale, state, title, now, startedAt, finishedAt, activeTool, wait, result, reason, run, answer,
-  actions, details, live, extra, onOpen, when }: {
+  actions, details, live, extra, onOpen, when, lead }: {
   text: MissionText;
   locale: Locale;
   state: string;
@@ -418,6 +419,8 @@ export function MissionRow({ text, locale, state, title, now, startedAt, finishe
   onOpen?: () => void;
   /** A date to show when the task has no run time of its own (a saved session). */
   when?: string;
+  /** A first word of the meta line, such as the worker's role. */
+  lead?: string;
 }) {
   const [open, setOpen] = useState(false);
   const liveState = state === "running" || state === "awaiting_input" || state === "cancelling";
@@ -425,17 +428,21 @@ export function MissionRow({ text, locale, state, title, now, startedAt, finishe
   const meta = missionRowMeta({ text, locale, state, elapsed, activeTool, wait, result, reason });
   const items: ShellMenuItem[] = actions.map((action) => ({ id: action.id, label: action.label, icon: action.icon, danger: action.danger,
     disabled: action.disabled, onSelect: action.onSelect }));
-  return (
+  const metaParts: ReactNode[] = [];
+  const add = (node: ReactNode) => { if (metaParts.length) metaParts.push(" · "); metaParts.push(node); };
+  if (lead) add(<span key="lead" className="wb-mission-lead">{lead}</span>);
+  if (meta.label) add(<span key="state" className="wb-mission-state" data-tone={missionTone(state)}>{meta.label}</span>);
+  if (meta.time || when) add(<time key="time">{meta.time || when}</time>);
+  if (meta.next) add(<span key="next" className={state === "running" ? "wb-mission-active-tool" : "wb-mission-next"}>{meta.next}</span>);
+  const expandable = details.length > 0 || Boolean(live) || Boolean(extra);
+  const rowBody = (
     <>
-      <div className="wb-row wb-selectable wb-mission-task-main" data-selected={open ? "true" : undefined}>
         <StatusGlyph state={state} />
         <div className="wb-row-text">
           {onOpen ? <button type="button" className="wb-row-title wb-mission-title-button" title={title} onClick={onOpen}>{title}</button>
             : <span className="wb-row-title" title={title}>{title}</span>}
           <span className="wb-row-meta wb-mission-meta" data-tool-calls={run?.toolCalls ?? 0} data-turns={run?.turns ?? 0}>
-            <span className="wb-mission-state" data-tone={missionTone(state)}>{meta.label}</span>
-            {meta.time ? <time>{` · ${meta.time}`}</time> : when ? <time>{` · ${when}`}</time> : null}
-            {meta.next ? <span className={state === "running" ? "wb-mission-active-tool" : "wb-mission-next"}>{` · ${meta.next}`}</span> : null}
+            {metaParts}
           </span>
         </div>
         <div className="wb-row-control">
@@ -443,19 +450,23 @@ export function MissionRow({ text, locale, state, title, now, startedAt, finishe
           {items.length ? <ShellMenuButton label={`${text.rowActions} · ${title}`} className="wb-icon-btn wb-mission-row-menu" align="end" items={() => items}>
             <MoreHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
           </ShellMenuButton> : null}
+          {expandable ? <ChevronRight className="wb-mission-chevron" size={14} strokeWidth={1.75} aria-hidden="true" /> : null}
         </div>
-      </div>
-      <div className="wb-mission-extras">
-        {live}
-        <details className="wb-disclosure wb-mission-details" onToggle={(event) => setOpen(event.currentTarget.open)}>
-          <summary>{text.details}</summary>
-          <dl className="wb-mission-facts">
-            {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-          </dl>
-          {extra}
-        </details>
-      </div>
     </>
+  );
+  // The row is the disclosure: a collapsed task is one 56 px row, and its facts, live output and result open under it.
+  if (!expandable) return <div className="wb-row wb-selectable wb-mission-task-main">{rowBody}</div>;
+  return (
+    <details className="wb-mission-details wb-mission-item" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="wb-row wb-selectable wb-mission-task-main" data-selected={open ? "true" : undefined}>{rowBody}</summary>
+      <div className="wb-mission-body">
+        {live}
+        <dl className="wb-mission-facts">
+          {details.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        {extra}
+      </div>
+    </details>
   );
 }
 
