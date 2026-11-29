@@ -70,6 +70,7 @@ import { switchThemeAtomically } from "./themeSwitch";
 import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
 import { TitleBar } from "./shell/TitleBar";
 import { BrandMark } from "./shell/BrandMark";
+import { plainMessageText } from "./shell/findText";
 import { ContextRing } from "./shell/ContextRing";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
@@ -234,7 +235,7 @@ const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironm
   ({ default: WorkbenchProjectEnvironmentPanel })));
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFirstRun, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent, formatTokenCount } from "./app/appFormat";
 import { DARK_THEMES } from "./settings/preferences.ts";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
@@ -2767,8 +2768,7 @@ export default function App() {
         case "settings": setSettingsOpen(true); return true;
         case "toggle-sidebar": toggleNavigation(); return true;
         case "toggle-inspector": if (secondaryViewVisible) return false; toggleInspector(); return true;
-        // The find bar listens for this event (it searches the virtualised transcript rows).
-        case "find": if (!conversationVisible) return false; window.dispatchEvent(new CustomEvent("beichen:find")); return true;
+        case "find": if (!conversationVisible) return false; openFind(); return true;
         case "changes": if (!reviewChangesAvailable) return false; openInspectorTab("changes"); return true;
         case "browser": if (!browserAvailable) return false; openInspectorTab("browser"); return true;
         case "shortcuts": setShortcutSheetOpen(true); return true;
@@ -2821,6 +2821,23 @@ export default function App() {
   // ---- Round 4 shell state (hooks stay above the boot-screen return) ----
   const [usagePin, setUsagePin] = useState(0);
   const [environmentOpen, setEnvironmentOpen] = useState(false);
+  // Ctrl+F: the find bar searches the transcript data (the list is virtualised); `token` re-focuses an open bar.
+  const [find, setFind] = useState<{ open: boolean; token: number }>({ open: false, token: 0 });
+  const findReturnFocus = useRef<HTMLElement | null>(null);
+  const openFind = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest(".wb-find-bar")) findReturnFocus.current = active;
+    setFind((current) => ({ open: true, token: current.token + 1 }));
+  };
+  const closeFind = useCallback(() => {
+    setFind((current) => ({ ...current, open: false }));
+    const target = findReturnFocus.current?.isConnected ? findReturnFocus.current : composerRef.current;
+    window.requestAnimationFrame(() => target?.focus());
+  }, []);
+  const findRows = useMemo(() => !find.open ? [] : [...conversationRows.rows, ...(liveRow ? [liveRow] : [])].flatMap((row) =>
+    row.value.kind === "message" ? [{ id: row.id, text: plainMessageText(row.value.entry.message) }] : []), [conversationRows, find.open, liveRow]);
+  const revealFindRow = useCallback((id: string) => { transcriptViewport.current?.reveal(id, { align: "center" }); }, []);
+  useEffect(() => { if (!conversationVisible || settingsOpen) setFind((current) => current.open ? { ...current, open: false } : current); }, [conversationVisible, settingsOpen]);
   const [changesSummary, setChangesSummary] = useState<{ scope: string; branch?: string; added: number; removed: number; files: number } | null>(null);
   const changesApi = reviewChangesAvailable && sessionStats?.sessionId ? window.beichen.listWorkbenchChanges : undefined;
   const runStartFiles = useRef<number | null>(null);
@@ -3447,6 +3464,7 @@ export default function App() {
                 initialPosition={transcriptState.position} disclosures={transcriptState.disclosures} onPositionChange={saveTranscriptPosition} />
             </Suspense></WorkbenchErrorBoundary>;
           })()}
+          {find.open ? <Suspense fallback={null}><DeferredFindBar locale={locale} rows={findRows} reveal={revealFindRow} onClose={closeFind} focusToken={find.token} /></Suspense> : null}
           {workbench && workbenchTurns.length >= 6 ? <nav className="wb-turn-rail" aria-label={shell.turns}>
             {workbenchTurns.map((turn, index) => <button key={turn.id} type="button" onClick={() => jumpToTurn(turn.id)}
               aria-label={`${index + 1}. ${turn.label}`} data-tooltip={turn.label}><i aria-hidden="true" /></button>)}

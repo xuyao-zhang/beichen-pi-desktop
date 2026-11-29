@@ -54,6 +54,8 @@ export const DeferredCommandCenter = eagerLazy(() => loadCommandCenter().then((m
 export const DeferredOutsideApprovalDock = lazy(() => loadOutsideApprovals().then((module) => ({ default: module.WorkbenchOutsideApprovalDock })));
 // The Ctrl+/ cheat sheet, generated from the keymap (src/keyboard/workbenchKeymap.ts).
 export const DeferredShortcutSheet = lazy(() => loadShortcutSheet().then((module) => ({ default: module.ShortcutSheet })));
+// Ctrl+F: find in the conversation (opens on demand).
+export const DeferredFindBar = lazy(() => import("../shell/FindBar").then((module) => ({ default: module.FindBar })));
 export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) => ({ default: module.TokenDrawer })));
 // The in-session Plan card (r3-safety); prefetched when idle so a submitted plan shows at once.
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));

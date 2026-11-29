@@ -1470,3 +1470,72 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-command-option kbd { justify-self: end; }
 .app-shell.workbench-shell .wb-command-results { scrollbar-gutter: stable; }
 .app-shell.workbench-shell .wb-command-hint { margin: 0; border-top: 1px solid var(--wb-border); font-size: var(--wb-text-xs); }
+
+/* ---------- Find in conversation (Ctrl+F) ---------- */
+.app-shell.workbench-shell .wb-find-bar {
+  position: absolute;
+  z-index: 12;
+  top: var(--wb-space-5);
+  right: var(--wb-space-8);
+  display: flex;
+  align-items: center;
+  gap: var(--wb-space-2);
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 2 * var(--wb-space-8)));
+  height: 40px;
+  padding: 0 var(--wb-space-3) 0 var(--wb-space-5);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  box-shadow: var(--wb-elevation-2);
+  color: var(--wb-text);
+}
+.app-shell.workbench-shell .wb-find-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  color: var(--wb-text);
+  font: inherit;
+  font-size: var(--wb-font-size-ui);
+}
+.app-shell.workbench-shell .wb-find-bar input::placeholder { color: var(--wb-meta); }
+.app-shell.workbench-shell .wb-find-bar input::-webkit-search-cancel-button { display: none; }
+.app-shell.workbench-shell .wb-find-bar:focus-within { border-color: var(--wb-focus); }
+.app-shell.workbench-shell .wb-find-count {
+  flex: 0 0 auto;
+  min-width: 48px;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+  text-align: right;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-find-bar button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--wb-h-icon);
+  height: var(--wb-h-icon);
+  padding: 0;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+}
+.app-shell.workbench-shell .wb-find-bar button:hover:not(:disabled) { background: var(--wb-hover); color: var(--wb-text); }
+.app-shell.workbench-shell .wb-find-bar button:disabled { opacity: .4; }
+.app-shell.workbench-shell .wb-find-bar button:focus-visible {
+  outline: var(--wb-focus-width) solid var(--wb-focus);
+  outline-offset: 0;
+}
+::highlight(wb-find) { background-color: color-mix(in srgb, var(--wb-wait) 38%, transparent); color: inherit; }
+::highlight(wb-find-current) { background-color: var(--wb-accent); color: var(--wb-accent-text); }
+@media (forced-colors: active) {
+  ::highlight(wb-find) { background-color: Mark; color: MarkText; }
+  ::highlight(wb-find-current) { background-color: Highlight; color: HighlightText; }
+}
