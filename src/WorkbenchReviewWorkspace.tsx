@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { WorkbenchDiff } from "./WorkbenchDiff";
 import type { ReviewCopy } from "./reviewCopy";
 import type { WorkspaceDiffFocus } from "./reviewTypes";
@@ -37,7 +38,6 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
   const [reviewMounted, setReviewMounted] = useState(false);
   const [focus, setFocus] = useState<WorkspaceDiffFocus>();
   const seenIntent = useRef<string | undefined>(undefined);
-  const tabs = useRef<Record<ReviewTab, HTMLButtonElement | null>>({ changes: null, review: null });
 
   useEffect(() => {
     if (!intent || intent.requestId === seenIntent.current || !codeReview) return;
@@ -46,15 +46,9 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
     setTab("review");
   }, [codeReview, intent]);
 
-  const select = (next: ReviewTab, moveFocus = false) => {
+  const select = (next: ReviewTab) => {
     if (next === "review") setReviewMounted(true);
     setTab(next);
-    if (moveFocus) requestAnimationFrame(() => tabs.current[next]?.focus());
-  };
-  const onTabKey = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    select(event.key === "Home" ? "changes" : event.key === "End" ? "review" : tab === "changes" ? "review" : "changes", true);
   };
   const openSource = (source: CodeReviewSource) => {
     setFocus({ requestId: crypto.randomUUID(), path: source.path, staged: source.staged, revision: source.revision,
@@ -63,23 +57,20 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
   };
 
   const diff = <WorkbenchDiff cwd={cwd} active={active && tab === "changes"} busy={busy} revision={revision} text={text}
-    locale={locale} focus={focus} onChanged={onChanged} onReview={onReview} />;
+    locale={locale} focus={focus} onChanged={onChanged} onReview={onReview}
+    reviewEntry={codeReview ? { label: copy.title, open: () => select("review") } : undefined} />;
   if (!codeReview) return diff;
   return (
     <div className="wb-review-workspace">
-      <div className="wb-tabs wb-review-tabs" role="tablist" aria-label={text.changes}>
-        {(["changes", "review"] as const).map((name) => (
-          <button key={name} type="button" role="tab" className="wb-tab" id={`wb-review-tab-${name}`} aria-controls={`wb-review-panel-${name}`}
-            aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} ref={(element) => { tabs.current[name] = element; }}
-            onKeyDown={onTabKey} onClick={() => select(name)}>
-            {name === "changes" ? text.changes : copy.title}
-          </button>
-        ))}
-      </div>
-      <div className="wb-review-tabpanel" role="tabpanel" id="wb-review-panel-changes" aria-labelledby="wb-review-tab-changes" hidden={tab !== "changes"}>
+      {/* Code review is one entry in the Changes ⋯ menu; inside it a single row leads back. */}
+      {tab === "review" ? <div className="wb-review-back">
+        <button type="button" className="wb-btn wb-btn--ghost wb-btn--sm" onClick={() => select("changes")}><ArrowLeft size={14} aria-hidden="true" />{text.changes}</button>
+        <strong>{copy.title}</strong>
+      </div> : null}
+      <div className="wb-review-tabpanel" id="wb-review-panel-changes" hidden={tab !== "changes"}>
         {diff}
       </div>
-      <div className="wb-review-tabpanel" role="tabpanel" id="wb-review-panel-review" aria-labelledby="wb-review-tab-review" hidden={tab !== "review"}>
+      <div className="wb-review-tabpanel" id="wb-review-panel-review" hidden={tab !== "review"}>
         {reviewMounted ? <Suspense fallback={<p className="wb-empty">{text.loading}</p>}>
           <CodeReviewPanel scopeKey={scopeKey} locale={locale} api={codeReview} models={models} currentModel={currentModel}
             allowedThinkingLevels={allowedThinkingLevels} intent={intent} onOpenSource={openSource} />

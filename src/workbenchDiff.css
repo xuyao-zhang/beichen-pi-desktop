@@ -198,7 +198,7 @@
    Changes pane, round B (design direction §3.13, audit §1.4). One summary row, quiet segmented controls, an 18 px diff.
    Selectors start at .wb-review-panel.wb-diff (two classes) so they out-rank review.css and the earlier rules above.
    =================================================================================================================== */
-.wb-review-panel.wb-diff { gap: 8px; padding: 12px; font-size: var(--wb-text-sm, 12px); }
+.wb-review-panel.wb-diff { gap: 2px; padding: 0 12px 8px; font-size: var(--wb-text-sm, 12px); container-type: inline-size; }
 
 /* Segmented controls (the review scope and Unstaged | Staged): 28 px, no outline, the active segment is raised. */
 
@@ -209,12 +209,39 @@
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  height: 32px;
   min-width: 0;
   color: var(--wb-meta);
 }
+/* The totals are the button that opens the file list; with a file open its name and counts stand in for them. */
+.wb-review-panel.wb-diff .wb-diff-summary button.wb-diff-files-toggle {
+  display: inline-flex;
+  height: 28px;
+  padding: 0 6px 0 2px;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm, 6px);
+  font: inherit;
+  font-size: var(--wb-font-size-ui, 13px);
+  text-align: start;
+}
+.wb-review-panel.wb-diff .wb-diff-summary button.wb-diff-files-toggle:hover { background: var(--wb-hover); }
+.wb-review-panel.wb-diff .wb-diff-chevron { flex: none; color: var(--wb-meta); transition: transform var(--wb-motion-fast, 120ms) var(--wb-ease-move, ease); }
+.wb-review-panel.wb-diff .wb-diff-files-toggle[aria-expanded="true"] .wb-diff-chevron { transform: rotate(90deg); }
+.wb-review-panel.wb-diff .wb-diff-scope-name { flex: none; color: var(--wb-meta); }
+.wb-review-panel.wb-diff .wb-diff-scope-name::after { content: " ·"; }
+.wb-review-panel.wb-diff .wb-diff-filename { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.wb-review-panel.wb-diff .wb-diff-summary-actions .wb-segmented { align-self: center; }
+@container (max-width: 340px) { .wb-review-panel.wb-diff .wb-diff-ghost { display: none; } }
+[data-motion="reduce"] .wb-diff-chevron { transition: none; }
+
+/* Code review has no tab strip of its own: one row leads back to the changes. */
+.wb-review-back { display: flex; flex: none; align-items: center; gap: 8px; height: 40px; padding: 0 12px; }
+.wb-review-back strong { min-width: 0; overflow: hidden; font-size: var(--wb-font-size-ui, 13px); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .wb-review-panel.wb-diff .wb-diff-summary .wb-diff-totals {
   min-width: 0;
+  max-width: 100%;
   flex: 1 1 auto;
   gap: 6px;
   overflow: hidden;
@@ -331,3 +358,6 @@
 /* The hunk actions sit right after the range, so they stay in view while a long diff is scrolled sideways. */
 .wb-review-panel.wb-diff .wb-hunk-heading { justify-content: flex-start; position: sticky; inset-inline-start: 0; width: max-content; max-width: 100%; }
 .wb-review-panel.wb-diff .wb-hunk-heading code { flex: 0 1 auto; }
+
+.wb-review-panel.wb-diff .wb-diff-summary button.wb-diff-files-toggle { flex: 0 1 auto; }
+.wb-review-panel.wb-diff .wb-diff-summary-actions { margin-inline-start: auto; }

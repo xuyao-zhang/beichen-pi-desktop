@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { History } from "lucide-react";
 import type { ShellMenuItem } from "./shell/ShellMenu";
 import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
@@ -20,8 +20,8 @@ const unchanged = (value: WorkspaceTurnDiff | WorkspaceTurnDiffUnchanged): value
  * taken when Pi settled (or the live workspace while the turn still runs).
  * Read-only; staging, discarding and line comments belong to the Git view.
  */
-export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", hidden, scopeSwitch }: WorkbenchDiffProps & {
-  hidden: boolean; scopeSwitch: ReactNode;
+export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", hidden }: WorkbenchDiffProps & {
+  hidden: boolean;
 }) {
   const root = workbenchLayoutKey(cwd);
   const [snapshot, setSnapshot] = useState<{ root: string; data: WorkspaceTurnChanges; json: string } | null>(null);
@@ -30,8 +30,10 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   const [split, setSplitState] = useState(readSplit);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  const [filesOpen, setFilesOpen] = useState(true);
   const status = snapshot?.root === root ? snapshot.data : null;
   const selected = selection?.root === root ? selection.path : "";
+  useEffect(() => { if (selected) setFilesOpen(false); }, [selected]);
   const diffKey = JSON.stringify([root, selected, status?.revision]);
   const diff = loaded?.key === JSON.stringify([root, selected]) ? loaded.data : null;
   const rows = useMemo(() => diff ? buildDiffRows(diff.hunks, split) : [], [diff, split]);
@@ -87,6 +89,7 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   }, [active, refresh]);
 
   const entries = status?.entries ?? [];
+  const selectedEntry = entries.find((entry) => entry.path === selected);
   const totals = status?.totals;
   const files = (count: number) => count === 1 ? text.totalFile : fillReviewText(text.totalFiles, { n: count });
   const actionLabel = (entry: WorkspaceTurnChange) => entry.action === "add" ? text.actionAdd : entry.action === "delete" ? text.actionDelete : text.actionUpdate;
@@ -101,19 +104,21 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
 
   return (
     <section className="wb-review-panel wb-diff wb-turn-diff" aria-label={text.scopeTurn} hidden={hidden} aria-busy={active && !status && !error}>
-      {scopeSwitch}
       <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
+        expanded={filesOpen} onToggleFiles={() => setFilesOpen((open) => !open)} filesId="wb-diff-files-turn" fileName={selected || undefined}
+        fileStats={selectedEntry && !selectedEntry.binary && selectedEntry.added !== undefined ? { added: selectedEntry.added, removed: selectedEntry.removed ?? 0 } : null}
         label={totals ? fillReviewText(text.turnTotalsLabel, { files: files(totals.files), added: totals.added, removed: totals.removed }) : undefined}
         lead={status && status.state !== "none" ? <span className="wb-turn-state" data-state={status.state} role="status">
           <History size={12} aria-hidden="true" />{status.state === "live" ? text.turnLive : text.turnSealed}</span> : null} />
-      {status?.turn ? <p className="wb-turn-origin" title={status.turn.label}>
-        <span>{fillReviewText(text.turnStarted, { time: started })}</span>
-        {status.turn.label ? <q>{status.turn.label}</q> : null}
-      </p> : null}
-      <div className="wb-review-files" role="group" aria-label={text.scopeTurn}>
+      <div className="wb-review-files" id="wb-diff-files-turn" role="group" aria-label={text.scopeTurn} hidden={!filesOpen}>
+        {status?.turn ? <p className="wb-turn-origin" title={status.turn.label}>
+          <span>{fillReviewText(text.turnStarted, { time: started })}</span>
+          {status.turn.label ? <q>{status.turn.label}</q> : null}
+        </p> : null}
+        <p className="wb-turn-note">{text.turnReadOnly}</p>
         {entries.map((entry) => <button className="wb-btn" type="button" key={entry.path} title={`${actionLabel(entry)} · ${entry.path}`}
           aria-current={entry.path === selected ? "true" : undefined} onKeyDown={moveFocus}
-          onClick={() => { setError(""); setSelection({ root, path: entry.path }); }}>
+          onClick={() => { setError(""); setFilesOpen(false); setSelection({ root, path: entry.path }); }}>
           <code aria-label={actionLabel(entry)}>{entry.worktreeStatus}</code><span>{entry.path}</span>
           {entry.binary ? <small>{text.binaryBadge}</small> : entry.added !== undefined
             ? <small><span className="wb-diff-add">+{entry.added}</span> <span className="wb-diff-remove">−{entry.removed ?? 0}</span></small>
@@ -126,10 +131,6 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
       </div>
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {selected ? <>
-        <div className="wb-diff-filebar">
-          <strong title={selected}>{selected}</strong>
-        </div>
-        <p className="wb-turn-note">{text.turnReadOnly}</p>
         {diff ? <>
           {diff.truncated ? <p className="wb-empty">{text.truncated}</p> : null}
           {diff.hunks.length ? <DiffScroller key={`${diff.path}:turn`} diff={diff} rows={rows} split={split} text={{ ...text, diff: text.turnDiff }}

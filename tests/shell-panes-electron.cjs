@@ -194,6 +194,8 @@ void (async () => {
     await delay(250);
   };
   async function openFile(name) {
+    // The file list folds away once a file is open; the header's count button brings it back.
+    await js("(() => { const toggle = document.querySelector('.wb-diff:not([hidden]) .wb-diff-files-toggle'); if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click(); })()");
     await until(() => clickText(".wb-diff:not([hidden]) .wb-review-files button", name), Boolean, "file " + name);
     await until(() => js("document.querySelectorAll('.wb-diff:not([hidden]) .wb-diff-row').length"), (count) => count > 0, "diff rows for " + name);
     await s.settle();
@@ -222,11 +224,16 @@ void (async () => {
       const hunkButton = panel.querySelector('.wb-hunk-heading button');
       const side = panel.querySelector('.wb-diff-side');
       const totals = panel.querySelector('.wb-diff-totals');
+      const panelTop = (panel.closest('.wb-review-surface') ?? panel).getBoundingClientRect().top;
+      const scroller = panel.querySelector('.wb-diff-scroll');
+      const chain = []; for (let node = panel; node && chain.length < 8; node = node.parentElement) chain.push(node.className.toString().slice(0, 30) + '@' + Math.round(node.getBoundingClientRect().top));
       return {
-        summary: box(summary), summaryNowrap: new Set(kids).size === 1, totals: [...totals.children].map((node) => node.textContent.trim()).join(' '),
+        summary: box(summary), summaryNowrap: new Set(kids).size === 1, totals: [...totals.children].map((node) => node.textContent.trim()).filter(Boolean).join(' '),
         ghost: panel.querySelector('.wb-diff-ghost')?.textContent, more: Boolean(panel.querySelector('.wb-diff-more')),
         side: box(side), sideLabels: [...side.querySelectorAll('button')].map((node) => node.textContent.trim()),
-        scopeLabels: [...document.querySelectorAll('.wb-diff-scope button')].map((node) => node.textContent.trim()), scopeHeight: Math.round(document.querySelector('.wb-diff-scope')?.getBoundingClientRect().height ?? 0),
+        stackedRows: document.querySelectorAll('.wb-diff-scope, .wb-review-tabs, .wb-diff-filebar').length,
+        toggle: panel.querySelector('.wb-diff-files-toggle')?.outerHTML.slice(0, 260), chain, firstRowTop: Math.round(rows[0].getBoundingClientRect().top - panelTop), firstLineTop: Math.round(lineRows[0].getBoundingClientRect().top - panelTop),
+        listHidden: panel.querySelector('.wb-review-files').hidden, overflowX: scroller.scrollWidth - scroller.clientWidth,
         rowHeights: [...new Set(lineRows.map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100))],
         lineFont: [style(lineRows[0]).fontSize, style(lineRows[0]).lineHeight, style(lineRows[0]).fontFamily.slice(0, 20)],
         gutters: [...new Set(gutters)], gutterColor: style(panel.querySelector('.wb-diff-segment').firstElementChild).color, metaColor: style(panel).getPropertyValue('--wb-meta'),
@@ -238,16 +245,21 @@ void (async () => {
     })()`);
     report.measures["changes." + tag] = measured;
     assert(!measured.error, JSON.stringify(measured));
-    assert.equal(measured.summary.h, 40, "summary row is 40 px");
+    assert.equal(measured.summary.h, 32, "the one header row is 32 px");
+    assert.equal(measured.stackedRows, 0, "no scope row, tab pair or file bar above the diff");
+    assert(measured.firstRowTop <= 56, "the first diff row starts within 56 px of the pane top: " + measured.firstRowTop + JSON.stringify([measured.toggle, measured.listHidden, measured.summary]));
+    assert(measured.firstLineTop <= 56, "the first diff line starts within 56 px of the pane top: " + measured.firstLineTop);
+    assert.equal(measured.listHidden, true, "the file list folds away once a file is open");
+    assert(measured.overflowX <= 1, "long lines wrap by default, nothing is clipped at the right edge");
+    assert.equal(measured.wrapState, "wrap");
     assert(measured.summaryNowrap, "the summary row never wraps");
-    assert.match(measured.totals, /^(1 file|3 files|2 files|4 files) \+\d+ [−-]\d+$|^\d+ 个文件 \+\d+ [−-]\d+$/);
+    assert.match(measured.totals, /^src\/sum\.ts \+\d+ [−-]\d+$/, "an open file stands in for the totals: " + measured.totals);
     assert.equal(measured.ghost, locale === "zh" ? "全部暂存" : "Stage all");
     assert(measured.more, "one ⋯ menu");
     assert.equal(measured.side.h, 28, "Unstaged | Staged is a 28 px segmented control");
     assert.deepEqual(measured.sideLabels, locale === "zh" ? ["未暂存", "已暂存"] : ["Unstaged", "Staged"]);
-    assert.equal(measured.scopeHeight, 28);
     assert.equal(measured.forbidden, false, "the word Worktree is gone from the pane");
-    assert.deepEqual(measured.rowHeights, [18], "diff lines are 18 px");
+    assert(measured.rowHeights.includes(18) && measured.rowHeights.every((height) => height % 18 === 0), "diff lines are 18 px, or whole multiples when a long line wraps: " + measured.rowHeights);
     assert.equal(measured.lineFont[0], "12px");
     assert.equal(measured.lineFont[1], "18px");
     assert.match(measured.lineFont[2], /Cascadia|Consolas|mono/i);
@@ -266,11 +278,11 @@ void (async () => {
     await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
     await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"wrap\"]'))"), Boolean, "the more menu");
     const items = await js("[...document.querySelectorAll('.shell-menu [data-menu-item]')].map((node) => node.dataset.menuItem)");
-    for (const id of ["unified", "split", "scroll", "wrap", "ignore", "refresh"]) assert(items.includes(id), "menu item " + id + " in " + items.join(","));
+    for (const id of ["unified", "split", "scroll", "wrap", "ignore", "refresh", "scope-turn", "scope-worktree", "scope-branch"]) assert(items.includes(id), "menu item " + id + " in " + items.join(","));
     await delay(300);
     await capture("changes-menu-" + tag);
     if (locale === "en" && toneName === "charcoal") {
-      // A long line scrolls sideways by default and wraps on request; it is never cut off.
+      // A long line wraps by default and scrolls sideways on request; it is never cut off.
       await js("document.querySelector('.shell-menu [data-menu-item=\"scroll\"]').click()");
       await openFile("src/long\\.ts");
       const scroll = await js(`(() => { const scroller = document.querySelector('.wb-diff:not([hidden]) .wb-diff-scroll'); const code = [...scroller.querySelectorAll('code')].find((node) => node.textContent.length > 200);
@@ -294,6 +306,9 @@ void (async () => {
       await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
       await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"scroll\"]'))"), Boolean, "the more menu once more");
       await js("document.querySelector('.shell-menu [data-menu-item=\"scroll\"]').click()");
+      await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+      await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"wrap\"]'))"), Boolean, "the more menu to restore wrapping");
+      await js("document.querySelector('.shell-menu [data-menu-item=\"wrap\"]').click()");
       await openFile("src/sum\\.ts");
       // Stage all, then unstage all, through the real Git index.
       assert.equal(gitIn("diff", "--cached", "--name-only").trim(), "", "nothing staged yet");

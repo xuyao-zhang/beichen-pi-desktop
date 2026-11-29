@@ -195,7 +195,7 @@ const uiStats = () => js(`(() => {
     title: button.querySelector("small")?.getAttribute("title"),
   }));
   const totals = document.querySelector(".wb-diff-totals");
-  return { files, totals: totals ? Array.from(totals.children).map((node) => node.textContent.trim()).join(" ") : null,
+  return { files, totals: totals?.dataset.totals ?? null,
     totalsLabel: totals?.getAttribute("aria-label") ?? null };
 })()`);
 function expectedBadges(stats) {
@@ -230,15 +230,18 @@ const unifiedRows = (diff) => diff.hunks.reduce((total, hunk) => total + 1 + hun
 async function openChanges() {
   await js(shellUi.openPanel("Changes"));
   await wait(() => js("document.querySelectorAll('.wb-review-files button').length > 0"), "Changes list");
-  if (await js("Boolean(document.querySelector('#wb-review-tab-changes'))")) await js("document.querySelector('#wb-review-tab-changes').click()");
+  // Code review has no tab strip any more: one row leads back to the changes.
+  if (await js("Boolean(document.querySelector('.wb-review-back button'))")) await js("document.querySelector('.wb-review-back button').click()");
 }
 async function selectFile(file) {
+  // The file list folds away once a file is open; the header's count button brings it back.
+  await js("(() => { const toggle = document.querySelector('.wb-diff:not([hidden]) .wb-diff-files-toggle'); if (toggle && toggle.getAttribute('aria-expanded') === 'false') toggle.click(); })()");
   await wait(() => js(`(() => {
     const node = Array.from(document.querySelectorAll(".wb-review-files button")).find((item) => item.querySelector("span")?.textContent === ${JSON.stringify(file)});
     if (!node || node.disabled) return false;
     node.click(); return true;
   })()`), "select " + file);
-  await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff .wb-diff-filebar strong")).some((node) => node.textContent === ${JSON.stringify(file)}) &&
+  await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff .wb-diff-filename")).some((node) => node.textContent === ${JSON.stringify(file)}) &&
     document.querySelector(".wb-diff")?.getAttribute("aria-busy") === "false" && document.querySelectorAll(".wb-diff-scroll [role=row]").length > 0`), "diff of " + file);
 }
 function contrast(foreground, background) {
@@ -344,7 +347,7 @@ async function mainPhase() {
   await wait(async () => (await rowCount()) === unifiedRows(diff), "whitespace restored");
   await js(shellUi.toggleLocale());
   await wait(async () => (await menuLabels(["unified", "split"])).join("|") === "合并显示|左右对比", "zh Diff copy");
-  report.g10.zh = { layout: await menuLabels(["unified", "split"]), ignore: (await menuLabels(["ignore"]))[0], totals: await js("document.querySelector('.wb-diff-totals')?.textContent") };
+  report.g10.zh = { layout: await menuLabels(["unified", "split"]), ignore: (await menuLabels(["ignore"]))[0], totals: await js("document.querySelector('.wb-diff-totals')?.dataset.totals") };
   report.g10.zhScreenshot = await shot("g10-unified-zh");
   await js(shellUi.toggleLocale());
   await wait(async () => (await menuLabels(["unified"]))[0] === "Unified", "en Diff copy");
@@ -477,7 +480,7 @@ async function mainPhase() {
   await setValue(".composer textarea", "/code-review --unstaged check the numeric formatting");
   await js("document.querySelector('.composer textarea').focus()");
   await press("Enter");
-  await wait(() => js("document.querySelector('#wb-review-tab-review')?.getAttribute('aria-selected') === 'true'"), "/code-review opens the Code Review tab");
+  await wait(() => js("document.querySelector('#wb-review-panel-review') && !document.querySelector('#wb-review-panel-review').hidden"), "/code-review opens Code review");
   await wait(() => js("document.querySelector('.wb-code-review-detail [data-state]')?.textContent === 'Captured'"), "/code-review captured the Diff");
   assert.equal(await js("document.querySelector('.composer textarea').value"), "");
   const focusAfterCapture = await js("document.activeElement?.textContent");
@@ -507,7 +510,7 @@ async function mainPhase() {
   assert.equal(fs.existsSync(userDb("missions.sqlite")) ? sqlite(userDb("missions.sqlite"), "SELECT COUNT(*) AS count FROM mission_plans")[0].count : 0, 0);
   report.g18.staleStart = { refused: true, state: "draft", missions: 0 };
 
-  await clickText(".wb-review-tabs button", "Changes");
+  await clickText(".wb-review-back button", "Changes");
   await setValue(".composer textarea", "/code-review --unstaged");
   await js("document.querySelector('.composer textarea').focus()");
   await press("Enter");
@@ -557,10 +560,14 @@ async function mainPhase() {
   report.g18.findings = findings.map(({ path: file, line, side, quote, severity, revision, hunkId }) => ({ path: file, line, side, quote, severity, revision, hunkId }));
   report.g18.findingsScreenshot = await shot("g18-findings");
   await clickWhere(".wb-code-review-findings .wb-code-review-source", `(node) => node.textContent.startsWith("src/calc.ts:${findings[0].line}")`, "open finding");
-  await wait(() => js("document.querySelector('#wb-review-tab-changes')?.getAttribute('aria-selected') === 'true'"), "finding opens the Diff");
+  await wait(() => js("document.querySelector('#wb-review-panel-changes') && !document.querySelector('#wb-review-panel-changes').hidden"), "finding opens the Diff");
   await wait(() => js(`Array.from(document.querySelectorAll(".wb-diff-segment[data-mark=focus] code")).some((code) => code.textContent === ${JSON.stringify(findings[0].quote)})`), "finding line highlighted");
   report.g18.openSource = { highlighted: findings[0].quote, screenshot: await shot("g18-finding-in-diff") };
-  await clickText(".wb-review-tabs button", "Code review");
+  // Code review is one entry of the Changes ⋯ menu.
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  await wait(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=code-review]'))"), "Code review in the more menu");
+  await js("document.querySelector('.shell-menu [data-menu-item=code-review]').click()");
+  await wait(() => js("document.querySelector('#wb-review-panel-review') && !document.querySelector('#wb-review-panel-review').hidden"), "Code review reopened");
   await clickWhere(".wb-code-review-findings li button", "(node) => node.textContent.includes('Add as line comment')", "attach finding");
   await wait(() => js("Array.from(document.querySelectorAll('.wb-code-review-findings li small')).some((node) => node.textContent === 'Added to Diff')"), "finding attached");
   const attached = sqlite(userDb("review-comments.sqlite"), "SELECT display_path AS path, line, side, line_text AS lineText, body FROM review_comments WHERE body LIKE '[medium]%'");
@@ -587,7 +594,7 @@ async function mainPhase() {
   assert.equal(await js("document.querySelectorAll('.wb-code-review-findings li').length"), 2, "findings survive cancellation");
 
   // Interrupted launch: a process that began a Start and exited is recovered as failed.
-  await clickText(".wb-code-review-capture button", "Capture Diff");
+  await clickText(".wb-code-review-capture button", "Capture diff");
   await wait(() => sqlite(reviewsDb, "SELECT COUNT(*) AS count FROM code_reviews")[0].count === 3, "third capture");
   const interrupted = sqlite(reviewsDb, "SELECT id, cwd, session_id, fingerprint FROM code_reviews ORDER BY created_at").at(-1);
   await new Promise((resolve, reject) => execFile(process.execPath, ["-e", [

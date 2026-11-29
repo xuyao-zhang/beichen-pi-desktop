@@ -159,6 +159,17 @@ void (async () => {
     fs.writeFileSync(file, (await window.webContents.capturePage()).toPNG());
     report.screenshots.push(file);
   };
+  // Round 5: the review scope is a radio group in the header's ⋯ menu, and the file list folds away once a file is open.
+  const chooseScope = async (label) => {
+    const id = { "This turn": "turn", "Uncommitted": "worktree", "Branch": "branch" }[label];
+    await click(".wb-diff:not([hidden]) .wb-diff-more", null);
+    await click(".shell-menu [data-menu-item=scope-" + id + "]", null);
+  };
+  const openList = () => evaluate(() => {
+    const toggle = document.querySelector(".wb-diff:not([hidden]) .wb-diff-files-toggle");
+    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    return true;
+  });
   const state = () => js("window.beichen.command({ type: 'get_state' })");
   const turnApi = () => js("window.beichen.listWorkbenchTurnChanges()");
   const turnView = () => evaluate(() => {
@@ -168,7 +179,7 @@ void (async () => {
       state: panel.querySelector(".wb-turn-state")?.dataset.state ?? null,
       badge: panel.querySelector(".wb-turn-state")?.textContent ?? null,
       origin: panel.querySelector(".wb-turn-origin q")?.textContent ?? null,
-      totals: panel.querySelector(".wb-diff-totals") ? [...panel.querySelector(".wb-diff-totals").children].map((node) => node.textContent.trim()).join(" ") : null,
+      totals: panel.querySelector(".wb-diff-totals") ? [...panel.querySelector(".wb-diff-totals").children].map((node) => node.textContent.trim()).filter(Boolean).join(" ") : null,
       files: [...panel.querySelectorAll(".wb-review-files button")].map((button) => [button.querySelector("code")?.textContent,
         button.querySelector("span")?.textContent, button.querySelector("small")?.textContent.replace(/\s+/g, " ").trim()]),
       empty: panel.querySelector(".wb-review-files .wb-empty")?.textContent ?? null,
@@ -193,7 +204,7 @@ void (async () => {
 
   // Empty state before the first turn.
   await js(shellUi.openPanel("Changes"));
-  await click(".wb-diff-scope button", "This turn");
+  await chooseScope("This turn");
   await until(turnView, (view) => view?.empty === "No turn yet. The files the next Agent turn changes appear here.", "empty this-turn state");
 
   // Turn A: the Agent edits, adds and deletes files with apply_patch.
@@ -218,9 +229,8 @@ void (async () => {
   // The UI shows the same files, badges and totals, read-only.
   const view = await until(turnView, (value) => value?.state === "sealed" && value.files.length === 3, "sealed turn listed");
   assert.deepEqual(view.files, [["D", "old.txt", "+0 −1"], ["M", "src/app.ts", "+2 −1"], ["A", "src/new.ts", "+1 −0"]]);
-  assert.equal(view.totals, "3 files +3 −2");
+  assert.equal(view.totals, "This turn 3 files +3 −2", "the open scope names itself in the header");
   assert.equal(view.badge, "Since your last message");
-  await click(".wb-turn-diff .wb-review-files button", null);
   await evaluate(() => [...document.querySelectorAll(".wb-turn-diff .wb-review-files button")].find((button) => button.querySelector("span")?.textContent === "src/app.ts").click());
   const opened = await until(turnView, (value) => value?.rowCount === diffA.hunks.reduce((total, hunk) => total + 1 + hunk.lines.length, 0), "turn diff rows");
   assert.deepEqual(opened.rows, diffA.hunks.flatMap((hunk) => hunk.lines.map((line) => line.text)));
@@ -239,25 +249,33 @@ void (async () => {
   assert.deepEqual((await turnView()).rows, opened.rows);
   assert.deepEqual(await js("window.beichen.readWorkbenchTurnDiff({ path: 'src/app.ts' })"), diffA);
   // The Uncommitted (Git) scope does show the user's edits, and switching back keeps the turn selection.
-  await click(".wb-diff-scope button", "Uncommitted");
+  await chooseScope("Uncommitted");
   await until(() => evaluate(() => [...document.querySelectorAll(".wb-diff:not(.wb-turn-diff) .wb-review-files button span")].map((node) => node.textContent)),
     (files) => files.includes("README.md") && files.includes("src/app.ts"), "Git scope sees later edits");
-  await click(".wb-diff-scope button", "This turn");
+  await chooseScope("This turn");
   assert.deepEqual((await until(turnView, (value) => value?.rowCount > 0, "turn view restored")).rows, opened.rows);
   report.turnA.stable = true;
 
-  // Keyboard: arrows move between files, the scope switch exposes its state.
+  // Keyboard: arrows move between files, the scope menu exposes its state.
+  await openList();
+  await until(() => js("!document.querySelector('.wb-turn-diff .wb-review-files').hidden"), Boolean, "file list open");
   await evaluate(() => document.querySelector(".wb-turn-diff .wb-review-files button").focus());
   window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Down" });
   window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Down" });
   await until(() => js("document.activeElement?.querySelector('span')?.textContent"), (file) => file === "src/app.ts", "ArrowDown moves to the next file");
+  await click(".wb-turn-diff .wb-diff-more", null);
+  await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=scope-turn]'))"), Boolean, "scope menu");
   report.a11y = await evaluate(() => ({
-    scope: document.querySelector(".wb-turn-diff .wb-diff-scope")?.getAttribute("aria-label"),
-    pressed: [...document.querySelectorAll(".wb-turn-diff .wb-diff-scope button")].map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+    scope: document.querySelector(".shell-menu")?.textContent.includes("Review scope"),
+    pressed: [...document.querySelectorAll(".shell-menu [data-menu-item^=scope-]")].map((item) => [item.textContent.trim(), item.getAttribute("aria-checked")]),
     status: document.querySelector(".wb-turn-diff .wb-turn-state")?.getAttribute("role"),
     region: document.querySelector(".wb-turn-diff")?.getAttribute("aria-label"),
+    stacked: document.querySelectorAll(".wb-diff-scope, .wb-review-tabs").length,
   }));
-  assert.deepEqual(report.a11y, { scope: "Review scope", pressed: [["This turn", "true"], ["Uncommitted", "false"], ["Branch", "false"]], status: "status", region: "This turn" });
+  assert.deepEqual(report.a11y, { scope: true, pressed: [["This turn", "true"], ["Uncommitted", "false"], ["Branch", "false"]], status: "status", region: "This turn", stacked: 0 });
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+  await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "scope menu closes");
 
   // Both themes keep the turn badge and origin legible.
   report.contrast = {};
@@ -285,14 +303,19 @@ void (async () => {
   report.langWritten = await js("localStorage.getItem('beichen-preferences-v2')");
   await new Promise((resolve) => setTimeout(resolve, 600));
   report.langAfterToggle = await until(() => js("document.documentElement.lang + '|' + localStorage.getItem('beichen-preferences-v2')"), Boolean, "lang");
-  const zh = await until(() => evaluate(() => ({ scope: [...document.querySelectorAll(".wb-turn-diff .wb-diff-scope button")].map((button) => button.textContent),
+  await click(".wb-turn-diff .wb-diff-more", null);
+  const zh = await until(() => evaluate(() => ({ scope: [...document.querySelectorAll(".shell-menu [data-menu-item^=scope-]")].map((item) => item.textContent.trim()),
     badge: document.querySelector(".wb-turn-diff .wb-turn-state")?.textContent, totals: document.querySelector(".wb-turn-diff .wb-diff-totals span")?.textContent })),
   (value) => value.scope.join("|") === "本轮|未提交|分支", "zh copy");
-  assert.deepEqual(zh, { scope: ["本轮", "未提交", "分支"], badge: "自你上一条消息以来", totals: "3 个文件" });
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+  await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "zh scope menu closes");
+  assert.equal(zh.badge, "自你上一条消息以来");
+  assert.deepEqual(zh.scope, ["本轮", "未提交", "分支"]);
   report.zh = zh;
   await capture("turn-sealed-zh.png");
   await js(shellUi.toggleLocale());
-  await until(() => js("document.querySelector('.wb-turn-diff .wb-diff-scope button')?.textContent"), (value) => value === "This turn", "en copy");
+  await until(() => js("document.querySelector('.wb-turn-diff .wb-diff-more')?.getAttribute('aria-label')"), (value) => value === "More actions", "en copy");
 
   // Turn B: a new message starts a new turn that is live until Pi settles,
   // and it never includes the user's edits made between the turns.
@@ -312,12 +335,12 @@ void (async () => {
   git("add", "-A");
   git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "feature work");
   fs.writeFileSync(path.join(project, "src", "extra.ts"), "export const extra = 1;\nexport const more = 2;\n");
-  await click(".wb-diff-scope button", "Branch");
+  await chooseScope("Branch");
   const branchView = () => evaluate(() => {
     const panel = document.querySelector(".wb-branch-diff");
     if (!panel || panel.hidden) return null;
-    return { base: panel.querySelector(".wb-branch-base select")?.selectedOptions[0]?.textContent ?? null,
-      totals: panel.querySelector(".wb-diff-totals") ? [...panel.querySelector(".wb-diff-totals").children].map((node) => node.textContent.trim()).join(" ") : null,
+    return { base: panel.querySelector(".wb-branch-base")?.textContent.replace(/^Compare with /, "") ?? null,
+      totals: panel.querySelector(".wb-diff-totals") ? [...panel.querySelector(".wb-diff-totals").children].map((node) => node.textContent.trim()).filter(Boolean).join(" ") : null,
       files: [...panel.querySelectorAll(".wb-review-files button")].map((button) => [button.querySelector("code")?.textContent,
         button.querySelector("span")?.textContent, button.querySelector("small")?.textContent.replace(/\s+/g, " ").trim()]),
       rows: [...panel.querySelectorAll(".wb-diff-scroll .wb-diff-segment code")].map((node) => node.textContent) };
