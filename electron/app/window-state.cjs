@@ -53,18 +53,27 @@ function initialBounds(stored, displays, primaryWorkArea, openWindows = 0) {
 }
 
 /** Saves the window's normal (unmaximised) bounds and maximised state, at most every 400 ms while it moves. */
-function trackWindowState(win, save) {
+function trackWindowState(win, save, { now = Date.now, backoffMs = 30_000 } = {}) {
   let timer = null;
-  const capture = () => {
+  let failedAt = -Infinity;
+  // Remembering the bounds is a convenience: a locked or read-only settings file must never throw out of a timer or
+  // the close handler, and a failing write is not retried on every resize tick (it blocks while it retries).
+  const capture = (closing) => {
     if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
-    save({ ...win.getNormalBounds(), maximized: win.isMaximized() });
+    if (!closing && now() - failedAt < backoffMs) return;
+    try {
+      save({ ...win.getNormalBounds(), maximized: win.isMaximized() });
+      failedAt = -Infinity;
+    } catch {
+      failedAt = now();
+    }
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; capture(); }, 400);
+    timer = setTimeout(() => { timer = null; capture(false); }, 400);
   };
   for (const event of ["resize", "move", "maximize", "unmaximize"]) win.on(event, schedule);
-  win.on("close", () => { if (timer) clearTimeout(timer); capture(); });
+  win.on("close", () => { if (timer) clearTimeout(timer); capture(true); });
 }
 
 module.exports = { DEFAULT_SIZE, MIN_SIZE, initialBounds, parseWindowState, trackWindowState };

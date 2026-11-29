@@ -65,9 +65,10 @@ function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: () => vo
     <button type="button" role={role} className={`wb-menu-item shell-menu-item${item.danger ? " is-danger" : ""}`} data-menu-item={item.id}
       data-label={item.label} aria-checked={item.checked === undefined ? undefined : item.checked} disabled={item.disabled}
       aria-expanded={item.expanded} tabIndex={-1} onClick={() => { if (!item.keepOpen) onChosen(); item.onSelect(); }}>
-      <span className="wb-menu-icon shell-menu-icon" aria-hidden="true">{item.checked ? <Check size={14} /> : item.icon}</span>
+      <span className="wb-menu-icon shell-menu-icon" aria-hidden="true">{item.checked && !(item.icon && !item.radio) ? <Check size={14} /> : item.icon}</span>
       <span className="wb-menu-label shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
       {item.shortcut ? <Keycaps chord={item.shortcut} /> : null}
+      {item.checked && item.icon && !item.radio ? <span className="wb-menu-check" aria-hidden="true"><Check size={14} /></span> : null}
     </button>
   </>;
 }

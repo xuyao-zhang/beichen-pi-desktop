@@ -69,16 +69,33 @@ void (async () => {
       assert.equal(await js(hits(".composer .model-summary-pill")), true, suffix + ": the chip is hit-testable");
       await screen("code-no-model-" + suffix, null, locale);
 
-      // 2. The chip opens the picker at once; with nothing connected it offers "Connect a model".
+      // The sidebar dot never claims a connection: hollow with a plain tooltip, no "unknown", never a permanent green.
+      const dot = await js(`(() => { const dot = document.querySelector('.shell-connection'); return dot ? { state: dot.dataset.state, label: dot.getAttribute('aria-label'), title: dot.title } : null; })()`);
+      assert(dot && dot.state === "none" && /Settings|设置/.test(dot.label) && dot.label === dot.title && !/unknown/i.test(dot.label), suffix + ": the status dot says no model is connected " + JSON.stringify(dot));
+      // With nothing connected the welcome suggestions stay away from the one action.
+      assert.equal(await js("document.querySelectorAll('.suggestion-grid button').length"), 0, suffix + ": no suggestion prompts without a model");
+
+      // 2. The chip opens a one-row picker with nothing connected: a readable "Connect a model", no Model or Reasoning rows.
       await js("document.querySelector('.composer .model-summary-pill').click()");
-      await until(() => js("Boolean(document.querySelector('.model-list-submenu'))"), Boolean, suffix + ": the picker opens");
-      assert.equal(await js("document.querySelector('.model-list-submenu').getAttribute('aria-label')"), t.choose);
-      assert.match(await js("document.querySelector('.model-list-submenu').innerText"), new RegExp(t.none));
-      assert.equal(await js("document.querySelector('.model-list-submenu [data-action=connect-model]')?.textContent"), t.connect);
+      await until(() => js("Boolean(document.querySelector('.model-reasoning-popover [data-action=connect-model]'))"), Boolean, suffix + ": the picker opens");
+      assert.equal(await js("document.querySelector('.model-reasoning-popover [data-action=connect-model]').textContent"), t.connect);
+      assert.equal(await js("document.querySelectorAll('.model-reasoning-popover .model-config-row, .model-submenu').length"), 0, suffix + ": no Model/Reasoning rows with nothing to choose");
+      assert.equal(await js(hits(".model-reasoning-popover [data-action=connect-model]")), true, suffix + ": the connect row is hit-testable");
+      const ratio = await js(`(() => {
+        const node = document.querySelector('.model-reasoning-popover [data-action=connect-model]');
+        const rgb = (value) => value.match(/[0-9.]+/g).map(Number);
+        const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+        let bg = null;
+        for (let el = node; el && !bg; el = el.parentElement) { const c = rgb(getComputedStyle(el).backgroundColor); if (c.length < 4 || c[3] > .5) bg = c; }
+        const fg = rgb(getComputedStyle(node).color);
+        const [hi, lo] = [lum(fg), lum(bg || [255, 255, 255])].sort((x, y) => y - x);
+        return (hi + .05) / (lo + .05);
+      })()`);
+      assert(ratio >= 4.5, suffix + ": the connect row text reads at 4.5:1 or more (" + ratio.toFixed(2) + ")");
       await screen("model-picker-no-model-" + suffix, null, locale);
 
       // 3. Its button opens Settings > Models.
-      await js("document.querySelector('.model-list-submenu [data-action=connect-model]').click()");
+      await js("document.querySelector('.model-reasoning-popover [data-action=connect-model]').click()");
       await until(() => js("document.querySelector('.wb-settings')?.dataset.page"), (value) => value === "models", suffix + ": Settings opens on Models");
       await s.settle();
       await screen("settings-models-no-model-" + suffix, ".wb-settings", locale);

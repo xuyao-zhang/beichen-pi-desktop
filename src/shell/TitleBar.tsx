@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAlert } from "lucide-react";
 import { Keycaps } from "../design/Keycaps.tsx";
-import { BrandMark, StarGlyph } from "./BrandMark";
+import { BrandMark } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
 import type { Locale } from "../types";
@@ -23,7 +23,7 @@ export interface Breadcrumb {
  * and the window controls. The whole row is a drag region; interactive children opt out.
  */
 export function TitleBar({
-  locale, navigation, onToggleNavigation, starFlight, onStar, title, editable, onRename, sessionMenu,
+  locale, navigation, onToggleNavigation, title, editable, onRename, sessionMenu,
   breadcrumb, environmentOpen, onBreadcrumb, environment, onCommands, commandShortcut, changes, onChanges, inspector, onToggleInspector,
   overflow,
 }: {
@@ -32,8 +32,6 @@ export function TitleBar({
   logoUrl?: string;
   navigation: boolean;
   onToggleNavigation: () => void;
-  starFlight: boolean;
-  onStar: () => void;
   title: string;
   editable: boolean;
   onRename?: (title: string) => Promise<void>;
@@ -70,11 +68,6 @@ export function TitleBar({
         <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <span className="shell-brand-mark"><BrandMark size={18} /><span>北辰 Pi</span></span>
-      <button type="button" className={`shell-star ${starFlight ? "flying" : ""}`} onDoubleClick={onStar} aria-label={text.meteor}
-        title={text.meteorHint}>
-        <span className="star-core" aria-hidden="true"><StarGlyph size={12} /></span>
-        {starFlight ? <span className="meteor-promo"><i /><strong>关注 B 站的北辰捡垃圾</strong></span> : null}
-      </button>
     </div>
     <div className="shell-titlebar-main">
       <div className="shell-session-title">

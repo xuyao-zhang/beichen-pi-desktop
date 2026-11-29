@@ -139,11 +139,42 @@ void (async () => {
       assert.equal(await js(hits(".composer textarea")), true, suffix + ": the chat composer is hit-testable");
       assert.equal(await js("document.querySelector('.composer .send-button')?.disabled"), true, suffix + ": nothing to send yet");
       await check("chat-empty-" + suffix);
+      // R7 (C-P2-9, A5-P1-4): the title bar keeps Search and Ctrl K in Chat, and Ctrl K reaches the sidebar search; a connected
+      // model shows no status dot at all (it is never a permanent green).
+      assert.equal(await exists(".shell-titlebar .shell-command-button"), true, suffix + ": Chat's title bar keeps the search button");
+      assert.equal(await exists(".shell-connection"), false, suffix + ": no status dot while a model is connected");
+      assert.equal(await js("document.body.innerText.includes('关注 B 站')"), false, suffix + ": no title-bar promo");
+      await js("document.activeElement?.blur?.()");
+      s.key("k", ["control"]);
+      await until(() => js("document.activeElement === document.querySelector('.wb-session-search input')"), Boolean, suffix + ": Ctrl K focuses the sidebar search in Chat");
+      await js("document.activeElement?.blur?.()");
       await js(clickText(".wb-session-open", SHORT.slice(0, 20)));
       await until(() => js("document.body.innerText.includes('npm run build')"), Boolean, suffix + ": the one-reply chat");
       assert.equal(await js("document.querySelectorAll('.message-content').length"), 2, suffix + ": one question and one reply");
       assert.equal(await js(hits(".composer textarea")), true);
       await check("chat-one-reply-" + suffix);
+
+      // 1b. R7 (A5-P0-1, C-P2-7): the model menu with a model connected (grid rows, value flush right) and the + menu rows.
+      await goCode();
+      await until(() => js("Boolean(document.querySelector('.composer .model-summary-pill:not(:disabled)'))"), Boolean, suffix + ": the model chip is ready");
+      await js("document.querySelector('.composer .model-summary-pill')?.click()");
+      await until(() => exists(".model-reasoning-popover .model-config-row"), Boolean, suffix + ": the model menu opens");
+      await delay(300);
+      assert.equal(await js("[...document.querySelectorAll('.model-reasoning-popover .model-config-row')].every((row) => getComputedStyle(row).display === 'grid' && row.offsetHeight === 42)"), true, suffix + ": model menu rows are the 42 px grid");
+      assert.equal(await exists(".model-connect-row"), false, suffix + ": a connected profile never offers Connect a model in the picker");
+      await check("model-menu-" + suffix);
+      await press("Escape");
+      if (await exists(".composer .wb-composer-add")) {
+        await js("document.querySelector('.composer .wb-composer-add').click()");
+        await until(() => exists(".wb-menu-item"), Boolean, suffix + ": the + menu opens");
+        await delay(250);
+        const rows = await js("[...document.querySelectorAll('.wb-menu-item')].map((row) => ({ label: row.dataset.label, icon: Boolean(row.querySelector('.wb-menu-icon svg')), checked: row.getAttribute('aria-checked'), check: Boolean(row.querySelector('.wb-menu-check')) }))");
+        assert(rows.every((row) => row.icon), suffix + ": every + menu row has an icon " + JSON.stringify(rows));
+        assert(rows.every((row) => row.checked !== 'true' || row.check), suffix + ": a row that is on shows a check " + JSON.stringify(rows));
+        await check("composer-menu-" + suffix);
+        await press("Escape");
+      }
+      await goChat();
 
       // 2. Automations.
       await goAgentsTab("automation");

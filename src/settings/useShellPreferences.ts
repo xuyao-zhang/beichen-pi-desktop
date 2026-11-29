@@ -1,7 +1,7 @@
 import { useMemo, type SetStateAction } from "react";
 import type { Locale, VisualTheme } from "../types.ts";
 import type { PluginThemeContribution } from "../plugins/pluginTypes.ts";
-import { appearanceAttributes, resolveTheme, type AppearanceAttributes, type Preferences } from "./preferences.ts";
+import { appearanceAttributes, customThemeOf, resolveTheme, type AppearanceAttributes, type Preferences } from "./preferences.ts";
 import { getPreferences, setPreference, setPreferences, useMediaQuery, usePreferences, usePreferencesResync } from "./usePreferences.ts";
 
 /**
@@ -18,13 +18,15 @@ export function useShellPreferences(pluginThemes: readonly PluginThemeContributi
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const chosen = resolveTheme(preferences, systemDark);
   const pluginTheme = chosen.startsWith("plugin:") ? pluginThemes.find((theme) => theme.id === chosen) : undefined;
-  const theme = baseTheme(chosen, pluginTheme);
+  const theme = baseTheme(chosen, pluginTheme, preferences);
   const appearance = useMemo(() => appearanceAttributes(preferences, systemDark, reducedMotion, pluginTheme?.tokens,
     pluginTheme ? pluginTheme.mode === "dark" : undefined), [pluginTheme, preferences, reducedMotion, systemDark]);
   return { preferences, theme, locale: preferences["general.locale"], appearance, pluginTheme };
 }
 
-function baseTheme(chosen: string, plugin?: PluginThemeContribution): VisualTheme {
+function baseTheme(chosen: string, plugin?: PluginThemeContribution, prefs?: Preferences): VisualTheme {
+  // A builder theme runs on the built-in base of its mode, like a plugin theme (a missing one reads as light).
+  if (chosen.startsWith("custom:")) return prefs && customThemeOf(prefs, chosen)?.mode === "dark" ? "codex" : "paper";
   if (!chosen.startsWith("plugin:")) return chosen as VisualTheme;
   return plugin?.mode === "light" ? "paper" : "codex";
 }
@@ -33,7 +35,7 @@ const systemIsDark = () => typeof window !== "undefined" && Boolean(window.match
 
 /** Picks a theme outright (it stops following the system, as choosing one in Settings does). */
 export function setShellTheme(next: SetStateAction<VisualTheme>) {
-  const current = baseTheme(resolveTheme(getPreferences(), systemIsDark()));
+  const current = baseTheme(resolveTheme(getPreferences(), systemIsDark()), undefined, getPreferences());
   const value = typeof next === "function" ? next(current) : next;
   setPreferences({ "appearance.theme": value, "appearance.followSystem": false });
 }

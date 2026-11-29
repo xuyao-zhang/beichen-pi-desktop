@@ -25,7 +25,7 @@ export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
   { id: "undo", group: "general", chords: [{ key: "z", code: "KeyZ", mod: true }] },
   { id: "settings", group: "general", chords: [{ key: ",", code: "Comma", mod: true }] },
   { id: "new-session", group: "general", chords: [{ key: "n", mod: true }] },
-  { id: "zoom-in", group: "general", chords: [{ key: "=", code: "Equal", mod: true }, { key: "+", code: "NumpadAdd", mod: true }] },
+  { id: "zoom-in", group: "general", chords: [{ key: "=", code: "Equal", mod: true }, { key: "+", code: "Equal", mod: true, shift: true }, { key: "+", code: "NumpadAdd", mod: true }] },
   { id: "zoom-out", group: "general", chords: [{ key: "-", code: "Minus", mod: true }, { key: "-", code: "NumpadSubtract", mod: true }] },
   { id: "zoom-reset", group: "general", chords: [{ key: "0", code: "Digit0", mod: true }] },
   { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true },
@@ -79,11 +79,23 @@ export function normalizeChord(value: unknown): Chord | null {
  * text-editing keys every field needs (Ctrl+C/V/X/Z/Y/A, Ctrl+Shift+Z) and Alt+F4.
  */
 export function isProtectedChord(chord: Chord) {
-  const key = chord.key ?? "";
+  // A chord recorded with only a code (a hand-edited or synced profile) is judged by the key that code types.
+  const named = codeKey(chord.code);
+  return [chord.key ?? "", named].some((key) => isProtectedKey(chord, key));
+}
+
+function codeKey(code: string | undefined) {
+  if (!code) return "";
+  const letter = /^Key([A-Z])$/.exec(code);
+  if (letter) return letter[1].toLowerCase();
+  return ({ Escape: "escape", Enter: "enter", NumpadEnter: "enter", F6: "f6", F4: "f4", Tab: "tab" } as Record<string, string>)[code] ?? "";
+}
+
+function isProtectedKey(chord: Chord, key: string) {
   if (key === "escape" || key === "enter" || key === "f6") return true;
   if (chord.mod && !chord.alt && !chord.shift && ["c", "v", "x", "z", "a", "y"].includes(key)) return true;
   if (chord.mod && chord.shift && !chord.alt && key === "z") return true;
-  return chord.alt && !chord.mod && (key === "f4" || key === "tab");
+  return Boolean(chord.alt && !chord.mod && (key === "f4" || key === "tab"));
 }
 
 /** A shortcut whose chords are protected (Stop, pane cycling, Undo) or a fixed family (Ctrl+1–9) keeps its keys. */
