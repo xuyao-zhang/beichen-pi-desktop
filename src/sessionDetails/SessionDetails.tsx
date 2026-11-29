@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Activity, ChevronRight, Copy } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { toolKindLabel } from "../toolActivitySummary.ts";
+import { permissionModeCopy } from "../permissionModeCopy.ts";
+import type { WorkbenchPermissionMode } from "../permissionTypes.ts";
 import { formatCompactTokens, formatContextShare, formatContextUsage } from "../contextFormat.ts";
 import { formatActiveTime, sessionDetailsCopy } from "./sessionDetailsCopy.ts";
 import type { SessionTelemetry } from "./sessionTelemetry.ts";
@@ -22,7 +24,7 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
   telemetry: SessionTelemetry;
   labels: { status: string; workspace: string; model: string; thinking: string; sessionId: string; openUsage: string };
   /** The six summary lines that are not derived from the telemetry: permission mode, worktree and the change counts. */
-  summary: { mode: string; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
+  summary: { mode: WorkbenchPermissionMode; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
   onUsage: () => void;
 }) {
   const text = sessionDetailsCopy(locale);
@@ -45,7 +47,7 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
     <h3 title={title}>{title}</h3>
     <dl data-details-section="summary">
       <div><dt>{labels.model}</dt><dd title={model}>{model || "—"}</dd></div>
-      <div><dt>{text.mode}</dt><dd>{summary.mode}</dd></div>
+      <div><dt>{text.mode}</dt><dd>{permissionModeCopy[locale][summary.mode]}</dd></div>
       <div><dt>{text.context}</dt><dd>{contextLine}</dd></div>
       <div><dt>{text.worktree}</dt><dd>{summary.worktree || text.noWorktree}</dd></div>
       <div><dt>{text.changes}</dt><dd>{changeLine}</dd></div>

@@ -12,6 +12,7 @@ import type { Locale, SessionStats } from "./types";
 import type { WorkbenchText } from "./workbenchCopy";
 import type { SessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
 import type { InspectorTab } from "./workbenchState";
+import type { WorkbenchPermissionMode } from "./permissionTypes";
 
 // The dock surface is its own chunk, off the entry bundle (tests/entry-bundle-budget.test.mjs). It starts
 // loading with this module, in parallel with the shell's first render, so the inspector rarely waits for it.
@@ -93,7 +94,7 @@ export function WorkbenchInspector({
   /** Real activity and usage of the session for the Details pane. */
   telemetry: SessionTelemetry;
   /** Mode, worktree and change counts for the Details summary. */
-  summary: { mode: string; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
+  summary: { mode: WorkbenchPermissionMode; worktree?: string; changes?: { files: number; added: number; removed: number } | null };
   cwd: string;
   title: string;
   model?: string;

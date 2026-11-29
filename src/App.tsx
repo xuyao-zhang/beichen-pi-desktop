@@ -52,9 +52,9 @@ import { textFromContent } from "./messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "./reasoningView";
 import { useWorkbenchLayout, WorkbenchSeparator, type WorkbenchCommand } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
-import { WorkbenchNavigation, WorkbenchSessionEditor, type NavigationView } from "./WorkbenchNavigation";
+import { WorkbenchNavigation, type NavigationView } from "./WorkbenchNavigation";
+const WorkbenchSessionEditor = lazy(() => import("./WorkbenchSessionEditor").then((module) => ({ default: module.WorkbenchSessionEditor })));
 import { formatContextShare } from "./contextFormat";
-import { permissionModeCopy } from "./permissionModeCopy";
 import { TitleBar } from "./shell/TitleBar";
 import { BrandMark } from "./shell/BrandMark";
 import { plainMessageText } from "./shell/findText";
@@ -3585,7 +3585,7 @@ export default function App() {
               onChange={(inspectorWidth) => updateWorkbenchLayout((layout) => ({ ...layout, inspectorWidth }))} />
           ) : null}
           <Suspense fallback={null}><WorkbenchInspector text={wb} locale={locale} turns={workbenchTurns} stats={sessionStats} telemetry={detailsTelemetry} cwd={config.cwd}
-            summary={{ mode: permissionModeCopy[locale][permissionStatus?.mode ?? config.permissionMode ?? "manual"] as string,
+            summary={{ mode: permissionStatus?.mode ?? config.permissionMode ?? "manual",
               worktree: runCtx?.worktree?.branch || undefined, changes }}
             title={sessionTitle} model={activeModel?.name ?? config.modelId} thinking={thinkingLabel(thinkingLevel, locale)}
             status={isStreaming ? wb.running : backendStatus.state === "ready" ? wb.idle
@@ -3633,12 +3633,12 @@ export default function App() {
       {messageMenu ? <Suspense fallback={null}><WorkbenchMessageMenu request={messageMenu} locale={locale} canFork={canShowFork}
         onFork={(entryId) => void requestWorkbenchFork(entryId)} onCopy={copyMessageText} onClose={closeMessageMenu} /></Suspense> : null}
       {workbench && workbenchSessionEditor && window.beichen.updateWorkbenchSession ? (
-        <WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
+        <Suspense fallback={null}><WorkbenchSessionEditor key={workbenchSessionEditor.id} session={workbenchSessionEditor} text={wb}
           close={() => setWorkbenchSessionEditor(null)}
           save={async (patch) => {
             await window.beichen.updateWorkbenchSession?.(workbenchSessionEditor.id, patch);
             setWorkbenchRevision((value) => value + 1);
-          }} />
+          }} /></Suspense>
       ) : null}
       {workbench && workbenchFork ? (
         <Suspense fallback={<DialogLoading locale={locale} />}><DeferredForkDialog text={wb} locale={locale} snapshotPreview={lifecycleApi?.snapshotPreview}

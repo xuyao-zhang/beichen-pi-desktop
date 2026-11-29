@@ -107,7 +107,7 @@
 .pl-inventory .pl-path { display: flex; min-width: 0; }
 /* A middle-ellipsised path: the head shrinks with an ellipsis, the tail (the file name) never does. */
 .pl-midpath { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-.pl-midpath > code { display: inline-flex; min-width: 0; font-weight: var(--wb-weight-regular, 400); white-space: pre; }
+.pl-midpath > code { display: inline-flex; min-width: 0; font-weight: 400; white-space: pre; }
 .pl-midpath-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pl-midpath-tail { flex: none; }
 .pl-body {

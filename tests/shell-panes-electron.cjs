@@ -432,46 +432,56 @@ void (async () => {
     report.measures["tools.collapsed." + tag] = collapsed;
     near(collapsed.wordsLeft, collapsed.proseLeft, 1, "the words of the collapsed row start on the prose edge");
     assert.equal(collapsed.height, 32);
-    if (locale === "en") assert.match(collapsed.text, /^Worked for .+ · 30 reads · 10 searches · 1 edit · tests passed$/, "collapsed summary wording: " + collapsed.text);
-    else assert.match(collapsed.text, /^用时 .+ · 读取 30 次 · 搜索 10 次 · 编辑 1 次 · 测试通过$/, "collapsed summary wording: " + collapsed.text);
+    // The fixture's work takes milliseconds: a row under a second claims no "Worked for" time.
+    if (locale === "en") assert.match(collapsed.text, /^Worked · 30 reads · 10 searches · 1 edit · tests passed$/, "collapsed summary wording: " + collapsed.text);
+    else assert.match(collapsed.text, /^已完成 · 读取 30 次 · 搜索 10 次 · 编辑 1 次 · 测试通过$/, "collapsed summary wording: " + collapsed.text);
     await capture("tools-collapsed-" + tag);
     await js("document.querySelector('.wb-tool-group > summary').click()");
     await until(() => js("document.querySelectorAll('.wb-tool-group[open] .wb-tool-steps > .wb-tool-step').length"), (count) => count === 4, "four rows");
     await js("document.querySelector('.wb-tool-steps > .wb-tool-substeps:not([open]) > summary')?.click()");
-    await until(() => js("document.querySelectorAll('.wb-tool-substeps[data-kind=\"read\"] .wb-tool-nested > .wb-tool-step').length"), (count) => count === 30, "30 reads");
+    await until(() => js("document.querySelectorAll('.wb-tool-substeps[data-kind=\"read\"] .wb-tool-nested > .wb-tool-line').length"), (count) => count === 30, "30 reads");
     await js("document.querySelector('.wb-tool-group').scrollIntoView({ block: 'start' })");
     await s.settle();
     const expanded = await js(`(() => {
       const squash = (node) => node && [...node.children].map((child) => child.textContent.replace(/\\s+/g, ' ').trim()).filter(Boolean).join(' ');
       const rows = [...document.querySelectorAll('.wb-tool-group .wb-tool-step > summary')];
-      const first = document.querySelector('.wb-tool-nested > .wb-tool-step > summary');
+      const first = document.querySelector('.wb-tool-nested > .wb-tool-line');
+      const nested = document.querySelector('.wb-tool-substeps[data-kind="read"] .wb-tool-nested');
+      const groupHead = document.querySelector('.wb-tool-substeps[data-kind="read"] > summary');
+      const chevron = groupHead.querySelector('.wb-tool-group-chevron').getBoundingClientRect();
       const top = [...document.querySelectorAll('.wb-tool-steps > .wb-tool-step')];
       const edit = top.find((node) => node.dataset.kind === 'edit')?.querySelector('summary');
       const test = top.find((node) => node.dataset.kind === 'test')?.querySelector('summary');
-      const icon = first.querySelector('.wb-tool-icon').getBoundingClientRect();
+      const icon = groupHead.querySelector('.wb-tool-icon').getBoundingClientRect();
       const target = first.querySelector('.wb-tool-detail');
       const labels = [...document.querySelectorAll('.wb-tool-group .wb-tool-verb')].map((node) => node.textContent + ' ' + (node.closest('summary').title || ''));
       return { heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height * 100) / 100))], iconSize: [icon.width, icon.height],
-        verb: first.querySelector('.wb-tool-verb').textContent, target: target.textContent, targetFont: getComputedStyle(target).fontFamily.slice(0, 40), targetSize: getComputedStyle(target).fontSize,
-        result: first.querySelector('.wb-tool-result')?.textContent ?? null, editRow: squash(edit), testRow: squash(test),
+        lineHeight: Math.round(first.getBoundingClientRect().height), lines: nested.children.length, nestedMax: Math.round(nested.clientHeight), nestedScrolls: nested.scrollHeight > nested.clientHeight,
+        chevronLeftOfIcon: chevron.right <= icon.left, steppedInside: nested.querySelectorAll('details').length, times: [...nested.querySelectorAll('.wb-tool-result')].length,
+        target: target.textContent, targetFont: getComputedStyle(target).fontFamily.slice(0, 40), targetSize: getComputedStyle(target).fontSize, targetWeight: getComputedStyle(target).fontWeight,
+        editRow: squash(edit), testRow: squash(test),
         groups: [...document.querySelectorAll('.wb-tool-substeps > summary')].map(squash),
         raw: labels.filter((label) => /\\b(grep|bash|powershell|multiedit|apply_patch)\\b/i.test(label) || /(^|\\s)(read|edit|write) /.test(label)),
-        resultRight: Math.round((first.querySelector('.wb-tool-result')?.getBoundingClientRect().right ?? 0) * 100) / 100,
-        rowRight: Math.round(first.getBoundingClientRect().right * 100) / 100 };
+        };
     })()`);
     report.measures["tools.expanded." + tag] = expanded;
     assert.deepEqual(expanded.heights, [28], "expanded rows are 28 px");
+    assert.equal(expanded.lineHeight, 24, "the lines of a group are 24 px");
+    assert.equal(expanded.lines, 30);
+    assert(expanded.nestedMax <= 240 && expanded.nestedScrolls, "thirty reads stop at 240 px and scroll: " + expanded.nestedMax);
+    assert(expanded.chevronLeftOfIcon, "the group chevron sits at the left");
+    assert.equal(expanded.steppedInside, 0, "one level of nesting: the lines of a group have no disclosure of their own");
+    assert.equal(expanded.times, 0, "steps under a second show no time");
     assert.deepEqual(expanded.iconSize, [14, 14]);
     assert.equal(expanded.targetSize, "12px");
+    assert.equal(expanded.targetWeight, "400", "the mono target is regular, not bold");
     assert.match(expanded.targetFont, /Cascadia|Consolas|mono/i);
     if (locale === "en") {
-      assert.equal(expanded.verb, "Read");
       assert.deepEqual(expanded.groups, ["Read 30 files", "Ran 10 searches"], "groups of three or more steps");
       assert.match(expanded.editRow, /^Edited src\/module-00\.ts \+1 −1$/);
       assert.match(expanded.testRow, /^Ran tests npm test/);
       assert.match(expanded.testRow, /42 passed$/);
     } else {
-      assert.equal(expanded.verb, "读取");
       assert.deepEqual(expanded.groups, ["读取 30 个文件", "搜索 10 次"]);
       assert.match(expanded.editRow, /^编辑 src\/module-00\.ts \+1 −1$/);
       assert.match(expanded.testRow, /42 通过$/);
