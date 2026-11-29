@@ -29,6 +29,12 @@ const MAX_PLUGINS_PER_ROOT = 200;
 function issue(code, detail) { return Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code }); }
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const realpath = (location) => { try { return fs.realpathSync.native(location); } catch { return undefined; } };
+/** Localized display text: the string for non-UI uses (English first), plus the per-language map for the UI. */
+const pick = (value, fallback = "") => typeof value === "string" ? value : isRecord(value) ? value.en ?? value.zh ?? fallback : fallback;
+const sideOf = (fields) => {
+  const entries = Object.entries(fields).filter(([, value]) => isRecord(value));
+  return entries.length ? { i18n: Object.fromEntries(entries) } : {};
+};
 const sameSet = (left, right) => left.length === right.length && [...left].sort().join("\n") === [...right].sort().join("\n");
 
 function createPluginRegistry({ builtinRoot, userRoot, backupRoot, appVersion, clock = Date.now, vault }) {
@@ -173,11 +179,14 @@ function createPluginRegistry({ builtinRoot, userRoot, backupRoot, appVersion, c
     const { validation } = entry;
     const manifest = isRecord(validation.manifest) ? validation.manifest : {};
     const text = (value, fallback) => typeof value === "string" && value.trim() ? value.trim().slice(0, 280) : fallback;
+    const name = validation.name ?? (typeof manifest.name === "string" ? manifest.name : undefined);
+    const description = validation.description ?? (typeof manifest.description === "string" ? manifest.description : undefined);
     return {
       id: entry.id,
-      name: text(manifest.name, entry.id).slice(0, 80),
+      name: text(pick(name), entry.id).slice(0, 80),
       version: typeof manifest.version === "string" ? manifest.version.slice(0, 64) : "0.0.0",
-      description: text(manifest.description, ""),
+      description: text(pick(description), ""),
+      ...sideOf({ name, description }),
       ...(isRecord(manifest.author) && typeof manifest.author.name === "string"
         ? { author: { name: manifest.author.name.slice(0, 80), ...(typeof manifest.author.url === "string" && manifest.author.url.startsWith("https://") ? { url: manifest.author.url } : {}) } } : {}),
       ...(typeof manifest.homepage === "string" && manifest.homepage.startsWith("https://") ? { homepage: manifest.homepage } : {}),
@@ -195,7 +204,7 @@ function createPluginRegistry({ builtinRoot, userRoot, backupRoot, appVersion, c
       executable: validation.executable,
       problems: entry.problems,
       // Additive fields (see src/plugins/pluginTypes.ts): what it adds, and whether its code runs now.
-      inventory: validation.inventory,
+      inventory: validation.inventory.map((item) => ({ ...item, label: pick(item.label, item.id), ...sideOf({ label: item.label }) })),
       executableActive: entry.executableActive,
       manifestSha256: validation.manifestSha256,
       executables: executablesOf(entry),
@@ -220,17 +229,20 @@ function createPluginRegistry({ builtinRoot, userRoot, backupRoot, appVersion, c
       plugins: entries.map(summary),
       // A project plugin's theme is never offered, so opening a repository can never restyle the app.
       themes: active.filter((entry) => entry.scope !== "project").flatMap((entry) => entry.validation.themes.map((theme) => ({
-        id: `plugin:${entry.id}/${theme.id}`, pluginId: entry.id, label: theme.label, mode: theme.mode, tokens: { ...theme.tokens } }))),
+        id: `plugin:${entry.id}/${theme.id}`, pluginId: entry.id, label: pick(theme.label, theme.id), ...sideOf({ label: theme.label }),
+        mode: theme.mode, tokens: { ...theme.tokens } }))),
       commands: active.flatMap((entry) => entry.validation.commands.map((command) => ({
-        pluginId: entry.id, name: `${entry.id}:${command.id}`, title: command.title,
-        ...(command.description ? { description: command.description } : {}), ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+        pluginId: entry.id, name: `${entry.id}:${command.id}`, title: pick(command.title, command.id),
+        ...(command.description ? { description: pick(command.description) } : {}), ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+        ...sideOf({ title: command.title, description: command.description }),
         body: command.body }))),
       keybindings: active.flatMap((entry) => entry.validation.keybindings.map((binding) => ({
         pluginId: entry.id, command: `plugin:${entry.id}:${binding.command}`, key: binding.key }))),
       settings: active.flatMap((entry) => entry.validation.settings.map((setting) => {
         const key = `${entry.id}.${setting.key}`;
         const stored = state.settings[key];
-        const base = { pluginId: entry.id, key, type: setting.type, title: setting.title, ...(setting.description ? { description: setting.description } : {}),
+        const base = { pluginId: entry.id, key, type: setting.type, title: pick(setting.title, setting.key),
+          ...(setting.description ? { description: pick(setting.description) } : {}), ...sideOf({ title: setting.title, description: setting.description }),
           default: setting.default, ...(setting.enum ? { enum: setting.enum } : {}) };
         // A sensitive value never leaves the main process; the renderer only learns whether one is set.
         if (setting.sensitive) return { ...base, sensitive: true, value: "", hasValue: isRecord(stored) && typeof stored.sealed === "string" };
@@ -313,7 +325,9 @@ function createPluginRegistry({ builtinRoot, userRoot, backupRoot, appVersion, c
       if (!isRecord(approval) || approval.manifestSha256 !== entry.validation.manifestSha256 || !Array.isArray(approval.capabilities) ||
           !sameSet(approval.capabilities, entry.validation.capabilities)) throw issue("plugin_approval_mismatch", id);
       const filesSha256 = filesDigest(entry);
-      if (!filesSha256 || (approval.filesSha256 !== undefined && approval.filesSha256 !== filesSha256)) throw issue("plugin_approval_mismatch", id);
+      // The tree hash the disclosure showed is required and must still match the bytes on disk now.
+      if (typeof approval.filesSha256 !== "string") throw issue("plugin_approval_incomplete", id);
+      if (!filesSha256 || approval.filesSha256 !== filesSha256) throw issue("plugin_approval_mismatch", id);
       writePluginState((state) => ({
         enabled: { ...state.enabled, [id]: true },
         approvals: { ...state.approvals, [id]: { manifestSha256: entry.validation.manifestSha256, filesSha256,

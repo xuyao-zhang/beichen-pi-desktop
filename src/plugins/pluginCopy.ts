@@ -20,7 +20,9 @@ const COPY = {
     badges: { themes: "主题", commands: "命令", skills: "技能", promptTemplates: "提示", keybindings: "快捷键", settings: "设置", extensions: "扩展", mcpServers: "MCP" },
     changed: "需重新审核",
     problems: (count: number) => `有 ${count} 个问题`,
-    restrictedOff: "已停用 · 受限模式",
+    restrictedOff: "受限模式已阻止",
+    unverified: "未经北辰 Pi 验证 · 来源：",
+    restrictedNote: "受限模式会关闭以上全部内容。",
     untrusted: "需信任此工作区",
     incompatible: "版本不兼容",
     enable: (name: string) => `启用 ${name}`,
@@ -45,7 +47,7 @@ const COPY = {
     disclosureTitle: (name: string) => `启用“${name}”？`,
     disclosureBody: "它会在你的电脑上运行代码：",
     unsandboxed: "在沙箱之外以你的用户权限运行",
-    kinds: { extension: "Pi 扩展", mcp: "MCP 服务器", skill: "带脚本的技能" },
+    kinds: { extension: "扩展", mcp: "MCP 服务器", skill: "带脚本的技能" },
     capabilitiesTitle: "它声明需要：",
     instructionsTitle: "它添加的指令",
     footnote: "插件文件变化后会自动停用，需要重新确认。",
@@ -79,7 +81,9 @@ const COPY = {
     badges: { themes: "Theme", commands: "Commands", skills: "Skills", promptTemplates: "Prompts", keybindings: "Keys", settings: "Settings", extensions: "Extension", mcpServers: "MCP" },
     changed: "Review again",
     problems: (count: number) => count === 1 ? "1 problem" : `${count} problems`,
-    restrictedOff: "Off · restricted mode",
+    restrictedOff: "Blocked by Restricted mode",
+    unverified: "Not verified by Beichen Pi · from",
+    restrictedNote: "Restricted mode turns all of this off.",
     untrusted: "Trust this workspace first",
     incompatible: "Needs another app version",
     enable: (name: string) => `Enable ${name}`,
@@ -104,7 +108,7 @@ const COPY = {
     disclosureTitle: (name: string) => `Enable “${name}”?`,
     disclosureBody: "It will run code on your computer:",
     unsandboxed: "Runs outside the sandbox with your user rights",
-    kinds: { extension: "Pi extension", mcp: "MCP server", skill: "Skill with scripts" },
+    kinds: { extension: "Extension", mcp: "MCP server", skill: "Skill with scripts" },
     capabilitiesTitle: "It says it needs to:",
     instructionsTitle: "Instructions it adds",
     footnote: "If the plugin's files change, it turns off until you confirm again.",
@@ -152,7 +156,7 @@ export function capabilitySentence(capability: PluginCapability | string, locale
 export function inventoryKindLabel(kind: PluginInventoryItem["kind"], locale: Locale) {
   const labels: Record<PluginInventoryItem["kind"], [string, string]> = {
     theme: ["主题", "Theme"], command: ["命令", "Command"], skill: ["技能", "Skill"], promptTemplate: ["提示模板", "Prompt template"],
-    keybinding: ["快捷键", "Shortcut"], setting: ["设置", "Setting"], extension: ["Pi 扩展", "Pi extension"], mcp: ["MCP 服务器", "MCP server"],
+    keybinding: ["快捷键", "Shortcut"], setting: ["设置", "Setting"], extension: ["扩展", "Extension"], mcp: ["MCP 服务器", "MCP server"],
     executableFiles: ["可执行文件", "Executable files"],
   };
   return labels[kind][locale === "zh" ? 0 : 1];

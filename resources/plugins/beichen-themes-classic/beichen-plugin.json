@@ -1,17 +1,28 @@
 {
   "schemaVersion": 1,
   "id": "beichen-themes-classic",
-  "version": "1.0.0",
-  "name": "Classic themes · 经典主题",
-  "description": "Two extra themes: Midnight Contrast, a high-contrast dark theme, and Linen, a soft light theme. 两套额外主题：高对比深色「子夜」与柔和浅色「亚麻」。",
-  "author": { "name": "北辰 Pi" },
+  "version": "1.1.0",
+  "name": {
+    "en": "Classic themes",
+    "zh": "经典主题"
+  },
+  "description": {
+    "en": "Two extra themes: Midnight Contrast, a high-contrast dark theme, and Linen, a soft light theme.",
+    "zh": "两套额外主题：高对比深色「子夜」与柔和浅色「亚麻」。"
+  },
+  "author": {
+    "name": "北辰 Pi"
+  },
   "icon": "icon.svg",
   "hostVersion": ">=1.9.0 <3.0.0",
   "contributes": {
     "themes": [
       {
         "id": "midnight-contrast",
-        "label": "Midnight Contrast · 子夜高对比",
+        "label": {
+          "en": "Midnight Contrast",
+          "zh": "子夜高对比"
+        },
         "mode": "dark",
         "tokens": {
           "--wb-canvas": "#0d0d0f",
@@ -48,7 +59,10 @@
       },
       {
         "id": "linen",
-        "label": "Linen · 亚麻",
+        "label": {
+          "en": "Linen",
+          "zh": "亚麻"
+        },
         "mode": "light",
         "tokens": {
           "--wb-canvas": "#fbf8f3",

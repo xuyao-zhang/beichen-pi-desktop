@@ -1,20 +1,61 @@
 {
   "schemaVersion": 1,
   "id": "beichen-git-helpers",
-  "version": "1.0.0",
-  "name": "Git helpers · Git 助手",
-  "description": "Prompts for everyday Git work: review the current diff, write a commit message, explain a failing test. 日常 Git 提示：审查当前改动、撰写提交说明、解释失败的测试。",
-  "author": { "name": "北辰 Pi" },
+  "version": "1.1.0",
+  "name": {
+    "en": "Git helpers",
+    "zh": "Git 助手"
+  },
+  "description": {
+    "en": "Prompts for everyday Git work: review the current diff, write a commit message, explain a failing test.",
+    "zh": "日常 Git 提示：审查当前改动、撰写提交说明、解释失败的测试。"
+  },
+  "author": {
+    "name": "北辰 Pi"
+  },
   "icon": "icon.svg",
   "hostVersion": ">=1.9.0 <3.0.0",
   "contributes": {
     "commands": [
-      { "id": "review-diff", "title": "Review the current diff · 审查当前改动", "description": "Find bugs, risks and missing tests in the uncommitted changes", "argumentHint": "[focus]", "file": "commands/review-diff.md" },
-      { "id": "commit-message", "title": "Write a commit message · 撰写提交说明", "description": "Draft a Conventional Commits message for the staged changes", "argumentHint": "[context]", "file": "commands/commit-message.md" },
-      { "id": "explain-test", "title": "Explain a failing test · 解释失败的测试", "description": "Find why a test fails and propose the smallest fix", "argumentHint": "<test name or output>", "file": "commands/explain-test.md" }
-    ],
-    "keybindings": [
-      { "command": "review-diff", "key": "ctrl+alt+r" }
+      {
+        "id": "review-diff",
+        "title": {
+          "en": "Review the current diff",
+          "zh": "审查当前改动"
+        },
+        "description": {
+          "en": "Find bugs, risks and missing tests in the uncommitted changes",
+          "zh": "找出未提交改动中的缺陷、风险和缺失的测试"
+        },
+        "argumentHint": "[focus]",
+        "file": "commands/review-diff.md"
+      },
+      {
+        "id": "commit-message",
+        "title": {
+          "en": "Write a commit message",
+          "zh": "撰写提交说明"
+        },
+        "description": {
+          "en": "Draft a Conventional Commits message for the staged changes",
+          "zh": "为已暂存的改动起草 Conventional Commits 提交说明"
+        },
+        "argumentHint": "[context]",
+        "file": "commands/commit-message.md"
+      },
+      {
+        "id": "explain-test",
+        "title": {
+          "en": "Explain a failing test",
+          "zh": "解释失败的测试"
+        },
+        "description": {
+          "en": "Find why a test fails and propose the smallest fix",
+          "zh": "找出测试失败的原因并给出最小修复"
+        },
+        "argumentHint": "<test name or output>",
+        "file": "commands/explain-test.md"
+      }
     ]
   }
 }

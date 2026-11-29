@@ -69,7 +69,7 @@ const kitSource = writePlugin(path.join(sources, "qa-kit"), {
   contributes: {
     themes: [{ id: "dusk", label: "QA Dusk", mode: "dark", tokens: { "--wb-canvas": "#101114", "--wb-text": "#f1f1f1", "--wb-raised": "#1b1c20" } }],
     commands: [{ id: "greet", title: "Greet someone", description: "Fixture greeting", argumentHint: "<name>", file: "commands/greet.md" }],
-    keybindings: [{ command: "greet", key: "ctrl+alt+g" }],
+    keybindings: [{ command: "greet", key: "ctrl+shift+g" }],
   },
 }, { "commands/greet.md": "Say hello to $ARGUMENTS." });
 const execSource = writePlugin(path.join(sources, "qa-exec"), {
@@ -224,8 +224,8 @@ void (async () => {
   await until(composer, (value) => value === "Say hello to world.", "the composer holds the expanded prompt");
   await setDraft("");
   await js("document.querySelector('main.wb-conversation textarea').focus()");
-  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "G", modifiers: ["control", "alt"] });
-  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "G", modifiers: ["control", "alt"] });
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "G", modifiers: ["control", "shift"] });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "G", modifiers: ["control", "shift"] });
   await until(composer, (value) => value === "Say hello to .", "the key chord inserts the prompt");
   await delay(500);
   assert.equal(provider.requests.length, requestsBefore, "a plugin command never sends on its own");
