@@ -668,6 +668,24 @@ void (async () => {
       await until(() => js("document.querySelector('.app-shell').classList.contains('theme-codex')"), Boolean, "obsidian restored");
       await s.settle();
 
+      // R5-P2-13: a running turn does not dim the composer, and the running mark on the session row is visible.
+      s.emit({ type: "agent_start" });
+      await until(() => js("Boolean(document.querySelector('.composer.streaming, .composer [aria-label*=Stop], .composer [aria-label*=停止]'))"), Boolean, "running state " + localeName);
+      await delay(600);
+      const running = await js(`(() => {
+        const effective = (node) => { let value = 1; for (let item = node; item; item = item.parentElement) value *= Number(getComputedStyle(item).opacity); return Math.round(value * 100) / 100; };
+        const pick = (selector) => { const node = document.querySelector(selector); return node ? effective(node) : null; };
+        const dot = document.querySelector('.wb-session-status[data-status=running] > i');
+        const r = dot ? dot.getBoundingClientRect() : null;
+        return { composer: pick('.composer'), input: pick('.composer textarea'), inputDisabled: Boolean(document.querySelector('.composer textarea')?.disabled),
+          newSession: pick('.wb-new-session'), dot: r ? { w: r.width, h: r.height } : null, dotColor: dot ? getComputedStyle(dot).backgroundColor : null };
+      })()`);
+      report.evidence[`running-${localeName}`] = running;
+      assert(running.composer === 1 && running.input === 1 && !running.inputDisabled, "the composer is not dimmed while a turn runs " + JSON.stringify(running));
+      await shotOf("running-turn", localeName);
+      s.emit({ type: "agent_settled" });
+      await delay(400);
+
       // Failed turn with Retry (a provider error, its plain-language explanation and the retry actions).
       const stamp = Date.now() + (localeName === "zh" ? 5 : 0);
       const failedMessage = { role: "assistant", content: [], timestamp: stamp, stopReason: "error", errorMessage: "429 Too Many Requests: rate limit",
