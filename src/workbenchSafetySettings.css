@@ -88,20 +88,15 @@
   color: var(--wb-meta); background: transparent; border: 1px solid var(--wb-border); border-radius: 5px;
 }
 .wb-safety-settings .wb-permission-rule-group li button:hover:not(:disabled) { color: var(--wb-text); background: var(--wb-hover); }
-.wb-safety-settings .wb-permission-rule-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; }
+.wb-safety-settings .wb-permission-rule-form { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-top: 4px; font-size: 12px; }
 .wb-safety-settings .wb-permission-rule-form label { color: var(--wb-meta); }
-.wb-safety-settings .wb-permission-rule-form select,
 .wb-safety-settings .wb-permission-rule-form input {
-  min-height: 28px; padding: 3px 7px; color: var(--wb-text); background: var(--wb-canvas);
-  border: 1px solid var(--wb-strong-border); border-radius: 5px; font: inherit;
+  min-width: 0; min-height: 28px; padding: 3px 7px; color: var(--wb-text); background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border); border-radius: 5px; font: inherit; font-family: var(--wb-mono);
 }
-.wb-safety-settings .wb-permission-rule-form input { flex: 1 1 220px; min-width: 0; font-family: var(--wb-mono); }
 .wb-safety-settings .wb-permission-rule-form input::placeholder { color: var(--wb-meta); opacity: 1; }
-.wb-safety-settings .wb-permission-rule-form button {
-  min-height: 28px; padding: 3px 12px; color: var(--wb-accent-ink); background: var(--wb-accent);
-  border: 1px solid var(--wb-accent); border-radius: 5px; font: inherit; font-weight: 600;
-}
-.wb-safety-settings .wb-permission-rule-form button:disabled { opacity: 0.6; }
-.wb-safety-settings .wb-permission-rule-form :is(select, input):focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
+.wb-safety-settings .wb-permission-rule-form > button[type="submit"] { grid-column: 1 / -1; justify-self: end; }
+.wb-safety-settings .wb-permission-rule-form input:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 1px; }
 .wb-safety-settings .wb-permission-rule-syntax { color: var(--wb-meta); font: 12px/1.5 var(--wb-mono); overflow-wrap: anywhere; }
 .wb-safety-settings .wb-permission-rules p.wb-safety-note { color: var(--wb-good); }
+.wb-safety-settings .wb-permission-rule-form .wb-select { width: auto; justify-self: start; min-width: 160px; }

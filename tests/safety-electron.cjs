@@ -383,6 +383,18 @@ void (async () => {
   assert.deepEqual(storedRules, { deny: ["Edit(private/**)"], ask: [], allow: ["PowerShell(Get-Date*)"] });
   report.rulesContrast = { charcoal: await contrast(window, ".wb-permission-rules") };
   assert.ok(report.rulesContrast.charcoal.ratio >= 4.5, JSON.stringify(report.rulesContrast));
+  // A6-P0-1: the Effect select is a quiet field, never an accent bar; only the submit button is primary.
+  const effectLook = await evaluate(window, () => {
+    const form = document.querySelector(".wb-permission-rule-form");
+    const trigger = form.querySelector(".wb-select");
+    const input = form.querySelector("input");
+    const submit = form.querySelector("button[type=submit]");
+    const accent = getComputedStyle(submit).backgroundColor;
+    return { triggerBg: getComputedStyle(trigger).backgroundColor, inputBg: getComputedStyle(input).backgroundColor, submitBg: accent,
+      triggerWidth: trigger.getBoundingClientRect().width, formWidth: form.getBoundingClientRect().width };
+  });
+  assert.notEqual(effectLook.triggerBg, effectLook.submitBg, "the Effect select is not accent-filled: " + JSON.stringify(effectLook));
+  assert.ok(effectLook.triggerWidth < effectLook.formWidth * 0.75, "the Effect select is not a full-width bar: " + JSON.stringify(effectLook));
   await capture(window, "permission-rules-charcoal-en.png", ".wb-permission-rules");
   await click(window, ".wb-permission-rule-group button", null, "remove a rule");
   await until(rulesView, (value) => value?.groups.deny?.length === 0, "deny rule removed");

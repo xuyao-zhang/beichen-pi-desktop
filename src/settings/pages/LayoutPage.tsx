@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { Check, RotateCcw } from "lucide-react";
 import { DEFAULT_PREFERENCES, type Preferences } from "../preferences.ts";
 import { setPreferences, usePreference, usePreferences } from "../usePreferences.ts";
 import { Segmented, SettingRow, SettingSection, Switch } from "../controls/index.ts";
@@ -90,6 +90,7 @@ export default function LayoutPage(props: SettingsPageProps) {
             {(Object.keys(LAYOUT_PRESETS) as PresetId[]).map((id) => (
               <button key={id} type="button" role="radio" aria-checked={preset === id} className={`wb-preset${preset === id ? " is-checked" : ""}`}
                 tabIndex={preset === id || (!preset && id === "standard") ? 0 : -1} data-preset={id} onClick={() => applyPreset(id)}>
+                {preset === id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}
                 <strong>{PRESET_COPY[id][locale][0]}</strong>
                 <small>{PRESET_COPY[id][locale][1]}</small>
               </button>

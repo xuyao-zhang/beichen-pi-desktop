@@ -212,7 +212,6 @@ export function MissionArtifactsDialog({ taskId, title, locale, close }: {
           <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={artifactText(locale)} locale={locale} current />
         </div> : null}
         </div>
-        <footer className="wb-form-footer"><button className="wb-btn" type="button" onClick={close}>{text.close}</button></footer>
       </div>
     </WorkbenchDialog>
   );

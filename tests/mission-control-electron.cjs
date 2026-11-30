@@ -451,7 +451,9 @@ void (async () => {
     await until(() => js("document.querySelector('.wb-mission-artifact-body')?.innerText"), (text) => /Core module/.test(text ?? ""), "artifact body");
     await capture("deck-artifact.png");
     report.three.artifactOpened = (await js("document.querySelector('.wb-mission-artifact-body')?.innerText")).slice(0, 400);
-    await click(".wb-mission-artifacts button", "Close");
+    assert.equal(await js("getComputedStyle(document.querySelector('.wb-mission-artifacts .wb-artifact-text')).fontFamily.includes('Cascadia')"), false, "document prose is not set in the code face");
+    assert.equal(await js("[...document.querySelectorAll('.wb-mission-artifacts button')].filter((b) => /^Close$/.test(b.textContent.trim() || b.getAttribute('aria-label'))).length"), 1, "one Close control");
+    await click(".wb-mission-artifacts .wb-form-header .wb-icon-btn", null);
 
     // The run log shows each worker's actual role, model and thinking level.
     await evaluate(() => { const log = document.querySelector(".wb-mission-run-log"); log.open = true; log.dispatchEvent(new Event("toggle")); });

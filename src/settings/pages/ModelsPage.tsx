@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
@@ -23,7 +23,13 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const needle = query.trim().toLowerCase();
   const providers = [...available].sort((one, two) => rank(one) - rank(two) || (rank(one) === 1 ? POPULAR.indexOf(one.id) - POPULAR.indexOf(two.id) : 0))
     .filter((provider) => !needle || provider.id.toLowerCase().includes(needle) || providerDisplayName(provider.name, locale).toLowerCase().includes(needle));
-  const active = props.providers.find((provider) => provider.id === props.selectedProvider);
+  // The connection block always describes a row the person can see: the first visible provider is selected when the current one is not listed.
+  const active = providers.find((provider) => provider.id === props.selectedProvider);
+  const firstVisible = providers[0]?.id;
+  const { selectedProvider, setSelectedProvider } = props;
+  useEffect(() => {
+    if (!needle && firstVisible && !providers.some((provider) => provider.id === selectedProvider)) setSelectedProvider(firstVisible);
+  }, [needle, firstVisible, selectedProvider, setSelectedProvider, providers]);
   const letters = providerLetters(available);
   return (
       <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
@@ -48,9 +54,8 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
                       <strong>{providerDisplayName(provider.name, locale)}</strong>
                       <small>{provider.modelCount} {zh ? "个模型" : provider.modelCount === 1 ? "model" : "models"}</small>
                     </span>
-                    {provider.ready ? <span className="wb-setting-status is-good">
-                      <Check size={13} strokeWidth={2} aria-hidden="true" />{zh ? "已连接" : "Connected"}
-                    </span> : null}
+                    {provider.ready ? <span className="wb-setting-status is-good">{zh ? "已连接" : "Connected"}</span> : null}
+                    <span className="wb-provider-selected" aria-hidden="true">{checked ? <Check size={16} strokeWidth={2} /> : null}</span>
                   </button>
                 );
               })}
@@ -70,6 +75,10 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
               </button>
             )}
           </SettingRow>
+        ) : providers.length ? (
+          <SettingRow id="models.connection" locale={locale} description={zh ? "请先选择一个服务商" : "Pick a provider"}>
+            <button type="button" className="wb-btn" disabled>{props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}</button>
+          </SettingRow>
         ) : null}
       </SettingSection>
 
@@ -80,7 +89,8 @@ export default function ModelsPage(props: SettingsPageProps) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
   // Nothing is connected: no provider is ready and no custom API exists, so catalog models would belong to an unconnected provider.
-  const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0;
+  // A model list that already loaded counts as connected, so the first seconds of a session never claim otherwise.
+  const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0 && props.models.length === 0;
   const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
   return (
     <>
