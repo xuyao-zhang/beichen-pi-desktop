@@ -191,6 +191,8 @@ void (async () => {
         // The Enable dialog (background runs need an explicit yes), the New job form and the Edit job dialog.
         await js(clickText(".wb-automation-list .wb-btn", "^" + t.enable + "$"));
         await until(() => exists(".wb-automation-dialog"), Boolean, suffix + ": the Enable dialog");
+        assert.match(await text(".wb-automation-dialog .wb-automation-meta"), locale_ === "zh" ? /工作树里自动运行，不会改动你当前的文件/ : /separate worktree, so your files stay as they are/, suffix + ": the Enable dialog says what will happen and that files stay untouched");
+        assert.doesNotMatch(await text(".wb-automation-dialog"), /Git worktree|Git 工作树|isolated|configuration|配置/, suffix + ": no engineering words in the Enable dialog");
         await check("automations-enable-dialog-" + suffix, ".wb-automation-dialog");
         await js(clickText(".wb-automation-dialog .wb-btn", "^" + t.cancel + "$"));
         await until(async () => !(await exists(".wb-automation-dialog")), Boolean, "dialog closed");

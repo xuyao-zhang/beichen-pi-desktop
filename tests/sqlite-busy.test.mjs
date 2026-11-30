@@ -13,7 +13,7 @@ test("a lock held for a moment is retried, not reported", () => {
 
 test("the retry is bounded and a lasting lock still surfaces", () => {
   let calls = 0;
-  assert.throws(() => beginImmediate({ exec() { calls++; throw busy(); } }), /database is locked/);
+  assert.throws(() => beginImmediate({ exec(sql) { if (sql === "BEGIN IMMEDIATE") calls++; throw busy(); } }), /database is locked/);
   assert.equal(calls, 4);
 });
 
