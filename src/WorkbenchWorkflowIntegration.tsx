@@ -29,14 +29,17 @@ export function WorkflowIntegrationSection({ copy, integration, available, busy,
     {!current ? <>
       <p className="wb-workflow-meta">{integration?.state === "discarded" ? copy.integrationDiscarded + " " : ""}{copy.integrationHelp}</p>
       {available && prepare ? <div className="wb-workflow-actions">
-        <button type="button" className="wb-workflow-primary" disabled={busy} onClick={prepare}>{copy.prepareIntegration}</button>
+        <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={prepare}>{copy.prepareIntegration}</button>
       </div> : null}
     </> : null}
     {current?.state === "ready" ? <p className="wb-workflow-meta" role="status">
       <strong>{copy.integrationReady}</strong> · {copy.integrationFiles.replace("{n}", String(files.length))}
       {" · "}<span className="wb-diff-add">+{added}</span> <span className="wb-diff-remove">−{removed}</span>
-      {" · "}<code className="wb-workflow-hash">{short(current.base)} → {short(current.head)}</code>
-    </p> : null}
+      </p> : null}
+    {current?.state === "ready" ? <details className="wb-disclosure">
+      <summary>{copy.details}</summary>
+      <p className="wb-workflow-meta"><code className="wb-workflow-hash" title={current.base + " → " + current.head}>{short(current.base)} → {short(current.head)}</code></p>
+    </details> : null}
     {current?.state === "applied" ? <p className="wb-workflow-meta" role="status">
       <strong>{copy.integrationApplied}</strong>{time ? " · " + time : ""} · {copy.integrationFiles.replace("{n}", String(files.length))}
       {" · "}<span className="wb-diff-add">+{added}</span> <span className="wb-diff-remove">−{removed}</span>
@@ -59,8 +62,8 @@ export function WorkflowIntegrationSection({ copy, integration, available, busy,
     </ul> : null}
     {current?.sources.length ? <p className="wb-workflow-meta">{copy.integrationSources} · {current.sources.join(" · ")}</p> : null}
     {current && current.state !== "applied" ? <div className="wb-workflow-actions">
-      {current.state === "ready" && apply ? <button type="button" className="wb-workflow-primary" disabled={busy} onClick={() => apply(current)}>{copy.applyIntegration}</button> : null}
-      {discard ? <button type="button" disabled={busy} onClick={() => discard(current)}>{copy.discardIntegration}</button> : null}
+      {current.state === "ready" && apply ? <button type="button" className="wb-btn wb-btn--primary" disabled={busy} onClick={() => apply(current)}>{copy.applyIntegration}</button> : null}
+      {discard ? <button type="button" className="wb-btn wb-btn--ghost" disabled={busy} onClick={() => discard(current)}>{copy.discardIntegration}</button> : null}
     </div> : null}
   </section>;
 }

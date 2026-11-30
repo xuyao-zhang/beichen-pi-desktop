@@ -47,6 +47,8 @@
 /* The steps are the Agents page's rows (mission.css): one 56 px row each, the rest behind the row. */
 .wb-workflow-tasks { margin: 0; }
 .wb-workflow-tasks .wb-workflow-link { flex: none; }
+.wb-workflow-tasks .wb-workflow-link { opacity: 0; }
+.wb-workflow-tasks li:is(:hover, :focus-within) .wb-workflow-link { opacity: 1; }
 
 .wb-workflow-approval {
   display: grid;

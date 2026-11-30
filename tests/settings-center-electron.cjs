@@ -228,13 +228,19 @@ void (async () => {
   await goPage("agent");
   assert.equal(await js("document.querySelector('.wb-safety-disclosure').open"), false, "the disclosure remembers that it was closed");
   await js("(() => { const node = document.querySelector('.wb-safety-disclosure'); node.open = true; node.dispatchEvent(new Event('toggle')); })()");
+  // N-P2-2: the state label sits at the same right edge as every other control in the group, with no dead margin.
+  const safetyEdges = await js("(() => { const state = document.querySelector('.wb-safety-settings .wb-safety-state'); const block = state.closest('.wb-setting-block'); const mode = document.querySelector('.wb-settings-column .wb-segmented'); return { state: Math.round(state.getBoundingClientRect().right), block: Math.round(block.getBoundingClientRect().right - parseFloat(getComputedStyle(block).paddingRight)), mode: Math.round(mode.getBoundingClientRect().right) }; })()");
+  assert.ok(Math.abs(safetyEdges.state - safetyEdges.block) <= 2, "safety state label reaches the block edge: " + JSON.stringify(safetyEdges));
   await shot("paper-permissions-safety");
 
   await goPage("models");
   const headings = await js("[...document.querySelectorAll('.wb-settings-column h3, .wb-settings-column .wb-setting-label')].map((node) => node.textContent.trim())");
   assert.equal(headings.filter((text) => text === "Model access").length, 1, "Model access appears once");
   const marks = await js("[...document.querySelectorAll('.wb-provider')].map((row) => ({ mark: row.querySelector('.wb-provider-mark')?.textContent, name: row.querySelector('strong').textContent, cloud: Boolean(row.querySelector('svg.lucide-cloud')) }))");
-  assert(marks.length > 1 && new Set(marks.map((row) => row.mark)).size === marks.length && marks.every((row) => row.mark && !row.cloud), "provider marks are distinct initials, not a shared cloud");
+  assert(marks.length > 1 && marks.every((row) => row.mark && [...row.mark].length === 1 && !row.cloud), "provider marks are one initial each, not a shared cloud");
+  const markFit = await js("[...document.querySelectorAll('.wb-provider')].every((row) => { const mark = row.querySelector('.wb-provider-mark'); return mark.scrollWidth <= mark.clientWidth && mark.getBoundingClientRect().width === 40; })");
+  assert.equal(markFit, true, "every provider mark fits its 40 px tile");
+  assert.equal(await js("(() => { const checked = document.querySelectorAll('.wb-provider.is-checked'); return checked.length === 1 && checked[0].getBoundingClientRect().height > 0 && Boolean(checked[0].querySelector('.wb-provider-selected svg')); })()"), true, "exactly one visible provider row is selected, with a check");
   assert.equal(await js("document.querySelectorAll('.wb-profile-text strong').length > 0 && [...document.querySelectorAll('.wb-profile-text strong')].every((node) => !/[A-Z]{4,}/.test(node.textContent))"), true, "response profiles have plain names");
   await shot("paper-models");
 
@@ -308,7 +314,7 @@ void (async () => {
       assert.equal(await js("document.querySelector('.wb-first-run [data-setting=\"models.connection\"] .wb-btn')?.classList.contains('wb-btn--primary')"), false, "Sign in is secondary");
       report.firstRunStatus = status;
     }
-    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi asks before it reads or changes a file outside this folder \(the workspace\), and commands can write only to the session's worktree\./);
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi works inside this folder and asks before touching anything else./);
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   assert.match(await js("document.querySelector('.wb-first-run-folder .wb-setting-path')?.textContent || ''"), /project$/, "the current folder is shown");
@@ -353,7 +359,7 @@ void (async () => {
     report.screens[name] = path.basename(await shot(name));
     assert.equal(await js("document.querySelectorAll('.wb-first-run .wb-btn--primary').length"), 1, `zh step ${stepNumber} has one primary button`);
     if (stepNumber === 2) assert.match(await js("document.querySelector('.wb-first-run-status')?.innerText ?? ''"), /^(尚未连接模型|已保存自定义 API|$)/);
-    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi 读取或修改这个文件夹（工作区）之外的文件前会先询问；命令只能写入会话的工作树/);
+    if (stepNumber === 3) assert.match(await js("document.querySelector('.wb-first-run-head p').textContent"), /^北辰 Pi 只在这个文件夹里工作，改动其他位置前会先询问/);
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");

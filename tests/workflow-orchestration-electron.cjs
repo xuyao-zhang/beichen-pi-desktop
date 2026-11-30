@@ -457,7 +457,7 @@ void (async () => {
     .map((item) => [item.dataset.evidence, item.querySelector("span")?.textContent, item.querySelector("small")?.textContent])),
   (rows) => rows.length === 3, "evidence rows");
   assert.deepEqual(report.resume.evidenceUi, [["claimed", "Fixture checks", "Failed · No recorded evidence"],
-    ["bound", "Fixture checks", "Passed · Proven by its read call · tests"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"]]);
+    ["bound", "Fixture checks", "Passed · Confirmed in the run"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"]]);
   await capture("workflow-resumed.png");
 
   // Integrate: every completed Executor checkout becomes one reviewed change,
@@ -472,6 +472,11 @@ void (async () => {
   report.integration = { ready: await until(() => js("document.querySelector('.wb-workflow-integration')?.innerText"),
     (text) => /Ready to apply/.test(text ?? "") && /4 files/.test(text), "integration ready in the panel") };
   await js("document.querySelector('.wb-workflow-integration')?.scrollIntoView({ block: 'center' })");
+  // A6-P1-3: the integration's main action is the kit's primary button; Discard is the quiet one. The digest pair is behind Details.
+  const integrationButtons = await js("[...document.querySelectorAll('.wb-workflow-integration .wb-workflow-actions button')].map((b) => [b.textContent.trim(), b.className, b.getBoundingClientRect().height >= 26])");
+  assert.deepEqual(integrationButtons.map(([text, cls, tall]) => [text, /wb-btn--primary/.test(cls), /wb-btn--ghost/.test(cls), tall]),
+    [["Apply to project", true, false, true], ["Discard integration", false, true, true]]);
+  assert.equal(await js("document.querySelector('.wb-workflow-integration .wb-workflow-hash')?.checkVisibility() === false"), true, "digests stay inside the closed Details");
   await capture("workflow-integration-ready.png");
   await click(".wb-workflow-integration button", "Apply to project");
   await until(() => details(blueprint.id), (value) => value.integration?.state === "applied", "integration applied", 60_000);

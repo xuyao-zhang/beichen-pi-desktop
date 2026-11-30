@@ -70,8 +70,14 @@ export function CustomThemeBuilder({ locale }: { locale: Locale }) {
   const apply = (theme: CustomTheme) => {
     let saved = false;
     switchThemeAtomically(() => {
-      const list = getPreferences()["appearance.customThemes"].filter((entry) => entry.id !== theme.id);
-      setPreferences({ "appearance.customThemes": [...list, theme].slice(-24) });
+      const prefs = getPreferences();
+      const list = prefs["appearance.customThemes"].filter((entry) => entry.id !== theme.id);
+      const kept = [...list, theme].slice(-24);
+      const patch: Parameters<typeof setPreferences>[0] = { "appearance.customThemes": kept };
+      // The 25th theme pushes the oldest out; the follow-system pair must not keep pointing at it.
+      if (!kept.some((entry) => entry.id === prefs["appearance.lightTheme"]) && list.some((entry) => entry.id === prefs["appearance.lightTheme"])) patch["appearance.lightTheme"] = "paper";
+      if (!kept.some((entry) => entry.id === prefs["appearance.darkTheme"]) && list.some((entry) => entry.id === prefs["appearance.darkTheme"])) patch["appearance.darkTheme"] = "codex";
+      setPreferences(patch);
       saved = getPreferences()["appearance.customThemes"].some((entry) => entry.id === theme.id);
       if (saved) setPreferences({ "appearance.theme": theme.id, "appearance.followSystem": false });
     });

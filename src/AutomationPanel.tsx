@@ -426,7 +426,7 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
         <DialogHeader title={copy.enableTitle} copy={copy} close={close} />
         <div className="wb-form-body">
           <p className="wb-automation-meta">{copy.enableHelp}</p>
-          <p className="wb-automation-meta">{models.find((item) => item.provider === dialog.job.selection.provider && item.id === dialog.job.selection.modelId)?.name ?? dialog.job.selection.modelId} · {(copy.levels as Record<string, string>)[dialog.job.selection.thinkingLevel] ?? dialog.job.selection.thinkingLevel}</p>
+          <p className="wb-automation-meta">{models.find((item) => item.provider === dialog.job.selection.provider && item.id === dialog.job.selection.modelId)?.name ?? dialog.job.selection.modelId} · {copy.thinking} {((copy.levels as Record<string, string>)[dialog.job.selection.thinkingLevel] ?? dialog.job.selection.thinkingLevel).toLowerCase()}</p>
           {inspectionError}
         </div>
         <footer className="wb-form-footer"><button className="wb-btn" type="button" onClick={close}>{copy.cancel}</button>

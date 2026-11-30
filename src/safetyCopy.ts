@@ -22,14 +22,14 @@ const COPY = {
     ownRights: "你批准的文件编辑、扩展、MCP 服务器和插件代码以你的 Windows 账户权限运行。读取或修改工作区外的文件前，北辰 Pi 会先询问；扩展、MCP 服务器和插件不受这个限制。",
     bypass: "“跳过逐项审批”模式不再询问，包括受保护的文件。但你的拒绝和询问规则、工作区限制和命令沙箱仍然有效。这个模式从不保存。",
     bypassShort: BYPASS_SHORT.zh,
-    folder: "北辰 Pi 读取或修改这个文件夹（工作区）之外的文件前会先询问；命令只能写入会话的工作树。也可以先不选项目，在单独的草稿文件夹中开始。",
+    folder: "北辰 Pi 只在这个文件夹里工作，改动其他位置前会先询问。也可以先不选项目，直接开始。",
   },
   en: {
     commands: "Commands (the PowerShell the agent runs and the integrated terminal) run in a Windows sandbox: they can write only to this session's worktree and a temporary folder, and have no network access unless you allow it for the session. If the sandbox cannot start (not Windows, or a build without the sandbox helper), commands do not run.",
     ownRights: "File edits you approve, extensions, MCP servers and plugin code run with your own Windows account rights. 北辰 Pi asks before it reads or changes a file outside the workspace; extensions, MCP servers and plugins are not limited this way.",
     bypass: "Bypass permissions stops asking before each action (protected files included), but your deny and ask rules, the workspace limits and the command sandbox still apply. It is never saved.",
     bypassShort: BYPASS_SHORT.en,
-    folder: "北辰 Pi asks before it reads or changes a file outside this folder (the workspace), and commands can write only to the session's worktree. You can also start without a project, in a separate scratch folder.",
+    folder: "北辰 Pi works inside this folder and asks before touching anything else. You can also start without a project.",
   },
 } as const;
 

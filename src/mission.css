@@ -169,3 +169,7 @@
 .app-shell.workbench-shell .wb-mission-deck-header:not(:has([data-tone])):not(:has(.wb-mission-deck-actions)) { display: none; }
 .wb-mission-deck .wb-project-missions { margin-bottom: var(--wb-space-7); }
 .wb-mission-deck .wb-empty { margin: 0; color: var(--wb-meta); }
+
+/* N-P2-7: a draft task is a label above a raised block, never a frame inside the dialog frame. */
+.wb-mission-task-draft.wb-card { padding: 12px; background: var(--wb-raised); border: 0; }
+.wb-mission-task-draft.wb-card > legend { padding: 0 0 var(--wb-space-2); font: 600 12px/1.4 var(--wb-font-ui); }

@@ -227,8 +227,8 @@ function WorkflowProject({ locale, projectRoot, api, models, currentModel, allow
             onClick={() => void run("start", () => api.start(workflowDecision(body)))}>{controls.recover ? copy.recover : copy.start}</button> : null}
           {controls.cancel ? <button className="wb-btn wb-btn--ghost" type="button" disabled={busy.includes("cancel")}
             onClick={() => void run("cancel", () => api.cancel({ id: body.id }))}>{copy.stop}</button> : null}
-          {controls.retry ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.retry(workflowDecision(body)))}>{copy.retry}</button> : null}
-          {canResume ? <button className="wb-btn" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.resume(workflowDecision(body)))}>{copy.resume}</button> : null}
+          {controls.retry ? <button className={canResume ? "wb-btn" : "wb-btn wb-btn--primary"} type="button" disabled={actionBusy} onClick={() => void run("start", () => api.retry(workflowDecision(body)))}>{copy.retry}</button> : null}
+          {canResume ? <button className="wb-btn wb-btn--primary" type="button" disabled={actionBusy} onClick={() => void run("start", () => api.resume(workflowDecision(body)))}>{copy.resume}</button> : null}
           {controls.adopt ? <button className="wb-btn" type="button" disabled={actionBusy}
             onClick={() => void run("dialog", () => api.plannerArtifacts({ id: body.id }), (artifacts) => setDialog({ kind: "adopt", id: body.id, artifacts }))}>
             <FileCheck size={14} />{copy.adopt}
@@ -352,20 +352,20 @@ function WorkflowSteps({ copy, locale, details, link, models }: { copy: Workflow
     {details.verification.length ? <section className="wb-workflow-evidence">
       <h4>{copy.verification}</h4>
       {details.verification.map(({ id, summary, artifact }) => <div key={id} className="wb-workflow-evidence-item">
-        <p>
-          <strong>{summary.title}</strong> · {copy.sourceRevision} {artifact.revision} · {copy.passed} {summary.passed} ·
-          {" "}{copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
-          {summary.claimed ? " · " + copy.claimed + " " + summary.claimed : ""}
-          {summary.contradicted ? " · " + copy.contradicted + " " + summary.contradicted : ""}
-          {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}
-        </p>
-        {summary.checks?.length ? <ul className="wb-workflow-evidence-checks" aria-label={copy.evidenceChecks}>
-          {summary.checks.map((check) => <li key={check.id} data-evidence={check.evidence} data-state={check.state}>
-            <span>{check.label}</span>
-            <small>{copy[check.state]} · {check.evidence === "bound" ? copy.verifiedBy.replace("{tool}", check.tool ?? "") + (check.taskKey ? " · " + check.taskKey : "")
-              : check.evidence === "contradicted" ? copy.contradicted : copy.unverified}</small>
-          </li>)}
-        </ul> : null}
+        <p><strong>{summary.title}</strong> · {copy.checkSummary.replace("{passed}", String(summary.passed)).replace("{failed}", String(summary.failed))}
+          {summary.contradicted ? " · " + copy.contradicted + " " + summary.contradicted : ""}</p>
+        <details className="wb-disclosure">
+          <summary>{copy.details}</summary>
+          <p className="wb-workflow-meta">{copy.sourceRevision} {artifact.revision} · {copy.passed} {summary.passed} · {copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
+            {summary.claimed ? " · " + copy.claimed + " " + summary.claimed : ""}
+            {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}</p>
+          {summary.checks?.length ? <ul className="wb-workflow-evidence-checks" aria-label={copy.evidenceChecks}>
+            {summary.checks.map((check) => <li key={check.id} data-evidence={check.evidence} data-state={check.state}>
+              <span>{check.label}</span>
+              <small>{copy[check.state]} · {check.evidence === "bound" ? copy.verifiedBy : check.evidence === "contradicted" ? copy.contradicted : copy.unverified}</small>
+            </li>)}
+          </ul> : null}
+        </details>
       </div>)}
     </section> : null}
     {details.failures.length ? <details className="wb-disclosure wb-workflow-step">
