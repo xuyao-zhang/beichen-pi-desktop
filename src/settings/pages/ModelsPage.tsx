@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
@@ -27,9 +27,20 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const active = providers.find((provider) => provider.id === props.selectedProvider);
   const firstVisible = providers[0]?.id;
   const { selectedProvider, setSelectedProvider } = props;
+  const userPicked = useRef(false);
+  const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!needle && firstVisible && !providers.some((provider) => provider.id === selectedProvider)) setSelectedProvider(firstVisible);
+    if (needle || !firstVisible) return;
+    const listed = providers.some((provider) => provider.id === selectedProvider);
+    // With nothing connected yet, a selection below the first four rows that the person did not choose is a leftover: start at the top.
+    const stale = !userPicked.current && !providers.some((provider) => provider.ready) && !providers.slice(0, 4).some((provider) => provider.id === selectedProvider);
+    if (!listed || stale) setSelectedProvider(firstVisible);
   }, [needle, firstVisible, selectedProvider, setSelectedProvider, providers]);
+  // The ticked row is always inside the list's own viewport.
+  useEffect(() => {
+    const row = listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    row?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedProvider, props.authMode]);
   const letters = providerLetters(available);
   return (
       <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
@@ -43,12 +54,12 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
               placeholder={zh ? "搜索服务商" : "Search providers"} aria-label={zh ? "搜索服务商" : "Search providers"} />
           ) : null}
           {providers.length ? (
-            <div className="wb-provider-list" role="radiogroup" aria-label={zh ? "服务商" : "Provider"}>
+            <div ref={listRef} className="wb-provider-list" role="radiogroup" aria-label={zh ? "服务商" : "Provider"}>
               {providers.map((provider) => {
                 const checked = provider.id === props.selectedProvider;
                 return (
                   <button key={provider.id} type="button" role="radio" aria-checked={checked} className={`wb-provider${checked ? " is-checked" : ""}`}
-                    onClick={() => props.setSelectedProvider(provider.id)}>
+                    onClick={() => { userPicked.current = true; props.setSelectedProvider(provider.id); }}>
                     <ProviderMark letters={letters.get(provider.id) ?? ""} />
                     <span className="wb-provider-text">
                       <strong>{providerDisplayName(provider.name, locale)}</strong>

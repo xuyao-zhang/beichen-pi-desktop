@@ -350,23 +350,34 @@ function WorkflowSteps({ copy, locale, details, link, models }: { copy: Workflow
       })}
     </ol>
     {details.verification.length ? <section className="wb-workflow-evidence">
-      <h4>{copy.verification}</h4>
-      {details.verification.map(({ id, summary, artifact }) => <div key={id} className="wb-workflow-evidence-item">
-        <p><strong>{summary.title}</strong> · {copy.checkSummary.replace("{passed}", String(summary.passed)).replace("{failed}", String(summary.failed))}
-          {summary.contradicted ? " · " + copy.contradicted + " " + summary.contradicted : ""}</p>
-        <details className="wb-disclosure">
-          <summary>{copy.details}</summary>
-          <p className="wb-workflow-meta">{copy.sourceRevision} {artifact.revision} · {copy.passed} {summary.passed} · {copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
-            {summary.claimed ? " · " + copy.claimed + " " + summary.claimed : ""}
-            {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}</p>
-          {summary.checks?.length ? <ul className="wb-workflow-evidence-checks" aria-label={copy.evidenceChecks}>
-            {summary.checks.map((check) => <li key={check.id} data-evidence={check.evidence} data-state={check.state}>
-              <span>{check.label}</span>
-              <small>{copy[check.state]} · {check.evidence === "bound" ? copy.verifiedBy : check.evidence === "contradicted" ? copy.contradicted : copy.unverified}</small>
-            </li>)}
-          </ul> : null}
-        </details>
-      </div>)}
+      {details.verification.length > 1 ? <h4>{copy.verification}</h4> : null}
+      {(() => {
+        // Newest result first (the list is oldest first); older results sit behind one disclosure so one workflow never shows two verdicts side by side.
+        const items = [...details.verification].reverse();
+        const render = ({ id, summary, artifact }: (typeof items)[number]) => <div key={id} className="wb-workflow-evidence-item">
+          <p><strong>{copy.sourceRevision} {artifact.revision} · {summary.title}</strong> · {copy.checkSummary.replace("{passed}", String(summary.passed)).replace("{failed}", String(summary.failed))}
+            {summary.contradicted ? " · " + copy.contradicted + " " + summary.contradicted : ""}</p>
+          <details className="wb-disclosure">
+            <summary>{copy.details}</summary>
+            <p className="wb-workflow-meta">{copy.passed} {summary.passed} · {copy.failed} {summary.failed} · {copy.skipped} {summary.skipped}
+              {summary.claimed ? " · " + copy.claimed + " " + summary.claimed : ""}
+              {summary.recordings ? " · " + copy.recordings + " " + summary.recordings : ""}</p>
+            {summary.checks?.length ? <ul className="wb-workflow-evidence-checks" aria-label={copy.evidenceChecks}>
+              {summary.checks.map((check) => <li key={check.id} data-evidence={check.evidence} data-state={check.state}>
+                <span>{check.label}</span>
+                <small>{copy[check.state]} · {check.evidence === "bound" ? copy.verifiedBy : check.evidence === "contradicted" ? copy.contradicted : copy.unverified}</small>
+              </li>)}
+            </ul> : null}
+          </details>
+        </div>;
+        return <>
+          {render(items[0])}
+          {items.length > 1 ? <details className="wb-disclosure wb-workflow-earlier">
+            <summary>{copy.earlierChecks} · {items.length - 1}</summary>
+            {items.slice(1).map(render)}
+          </details> : null}
+        </>;
+      })()}
     </section> : null}
     {details.failures.length ? <details className="wb-disclosure wb-workflow-step">
       <summary>{copy.failures} · {details.failures.length}</summary>
