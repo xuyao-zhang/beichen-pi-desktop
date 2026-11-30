@@ -19,6 +19,7 @@ const { app } = require("electron");
 const { launchVisualWorkbench, seedSession, until, delay, assistant } = require("./fixtures/visual-workbench.cjs");
 const shellUi = require("./fixtures/shell-ui.cjs");
 const { screenAudit, clickText, hits } = require("./fixtures/coverage.cjs");
+const { tabStripAudit, assertTabStrip } = require("./fixtures/tab-strip.cjs");
 
 const requireRtx = process.argv.includes("--require-RTX5080");
 const SHORT = "A quick question about the build";
@@ -412,10 +413,7 @@ void (async () => {
           fields: own('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea').map((node) => parseFloat(getComputedStyle(node).borderTopWidth) >= 1 || 'borderless ' + (node.getAttribute('aria-label') || node.name || node.type)),
           pills: own('.wb-segmented').map((track) => { const t = track.getBoundingClientRect(); return [...track.children].every((child) => child.getBoundingClientRect().height >= t.height - 6) || 'thin pill in ' + track.className; }),
           emptyGap: (() => { const head = root.querySelector('.wb-artifact-panel .wb-review-toolbar'); const empty = root.querySelector('.wb-artifact-panel > .wb-empty'); return head && empty ? Math.round(empty.getBoundingClientRect().top - head.getBoundingClientRect().bottom) : -1; })(),
-          activeTab: (() => { const tab = root.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]'); const rail = root.querySelector('.wb-inspector-tabs');
-            if (!tab || !rail) return true; const a = tab.getBoundingClientRect(); const b = rail.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })(),
-          cutAtStart: (() => { const rail = root.querySelector('.wb-inspector-tabs'); if (!rail) return []; const b = rail.getBoundingClientRect();
-            return [...rail.children].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > b.left + 1 && r.left < b.left - 1; }).map((tab) => tab.textContent.trim()); })(),
+          strip: (${tabStripAudit.toString()})('#wb-inspector'),
         };
       })()`);
       assert.equal(native.selects, 0, entry.id + ": no native select in a pane, they are the kit select");
@@ -427,26 +425,50 @@ void (async () => {
       assert(native.fields.every((value) => value === true), entry.id + ": every text field in the pane has the same edge as its selects " + JSON.stringify(native.fields));
       assert(native.pills.every((value) => value === true), entry.id + ": the selected segment fills its track " + JSON.stringify(native.pills));
       if (entry.id === "artifacts") assert(native.emptyGap >= 0 && native.emptyGap < 60, "artifacts: the empty line sits right under the heading (" + native.emptyGap + " px)");
-      assert.equal(native.activeTab, true, entry.id + ": the selected tab is whole");
-      assert.deepEqual(native.cutAtStart, [], entry.id + ": no tab is left half cut at the start edge");
-      report.audits[`tab-strip-open-${entry.id}-${locale_}`] = native.cutAtStart;
+      // Round 9a: opening a pane never leaves a tab half cut. Tabs that do not fit wait in the More tabs menu.
+      assertTabStrip(assert, native.strip, locale_, `pane ${entry.id} (${locale_})`);
+      report.audits[`tab-strip-open-${entry.id}-${locale_}`] = native.strip;
       await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
     }
-    // The tab strip never shows a tab cut at its start edge, and the current tab is whole, at 1024, 1280 and 1440 px.
-    const strip = () => js(`(() => { const rail = document.querySelector('#wb-inspector .wb-inspector-tabs'); const box = rail.getBoundingClientRect();
-      const cut = [...rail.children].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > box.left + 1 && r.left < box.right - 1 && (r.left < box.left - 1); }).map((tab) => tab.textContent.trim());
-      const current = rail.querySelector('[role=tab][aria-selected=true]')?.getBoundingClientRect();
-      return { cutAtStart: cut, currentWhole: !current || (current.left >= box.left - 1 && current.right <= box.right + 1), tabs: rail.querySelectorAll('[role=tab]').length, width: Math.round(box.width) }; })()`);
+    // The tab strip never shows a half-cut tab, at 1024, 1280, 1440 and 2200 px; what does not fit is in the More tabs menu.
+    const strip = () => js(`(${tabStripAudit.toString()})('#wb-inspector')`);
     const baseWidth = await js("innerWidth");
-    for (const width of [1024, 1280, 1440]) {
+    for (const width of [1024, 1280, 1440, 2200]) {
       await resize(width, 900);
       await delay(300);
       const audit = await strip();
-      // The rail adds trailing slack when a neighbour could not otherwise scroll out, so no tab is left half cut at the start.
-      assert.deepEqual(audit.cutAtStart, [], `tab strip ${locale_} ${width}px: no tab is cut at the start edge ${JSON.stringify(audit)}`);
-      assert.equal(audit.currentWhole, true, `tab strip ${locale_} ${width}px: the current tab is whole ${JSON.stringify(audit)}`);
+      assertTabStrip(assert, audit, locale_, `tab strip ${locale_} ${width}px`);
       report.audits[`tab-strip-${locale_}-${width}`] = audit;
-      await check(`pane-tab-strip-${locale_}-${width}`, "#wb-inspector");
+      await check(`pane-tab-strip-${locale_}-${width}`, "#wb-inspector", { allowLeak: true }); // a pane may show the English fixture transcript
+      if (width === 1024) {
+        // The More tabs menu lists exactly the tabs that wait, and choosing one opens it whole, with focus on it.
+        assert(audit.waiting.length > 0, `tab strip ${locale_} 1024px: the narrow inspector needs the More tabs menu ${JSON.stringify(audit)}`);
+        await js("document.querySelector('#wb-inspector .wb-dock-overflow').click()");
+        await until(() => js("Boolean(document.querySelector('#wb-inspector .wb-dock-tab-list'))"), Boolean, "the More tabs menu opens");
+        const listed = await js("[...document.querySelectorAll('#wb-inspector .wb-dock-tab-list [role=menuitem]')].map((node) => node.textContent.trim())");
+        assert.deepEqual(listed, audit.waiting, `the menu lists the tabs that are not shown (${locale_})`);
+        await check(`pane-tab-strip-menu-${locale_}`, "#wb-inspector", { allowLeak: true });
+        await js("document.querySelector('#wb-inspector .wb-dock-tab-list [role=menuitem]:last-child').click()");
+        await delay(400);
+        const picked = await strip();
+        assertTabStrip(assert, picked, locale_, `tab strip ${locale_} after choosing from the menu`);
+        assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tab-list')"), null, "the menu closes after a choice");
+        assert(picked.shown.includes(listed.at(-1)), `the chosen tab (${listed.at(-1)}) is now shown ${JSON.stringify(picked)}`);
+        assert.equal(await js("document.activeElement?.getAttribute('role') + ':' + document.activeElement?.textContent.trim()"), "tab:" + listed.at(-1), "focus follows to the chosen tab");
+        await check(`pane-tab-strip-picked-${locale_}`, "#wb-inspector", { allowLeak: true });
+        // Keyboard along the strip: End and Home reach the last and first tab even when it waits in the menu.
+        for (const [key, which] of [["End", "last"], ["Home", "first"]]) {
+          await js("document.querySelector('#wb-inspector .wb-dock-tabs [role=tab][aria-selected=true]').focus()");
+          await press(key);
+          await delay(400);
+          const moved = await strip();
+          assertTabStrip(assert, moved, locale_, `tab strip ${locale_} after ${key}`);
+          const names = await js("[...document.querySelectorAll('#wb-inspector .wb-dock-tabs [role=tab]')].map((node) => node.textContent.trim())");
+          const wanted = which === "last" ? names.at(-1) : names[0];
+          assert.equal(await js("document.activeElement?.getAttribute('role') + ':' + document.activeElement?.textContent.trim()"), "tab:" + wanted, `${key} focuses the ${which} tab`);
+          assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tabs [role=tab][aria-selected=true]').textContent.trim()"), wanted, `${key} opens the ${which} tab`);
+        }
+      }
     }
     await resize(baseWidth, 900);
   }

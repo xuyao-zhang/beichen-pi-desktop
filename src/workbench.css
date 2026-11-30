@@ -329,7 +329,7 @@
 
 .wb-inspector-header .wb-pane-controls { gap: 0; }
 .wb-inspector-header { cursor: grab; }
-.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; }
+.wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: hidden; }
 .wb-inspector-tabs button {
   flex: none;
   padding: 5px 3px;

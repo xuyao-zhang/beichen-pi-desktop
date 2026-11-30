@@ -2,7 +2,7 @@ import {
   memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
-import { Columns2, Maximize2, Minimize2, Minus, MoreHorizontal, RotateCcw, Rows2, X } from "lucide-react";
+import { ChevronDown, Columns2, Maximize2, Minimize2, Minus, MoreHorizontal, RotateCcw, Rows2, X } from "lucide-react";
 import {
   dockNode, dockPane, dockPaneAtEdge, groupForPane, moveDockPaneToGroup, resizeDockSplit,
   type DockAxis, type DockGroup, type DockLayout, type DockPaneSnapshot,
@@ -300,6 +300,8 @@ export function DockSurface({
   const [menu, setMenu] = useState<{ groupId: string; pane: string } | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [focusTab, setFocusTab] = useState<string>();
+  const [overflow, setOverflow] = useState<Record<string, string[]>>({});
+  const [tabList, setTabList] = useState<{ groupId: string; right: number } | null>(null);
   const pendingDrag = useRef<{ pane: string; pointerId: number; x: number; y: number } | null>(null);
   const dragging = useRef(false);
   const clickGuard = useRef(0);
@@ -388,12 +390,42 @@ export function DockSurface({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameKey]);
 
-  // Keep every group's current tab in view inside its scrolling rail, and never leave a tab half-cut at either edge.
-  useLayoutEffect(() => {
+  // Every rail shows only tabs that fit whole. The rest wait in the "More tabs" menu, and the current tab is always shown.
+  // A rail re-fits when the layout changes, when it or any of its tabs changes size (a resize, a late font, a new label),
+  // and once the fonts have loaded.
+  const observer = useRef<ResizeObserver | null>(null);
+  const overflowRef = useRef(overflow);
+  overflowRef.current = overflow;
+  const fitter = useRef<() => void>(() => {});
+  fitter.current = () => {
     const node = area.current;
     if (!node) return;
-    for (const rail of node.querySelectorAll<HTMLElement>(".wb-dock-tabs")) tidyRail(rail);
-  }, [frameKey]);
+    const next: Record<string, string[]> = {};
+    for (const group of node.querySelectorAll<HTMLElement>("[data-dock-group]")) {
+      const rail = group.querySelector<HTMLElement>(".wb-dock-tabs");
+      if (!rail) continue;
+      const id = group.dataset.dockGroup!;
+      const hidden = fitRail(rail);
+      // A rail that is not laid out (the inspector is closed) has no widths to fit: keep what it showed.
+      if (!hidden) { if (overflowRef.current[id]) next[id] = overflowRef.current[id]; continue; }
+      if (hidden.length) next[id] = hidden;
+      observer.current?.observe(rail);
+      for (const tab of rail.children) observer.current?.observe(tab);
+    }
+    setOverflow((current) => sameOverflow(current, next) ? current : next);
+  };
+  useLayoutEffect(() => {
+    let frameId = 0;
+    const observed = new ResizeObserver(() => {
+      window.cancelAnimationFrame(frameId);
+      frameId = window.requestAnimationFrame(() => fitter.current());
+    });
+    observer.current = observed;
+    let live = true;
+    void document.fonts?.ready.then(() => { if (live) fitter.current(); });
+    return () => { live = false; window.cancelAnimationFrame(frameId); observed.disconnect(); observer.current = null; };
+  }, []);
+  useLayoutEffect(() => { fitter.current(); }, [frameKey, panes, text, overflow]);
 
   useEffect(() => {
     if (!focusTab) return;
@@ -521,6 +553,13 @@ export function DockSurface({
     if (nearest) commit(pane, { kind: "group", groupId: nearest.group.id, title: title(pane) });
   };
 
+  /** Moves focus along a strip; a tab waiting in the "More tabs" menu is opened, which brings it into view first. */
+  const goToTab = (tab?: HTMLButtonElement) => {
+    const pane = tab?.dataset.dockTab;
+    if (!tab || !pane) return;
+    if (tab.closest("[data-overflow]")) { onActivate(pane); setFocusTab(pane); } else tab.focus();
+  };
+
   const tabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, pane: string) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const rail = event.currentTarget.closest('[role="tablist"]');
@@ -532,10 +571,10 @@ export function DockSurface({
       moveByKeyboard(pane, event.key);
     } else if (plain && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
-      tabs[(index + tabs.length + (event.key === "ArrowRight" ? 1 : -1)) % tabs.length]?.focus();
+      goToTab(tabs[(index + tabs.length + (event.key === "ArrowRight" ? 1 : -1)) % tabs.length]);
     } else if (plain && !event.shiftKey && (event.key === "Home" || event.key === "End")) {
       event.preventDefault();
-      tabs[event.key === "Home" ? 0 : tabs.length - 1]?.focus();
+      goToTab(tabs[event.key === "Home" ? 0 : tabs.length - 1]);
     } else if (plain && !event.shiftKey && event.key === "Delete") {
       event.preventDefault();
       closeTab(pane, event.currentTarget);
@@ -657,7 +696,9 @@ export function DockSurface({
     const tabs = [...node.querySelectorAll<HTMLElement>(`[data-dock-group="${CSS.escape(target.groupId)}"] .wb-dock-tab`)];
     const anchor = tabs[target.index];
     const previous = tabs[target.index - 1];
-    const x = anchor ? anchor.getBoundingClientRect().left : previous ? previous.getBoundingClientRect().right : undefined;
+    const rail = node.querySelector<HTMLElement>(`[data-dock-group="${CSS.escape(target.groupId)}"] .wb-dock-tabs`)?.getBoundingClientRect();
+    const raw = anchor ? anchor.getBoundingClientRect().left : previous ? previous.getBoundingClientRect().right : undefined;
+    const x = raw === undefined || !rail ? raw : Math.min(rail.right, Math.max(rail.left, raw));
     const group = frame.groups.find(({ group: item }) => item.id === target.groupId)?.bounds;
     return x === undefined || !group ? undefined : { left: Math.max(group.left, x - rect.left - 1), top: group.top + 6, height: DOCK_RAIL - 12 };
   })();
@@ -678,10 +719,7 @@ export function DockSurface({
           style={boxStyle(bounds)}>
           <div className="wb-dock-rail">
             <div role="tablist" aria-label={label ?? text.panels} aria-orientation="horizontal" className={`wb-dock-tabs ${railClassName ?? ""}`}
-              onWheel={(event) => {
-                const rail = event.currentTarget;
-                if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && rail.scrollWidth > rail.clientWidth) rail.scrollLeft += event.deltaY;
-              }}>
+              >
               {group.panes.map((pane) => {
                 const active = pane === group.active;
                 const name = title(pane);
@@ -702,6 +740,13 @@ export function DockSurface({
                 </div>;
               })}
             </div>
+            {overflow[group.id]?.length ? <button type="button" className="wb-icon-btn wb-dock-overflow" aria-label={text.moreTabs}
+              title={text.moreTabs} aria-haspopup="menu" aria-expanded={tabList?.groupId === group.id}
+              onClick={(event) => {
+                const section = event.currentTarget.closest<HTMLElement>("[data-dock-group]");
+                const right = section ? section.getBoundingClientRect().right - event.currentTarget.getBoundingClientRect().right : 6;
+                setTabList((current) => current?.groupId === group.id ? null : { groupId: group.id, right });
+              }}><ChevronDown size={14} aria-hidden="true" /></button> : null}
             <div className="wb-dock-actions">
               {corner === group.id ? cornerControls : null}
               <button type="button" className="wb-dock-action" aria-label={text.more(activeTitle)} title={text.more(activeTitle)}
@@ -717,6 +762,14 @@ export function DockSurface({
               </button> : null}
             </div>
           </div>
+          {tabList?.groupId === group.id && overflow[group.id]?.length ? <TabListMenu label={text.moreTabs} right={tabList.right}
+            items={overflow[group.id].map((pane) => ({ pane, title: title(pane) }))}
+            onPick={(pane) => { setTabList(null); onActivate(pane); setFocusTab(pane); }}
+            onDismiss={(refocus) => {
+              setTabList(null);
+              if (refocus) window.requestAnimationFrame(() => area.current?.querySelector<HTMLElement>(
+                `[data-dock-group="${CSS.escape(group.id)}"] .wb-dock-overflow`)?.focus());
+            }} /> : null}
           {menu?.groupId === group.id ? <DockMenu text={text} title={title(menu.pane)} canSplit={group.panes.length > 1 && !filled}
             filled={filled} onMaximize={() => onMaximize(menu.pane)}
             onSplit={(side) => splitOut(menu.pane, side)} onMinimize={() => onMinimize(menu.pane, snapshot(menu.pane))}
@@ -771,41 +824,85 @@ export function DockSurface({
   </div>;
 }
 
+const OVERFLOW_SLOT = 30; // The "More tabs" button (28 px) and the rail's gap.
+
+function sameOverflow(one: Record<string, string[]>, two: Record<string, string[]>) {
+  const keys = Object.keys(one);
+  return keys.length === Object.keys(two).length && keys.every((key) => one[key].join("\n") === two[key]?.join("\n"));
+}
+
 /**
- * Settles a scrolling tab rail when its current tab, its width or its labels change: the current tab is scrolled into view,
- * and a neighbour cut at the start edge scrolls fully out of sight (or fully in when more than half of it shows). When the
- * rail is already at the end of its range it grows trailing slack so that move is possible. Any other layout change (a drag,
- * a resize elsewhere) leaves the reader's scroll position alone.
+ * Lays out a tab rail so no tab is ever partly visible. The rail shows a run of whole tabs that always includes the
+ * current one; the others are marked `data-overflow` (hidden, out of the tab order) and returned so the caller can
+ * list them in the "More tabs" menu. The first shown tab is remembered so the run only moves when the current tab
+ * needs it to. Positions come from each tab's own width, so the result does not depend on the rail's scroll offset.
  */
-function tidyRail(rail: HTMLElement) {
-  const labels = Array.from(rail.querySelectorAll('[role="tab"]'), (tab) => tab.textContent).join("/");
-  const key = `${rail.querySelector('[role="tab"][aria-selected="true"]')?.id}|${Math.round(rail.clientWidth)}|${labels}`;
-  if (rail.dataset.tidyKey === key) return;
-  rail.dataset.tidyKey = key;
-  const edge = () => rail.getBoundingClientRect();
-  const slack = parseFloat(rail.style.paddingInlineEnd) || 0;
-  if (rail.scrollWidth - slack <= rail.clientWidth + 1) {
-    if (slack) rail.style.paddingInlineEnd = "";
-    return;
-  }
-  const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.parentElement;
-  if (selected) {
-    const container = edge();
-    const control = selected.getBoundingClientRect();
-    if (control.left < container.left) rail.scrollLeft += control.left - container.left;
-    else if (control.right > container.right) rail.scrollLeft += control.right - container.right;
-  }
-  const left = edge().left;
-  const cut = Array.from(rail.children).find((tab) => { const box = tab.getBoundingClientRect(); return box.left < left - .5 && box.right > left + .5; });
-  if (!cut) return;
-  const box = cut.getBoundingClientRect();
-  const hidden = left - box.left;
-  const shown = box.right - left;
-  const canHide = cut !== selected && (!selected || selected.getBoundingClientRect().left - shown >= left - .5);
-  const canReveal = cut === selected || !selected || selected.getBoundingClientRect().right + hidden <= edge().right + .5;
-  if (canHide && (shown <= box.width / 2 || !canReveal)) {
-    const room = rail.scrollWidth - rail.clientWidth - rail.scrollLeft;
-    if (room < shown) rail.style.paddingInlineEnd = `${slack + shown - room}px`;
-    rail.scrollLeft += shown;
-  } else if (canReveal) rail.scrollLeft -= hidden;
+function fitRail(rail: HTMLElement): string[] | null {
+  if (!rail.getClientRects().length || !rail.clientWidth) return null;
+  const tabs = Array.from(rail.children).filter((child): child is HTMLElement => child.classList.contains("wb-dock-tab"));
+  const gap = parseFloat(getComputedStyle(rail).columnGap) || 0;
+  const slot = rail.parentElement?.querySelector(".wb-dock-overflow") ? OVERFLOW_SLOT : 0;
+  const full = rail.clientWidth + slot;
+  const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
+  const start: number[] = [];
+  let offset = 0;
+  widths.forEach((width, index) => { start[index] = offset; offset += width + gap; });
+  const total = offset - gap;
+  const ids = tabs.map((tab) => tab.querySelector<HTMLElement>('[role="tab"]')?.dataset.dockTab ?? "");
+  const mark = (first: number, last: number) => {
+    tabs.forEach((tab, index) => {
+      const out = index < first || index > last;
+      if (out !== tab.hasAttribute("data-overflow")) tab.toggleAttribute("data-overflow", out);
+    });
+    const scroll = tabs[first] ? Math.round(start[first]) : 0;
+    if (Math.abs(rail.scrollLeft - scroll) > .5) rail.scrollLeft = scroll;
+    if (tabs[first]) rail.dataset.first = ids[first]; else delete rail.dataset.first;
+    return ids.filter((_, index) => index < first || index > last);
+  };
+  if (!tabs.length || total <= full + .5) return mark(0, tabs.length - 1);
+  const room = Math.max(0, full - OVERFLOW_SLOT);
+  const active = Math.max(0, tabs.findIndex((tab) => tab.querySelector('[role="tab"]')?.getAttribute("aria-selected") === "true"));
+  let first = Math.min(Math.max(0, ids.indexOf(rail.dataset.first ?? "")), active);
+  const span = (from: number, to: number) => start[to] + widths[to] - start[from];
+  while (first < active && span(first, active) > room + .5) first++;
+  let last = first;
+  while (last + 1 < tabs.length && span(first, last + 1) <= room + .5) last++;
+  while (first > 0 && span(first - 1, last) <= room + .5) first--;
+  return mark(first, last);
+}
+
+function TabListMenu({ label, right, items, onPick, onDismiss }: {
+  label: string; right: number; items: { pane: string; title: string }[];
+  onPick: (pane: string) => void; onDismiss: (refocus: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  useLayoutEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!ref.current?.contains(target) && !target?.closest?.(".wb-dock-overflow")) dismiss.current(false);
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, []);
+  return <div ref={ref} className="wb-menu wb-dock-menu wb-dock-tab-list" role="menu" aria-label={label} data-workbench-overlay=""
+    style={{ right }}
+    onKeyDown={(event) => {
+      if (event.nativeEvent.isComposing) return;
+      const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); dismiss.current(true); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        buttons[(index + buttons.length + (event.key === "ArrowDown" ? 1 : -1)) % buttons.length]?.focus();
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        buttons[event.key === "Home" ? 0 : buttons.length - 1]?.focus();
+      }
+    }}>
+    {items.map((item) => <button type="button" key={item.pane} role="menuitem" className="wb-menu-item" data-dock-overflow-item={item.pane}
+      onClick={() => onPick(item.pane)}><span className="wb-menu-label">{item.title}</span></button>)}
+  </div>;
 }

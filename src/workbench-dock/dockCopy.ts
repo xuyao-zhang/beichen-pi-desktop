@@ -8,6 +8,8 @@ export interface DockText {
   restore: (title: string) => string;
   reopen: (title: string) => string;
   more: (title: string) => string;
+  /** Names the end-of-strip button that lists the tabs which do not fit. */
+  moreTabs: string;
   splitRight: string;
   splitDown: string;
   closeTab: string;
@@ -39,6 +41,7 @@ const copy: Record<DockLocale, DockText> = {
     restore: (title) => `Restore ${title}`,
     reopen: (title) => `Reopen ${title}`,
     more: (title) => `${title} panel options`,
+    moreTabs: "More tabs",
     splitRight: "Split right",
     splitDown: "Split down",
     closeTab: "Close tab",
@@ -62,6 +65,7 @@ const copy: Record<DockLocale, DockText> = {
     restore: (title) => `还原${title}`,
     reopen: (title) => `重新打开${title}`,
     more: (title) => `${title}面板选项`,
+    moreTabs: "更多标签页",
     splitRight: "向右拆分",
     splitDown: "向下拆分",
     closeTab: "关闭标签页",
