@@ -101,6 +101,16 @@ void (async () => {
       await until(() => js("document.querySelector('.wb-settings')?.dataset.page"), (value) => value === "models", suffix + ": Settings opens on Models");
       await s.settle();
       await screen("settings-models-no-model-" + suffix, ".wb-settings", locale);
+      // Default model row: no dropdown of models from an unconnected provider, just the plain state and one Connect action.
+      await js("document.querySelector('[data-no-model]')?.scrollIntoView({ block: 'center' })");
+      await s.settle();
+      const defRow = await js(`(() => { const row = document.querySelector('[data-no-model]'); const btn = row && row.querySelector('[data-action=connect-model]'); return row ? { text: row.innerText.replace(/\s+/g, ' ').trim(), button: btn ? btn.innerText.trim() : null, selects: row.querySelectorAll('select,[role=combobox],[aria-haspopup=listbox]').length, page: document.querySelectorAll('.wb-settings [data-no-model] ~ *, .wb-settings select').length, hit: btn ? document.elementFromPoint(btn.getBoundingClientRect().x + btn.getBoundingClientRect().width / 2, btn.getBoundingClientRect().y + btn.getBoundingClientRect().height / 2)?.closest('button') === btn : false } : null; })()`);
+      assert(defRow, suffix + ": Settings > Models shows the no-model default-model row");
+      assert.equal(defRow.button, t.connect, suffix + ": the row offers " + t.connect + ", got " + JSON.stringify(defRow));
+      assert.equal(defRow.selects, 0, suffix + ": no model dropdown with nothing connected");
+      assert.match(defRow.text, locale === "zh" ? /尚未连接模型/ : /No model connected/, suffix + ": the row says no model is connected");
+      assert.equal(defRow.hit, true, suffix + ": the row's Connect button is hit-testable");
+      await screen("settings-models-default-no-model-" + suffix, ".wb-settings", locale);
       await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
 
       // 4. First-run step 2 (Settings > General > Run setup again): two choice cards, then the path behind each.

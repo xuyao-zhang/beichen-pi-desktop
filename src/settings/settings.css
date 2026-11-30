@@ -207,6 +207,7 @@
 .wb-setting-warning svg, .wb-setting-note svg { flex: none; margin-top: 2px; }
 .wb-setting-empty { margin: 0; color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-inline-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.wb-no-model-note { color: var(--wb-muted); font-size: 13px; }
 
 /* ---- Buttons and inputs (§3.16) ---- */
 .wb-settings-layer :is(button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }

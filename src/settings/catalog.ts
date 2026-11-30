@@ -214,7 +214,7 @@ export const SETTINGS_CATALOG: readonly SettingEntry[] = [
     keywords: "reset default 重置 默认" },
   { id: "about.license", page: "about", label: c("许可", "License"),
     description: c("北辰 Pi 以 MIT 许可发布，基于 Pi 编码智能体。", "北辰 Pi is released under the MIT license and builds on the Pi coding agent."), keywords: "license licence mit 许可 开源" },
-  { id: "about.author", page: "about", label: c("作者", "Author"), keywords: "author 作者" },
+  { id: "about.author", page: "about", label: c("作者", "Author"), keywords: "author bilibili b站 作者" },
 ];
 
 export const settingEntry = (id: string) => SETTINGS_CATALOG.find((entry) => entry.id === id);

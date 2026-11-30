@@ -241,16 +241,24 @@ test("measures warm fuzzy lookup over 2,048 real workspace files", { timeout: 35
   assert.equal(status.stats.found, 2048 + categories);
   const query = { query: "ctlgit031", kinds: ["file"], limit: 8 };
   await index.search(f.project, query);
+  // A warm query is pure in-memory work, so its budget is CPU time. Wall-clock time also counts every moment the
+  // test process waits for a core on a loaded machine, which says nothing about the index.
+  // (The Windows CPU clock ticks every 15.6 ms, so single samples are coarse; the mean over all searches is exact.)
   const samples = [];
+  const total = process.cpuUsage();
   for (let attempt = 0; attempt < 60; attempt++) {
-    const start = performance.now();
+    const before = process.cpuUsage();
     const result = await index.search(f.project, query);
-    samples.push(performance.now() - start);
+    const used = process.cpuUsage(before);
+    samples.push((used.user + used.system) / 1000);
     assert.equal(result.hits.length, 8);
     assert.ok(result.hits.every((hit) => hit.path.endsWith("catalog-item-031.txt")));
   }
+  const all = process.cpuUsage(total);
+  const mean = (all.user + all.system) / 1000 / samples.length;
   samples.sort((left, right) => left - right);
   const p95 = samples[Math.ceil(samples.length * .95) - 1];
-  t.diagnostic("Windows fixture warm fuzzy P95 " + p95.toFixed(2) + " ms across " + samples.length + " searches and 2,048 files");
+  t.diagnostic("Windows fixture warm fuzzy CPU P95 " + p95.toFixed(2) + " ms, mean " + mean.toFixed(2) + " ms, across " + samples.length + " searches and 2,048 files");
   assert.ok(p95 < 150, "Warm query P95 should remain within the measured interactive budget");
+  assert.ok(mean < 25, "Warm query mean CPU should remain within the measured interactive budget");
 });

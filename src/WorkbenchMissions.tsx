@@ -273,7 +273,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
           {progress && plan.state !== "draft" ? <div className="wb-mission-plan-progress" data-completed={progress.completed}
             data-failed={progress.failed} data-active={progress.active}>
             <progress aria-label={`${text.progress} · ${plan.title}`} value={progress.completed} max={progress.total} />
-            <span>{progress.completed}/{progress.total} {text.done}{progress.failed ? ` · ${progress.failed} ${text.failed}` : ""}</span>
+            <span>{progress.completed}/{progress.total} {text.done}{progress.failed ? ` · ${progress.failed}${locale === "zh" ? "" : " "}${text.notFinished}` : ""}</span>
           </div> : null}
           {plan.state !== "draft" ? <MissionFilters text={text} value={filter} onChange={setFilter} states={plan.tasks.map(rowState)} /> : null}
           <ol className="wb-mission-plan-tasks wb-mission-rows">
