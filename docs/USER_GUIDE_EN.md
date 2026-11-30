@@ -118,6 +118,7 @@ Open Settings with Ctrl+, or from the sidebar. The search box finds any setting.
 A **plugin** is a folder with a manifest. It can add themes, slash commands, skills, prompt templates, shortcuts and settings, and, if you allow it, extensions and MCP servers that run code.
 
 - **Install**: Plugins › Install from folder. Installing an older version asks first (downgrade), and uninstalling can keep the plugin's saved settings (**Keep plugin data**). Shortcuts that use Shift plus a digit or punctuation key work as written. Themes, commands and Markdown skills are declarative and turn on immediately.
+- **Rows and details**: each plugin row shows its name, one line of description and at most one chip (a kind such as Theme, or "3 parts" when it adds several). Select a row to see its scope (Built-in or User), what it adds and what it can do; the files it adds are behind **Show files**.
 - **Trust**: before a plugin that runs code is enabled, a disclosure lists exactly what runs, the capabilities it declares, and states that it runs outside the sandbox with your account rights. The default button is Cancel. 北辰 Pi remembers a fingerprint of the whole folder; if any file changes, the plugin goes back to "needs approval" and its code stops.
 - **Restricted mode** (top of Plugins and Settings › Plugins and extensions) turns off every plugin extension and MCP server at once. Declarative parts keep working.
 - Plugins in a project's `.beichen/plugins` folder load only when the folder is trusted and never run code.

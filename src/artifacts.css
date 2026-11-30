@@ -50,7 +50,8 @@
 .wb-artifact-check-state[data-state=passed] { color: var(--wb-good); }
 .wb-artifact-check-state[data-state=failed] { color: var(--wb-fail); }
 
-.wb-artifact-panel { display: grid; gap: 9px; }
+.wb-artifact-panel { display: grid; align-content: start; gap: 9px; }
+.wb-artifact-panel > .wb-empty { margin: 0; text-align: start; }
 .wb-artifact-panel select,
 .wb-artifact-panel input:not([type=range]):not([type=checkbox]) {
   min-width: 0;

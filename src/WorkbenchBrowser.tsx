@@ -234,7 +234,7 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
         {!state || state.loading ? <p className="wb-empty">{state ? text.loading : text.empty}</p> : null}
       </div>
       {state?.diagnostics.length ? (
-        <details className="wb-preview-diagnostics">
+        <details className="wb-disclosure wb-preview-diagnostics">
           <summary>{text.diagnostics} · {state.diagnostics.length}
             {state.diagnostics.some((row) => row.fails) ? <span className="wb-error"> · {state.diagnostics.filter((row) => row.fails).length} {text.pageErrors}</span> : null}</summary>
           <ul>{state.diagnostics.map((row) => (
@@ -245,7 +245,7 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
         </details>
       ) : null}
       {artifacts.length ? (
-        <details className="wb-preview-artifacts">
+        <details className="wb-disclosure wb-preview-artifacts">
           <summary>{text.artifacts} · {artifacts.length}</summary>
           <ul>{artifacts.map((artifact) => (
             <li key={artifact.id}>

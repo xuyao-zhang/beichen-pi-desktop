@@ -53,7 +53,7 @@
 .wb-code-review textarea { resize: none; }
 .wb-code-review summary { cursor: pointer; }
 .wb-code-review details > textarea { margin-top: 4px; }
-.wb-code-review button.wb-code-review-source { padding: 1px 3px; min-height: 22px; background: transparent; border-color: transparent; }
+.wb-code-review button.wb-code-review-source { justify-content: flex-start; text-align: start; padding: 1px 3px; min-height: 22px; background: transparent; border-color: transparent; }
 .wb-code-review button.wb-code-review-source:hover { color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-code-review svg { flex: none; }
 

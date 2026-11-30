@@ -359,6 +359,20 @@ void (async () => {
           assert.match(await text(".cz-tabs"), tab, entry.id + ": Customize has the tab for it");
           assert.match(await js("document.querySelector('.cz-tabs [aria-selected=true]')?.textContent ?? ''"), tab, entry.id + ": and it is the selected one");
         }
+        // Customize draws disclosures with the kit chevron (never the OS triangle), tidy segmented tracks and bordered fields.
+        const page = await js(`(() => {
+          const visible = (node) => node.getClientRects().length > 0;
+          const root = document.querySelector('.cz-page');
+          const own = (selector) => [...root.querySelectorAll(selector)].filter(visible);
+          return {
+            triangles: own('summary').filter((node) => !node.querySelector('svg')).map((node) => getComputedStyle(node).listStyleType + '/' + getComputedStyle(node, '::before').content),
+            pills: own('.wb-segmented').map((track) => { const t = track.getBoundingClientRect(); return [...track.children].every((child) => child.getBoundingClientRect().height >= t.height - 6) || 'thin pill in ' + track.className; }),
+            fields: own('textarea, input:not([type=checkbox]):not([type=radio]):not([type=range])').map((node) => parseFloat(getComputedStyle(node).borderTopWidth) >= 1 || 'borderless ' + (node.name || node.type)),
+          };
+        })()`);
+        assert(page.triangles.every((value) => value.startsWith("none/") && !value.endsWith("/none") && !value.endsWith("/normal")), entry.id + ": Customize disclosures use the kit chevron " + JSON.stringify(page.triangles));
+        assert(page.pills.every((value) => value === true), entry.id + ": the selected segment fills its track " + JSON.stringify(page.pills));
+        assert(page.fields.every((value) => value === true), entry.id + ": every text field has an edge " + JSON.stringify(page.fields));
         await check(`pane-${entry.id}-in-customize-${locale_}`);
         await goCode();
         await js(clickText(".wb-session-open", "Review the")).catch(() => {});
@@ -393,6 +407,9 @@ void (async () => {
           segments: own('nav.wb-segmented').map((nav) => { const track = nav.getBoundingClientRect();
             const fits = [...nav.children].every((child) => { const r = child.getBoundingClientRect(); return r.left >= track.left - 1 && r.right <= track.right + 1 && r.top >= track.top - 1 && r.bottom <= track.bottom + 1; });
             return fits || JSON.stringify({ track: [track.left, track.top, track.right, track.bottom].map(Math.round), kids: [...nav.children].map((child) => { const r = child.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }) }); }),
+          fields: own('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea').map((node) => parseFloat(getComputedStyle(node).borderTopWidth) >= 1 || 'borderless ' + (node.getAttribute('aria-label') || node.name || node.type)),
+          pills: own('.wb-segmented').map((track) => { const t = track.getBoundingClientRect(); return [...track.children].every((child) => child.getBoundingClientRect().height >= t.height - 6) || 'thin pill in ' + track.className; }),
+          emptyGap: (() => { const head = root.querySelector('.wb-artifact-panel .wb-review-toolbar'); const empty = root.querySelector('.wb-artifact-panel > .wb-empty'); return head && empty ? Math.round(empty.getBoundingClientRect().top - head.getBoundingClientRect().bottom) : -1; })(),
           activeTab: (() => { const tab = root.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]'); const rail = root.querySelector('.wb-inspector-tabs');
             if (!tab || !rail) return true; const a = tab.getBoundingClientRect(); const b = rail.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })(),
           cutAtStart: (() => { const rail = root.querySelector('.wb-inspector-tabs'); if (!rail) return []; const b = rail.getBoundingClientRect();
@@ -405,7 +422,11 @@ void (async () => {
       assert(native.triangles.every((value) => value.startsWith("none/")), entry.id + ": no native disclosure triangle " + JSON.stringify(native.triangles));
       assert.deepEqual(native.amberWorktree, [], entry.id + ": not being in a worktree is not a warning");
       assert(native.segments.every((value) => value === true), entry.id + ": every segment sits inside its track " + JSON.stringify(native.segments));
+      assert(native.fields.every((value) => value === true), entry.id + ": every text field in the pane has the same edge as its selects " + JSON.stringify(native.fields));
+      assert(native.pills.every((value) => value === true), entry.id + ": the selected segment fills its track " + JSON.stringify(native.pills));
+      if (entry.id === "artifacts") assert(native.emptyGap >= 0 && native.emptyGap < 60, "artifacts: the empty line sits right under the heading (" + native.emptyGap + " px)");
       assert.equal(native.activeTab, true, entry.id + ": the selected tab is whole");
+      assert.deepEqual(native.cutAtStart, [], entry.id + ": no tab is left half cut at the start edge");
       report.audits[`tab-strip-open-${entry.id}-${locale_}`] = native.cutAtStart;
       await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
     }
@@ -419,8 +440,8 @@ void (async () => {
       await resize(width, 900);
       await delay(300);
       const audit = await strip();
-      // A neighbour cut at the start edge is recorded, not failed: at the end of the scroll range it cannot leave by scrolling
-      // (round 8a: moving it needs slack or a narrower strip, both of which broke the dock drag tests).
+      // The rail adds trailing slack when a neighbour could not otherwise scroll out, so no tab is left half cut at the start.
+      assert.deepEqual(audit.cutAtStart, [], `tab strip ${locale_} ${width}px: no tab is cut at the start edge ${JSON.stringify(audit)}`);
       assert.equal(audit.currentWhole, true, `tab strip ${locale_} ${width}px: the current tab is whole ${JSON.stringify(audit)}`);
       report.audits[`tab-strip-${locale_}-${width}`] = audit;
       await check(`pane-tab-strip-${locale_}-${width}`, "#wb-inspector");

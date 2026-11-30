@@ -14,7 +14,7 @@
   gap: 6px 8px;
 }
 .wb-ecosystem-header { justify-content: space-between; }
-.wb-ecosystem-header h2 { margin: 0 0 3px; font-size: clamp(18px, 2vw, 22px); }
+.wb-ecosystem-header h2 { margin: 0 0 3px; font: 600 15px/1.4 var(--wb-font-ui); letter-spacing: 0; }
 .wb-ecosystem-header small, .wb-ecosystem-meta {
   margin: 0;
   color: var(--wb-meta);
@@ -22,7 +22,8 @@
   overflow-wrap: anywhere;
 }
 .wb-ecosystem-actions { justify-content: flex-end; }
-.wb-ecosystem-tabs { margin-block: 4px; }
+.wb-ecosystem-tabs { width: fit-content; max-width: 100%; margin-block: 4px; flex-wrap: nowrap; align-items: stretch; gap: 2px; }
+.wb-ecosystem-tabs .wb-segment { min-width: 72px; }
 .wb-ecosystem-tabs small { margin-inline-start: 4px; color: var(--wb-meta); }
 
 .wb-ecosystem-list, .wb-ecosystem-preview, .wb-ecosystem-tools ul, .wb-ecosystem-source-issues ul {

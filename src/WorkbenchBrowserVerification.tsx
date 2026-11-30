@@ -9,7 +9,7 @@ const copy = {
   en: {
     title: "Browser verification", address: "Local URL", instructions: "What should be verified?", model: "Verification model",
     chooseModel: "Choose a model",
-    thinking: "Thinking", viewport: "Viewport", desktop: "Desktop", mobile: "Mobile", prepare: "Approve origin and prepare",
+    modelNeeded: "Choose a verification model to continue.", thinking: "Thinking", viewport: "Viewport", desktop: "Desktop", mobile: "Mobile", prepare: "Approve origin and prepare",
     preparing: "Preparing browser worker…", start: "Start verification with selected model", stop: "Cancel verification",
     phase: { preparing: "Preparing", prepared: "Ready to start", starting: "Connecting", running: "Verifying",
       finished: "Finished", failed: "Failed", cancelled: "Canceled" },
@@ -32,7 +32,7 @@ const copy = {
   zh: {
     title: "浏览器验证", address: "本机 URL", instructions: "要验证什么？", model: "验证模型",
     chooseModel: "选择模型",
-    thinking: "思考级别", viewport: "视口", desktop: "桌面", mobile: "移动端", prepare: "授权来源并准备",
+    modelNeeded: "请先选择验证模型。", thinking: "思考级别", viewport: "视口", desktop: "桌面", mobile: "移动端", prepare: "授权来源并准备",
     preparing: "正在准备浏览器进程…", start: "使用所选模型开始验证", stop: "取消验证",
     phase: { preparing: "准备中", prepared: "可以启动", starting: "连接中", running: "验证中",
       finished: "已结束", failed: "失败", cancelled: "已取消" },
@@ -236,7 +236,7 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
         </label>
       </div>
       <p>{text.approval}</p>
-      {models ? (models.length ? null : <p role="status">{text.noModels}</p>) : !notice ? <p role="status">{text.pending}</p> : null}
+      {models ? (models.length ? (!selected && editable ? <p role="status">{text.modelNeeded}</p> : null) : <p role="status">{text.noModels}</p>) : !notice ? <p role="status">{text.pending}</p> : null}
       <button className="wb-btn wb-btn--primary" type="submit" disabled={!editable || !selected}>{pending === "prepare" ? text.preparing : text.prepare}</button>
     </form> : <p role="status">{text.plan}</p>}
     {notice ? <p className={notice === "denied" ? "" : "wb-error"} role={notice === "denied" ? "status" : "alert"}>{text[notice]}</p> : null}

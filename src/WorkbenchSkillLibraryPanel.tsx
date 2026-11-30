@@ -259,13 +259,13 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
             })}>{text.preview}</button> : null}
         </li>)}
       </ul> : <div className="wb-skill-empty"><p>{text.empty}</p>{data.policy.enabled ? null : <small>{text.disabled}</small>}</div>}
-      {data.imports.length ? <details className="wb-skill-box"><summary>{text.imports}</summary>
+      {data.imports.length ? <details className="wb-disclosure wb-skill-box"><summary>{text.imports}</summary>
         <ul className="wb-skill-list">{data.imports.map(({ id, title, revision, source }) => <li key={id} className="wb-skill-row">
           <span>{title} <small>{source}</small></span>
           <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("update", () => api.adopt({ id, revision }), refresh)}>{text.adopt}</button>
         </li>)}</ul>
       </details> : null}
-      {data.issues.length ? <details className="wb-skill-box"><summary>{text.discoveryIssues} ({data.issues.length})</summary>
+      {data.issues.length ? <details className="wb-disclosure wb-skill-box"><summary>{text.discoveryIssues} ({data.issues.length})</summary>
         <ul>{data.issues.map(({ source, code: issue }, index) => <li key={`${source}:${index}`} title={issue}>{source} <small>{issue}</small></li>)}</ul>
       </details> : null}
       {inspected ? <section className="wb-skill-box wb-skill-preview" aria-label={inspected.skill.name}>
@@ -273,7 +273,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
           <button className="wb-icon-btn" type="button" aria-label={text.close} title={text.close} disabled={task === "run"} onClick={closePreview}><X size={14} aria-hidden="true" /></button>
         </div>
         <pre>{inspected.body}</pre>
-        {inspected.resources.length ? <details><summary>{text.resources} ({inspected.resources.length})</summary>
+        {inspected.resources.length ? <details className="wb-disclosure"><summary>{text.resources} ({inspected.resources.length})</summary>
           <ul>{inspected.resources.map((item) => <li key={item}><code>{item}</code></li>)}</ul>
         </details> : null}
         {data.runAvailable ? <>

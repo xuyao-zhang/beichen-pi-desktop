@@ -66,8 +66,8 @@ export function WorkbenchProjectTrust({ api, trust, locale, onChanged }: {
   return <section className="wb-project-trust" aria-labelledby={headingId} data-trust={trust.state}>
     <h3 id={headingId}>{trust.state === "trusted" ? <ShieldCheck size={13} aria-hidden="true" /> : <ShieldQuestion size={13} aria-hidden="true" />}
       {text.title} · <span>{text.states[trust.state]}</span></h3>
-    <p>{text.intro}</p>
-    <p>{body}</p>
+    {trust.state === "none" ? null : <><p>{text.intro}</p>
+    <p>{body}</p></>}
     {trust.resources.length ? <details className="wb-disclosure wb-project-trust-details"><summary>{text.details}</summary><ul aria-label={text.title}>
       {trust.resources.map((item) => <li key={item.id} data-effect={item.effect}>
         {item.effect === "text" ? <FileText size={12} aria-hidden="true" /> : <FileCode2 size={12} aria-hidden="true" />}

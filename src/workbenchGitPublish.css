@@ -49,7 +49,7 @@
 
 .wb-git-publish textarea { resize: none; }
 /* The four view segments share one line inside the track; in a narrow pane they drop their icons, never a segment. */
-.wb-git-publish nav.wb-segmented { container-type: inline-size; box-sizing: border-box; display: flex; flex-wrap: nowrap; gap: 2px; width: 100%; padding: 2px; }
+.wb-git-publish nav.wb-segmented { container-type: inline-size; box-sizing: border-box; display: flex; align-items: stretch; flex-wrap: nowrap; gap: 2px; width: 100%; padding: 2px; }
 .wb-git-publish nav.wb-segmented .wb-segment { flex: 1 1 auto; min-height: 0; height: auto; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
 @container (max-width: 360px) { .wb-segment > svg { display: none; } }
 .wb-git-publish svg { flex: none; }

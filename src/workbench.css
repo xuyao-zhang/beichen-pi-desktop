@@ -330,16 +330,6 @@
 .wb-inspector-header .wb-pane-controls { gap: 0; }
 .wb-inspector-header { cursor: grab; }
 .wb-inspector-tabs { display: flex; min-width: 0; gap: 4px; overflow: auto; scrollbar-width: none; }
-/* A tab scrolled half out at the start edge fades out instead of looking cut: the fade grows over the first 20 px of scroll. */
-@property --wb-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes wb-fade-start { to { --wb-fade-start: 24px; } }
-.wb-inspector-tabs {
-  animation: wb-fade-start linear both;
-  animation-timeline: scroll(x self);
-  animation-range: 0 24px;
-  mask-image: linear-gradient(90deg, transparent, #000 var(--wb-fade-start));
-}
-@media (forced-colors: active) { .wb-inspector-tabs { mask-image: none; animation: none; } }
 .wb-inspector-tabs button {
   flex: none;
   padding: 5px 3px;
@@ -624,9 +614,9 @@
 }
 :where(select) option { color: var(--wb-text); background: var(--wb-raised); }
 :where(textarea) { resize: none; }
-:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg)) { display: list-item; list-style: none; cursor: pointer; }
-:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg))::-webkit-details-marker { display: none; }
-:where(.wb-inspector, .wb-dock-surface) summary:not(:has(svg))::before {
+:where(.wb-inspector, .wb-dock-surface) details:not(.wb-disclosure) > summary:not(:has(svg)) { display: list-item; list-style: none; cursor: pointer; }
+:where(.wb-inspector, .wb-dock-surface) details:not(.wb-disclosure) > summary:not(:has(svg))::-webkit-details-marker { display: none; }
+:where(.wb-inspector, .wb-dock-surface) details:not(.wb-disclosure) > summary:not(:has(svg))::before {
   content: "";
   display: inline-block;
   width: 5px;
@@ -636,7 +626,7 @@
   border-block-end: 1.5px solid var(--wb-meta);
   transform: translateY(-2px) rotate(-45deg);
 }
-:where(.wb-inspector, .wb-dock-surface) details[open] > summary:not(:has(svg))::before { transform: translateY(-3px) rotate(45deg); }
+:where(.wb-inspector, .wb-dock-surface) details:not(.wb-disclosure)[open] > summary:not(:has(svg))::before { transform: translateY(-3px) rotate(45deg); }
 @media (forced-colors: active) {
   :where(select) { background-image: linear-gradient(45deg, transparent 50%, ButtonText 50%), linear-gradient(135deg, ButtonText 50%, transparent 50%); border-color: ButtonText; }
 }
@@ -644,4 +634,18 @@
 /* Very wide windows: the inspector grows with the window (diffs and the review pane gain width) up to 520 px. */
 @media (min-width: 2200px) {
   .wb-inspector { flex-basis: var(--wb-inspector-drag-width, max(var(--wb-inspector-width), min(18vw, 520px))); }
+}
+
+/* Text fields in the panes and the Customize pages share one edge, the same one the select buttons next to them draw. */
+:is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"], .cz-search *), textarea) {
+  color: var(--wb-text);
+  background: transparent;
+  border: 1px solid var(--wb-strong-border, var(--wb-border));
+  border-radius: var(--wb-radius-sm, 6px);
+  box-shadow: none;
+}
+:is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"], .cz-search *) { min-height: 32px; }
+:is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) :is(input, textarea)::placeholder { color: var(--wb-meta); }
+@media (forced-colors: active) {
+  :is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) :is(input, textarea) { border-color: ButtonText; }
 }

@@ -114,7 +114,7 @@ export function WorkbenchArchivePanel({ api, sessionId, locale, onSaved, onResto
             </> : <button className="wb-btn" type="button" disabled={busy} onClick={() => setRestore(archive)}>{text.restore}</button>}
           </div>
         </details>)}
-        {view?.collection.length ? <details className="wb-rule-section">
+        {view?.collection.length ? <details className="wb-disclosure wb-rule-section">
           <summary>{text.automatic} · {view.collection.length}</summary>
           <ul className="wb-rule-list">{view.collection.map((entry) => <li key={entry.collectionId}>
             <code title={entry.workspaceId}>{entry.head?.slice(0, 8) ?? entry.workspaceId.slice(0, 8)}</code><span>{text[entry.state]}</span>

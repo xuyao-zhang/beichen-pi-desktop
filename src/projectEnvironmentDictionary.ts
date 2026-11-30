@@ -7,7 +7,7 @@ const text = {
   zh: {
     ...labels.zh,
     runContext: "运行上下文", environment: "环境", project: "项目", worktree: "工作树", permission: "权限", network: "网络",
-    model: "模型", role: "角色", thinking: "思考", noWorktree: "无工作树", noModel: "未选择模型",
+    model: "模型", role: "角色", thinking: "思考", noWorktree: "无工作树", worktreeNote: "创建工作树后，才能运行命令并设置网络访问。", noModel: "未选择模型",
     verified: "已核验", unverified: "未核验", references: (count: number) => `+${count} 个引用目录`,
     folders: (count: number) => count === 1 ? "1 个目录" : `${count} 个目录`,
     blocked: "已阻止", internetClient: "Internet 客户端", unavailable: "运行上下文暂不可读", retry: "重试", loading: "正在读取运行上下文…",
@@ -32,7 +32,7 @@ const text = {
   en: {
     ...labels.en,
     runContext: "Run context", environment: "Environment", project: "Project", worktree: "Worktree", permission: "Permission", network: "Network",
-    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "Not in a worktree", noModel: "No model selected",
+    model: "Model", role: "Role", thinking: "Thinking", noWorktree: "Not in a worktree", worktreeNote: "Create a worktree to run commands and set network access.", noModel: "No model selected",
     verified: "Verified", unverified: "Not verified", references: (count: number) => `+${count} reference${count === 1 ? "" : "s"}`,
     folders: (count: number) => count === 1 ? "1 folder" : `${count} folders`,
     blocked: "Blocked", internetClient: "Internet client", unavailable: "Run context is unavailable", retry: "Retry", loading: "Reading run context…",

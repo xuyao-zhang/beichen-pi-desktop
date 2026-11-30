@@ -149,7 +149,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
       <label>{copy.source}<PaneSelect label={copy.source} value={mode} onChange={(next) => setMode(next as CodeReviewMode)}>
         {MODES.map((option) => <option key={option} value={option}>{copy[option]}</option>)}
       </PaneSelect></label>
-      <details open={paths ? true : undefined}>
+      <details className="wb-disclosure" open={paths ? true : undefined}>
         <summary>{copy.paths}</summary>
         <textarea aria-label={copy.pathHint} placeholder={copy.pathHint} rows={2} maxLength={12_000}
           value={paths} onChange={(event) => setPaths(event.currentTarget.value)} />
@@ -170,7 +170,7 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
         <span><GitBranch size={14} />{review.branch ?? copy.sourceBranch}</span>
         <span role="status" data-state={review.state}>{copy[review.state]}</span>
       </div>
-      <code className="wb-code-review-fingerprint" title={review.fingerprint}>{review.fingerprint}</code>
+      <code className="wb-code-review-fingerprint" title={review.fingerprint}>{review.fingerprint.slice(0, 7)}</code>
       <ReviewFiles review={review} copy={copy} open={onOpenSource ? (source) => void run("open", async () => onOpenSource(source)) : undefined} />
       {review.state === "draft" ? <form className="wb-code-review-start" onSubmit={(event) => {
         event.preventDefault();
@@ -228,14 +228,14 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
 
 function ReviewFiles({ review, copy, open }: { review: CodeReview; copy: CodeReviewCopy; open?: (source: CodeReviewSource) => void }) {
   return <div className="wb-code-review-files">
-    <details open><summary>{copy.changes} · {review.files.length}</summary>
+    <details className="wb-disclosure" open><summary>{copy.changes} · {review.files.length}</summary>
       <ul>{review.files.map(({ id, path, previousPath, staged, revision, hunkCount }) => <li key={id} title={previousPath ? copy.renamedFrom + " " + previousPath : undefined}>
         {open ? <button className="wb-code-review-source" type="button" onClick={() => open({ path, staged, revision })}>{path}<ChevronRight size={14} /></button>
           : <code>{path}</code>}
         <small>{copy[staged ? "staged" : "unstaged"]} · {hunkCount === 1 ? copy.hunk : copy.hunks.replace("{n}", String(hunkCount))}</small>
       </li>)}</ul>
     </details>
-    {review.skipped.length ? <details><summary>{copy.skipped} · {review.skipped.length}</summary>
+    {review.skipped.length ? <details className="wb-disclosure"><summary>{copy.skipped} · {review.skipped.length}</summary>
       <ul>{review.skipped.map(({ path, staged, reason }, index) => <li key={index}><code>{path ?? copy.privatePath}</code>
         <small>{copy[staged ? "staged" : "unstaged"]} · {copy[reason]}</small>
       </li>)}</ul>

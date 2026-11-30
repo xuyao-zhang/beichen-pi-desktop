@@ -48,7 +48,7 @@ function ArtifactLines({ body, sectionId, text, onAnchor }: DocumentActions & { 
         {selected ? <button className="wb-btn" type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => onAnchor(selected)}>
           {text.selected}
         </button> : null}
-        <details>
+        <details className="wb-disclosure">
           <summary>{text.lines}</summary>
           <div className="wb-artifact-range">
             <label>{text.fromLine}<input type="number" min={1} max={lines.length} value={range.first}

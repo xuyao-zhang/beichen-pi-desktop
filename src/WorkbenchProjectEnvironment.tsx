@@ -44,24 +44,26 @@ function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContex
   const permissionDetail = context.permission.shell ? text.available : friendlyIssue(locale, context.permission.reason, text.notAvailable).message;
   // Not being in a worktree is normal, so what only a worktree can offer reads as quiet meta text, never as a warning.
   const quiet = !context.worktree || env.reason === "managed_worktree_required" || context.permission.reason === "managed_worktree_required";
+  // Without a worktree the commands and protection rows would only repeat that fact, so one quiet line says it once.
+  const bare = !context.worktree && quiet;
   const fact = (label: string, value: React.ReactNode, tone?: string) =>
     <div key={label}><dt>{label}</dt><dd data-tone={tone}>{value}</dd></div>;
-  return <dl className="wb-project-env-facts">
+  return <><dl className="wb-project-env-facts">
     {fact(text.environment, <>{text[env.kind] ?? env.kind}{env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}
-      {" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, "").message
-        || shellReasonText(env.reason, locale) || text.unverified}</span>}</>, env.verified ? "good" : quiet ? undefined : "wait")}
+      {bare && !env.verified ? null : <>{" · "}{env.verified ? text.verified : <span title={env.detail}>{friendlyIssue(locale, env.reason, "").message
+        || shellReasonText(env.reason, locale) || text.unverified}</span>}</>}</>, env.verified ? "good" : quiet ? undefined : "wait")}
     {fact(text.worktree, context.worktree ? <><code>{context.worktree.branch}</code>
       <small className="wb-path" title={context.worktree.root}>{shortPath(context.worktree.root)}</small></> : text.noWorktree)}
     {fact(text.permission, permissionModeLabel(locale, context.permission.mode))}
-    {fact(text.nativePolicy, context.permission.nativePolicy ? text.verified : text.unverified, context.permission.nativePolicy ? "good" : quiet ? undefined : "wait")}
-    {fact(text.nativeShell, permissionDetail, context.permission.shell ? "good" : quiet ? undefined : "wait")}
+    {bare ? null : fact(text.nativePolicy, context.permission.nativePolicy ? text.verified : text.unverified, context.permission.nativePolicy ? "good" : quiet ? undefined : "wait")}
+    {bare ? null : fact(text.nativeShell, permissionDetail, context.permission.shell ? "good" : quiet ? undefined : "wait")}
     {fact(text.network, <>{networkName(text, context.network.policy)}
       {context.network.capabilitySid ? <> · <code>{context.network.capabilitySid}</code></> : null}</>,
     context.network.policy === "internet-client" ? "wait" : undefined)}
     {fact(text.model, context.model ? modelLine(context.model) : text.noModel)}
     {fact(text.thinking, thinkingLevelLabel(locale, context.thinking))}
     {context.role ? fact(text.role, `${text[context.role.id]}${context.role.profile ? ` · ${context.role.profile}` : ""}`) : null}
-  </dl>;
+  </dl>{bare ? <small className="wb-project-env-note">{text.worktreeNote}</small> : null}</>;
 }
 
 /**
@@ -125,11 +127,11 @@ function NetworkControl({ api, context, locale, scopeKey, onChanged }: {
       {granted && !internet ? <small title={context.network.detail}>{text.networkGranted} · {friendlyIssue(locale, context.network.reason, text.notAvailable).message}</small> : null}
       {internet ? <button className="wb-btn" ref={trigger} type="button" disabled={busy} onClick={() => void apply("blocked")}>
         <WifiOff size={13} aria-hidden="true" />{text.blockNetwork}</button> :
-        <button className="wb-btn" ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={reason}
+        <button className="wb-btn" ref={trigger} type="button" disabled={busy || !supported} aria-expanded={open} title={context.worktree ? reason : undefined}
           onClick={() => setConfirming(scopeKey)}><Globe size={13} aria-hidden="true" />{text.allowNetwork}</button>}
     </div>
-    <small>{text.networkScope}</small>
-    {reason && !internet ? <small>{reason}</small> : null}
+    {context.worktree ? <small>{text.networkScope}</small> : null}
+    {reason && !internet && context.worktree ? <small>{reason}</small> : null}
     {busy ? <small role="status">{text.networkPending}</small> : null}
     {issue ? <p role="alert" title={issue.code || undefined}>{issue.message}</p> : null}
     {open ? <div className="wb-network-confirm" role="alertdialog" aria-modal="false" aria-labelledby={titleId}
@@ -168,7 +170,7 @@ function AuditList({ audit, locale }: { audit?: Audit; locale: Locale }) {
         </li>;
       })}
     </ul> : <small>{text.auditEmpty}</small>}
-    {audit.network.length ? <details>
+    {audit.network.length ? <details className="wb-disclosure">
       <summary>{text.networkEvents}</summary>
       <ul className="wb-project-env-audit">{audit.network.map((event) => <li key={`${event.grantId}:${event.at}:${event.kind}`}>
         <span>{event.kind === "granted" ? text.granted : text.revoked}</span><small>{time(locale, event.at)}</small>

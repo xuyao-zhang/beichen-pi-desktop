@@ -125,7 +125,8 @@ async function verify() {
   assert.equal(review.state, "draft");
   assert.equal(review.selection.mode, "staged");
   assert.deepEqual(review.files.map(({ staged, path: filename }) => ({ staged, filename })), [{ staged: true, filename: "scoring.txt" }]);
-  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint').textContent"), review.fingerprint);
+  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint').title"), review.fingerprint);
+  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint').textContent"), review.fingerprint.slice(0, 7));
   await click("scoring.txt");
   await until(() => js("document.querySelector('output').textContent.includes('scoring.txt')"), "Captured file pointer");
   assert.deepEqual(JSON.parse(await js("document.querySelector('output').textContent")), {
