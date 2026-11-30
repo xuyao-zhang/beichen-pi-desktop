@@ -24,23 +24,23 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const providers = [...available].sort((one, two) => rank(one) - rank(two) || (rank(one) === 1 ? POPULAR.indexOf(one.id) - POPULAR.indexOf(two.id) : 0))
     .filter((provider) => !needle || provider.id.toLowerCase().includes(needle) || providerDisplayName(provider.name, locale).toLowerCase().includes(needle));
   // The connection block always describes a row the person can see: the first visible provider is selected when the current one is not listed.
-  const active = providers.find((provider) => provider.id === props.selectedProvider);
+  // With nothing connected, no row is ticked until the person picks one: the app's own default would tick whichever row
+  // sorts first, which can sit below the fold, and "Add an API key" would then act on a provider nobody chose.
+  const [picked, setPicked] = useState(false);
+  const noPick = !picked && !props.providers.some((provider) => provider.ready);
+  const active = noPick ? undefined : providers.find((provider) => provider.id === props.selectedProvider);
   const firstVisible = providers[0]?.id;
   const { selectedProvider, setSelectedProvider } = props;
-  const userPicked = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (needle || !firstVisible) return;
-    const listed = providers.some((provider) => provider.id === selectedProvider);
-    // With nothing connected yet, a selection below the first four rows that the person did not choose is a leftover: start at the top.
-    const stale = !userPicked.current && !providers.some((provider) => provider.ready) && !providers.slice(0, 4).some((provider) => provider.id === selectedProvider);
-    if (!listed || stale) setSelectedProvider(firstVisible);
-  }, [needle, firstVisible, selectedProvider, setSelectedProvider, providers]);
+    if (needle || !firstVisible || noPick) return;
+    if (!providers.some((provider) => provider.id === selectedProvider)) setSelectedProvider(firstVisible);
+  }, [needle, firstVisible, noPick, selectedProvider, setSelectedProvider, providers]);
   // The ticked row is always inside the list's own viewport.
   useEffect(() => {
     const row = listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
     row?.scrollIntoView?.({ block: "nearest" });
-  }, [selectedProvider, props.authMode]);
+  }, [selectedProvider, noPick, props.authMode]);
   const letters = providerLetters(available);
   return (
       <SettingSection title={zh ? "模型接入" : "Model access"} id="model-access">
@@ -56,10 +56,10 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
           {providers.length ? (
             <div ref={listRef} className="wb-provider-list" role="radiogroup" aria-label={zh ? "服务商" : "Provider"}>
               {providers.map((provider) => {
-                const checked = provider.id === props.selectedProvider;
+                const checked = !noPick && provider.id === props.selectedProvider;
                 return (
                   <button key={provider.id} type="button" role="radio" aria-checked={checked} className={`wb-provider${checked ? " is-checked" : ""}`}
-                    onClick={() => { userPicked.current = true; props.setSelectedProvider(provider.id); }}>
+                    onClick={() => { setPicked(true); props.setSelectedProvider(provider.id); }}>
                     <ProviderMark letters={letters.get(provider.id) ?? ""} />
                     <span className="wb-provider-text">
                       <strong>{providerDisplayName(provider.name, locale)}</strong>
@@ -87,7 +87,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
             )}
           </SettingRow>
         ) : providers.length ? (
-          <SettingRow id="models.connection" locale={locale} description={zh ? "请先选择一个服务商" : "Pick a provider"}>
+          <SettingRow id="models.connection" locale={locale} description={zh ? "请先在上方选择一个服务商" : "Pick a provider above to continue"}>
             <button type="button" className="wb-btn" disabled>{props.authMode === "subscription" ? (zh ? "用会员订阅登录" : "Sign in with your subscription") : (zh ? "填写 API 密钥" : "Add an API key")}</button>
           </SettingRow>
         ) : null}

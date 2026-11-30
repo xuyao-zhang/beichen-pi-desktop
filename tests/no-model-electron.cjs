@@ -27,6 +27,27 @@ const T = {
   zh: { choose: "选择模型", connect: "连接模型", none: "没有可用模型", subscription: "会员订阅", apiKey: "API 密钥", step2: "第 2 步，共 3 步", status: /尚未连接模型/ },
 };
 
+
+// With nothing connected no provider row is ticked until the person picks one, and the sign-in button waits with a one-line reason.
+const PROVIDER_STATE = `(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const row = scope.querySelector('[data-setting="models.connection"]');
+  const button = row?.querySelector('.wb-btn'); const rows = [...scope.querySelectorAll('.wb-provider')];
+  return { rows: rows.length, connected: scope.querySelectorAll('.wb-provider .wb-setting-status.is-good').length, checked: scope.querySelectorAll('.wb-provider.is-checked').length,
+    ariaChecked: rows.filter((item) => item.getAttribute('aria-checked') === 'true').length, disabled: Boolean(button?.disabled), reason: row?.innerText.replace(/\\s+/g, ' ').trim() ?? '' }; })()`;
+async function assertNothingTicked(js, until, label, reasonPattern, capture) {
+  const before = await js(PROVIDER_STATE);
+  if (before.connected > 0 || before.rows < 2) return before;
+  assert.equal(before.checked, 0, label + ": nothing is ticked until the person picks a row " + JSON.stringify(before));
+  assert.equal(before.ariaChecked, 0, label + ": no row is aria-checked " + JSON.stringify(before));
+  assert.equal(before.disabled, true, label + ": the sign-in button waits for a pick " + JSON.stringify(before));
+  assert.match(before.reason, reasonPattern, label + ": the button says why it is off " + JSON.stringify(before));
+  if (capture) await capture();
+  // Pick the fourth row (the one the old default used to tick); exactly that row is ticked, in view, and the button is on.
+  await js("(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const rows = scope.querySelectorAll('.wb-provider'); rows[Math.min(3, rows.length - 1)].click(); })()");
+  await until(() => js(PROVIDER_STATE), (state) => state.checked === 1 && !state.disabled, label + ": picking a row ticks it and enables the button");
+  assert.equal(await js("(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const list = scope.querySelector('.wb-provider-list'); const row = list.querySelector('[aria-checked=true]'); const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; })()"), true, label + ": the picked row is in view");
+  return before;
+}
+
 void (async () => {
   const s = await harness.boot();
   const { js, page, shot } = s;
@@ -106,6 +127,16 @@ void (async () => {
       await until(() => js("document.querySelector('.wb-settings')?.dataset.page"), (value) => value === "models", suffix + ": Settings opens on Models");
       await s.settle();
       await screen("settings-models-no-model-" + suffix, ".wb-settings", locale);
+      for (const mode of ["subscription", "api"]) {
+        await js(`[...document.querySelectorAll('.wb-settings [data-setting="models.access"] [role=radio]')].find((node) => node.textContent.trim() === ${JSON.stringify(mode === "api" ? t.apiKey : t.subscription)})?.click()`);
+        await s.settle();
+        const state = await assertNothingTicked(js, until, suffix + " settings " + mode, locale === "zh" ? /请先在上方选择一个服务商/ : /Pick a provider above to continue/,
+          mode === "subscription" ? () => screen("settings-models-nothing-picked-" + suffix, ".wb-settings", locale) : undefined);
+        report.providerPick = { ...(report.providerPick ?? {}), [suffix + "-" + mode]: state };
+        await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
+        await js("document.querySelector('.wb-settings-nav-row[data-page=models]').click()");
+        await s.settle();
+      }
       // Default model row: no dropdown of models from an unconnected provider, just the plain state and one Connect action.
       await js("document.querySelector('[data-no-model]')?.scrollIntoView({ block: 'center' })");
       await s.settle();
@@ -156,6 +187,9 @@ void (async () => {
             assert(frame.actionsBottom <= frame.viewport + 1 && frame.actionsBottom <= frame.dialogBottom + 1, suffix + ": Back, Skip and Continue stay in view " + JSON.stringify(frame));
             assert(frame.listHeight <= 220, suffix + ": the provider list scrolls inside the dialog " + JSON.stringify(frame));
             if (frame.rows > 8) assert(frame.search, suffix + ": a long provider list has a search field");
+            const firstRunState = await js(PROVIDER_STATE);
+            assert.equal(firstRunState.checked, 0, suffix + ": first run ticks nothing until a pick " + JSON.stringify(firstRunState));
+            assert.equal(firstRunState.disabled, true, suffix + ": first run's sign-in button waits for a pick");
           }
           await screen(`first-run-2-${choice}-${suffix}`, ".wb-first-run", locale);
         }
