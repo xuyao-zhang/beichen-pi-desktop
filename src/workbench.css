@@ -637,7 +637,7 @@
 }
 
 /* Text fields in the panes and the Customize pages share one edge, the same one the select buttons next to them draw. */
-:is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"], .cz-search *), textarea:not(.wb-file-editor)) {
+:is(.wb-inspector, .wb-dock-surface, .wb-rules-panel, .cz-page) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"], .cz-search *), textarea:not(.wb-file-editor, .wb-sidechat-composer textarea)) {
   color: var(--wb-text);
   background: transparent;
   border: 1px solid var(--wb-strong-border, var(--wb-border));

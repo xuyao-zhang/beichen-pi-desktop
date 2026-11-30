@@ -484,7 +484,10 @@ export function DockSurface({
     if (view.maximized && y - bounds.top >= DOCK_RAIL) return undefined;
     if (y - bounds.top < DOCK_RAIL) {
       const tabs = [...node.querySelectorAll<HTMLElement>(`[data-dock-group="${CSS.escape(group.id)}"] [role=tab]`)];
-      const index = tabs.filter((tab) => { const box = tab.getBoundingClientRect(); return box.left + box.width / 2 < clientX; }).length;
+      // Past the end of the visible strip (over the More tabs or action buttons) means "after every tab", hidden ones included.
+      const railRight = node.querySelector<HTMLElement>(`[data-dock-group="${CSS.escape(group.id)}"] .wb-dock-tabs`)?.getBoundingClientRect().right;
+      const index = railRight !== undefined && clientX >= railRight ? tabs.length
+        : tabs.filter((tab) => { const box = tab.getBoundingClientRect(); return box.left + box.width / 2 < clientX; }).length;
       return { kind: "tab", groupId: group.id, index, title: name };
     }
     if (group.panes.length === 1 && group.panes[0] === pane) return undefined;

@@ -36,7 +36,7 @@ const { normalizePermissionMode, hasNativePermissionPolicy, POLICY_COMMAND, POLI
   require("./workbench/permissions.cjs");
 const { createPowerShellHost } = require("./workbench/powershell-host.cjs");
 // Native tools: pinned ripgrep/fd for every Pi child (see electron/workspace/search-tools.cjs).
-const { searchToolsEnvironment } = require("./workspace/search-tools.cjs");
+const { searchToolsEnvironment, resolveSearchTool } = require("./workspace/search-tools.cjs");
 const { assertPreviewWindow, registerBrowserPreviewIpc } = require("./browser/browser-preview.cjs");
 const { createDevServerDiscovery } = require("./browser-discovery/service.cjs");
 const { registerDevServerDiscoveryIpc } = require("./browser-discovery/ipc.cjs");
@@ -582,6 +582,18 @@ function invalidateWorkbenchTasks() {
   }
 }
 
+// The pinned, hash-verified ripgrep that ships with the app comes first; a copy
+// installed under Program Files is only a fallback for unsupported platforms.
+async function resolveBundledOrInstalledRipgrep() {
+  try {
+    const bundled = await resolveSearchTool("rg");
+    if (bundled?.path) return bundled.path;
+  } catch {
+    // Fall back to an installed copy below.
+  }
+  return resolveInstalledRipgrep();
+}
+
 function resolveInstalledRipgrep() {
   const windows = process.platform === "win32";
   const locations = windows ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramW6432]
@@ -622,7 +634,7 @@ async function indexProjectSessions(record, { root, fresh }) {
 function getWorkspaceIndex() {
   return workspaceIndex ??= new WorkspaceIndex({
     databasePath: path.join(app.getPath("userData"), "workbench", "workspace-index.sqlite"),
-    resolveRipgrep: resolveInstalledRipgrep,
+    resolveRipgrep: resolveBundledOrInstalledRipgrep,
     notify(root) {
       for (const record of windows.values()) {
         if (!record.closed && !record.window.isDestroyed() && workspaceToolsEnabled(record.config) && pathsEqual(root, record.config.cwd)) {

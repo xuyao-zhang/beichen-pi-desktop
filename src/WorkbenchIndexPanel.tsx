@@ -11,13 +11,13 @@ const words = {
   en: {
     refresh: "Refresh index", loading: "Indexing workspace…", watching: "Watching files", symbols: "Symbols",
     text: "Text", mode: "Search mode", search: "Search workspace", none: "No matches", definitions: "Definitions", references: "References",
-    unavailable: "Workspace search is unavailable.", ripgrep: "Text search is off. Install ripgrep to turn it on.",
+    unavailable: "Workspace search is unavailable.", ripgrep: "Text search is not available here. Symbol search still works.",
     fileCount: (count: number) => `${count} indexed entries`, limited: "The results reached the display limit.",
   },
   zh: {
     refresh: "刷新索引", loading: "正在索引工作区…", watching: "正在监听文件", symbols: "符号",
     text: "文本", mode: "搜索方式", search: "搜索工作区", none: "没有匹配项", definitions: "定义", references: "引用",
-    unavailable: "工作区搜索不可用。", ripgrep: "文本搜索已关闭。安装 ripgrep 后即可开启。",
+    unavailable: "工作区搜索不可用。", ripgrep: "此处无法使用文本搜索，符号搜索仍可使用。",
     fileCount: (count: number) => `已索引 ${count} 项`, limited: "结果已达到显示上限。",
   },
 };

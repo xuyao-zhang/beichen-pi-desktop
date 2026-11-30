@@ -262,3 +262,16 @@ test("measures warm fuzzy lookup over 2,048 real workspace files", { timeout: 35
   assert.ok(p95 < 150, "Warm query P95 should remain within the measured interactive budget");
   assert.ok(mean < 25, "Warm query mean CPU should remain within the measured interactive budget");
 });
+
+test("the pinned ripgrep that ships with the app turns text search on, so the panel never asks people to install it", async (t) => {
+  const { resolveSearchTool } = await import("../electron/workspace/search-tools.cjs");
+  const bundled = await resolveSearchTool("rg");
+  if (!bundled) return t.skip("search tools are not prepared in this checkout");
+  const f = await fixture(t);
+  const index = f.index({ resolveRipgrep: async () => bundled.path });
+  assert.equal((await index.status(f.project)).ripgrep, true);
+  const main = await fs.readFile(new URL("../electron/main.cjs", import.meta.url), "utf8");
+  assert.match(main, /resolveRipgrep: resolveBundledOrInstalledRipgrep/);
+  const panel = await fs.readFile(new URL("../src/WorkbenchIndexPanel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /[Ii]nstall ripgrep|安装 ripgrep/);
+});
