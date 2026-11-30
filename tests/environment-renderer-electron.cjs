@@ -125,14 +125,14 @@ async function run() {
       assert.equal(before.capabilities.wsl.state, "missing");
       assert.equal(before.capabilities.container.state, "missing");
     }
-    await until(() => evaluate("document.body.innerText.includes('Managed Git Worktree and scratch only')"), "verified Local row missing");
+    await until(() => evaluate("document.body.innerText.includes('Worktree and scratch folders only')"), "verified Local row missing");
     await screenshot("local-windows.png");
     assert.equal(await button("Add profile"), true);
     if (before.capabilities.wsl.state === "missing") {
       assert.equal(await evaluate("document.querySelector('form button[type=submit]').disabled"), true);
       assert.equal(await evaluate("document.body.innerText.includes('No WSL 2 distribution is available.')"), true);
     }
-    assert.equal(await put("Environment", "ssh"), true);
+    await until(() => put("Environment", "ssh"), "profile form did not open with the Environment field");
     await until(() => put("Name", "Approved QA SSH profile"), "SSH form not open");
     for (const [label, value] of [["Host name", "example.invalid"], ["SSH user", "fixture"], ["Port", "2222"],
       ["Pinned public host key", publicKey], ["Existing key file path", keyFile]]) assert.equal(await put(label, value), true);
@@ -177,4 +177,7 @@ async function run() {
   }
 }
 
+// Destroying the last window in the finally block would otherwise quit the app with exit code 0 before a
+// failed assertion reaches the handler below, so a failing run looked like a pass.
+app.on("window-all-closed", () => {});
 run().then(() => app.exit(0), (error) => { console.error(error.stack); app.exit(1); });
