@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -26,14 +26,43 @@ const serviceFile = fileURLToPath(new URL("../electron/terminal/terminal-service
 function literal(value) { return "'" + value.replaceAll("'", "''") + "'"; }
 function encode(value) { return Buffer.from(value, "utf16le").toString("base64"); }
 
-async function waitUntil(probe, description) {
-  const until = Date.now() + 9_000;
-  do {
+// The only deadline is the test's own timeout (its signal): a wait has no clock of its own that a loaded machine can beat.
+// Anything that announces itself is awaited as an event (waitForOutput); this poll is for kernel state with no event
+// (a process id disappearing, a service's own bookkeeping).
+async function waitUntil(probe, description, signal) {
+  for (;;) {
+    signal?.throwIfAborted();
     const value = await probe();
     if (value) return value;
-    await delay(40);
-  } while (Date.now() < until);
-  throw new Error("Timed out waiting for " + description);
+    try { await delay(40, undefined, { signal }); } catch { throw new Error("Timed out waiting for " + description); }
+  }
+}
+
+// A long line typed into PowerShell is redrawn by PSReadLine after every character (quadratic output through ConPTY),
+// which a loaded machine cannot finish in any bounded time. Long scripts go in a file and run from one short line.
+async function runScript(svc, scope, directory, name, lines) {
+  await fs.writeFile(path.join(directory, name), lines.join("\r\n") + "\r\n");
+  await svc.write({ ...scope, data: "Invoke-Expression (Get-Content -Raw -LiteralPath " + literal(name) + ")\r" });
+}
+
+// Resolves when the terminal's output holds the text: checked now, then on every output event the service announces.
+function waitForOutput(f, svc, scope, text, description, signal) {
+  return new Promise((resolve, reject) => {
+    const check = (event) => {
+      if (event && event.terminalId !== scope.terminalId) return;
+      if (svc.readOutput(scope).output.includes(text)) { settle(); resolve(true); }
+    };
+    const onAbort = () => {
+      settle();
+      // A stalled terminal says where it stalled: what was awaited and the last bytes the shell produced.
+      process.stderr.write("STALL waiting for " + description + "; terminal output ended with " + JSON.stringify(svc.readOutput(scope).output.slice(-400)) + "\n");
+      reject(new Error("Timed out waiting for " + description));
+    };
+    const settle = () => { f.bus.off("output", check); signal?.removeEventListener("abort", onAbort); };
+    f.bus.on("output", check);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    check();
+  });
 }
 
 function alive(pid) {
@@ -50,6 +79,7 @@ async function fixture(t) {
   const helperPath = path.join(root, "beichen-windows-sandbox.exe");
   const services = [];
   const cleanup = [];
+  const bus = new EventEmitter();
   t.after(async () => {
     await Promise.allSettled(cleanup.map((close) => close()));
     await Promise.allSettled(services.map((service) => service.dispose()));
@@ -81,11 +111,11 @@ async function fixture(t) {
     { windowsHide: true });
   const options = { stateDir, sessionDatabase, helperPath };
   function start(notify) {
-    const service = createTerminalService({ ...options, notify });
+    const service = createTerminalService({ ...options, notify: (event) => { if (event.type === "output") bus.emit("output", event); notify?.(event); } });
     services.push(service);
     return service;
   }
-  return { root, repo, sessions, options, start, git, cleanup };
+  return { root, repo, sessions, options, start, git, cleanup, bus };
 }
 
 test("native terminal control verifies the AppContainer ready frame and exact acknowledgements", async () => {
@@ -138,9 +168,10 @@ test("terminal IPC accepts only trusted session scope and rechecks it after leas
 });
 
 test("real Windows ConPTY retains PowerShell state, enforces boundaries and kills descendants", {
-  skip: !windowsOnly, timeout: 38_000,
+  skip: !windowsOnly, timeout: 300_000,
 }, async (t) => {
   const f = await fixture(t);
+  const { signal } = t;
   const [first, second] = f.sessions;
   const events = [];
   const svc = f.start((event) => events.push(event));
@@ -163,17 +194,17 @@ test("real Windows ConPTY retains PowerShell state, enforces boundaries and kill
   const scope = { ...first, terminalId: terminal.terminalId };
   const otherScope = { ...second, terminalId: other.terminalId };
   const write = (data) => svc.write({ ...scope, data: data + "\r" });
-  await waitUntil(() => svc.readOutput(scope).output.includes("PS Beichen:"), "PowerShell prompt");
+  await waitForOutput(f, svc, scope, "PS Beichen:", "PowerShell prompt", signal);
   await write("$kept = 'persistent'; Set-Location -LiteralPath 'Beichen:\\module\\nested'");
   const nested = path.join(first.cwd, "nested");
-  await waitUntil(async () => (await svc.list(first)).find((item) => item.cwd === nested), "verified live working directory");
+  await waitUntil(async () => (await svc.list(first)).find((item) => item.cwd === nested), "verified live working directory", signal);
   const resized = await svc.resize({ ...scope, columns: 110, rows: 34 });
   assert.equal(resized.columns, 110);
   assert.equal(resized.rows, 34);
   await write("Set-Content -LiteralPath 'terminal-state.txt' -Value ($kept + ':' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height); " +
     "Write-Output ('TERMINAL_STATE_' + 'WRITTEN')");
   const stateFile = path.join(nested, "terminal-state.txt");
-  await waitUntil(() => svc.readOutput(scope).output.includes("TERMINAL_STATE_WRITTEN"), "PowerShell completed the file write");
+  await waitForOutput(f, svc, scope, "TERMINAL_STATE_WRITTEN", "PowerShell completed the file write", signal);
   assert.equal((await fs.readFile(stateFile, "utf8")).trim(), "persistent:110x34");
 
   const foreign = path.join(f.root, "outside-canary.txt");
@@ -199,28 +230,27 @@ test("real Windows ConPTY retains PowerShell state, enforces boundaries and kill
     "$write = " + systemProcess(cmd, ["/d", "/c", 'echo altered >"' + foreign + '" 2>NUL']) + "; $wrote = ($write.ExitCode -eq 0);",
     "$curl = " + systemProcess(curl, ["--noproxy", "*", "--max-time", "2", "--silent", "--fail", "http://127.0.0.1:" + port]) + "; $network = ($curl.ExitCode -eq 0);",
     "Set-Content -LiteralPath 'boundary.txt' -Value ($systemCmd.ToString() + ':' + $seen.ToString() + ':' + $wrote.ToString() + ':' + $network.ToString());",
-  ].join(" ");
-  await write(check);
+    "Write-Output ('BOUNDARY_' + 'CHECKED')",
+  ];
+  await runScript(svc, scope, nested, "boundary-check.ps1", check);
   const boundary = path.join(nested, "boundary.txt");
-  await waitUntil(() => fs.stat(boundary).catch(() => false), "OS filesystem and loopback result");
+  await waitForOutput(f, svc, scope, "BOUNDARY_CHECKED", "OS filesystem and loopback result", signal);
   assert.equal((await fs.readFile(boundary, "utf8")).trim(), "True:False:False:False");
   assert.equal(await fs.readFile(foreign, "utf8"), "outside canary");
   assert.equal(accepted, 1);
 
-  const child = "$child = Start-Process -FilePath " + literal(shell) +
+  const child = ["$child = Start-Process -FilePath " + literal(shell) +
     " -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand'," +
-    literal(encode("Start-Sleep -Seconds 30")) + "); Set-Content -LiteralPath 'descendant.pid' -Value $child.Id";
-  await write(child);
+    literal(encode("Start-Sleep -Seconds 30")) + ")", "Set-Content -LiteralPath 'descendant.pid' -Value $child.Id", "Write-Output ('DESCENDANT_' + 'STARTED')"];
+  await runScript(svc, scope, nested, "start-descendant.ps1", child);
   const marker = path.join(nested, "descendant.pid");
-  const descendant = await waitUntil(async () => {
-    const text = await fs.readFile(marker, "utf8").catch(() => "");
-    const pid = Number(text.trim());
-    return pid > 0 && alive(pid) ? pid : false;
-  }, "a live native descendant");
+  await waitForOutput(f, svc, scope, "DESCENDANT_STARTED", "a native descendant to start", signal);
+  const descendant = Number((await fs.readFile(marker, "utf8")).trim());
+  assert.ok(descendant > 0 && alive(descendant), "the native descendant is alive");
   const ended = await svc.close(scope);
   assert.equal(ended.state, "closed");
   assert.equal(ended.exitCode, 1223);
-  await waitUntil(() => !alive(terminal.childPid) && !alive(descendant), "kernel stopped the terminal process tree");
+  await waitUntil(() => !alive(terminal.childPid) && !alive(descendant), "kernel stopped the terminal process tree", signal);
   assert.equal((await exec(f.options.helperPath, ["inspect-managed", first.root], { windowsHide: true })).stdout, acl);
   assert.equal(svc.usesWorktree(first.workspaceId), false);
   assert.ok(alive(other.childPid));
@@ -241,10 +271,10 @@ test("real Windows ConPTY retains PowerShell state, enforces boundaries and kill
   const live = await reopened.open(scope);
   assert.equal(live.terminalId, terminal.terminalId);
   assert.equal(live.cwd, nested);
-  await waitUntil(() => reopened.readOutput(scope).output.includes("PS Beichen:"), "reopened native prompt");
-  await reopened.write({ ...scope, data: "Set-Content -LiteralPath 'reopened.txt' -Value $Host.UI.RawUI.WindowSize.Width\r" });
+  await waitForOutput(f, reopened, scope, "PS Beichen:", "reopened native prompt", signal);
+  await reopened.write({ ...scope, data: "Set-Content -LiteralPath 'reopened.txt' -Value $Host.UI.RawUI.WindowSize.Width; Write-Output ('REOPENED_' + 'WRITTEN')\r" });
   const reopenedFile = path.join(nested, "reopened.txt");
-  await waitUntil(() => fs.stat(reopenedFile).catch(() => false), "reopened terminal writes in exact restored directory");
+  await waitForOutput(f, reopened, scope, "REOPENED_WRITTEN", "reopened terminal writes in exact restored directory", signal);
   assert.equal((await fs.readFile(reopenedFile, "utf8")).trim(), "110");
   await reopened.close(scope);
   assert.equal(await fs.readFile(path.join(f.repo, "module", "keep.txt"), "utf8"), "original dirty data\n");
@@ -252,7 +282,7 @@ test("real Windows ConPTY retains PowerShell state, enforces boundaries and kill
 });
 
 test("abrupt terminal owner exit kills the real Windows job and reopens interrupted metadata", {
-  skip: !windowsOnly, timeout: 30_000,
+  skip: !windowsOnly, timeout: 300_000,
 }, async (t) => {
   const f = await fixture(t);
   const [scope] = f.sessions;
@@ -272,14 +302,17 @@ test("abrupt terminal owner exit kills the real Windows job and reopens interrup
   let stderr = "";
   owner.stdout.on("data", (chunk) => { stdout += chunk; });
   owner.stderr.on("data", (chunk) => { stderr += chunk; });
-  const terminal = await waitUntil(() => {
-    if (owner.exitCode !== null) throw new Error(stderr || "Terminal fixture owner exited");
-    return stdout.includes("\n") ? JSON.parse(stdout.split("\n")[0]) : false;
-  }, "isolated terminal owner ready");
+  const terminal = await new Promise((resolve, reject) => {
+    const ready = () => { if (stdout.includes("\n")) resolve(JSON.parse(stdout.split("\n")[0])); };
+    owner.stdout.on("data", ready);
+    owner.once("exit", () => reject(new Error(stderr || "Terminal fixture owner exited")));
+    t.signal.addEventListener("abort", () => reject(new Error("Timed out waiting for isolated terminal owner ready")), { once: true });
+    ready();
+  });
   assert.ok(alive(terminal.childPid));
   owner.kill("SIGKILL");
   await exited;
-  await waitUntil(() => !alive(terminal.childPid), "native terminal killed when its real owner disappeared");
+  await waitUntil(() => !alive(terminal.childPid), "native terminal killed when its real owner disappeared", t.signal);
   const next = f.start();
   const restored = (await next.list(scope))[0];
   assert.equal(restored.terminalId, terminal.terminalId);
@@ -299,9 +332,10 @@ async function canaryTree(directory) {
 }
 
 test("terminal commands cannot escape through links, parent traversal or descendant processes", {
-  skip: !windowsOnly, timeout: 40_000,
+  skip: !windowsOnly, timeout: 300_000,
 }, async (t) => {
   const f = await fixture(t);
+  const { signal } = t;
   const [first] = f.sessions;
   const outside = path.join(f.root, "outside-canary");
   await fs.mkdir(outside);
@@ -317,7 +351,7 @@ test("terminal commands cannot escape through links, parent traversal or descend
 
   const terminal = await svc.open({ ...first, columns: 120, rows: 30 });
   const scope = { ...first, terminalId: terminal.terminalId };
-  await waitUntil(() => svc.readOutput(scope).output.includes("PS Beichen:"), "PowerShell prompt");
+  await waitForOutput(f, svc, scope, "PS Beichen:", "PowerShell prompt", signal);
   const cmd = path.join(windows, "System32", "cmd.exe");
   const nested = encode(`Set-Content -LiteralPath ${literal(path.join(outside, "great-grandchild.txt"))} -Value x -ErrorAction Stop`);
   const probe = (name, action) => `try { ${action} | Out-Null; $r += '${name}=WROTE' } catch { $r += ('${name}=denied:' + $_.CategoryInfo.Reason) }`;
@@ -329,10 +363,11 @@ test("terminal commands cannot escape through links, parent traversal or descend
     `$child = Start-Process -FilePath ${literal(cmd)} -ArgumentList @('/d', '/c', ${literal(`echo x>"${path.join(outside, "grandchild.txt")}"`)}) -Wait -PassThru -WindowStyle Hidden; $r += ('grandchildExit=' + $child.ExitCode)`,
     `$deeper = Start-Process -FilePath ${literal(cmd)} -ArgumentList @('/d', '/c', ${literal(`"${shell}" -NoProfile -NonInteractive -EncodedCommand ${nested}`)}) -Wait -PassThru -WindowStyle Hidden; $r += ('greatGrandchildExit=' + $deeper.ExitCode)`,
     "Set-Content -LiteralPath 'escape-results.txt' -Value $r",
+    "Write-Output ('ESCAPE_' + 'PROBES_DONE')",
   ];
-  for (const line of lines) await svc.write({ ...scope, data: line + "\r" });
+  await runScript(svc, scope, first.cwd, "escape-probes.ps1", lines);
   const results = path.join(first.cwd, "escape-results.txt");
-  await waitUntil(() => fs.stat(results).catch(() => false), "terminal escape probes");
+  await waitForOutput(f, svc, scope, "ESCAPE_PROBES_DONE", "terminal escape probes", signal);
   const output = (await fs.readFile(results, "utf8")).trim().split(/\r?\n/);
   assert.deepEqual(output.slice(0, 2), ["traversal=denied:UnauthorizedAccessException", "absolute=denied:UnauthorizedAccessException"]);
   assert.match(output[2], /^agentJunction=denied:\w+$/);

@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { withWorkspaceImageLease } from "../electron/workspace/apply-patch.cjs";
 import { createWorkspaceBridge } from "../electron/workbench/workspace-bridge.cjs";
 import { createMissionService } from "../electron/orchestration/mission-ipc.cjs";
@@ -405,7 +406,6 @@ test("remote SHA drift, redirect, token rotation and ambiguous PR results fail b
 
 test("optional commit message review freezes actual staged evidence and boots the selected tool-free Pi session offline", { timeout: 18_000 }, async (t) => {
   const f = await fixture(t);
-  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const selection = { provider: "git-review-fixture", modelId: "offline-reviewer", thinkingLevel: "off" };
   let traffic = 0;
   const endpoint = await listen(t, (_request, response) => { traffic++; response.end(); });
@@ -467,7 +467,6 @@ test("exact failed SHA and authorized Check Run evidence yield a real pinned Wor
   await fs.mkdir(agentDir);
   let modelRequests = 0;
   const modelEndpoint = await listen(t, (_request, response) => { modelRequests++; response.writeHead(501).end(); });
-  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const modelsPath = path.join(agentDir, "models.json");
   await fs.writeFile(modelsPath, JSON.stringify({ providers: { [ciModel.provider]: {
     api: "openai-completions", baseUrl: modelEndpoint + "/v1", apiKey: "offline-fixture", models: [

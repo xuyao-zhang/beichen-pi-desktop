@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAlert } from "lucide-react";
 import { Keycaps } from "../design/Keycaps.tsx";
 import { BrandMark } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
 import type { Locale } from "../types";
+
+// The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx).
+const ShellStar = lazy(() => import("./ShellStar"));
 
 export interface Breadcrumb {
   project: string;
@@ -28,8 +31,6 @@ export function TitleBar({
   overflow,
 }: {
   locale: Locale;
-  /** Kept for callers; the mark is an SVG now (the swirl PNG read as a spinner). */
-  logoUrl?: string;
   navigation: boolean;
   onToggleNavigation: () => void;
   title: string;
@@ -68,6 +69,7 @@ export function TitleBar({
         <PanelLeft size={16} strokeWidth={1.75} aria-hidden="true" />
       </button>
       <span className="shell-brand-mark"><BrandMark size={18} /><span>北辰 Pi</span></span>
+      <Suspense><ShellStar locale={locale} /></Suspense>
     </div>
     <div className="shell-titlebar-main">
       <div className="shell-session-title">

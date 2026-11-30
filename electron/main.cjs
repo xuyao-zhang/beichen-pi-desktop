@@ -161,6 +161,8 @@ let workbenchRuntime;
 let powerShellHost;
 let appShutdownStarted = false;
 require("./quiet-shutdown.cjs").installQuietShutdown(ipcMain, () => appShutdownStarted);
+const { createShutdown } = require("./app/shutdown.cjs");
+const { stopChild } = require("./app/child-stop.cjs");
 let indexSessionMetadata;
 let workspaceIndex;
 const activeCustomApiEnvNames = new Set();
@@ -1339,43 +1341,9 @@ class PiBackend {
     this.clearContextReport();
     this.rejectPending(new Error("Pi 引擎正在重启"));
 
-    const stopPromise = new Promise((resolve) => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        resolve();
-        return;
-      }
-
-      let timer;
-      const finish = () => {
-        clearTimeout(timer);
-        child.removeListener("exit", finish);
-        child.removeListener("close", finish);
-        resolve();
-      };
-      child.once("exit", finish);
-      // A process that failed to spawn emits "error" and then "close", but no
-      // "exit". Listening for both covers that terminal state without resolving
-      // merely because kill() was requested.
-      child.once("close", finish);
-
-      timer = setTimeout(() => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          finish();
-          return;
-        }
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // Process already closed.
-        }
-      }, 1500);
-
-      try {
-        child.stdin.end();
-      } catch {
-        // Process already closed.
-      }
-    });
+    // The stop is done when the process is gone AND its pipes are closed (see app/child-stop.cjs), so no pipe flush is
+    // still queued for libuv when the app goes on to quit.
+    const stopPromise = stopChild(child, { timers: { setTimeout, clearTimeout } });
 
     this.stopPromise = stopPromise;
     try {
@@ -4069,40 +4037,65 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-let backendShutdownPromise = null;
+// The quit order lives in app/shutdown.cjs (fence, settle, release, drain, quit) and is tested there. Nothing that owns a
+// process, a pipe, a worker or a timer may still be running when Electron tears its event loop down: a late completion
+// then crashes the process on exit.
 let allowQuitAfterBackendStop = false;
+const appShutdown = createShutdown({
+  log: (message) => process.stderr.write(message + "\n"),
+  fence: [
+    { name: "reject new requests", run: () => { appShutdownStarted = true; } },
+    { name: "browser preview", run: () => disposeBrowserPreview() },
+    { name: "dev discovery", run: () => devDiscoveryIpc.dispose() },
+    { name: "rules", run: () => rulesIpc.dispose() },
+    { name: "web settings", run: () => webSettingsIpc.dispose() },
+    { name: "web native", run: () => webNative.dispose() },
+    { name: "web service", run: () => webService.dispose() },
+    { name: "web configuration", run: () => webConfiguration.dispose() },
+    { name: "operator ipc", run: () => disposeOperatorIpc?.() },
+    { name: "operator handlers", run: () => { ipcMain.removeHandler("operator:available"); ipcMain.removeHandler("operator:interview"); } },
+  ],
+  settle: () => {
+    const steps = [...pendingBackendStops].map((pending) => ({ name: "backend stop", run: () => pending }));
+    steps.push(
+      { name: "workflows", run: () => disposeWorkflows().finally(() => missionIpc.dispose()) },
+      { name: "automations", run: () => automationIpc.dispose() },
+      { name: "side chat", run: () => sideChatIpc.dispose() },
+      { name: "terminals", run: () => terminalIpc.dispose() },
+      { name: "artifacts", run: () => disposeArtifacts() },
+      { name: "workspace lifecycle", run: () => disposeWorkspaceLifecycle() },
+      { name: "workspace index", run: () => disposeWorkspaceIndex().then(() => workspaceIndex?.close()) },
+      { name: "ecosystem", run: () => ecosystemRuntime?.close() },
+      { name: "documents", run: () => disposeDocuments() },
+      { name: "browser verification", run: () => browserVerificationIpc.dispose() },
+      { name: "browser check", run: () => browserCheck.dispose() },
+      { name: "operator broker", run: () => operatorBroker?.dispose() },
+      { name: "git publish", run: () => gitPublishHost.dispose() },
+      { name: "skill library", run: () => skillLibraryIpc.dispose() },
+      { name: "composer assist", run: () => composerAssist.dispose() },
+      { name: "project environment", run: () => projectEnvironment.dispose() },
+      { name: "plugin host", run: () => pluginHost?.dispose() },
+    );
+    for (const record of windows.values()) {
+      steps.push({ name: "window backend", run: () => {
+        const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
+          ? trackBackendStop(record) : undefined;
+        settleWorkbenchWindow(record, settling);
+        return settling;
+      } });
+    }
+    return steps;
+  },
+  release: [
+    { name: "worktree archive", run: () => worktreeArchiveIpc.dispose() },
+    { name: "code review", run: () => codeReviewRuntime.dispose() },
+    { name: "review", run: () => disposeReview() },
+    { name: "workbench store", run: () => workbenchRuntime?.store.close() },
+  ],
+  quit: () => { allowQuitAfterBackendStop = true; app.quit(); },
+});
 app.on("before-quit", (event) => {
   if (allowQuitAfterBackendStop) return;
   event.preventDefault();
-  if (backendShutdownPromise) return;
-  appShutdownStarted = true;
-  disposeBrowserPreview();
-  devDiscoveryIpc.dispose();
-  rulesIpc.dispose();
-  webSettingsIpc.dispose();
-  webNative.dispose();
-  webService.dispose();
-  webConfiguration.dispose();
-  disposeOperatorIpc?.();
-  ipcMain.removeHandler("operator:available");
-  ipcMain.removeHandler("operator:interview");
-
-  const stops = [...pendingBackendStops, disposeWorkflows().finally(() => missionIpc.dispose()), automationIpc.dispose(), sideChatIpc.dispose(), terminalIpc.dispose(),
-    disposeArtifacts(), disposeWorkspaceLifecycle(), disposeWorkspaceIndex().then(() => workspaceIndex?.close()), ecosystemRuntime?.close(),
-    disposeDocuments(), browserVerificationIpc.dispose(), browserCheck.dispose(), operatorBroker?.dispose(), gitPublishHost.dispose(), skillLibraryIpc.dispose(), composerAssist.dispose(), projectEnvironment.dispose(), pluginHost?.dispose()];
-  for (const record of windows.values()) {
-    const settling = record.backend || record.backendRestartPromise || workbenchRuntime?.life(record).transition
-      ? trackBackendStop(record) : undefined;
-    settleWorkbenchWindow(record, settling);
-    if (settling) stops.push(settling);
-  }
-
-  backendShutdownPromise = Promise.allSettled(stops).then(async () => {
-    await worktreeArchiveIpc.dispose();
-    await codeReviewRuntime.dispose();
-    disposeReview();
-    workbenchRuntime?.store.close();
-    allowQuitAfterBackendStop = true;
-    app.quit();
-  });
+  void appShutdown.start();
 });

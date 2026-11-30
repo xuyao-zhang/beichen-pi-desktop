@@ -51,7 +51,7 @@ Rounds 4 to 7 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry o
 
 ### Round 7
 
-- With no model connected, the model button is one readable **Connect a model** row, the title bar status dot is a hollow dot with a plain tooltip (and is hidden when everything is ready), and suggestion prompts wait for a model. The title bar star and its promo are gone.
+- With no model connected, the model button is one readable **Connect a model** row, the title bar status dot is a hollow dot with a plain tooltip (and is hidden when everything is ready), and suggestion prompts wait for a model. The title bar star stays: double-click it for the meteor and a link-free promo for the channel, now written in the interface language.
 - Chat shows search and Ctrl+K; in Chat, Ctrl+K moves to the sidebar search. The effort chip shows only a level that is on.
 - Settings: no focus line under the title bar, the settings column lines up with the sidebar, first run has provider search and a pinned footer, and **Continue** waits for a choice. Automations are "定时任务" in Chinese, rows show the branch in plain words, and a workflow's primary action is **Review and approve**. Importing a theme without a label is safe.
 - Panes: native selects look like kit fields, the four Git publication steps fit, a half-cut tab fades, and "Available in a worktree" is quiet text instead of an amber warning.

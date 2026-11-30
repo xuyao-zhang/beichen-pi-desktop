@@ -70,6 +70,8 @@ void (async () => {
       await screen("code-no-model-" + suffix, null, locale);
 
       // The sidebar dot never claims a connection: hollow with a plain tooltip, no "unknown", never a permanent green.
+      // The engine reports "starting" until it is up (slowly, on a loaded machine); the claim is about the settled state.
+      await until(() => js("document.querySelector('.shell-connection')?.dataset.state"), (state) => state && state !== "starting", suffix + ": the status dot settles", 60_000);
       const dot = await js(`(() => { const dot = document.querySelector('.shell-connection'); return dot ? { state: dot.dataset.state, label: dot.getAttribute('aria-label'), title: dot.title } : null; })()`);
       assert(dot && dot.state === "none" && /Settings|设置/.test(dot.label) && dot.label === dot.title && !/unknown/i.test(dot.label), suffix + ": the status dot says no model is connected " + JSON.stringify(dot));
       // With nothing connected the welcome suggestions stay away from the one action.

@@ -43,7 +43,6 @@ import {
   SquareSlash,
   Plug,
 } from "lucide-react";
-import logoUrl from "../output/北辰标志_极简漩涡聚焦版_v10.png";
 import { shouldUseLightRoute } from "./autoRouter";
 import { eagerLazy } from "./app/eagerLazy.ts";
 // r3-ux streaming render pipeline: deltas reach the live row once per animation frame.
@@ -3312,7 +3311,7 @@ export default function App() {
         if (panel) focusedPaneRef.current = panel as WorkbenchPane;
       }}
     >
-      <TitleBar locale={locale} logoUrl={logoUrl} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
+      <TitleBar locale={locale} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
         title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : customizeVisible ? shell.customizeTitle : secondaryViewVisible ? shell.agents
           : chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
         editable={workbench && !pageChrome} onRename={renameSession}

@@ -64,6 +64,53 @@
 }
 .shell-brand-mark img { width: 20px; height: 20px; object-fit: contain; }
 .app-shell[data-workbench-tone="parchment"] .shell-brand-mark img { filter: brightness(.3); }
+/* The brand star: a double-click sends a meteor and shows the owner's channel promo (owner content, kept on purpose). */
+.app-shell.workbench-shell .shell-star {
+  position: relative;
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-text-sm);
+  transform: none;
+  animation: none;
+}
+.app-shell.workbench-shell .shell-star:hover { color: var(--wb-accent-fg, var(--wb-accent)); background: transparent; box-shadow: none; filter: none; }
+.app-shell.workbench-shell .shell-star:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: 0; }
+.app-shell.workbench-shell .shell-star .star-core { display: grid; width: 12px; height: 12px; place-items: center; color: color-mix(in srgb, var(--wb-accent-fg, var(--wb-accent)) 60%, transparent); text-shadow: none; animation: none; font-size: var(--wb-text-sm); }
+.app-shell.workbench-shell .shell-star:hover .star-core { color: var(--wb-accent-fg, var(--wb-accent)); }
+.app-shell.workbench-shell .shell-star .star-core svg { display: block; }
+.app-shell.workbench-shell .shell-star .meteor-promo {
+  position: absolute;
+  top: calc(100% + var(--wb-space-2));
+  left: 0;
+  z-index: 5;
+  width: auto;
+  height: auto;
+  padding: var(--wb-space-2) var(--wb-space-4);
+  color: var(--wb-tooltip-text);
+  background: var(--wb-tooltip-bg);
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-text-sm);
+  white-space: nowrap;
+  opacity: 1;
+  animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
+}
+.app-shell.workbench-shell .shell-star .meteor-promo i { display: none; }
+.app-shell.workbench-shell .shell-star .meteor-promo strong { position: static; width: auto; color: inherit; background: none; font: inherit; font-weight: var(--wb-weight-strong); text-align: start; }
+.app-shell.workbench-shell .shell-star.flying .star-core { color: var(--wb-accent-fg, var(--wb-accent)); animation: shell-star-flight 1.6s var(--wb-ease-enter) 2; }
+@keyframes shell-star-flight {
+  0% { transform: none; opacity: 1; }
+  60% { transform: translate(56px, -6px) rotate(140deg); opacity: .2; }
+  100% { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .app-shell.workbench-shell .shell-star.flying .star-core { animation: none; } }
 .shell-titlebar-main {
   display: flex;
   min-width: 0;
@@ -1041,7 +1088,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 @media (max-width: 1100px) {
   .app-shell[data-navigation="open"] .shell-titlebar { --wb-titlebar-brand: 56px; }
-  .app-shell.workbench-shell .shell-titlebar-brand .shell-brand-mark span { display: none; }
+  .app-shell.workbench-shell .shell-titlebar-brand .shell-brand-mark span,
+  .app-shell.workbench-shell .shell-titlebar-brand .shell-star { display: none; }
   .app-shell.workbench-shell .shell-sidebar { flex-basis: 56px !important; min-width: 56px; }
   .app-shell.workbench-shell .shell-sidebar :is(.shell-row > span, .shell-row > strong, .shell-row .wb-keycap-group, .shell-row > .lucide-chevron-down,
     .wb-session-list, .shell-sessions-header, .wb-attention, .shell-split > .shell-menu-host, .wb-session-locate, .shell-badge) { display: none; }

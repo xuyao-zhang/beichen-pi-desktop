@@ -670,9 +670,19 @@ void (async () => {
       assert(edges.bubble && edges.prose && edges.composer, 'edges measured ' + JSON.stringify(edges));
       assert(Math.abs(edges.bubble - edges.composer) <= 1 && Math.abs(edges.prose - edges.composer) <= 1, 'bubble, prose and composer share the right edge ' + JSON.stringify(edges));
 
-      // R7 (C-P2-1): the title bar carries no hidden easter egg, and the Chinese promo never reaches the window.
-      const starless = await js(`({ star: Boolean(document.querySelector('.shell-star')), promo: document.body.innerText.includes('关注 B 站') })`);
-      assert(!starless.star && !starless.promo, 'no title-bar star or promo ' + JSON.stringify(starless));
+      // Owner content: the title-bar star has a name and a tooltip, and a double-click shows the channel promo in the UI language
+      // (en: only the channel name is Chinese; zh: unchanged).
+      await until(() => js("Boolean(document.querySelector('.shell-star'))"), Boolean, "the star chunk loads " + localeName);
+      const star = await js(`(() => { const node = document.querySelector('.shell-star'); return node ? { label: node.getAttribute('aria-label'), title: node.title, hit: document.elementFromPoint(node.getBoundingClientRect().x + node.offsetWidth / 2, node.getBoundingClientRect().y + node.offsetHeight / 2)?.closest('button') === node } : null; })()`);
+      assert(star && star.label && star.title && star.hit, 'the star is a named, hit-testable control ' + JSON.stringify(star));
+      assert.equal(star.label, localeName === "zh" ? "北辰流星" : "Meteor");
+      assert.equal(star.title, localeName === "zh" ? "双击看流星" : "Double-click for a meteor");
+      await js("document.querySelector('.shell-star').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+      const promo = await until(() => js("document.querySelector('.shell-star .meteor-promo')?.textContent ?? ''"), Boolean, "meteor promo " + localeName);
+      assert.equal(promo, localeName === "zh" ? "关注 B 站的北辰捡垃圾" : "Follow 北辰捡垃圾 on Bilibili");
+      if (localeName !== "zh") assert.doesNotMatch(promo.replace("北辰捡垃圾", ""), /[㐀-鿿]/, "the English promo has no Chinese apart from the channel name");
+      await shotOf("meteor-promo", localeName);
+      await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "meteor promo ends " + localeName, 9000);
 
       // Ctrl+F over the seeded transcript.
       await js("document.querySelector('.wb-conversation textarea')?.focus()");
