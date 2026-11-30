@@ -29,6 +29,17 @@ export function automationTriggerDraft(triggers?: AutomationDefinition["triggers
   };
 }
 
+interface ScheduleCopy { days: readonly string[]; scheduleDaily: string; scheduleDays: string; scheduleEvery: string; daysJoin: string; schedule: string }
+
+/** What a schedule means in words ("Daily at 09:00", "Mon, Wed at 09:00", "Every 30 min"), for a job that has no next run to show. */
+export function scheduleText(copy: ScheduleCopy, schedule: AutomationSchedule): string {
+  if (schedule.kind === "interval") return copy.scheduleEvery.replace("{n}", String(schedule.everyMinutes));
+  if (schedule.kind !== "calendar") return copy.schedule;
+  const time = String(Math.floor(schedule.minuteOfDay / 60)).padStart(2, "0") + ":" + String(schedule.minuteOfDay % 60).padStart(2, "0");
+  const days = [...new Set(schedule.weekdays ?? [])].sort().map((day) => copy.days[day]).filter(Boolean);
+  return days.length && days.length < 7 ? copy.scheduleDays.replace("{days}", days.join(copy.daysJoin)).replace("{time}", time) : copy.scheduleDaily.replace("{time}", time);
+}
+
 export function automationTriggers(draft: AutomationTriggerDraft): AutomationDefinition["triggers"] {
   let schedule: AutomationSchedule | undefined;
   if (draft.scheduleMode === "calendar") {

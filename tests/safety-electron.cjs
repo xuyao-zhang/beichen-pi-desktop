@@ -327,7 +327,17 @@ void (async () => {
   const listed = await until(toolRow, (value) => value?.state === "needs-access", "toolchain listed", 60_000);
   assert.match(listed.text, /^node\b/);
   assert.match(listed.text, /Needs read access/);
-  assert.match(listed.text, /never write/);
+  // The explanation is said once, above the list; a row is one compact line plus its folder, never a repeated paragraph.
+  assert.doesNotMatch(listed.text, /never write/);
+  const sandboxLayout = await evaluate(window, () => {
+    const rows = [...document.querySelectorAll(".wb-sandbox-list > li")];
+    const card = document.querySelector(".wb-sandbox-tools");
+    return { legend: card?.querySelector(".wb-sandbox-legend")?.textContent ?? "", rows: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+      labels: rows.map((row) => row.querySelector("strong")?.textContent ?? "") };
+  });
+  assert.match(sandboxLayout.legend, /never write/);
+  assert.ok(sandboxLayout.rows.every((height) => height <= 96), "sandbox rows are compact: " + JSON.stringify(sandboxLayout.rows));
+  assert.equal(new Set(sandboxLayout.labels).size, sandboxLayout.labels.length, "no two rows share a label: " + JSON.stringify(sandboxLayout.labels));
   const toolsBefore = await js(window, "window.beichen.safety.sandboxTools()");
   assert.equal(toolsBefore.inherit, "core");
   assert.match(toolsBefore.capabilitySid, /^S-1-15-3-1024(?:-\d+){8}$/);

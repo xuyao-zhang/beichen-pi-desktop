@@ -185,3 +185,7 @@
   content: "";
   background: linear-gradient(to top, var(--wb-raised), transparent);
 }
+
+/* C10-P2-4: a focused field scrolls clear of the sticky footer instead of sitting cut against it. */
+.wb-mission-draft, .wb-mission-draft .wb-form { scroll-padding-block-end: 72px; }
+.wb-mission-draft .wb-form-body { padding-block-end: 12px; }

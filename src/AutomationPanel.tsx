@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Pause, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
+import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
 import { MenuSelect } from "./design/MenuSelect";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
-import { automationTriggerDraft, automationTriggers, canApproveAutomation, canCancelAutomation } from "./automationPanelState";
+import { Switch } from "./settings/controls/Switch";
+import { automationTriggerDraft, automationTriggers, canApproveAutomation, canCancelAutomation, scheduleText } from "./automationPanelState";
 import type { Locale, ModelInfo } from "./types";
 import type {
   AutomationDefinition, AutomationEnable, AutomationJob, AutomationJobInput, AutomationReceipt, AutomationMerge, AutomationReview,
@@ -42,6 +43,21 @@ type Dialog =
 
 const EMPTY: AutomationSnapshot = { jobs: [], receipts: [], triage: [] };
 const modelKey = (provider: string, id: string) => JSON.stringify([provider, id]);
+
+const HOURS = Array.from({ length: 24 }, (_, hour) => { const value = String(hour).padStart(2, "0"); return { value, label: value }; });
+/** Minutes in steps of five, plus the saved minute when it is not one of them. */
+function minuteOptions(current: string) {
+  const values = Array.from({ length: 12 }, (_, step) => String(step * 5).padStart(2, "0"));
+  if (/^dd$/.test(current) && !values.includes(current)) values.push(current);
+  return values.sort().map((value) => ({ value, label: value }));
+}
+/** Every IANA zone the runtime knows, this computer's own first, and the saved one when it is not listed. */
+function timeZoneOptions(current: string) {
+  const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  const values = [...new Set([...(local ? [local] : []), ...(current ? [current] : []), ...all, "UTC"])];
+  return values.map((value) => ({ value, label: value }));
+}
 
 function dateText(locale: Locale, time: number, timeZone?: string) {
   return new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en-US", {
@@ -146,10 +162,20 @@ function AutomationEditor({ copy, models, currentModel, allowedThinkingLevels, j
                 options={[{ value: "none", label: copy.none }, { value: "calendar", label: copy.calendar }, { value: "interval", label: copy.interval }]} />
             </div>
             {triggers.scheduleMode === "calendar" ? <>
-              <label className="wb-field">{copy.wallTime}<input className="wb-input" type="time" required value={triggers.wallTime}
-                onChange={(event) => setTriggers({ ...triggers, wallTime: event.currentTarget.value })} /></label>
-              <label className="wb-field">{copy.zone}<input className="wb-input" required maxLength={96} value={triggers.timeZone}
-                onChange={(event) => setTriggers({ ...triggers, timeZone: event.currentTarget.value })} /></label>
+              {/* A 24-hour time from two menus (the OS clock field shows AM/PM and ignores the app language) and a zone picked from the real list. */}
+              <div className="wb-field wb-automation-time" role="group" aria-label={copy.wallTime}><span>{copy.wallTime}</span>
+                <div className="wb-automation-time-pair">
+                  <MenuSelect label={copy.hour} field="hour" value={triggers.wallTime.slice(0, 2)} options={HOURS}
+                    onChange={(hour) => setTriggers({ ...triggers, wallTime: hour + triggers.wallTime.slice(2) })} />
+                  <span aria-hidden="true">:</span>
+                  <MenuSelect label={copy.minute} field="minute" value={triggers.wallTime.slice(3, 5)} options={minuteOptions(triggers.wallTime.slice(3, 5))}
+                    onChange={(minute) => setTriggers({ ...triggers, wallTime: triggers.wallTime.slice(0, 3) + minute })} />
+                </div>
+              </div>
+              <div className="wb-field"><span>{copy.zone}</span>
+                <MenuSelect label={copy.zone} field="zone" value={triggers.timeZone} options={timeZoneOptions(triggers.timeZone)}
+                  onChange={(timeZone) => setTriggers({ ...triggers, timeZone })} />
+              </div>
             </> : null}
             {triggers.scheduleMode === "interval" ? <label className="wb-field">{copy.frequency}<input className="wb-input" type="number" min={1} max={10_080} required
               value={triggers.interval} onChange={(event) => setTriggers({ ...triggers, interval: event.currentTarget.value })} /></label> : null}
@@ -362,7 +388,7 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
           <div className="wb-automation-sources">
             {job.triggers.schedule ? <span><CalendarClock size={13} />{job.nextDueAt
               ? copy.next + " " + dateText(locale, job.nextDueAt, job.triggers.schedule.kind === "calendar" ? job.triggers.schedule.timeZone : undefined)
-              : copy.schedule}</span> : null}
+              : scheduleText(copy, job.triggers.schedule)}</span> : null}
             {job.triggers.gitRef ? <span><GitBranch size={13} />{refLabel(job.triggers.gitRef, copy)}</span> : null}
             {job.triggers.paths?.length ? <span><FolderOpen size={13} />{(job.triggers.paths.length === 1 ? copy.fileOne : copy.fileMany).replace("{n}", String(job.triggers.paths.length))}</span> : null}
             {job.triggers.webhook ? <span><Webhook size={13} />{copy.webhookEvent}</span> : null}
@@ -374,11 +400,10 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
           <button className="wb-btn" type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "edit", job }); }}>{copy.edit}</button>
           {job.triggers.webhook ? <WorkbenchIconButton label={copy.rotate} onClick={() => { setError(undefined); setDialog({ kind: "webhook", job }); }}>
             <Webhook size={15} /></WorkbenchIconButton> : null}
-          {job.enabled ? <>
-            <button type="button" className="wb-icon-btn" title={copy.pause} aria-label={copy.pause} disabled={busy} onClick={() => void action(() => api.enable({ id: job.id, revision: job.revision, enabled: false }))}>
-              <Pause size={15} /></button>
-            <button className="wb-btn" type="button" disabled={busy} onClick={() => void startNow(job)}><Play size={13} />{copy.run}</button>
-          </> : <button className="wb-btn" type="button" disabled={busy} onClick={() => { setError(undefined); setDialog({ kind: "enable", job }); }}>{copy.enable}</button>}
+          {job.enabled ? <button className="wb-btn" type="button" disabled={busy} onClick={() => void startNow(job)}><Play size={13} />{copy.run}</button> : null}
+          {/* The one state of a job is a switch at the right edge: turning it on asks first (background runs need an explicit yes). */}
+          <Switch checked={job.enabled} disabled={busy} label={(job.enabled ? copy.pause : copy.enable) + " · " + job.title}
+            onChange={(on) => { if (on) { setError(undefined); setDialog({ kind: "enable", job }); } else void action(() => api.enable({ id: job.id, revision: job.revision, enabled: false })); }} />
         </div>
       </li>)}
       {loaded && !snapshot.jobs.length ? <li className="wb-automation-empty">{copy.emptyJobs}</li> : null}

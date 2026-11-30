@@ -96,3 +96,7 @@ dialog.wb-automation-report { width: min(760px, calc(100vw - 28px)); }
 /* A floated full-width legend is an ordinary block, so the rule sits above the label instead of running through it. */
 .wb-automation-triggers.wb-card > legend { float: left; width: 100%; padding: 0 0 var(--wb-space-2); color: var(--wb-text); font: 600 12px/1.4 var(--wb-font-ui); }
 .wb-automation-triggers.wb-card > legend + * { clear: both; }
+
+.wb-automation-time-pair { display: flex; align-items: center; gap: var(--wb-space-2, 4px); }
+.wb-automation-time-pair .wb-select { min-width: 64px; }
+.wb-automation-actions { align-items: center; }

@@ -187,6 +187,7 @@
 }
 .wb-setting-path-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wb-setting-path-tail { flex: none; }
+.wb-setting-path[data-cut="true"] .wb-setting-path-tail { margin-inline-start: -0.5ch; }
 .wb-setting-value { color: var(--wb-text); font-variant-numeric: tabular-nums; }
 .wb-setting-status { display: inline-flex; align-items: center; gap: 4px; color: var(--wb-meta); font-size: var(--wb-st-text-sm); white-space: nowrap; }
 .wb-setting-status.is-good { color: var(--wb-good); }
@@ -422,6 +423,7 @@
 
 /* ---- Models ---- */
 .wb-provider-list, .wb-profile-list { display: flex; flex-direction: column; gap: 4px; }
+.wb-provider-list { max-height: 332px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .wb-provider, .wb-profile-choice {
   display: flex;
   width: 100%;

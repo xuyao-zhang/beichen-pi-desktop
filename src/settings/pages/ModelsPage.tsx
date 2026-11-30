@@ -26,16 +26,22 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   // The connection block always describes a row the person can see: the first visible provider is selected when the current one is not listed.
   // With nothing connected, no row is ticked until the person picks one: the app's own default would tick whichever row
   // sorts first, which can sit below the fold, and "Add an API key" would then act on a provider nobody chose.
-  const [picked, setPicked] = useState(false);
+  const [pickedHere, setPickedHere] = useState(false);
+  // The choice lives in the app (when it provides it) so it survives leaving the Models page and coming back.
+  const picked = props.providerPicked ?? pickedHere;
+  const markPicked = () => { setPickedHere(true); props.onPickProvider?.(); };
   const noPick = !picked && !props.providers.some((provider) => provider.ready);
   const active = noPick ? undefined : providers.find((provider) => provider.id === props.selectedProvider);
-  const firstVisible = providers[0]?.id;
+  // Something is connected and nobody has picked: the connected provider is the one the block describes, not the app's own default.
+  const firstReady = providers.find((provider) => provider.ready)?.id;
+  const firstVisible = !picked && firstReady ? firstReady : providers[0]?.id;
   const { selectedProvider, setSelectedProvider } = props;
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (needle || !firstVisible || noPick) return;
-    if (!providers.some((provider) => provider.id === selectedProvider)) setSelectedProvider(firstVisible);
-  }, [needle, firstVisible, noPick, selectedProvider, setSelectedProvider, providers]);
+    const current = providers.find((provider) => provider.id === selectedProvider);
+    if (!current || (!picked && firstReady && !current.ready)) setSelectedProvider(firstVisible);
+  }, [needle, firstVisible, firstReady, picked, noPick, selectedProvider, setSelectedProvider, providers]);
   // The ticked row is always inside the list's own viewport.
   useEffect(() => {
     const row = listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
@@ -59,7 +65,7 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
                 const checked = !noPick && provider.id === props.selectedProvider;
                 return (
                   <button key={provider.id} type="button" role="radio" aria-checked={checked} className={`wb-provider${checked ? " is-checked" : ""}`}
-                    onClick={() => { setPicked(true); props.setSelectedProvider(provider.id); }}>
+                    onClick={() => { markPicked(); props.setSelectedProvider(provider.id); }}>
                     <ProviderMark letters={letters.get(provider.id) ?? ""} />
                     <span className="wb-provider-text">
                       <strong>{providerDisplayName(provider.name, locale)}</strong>
@@ -102,6 +108,12 @@ export default function ModelsPage(props: SettingsPageProps) {
   // Nothing is connected: no provider is ready and no custom API exists, so catalog models would belong to an unconnected provider.
   // Until the provider list has loaded nothing is claimed either way (the catalog models list is not a sign of a connection).
   const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0 && props.providers.length > 0;
+  // Nobody has chosen a provider yet, so this takes the person to the list instead of signing in to a hidden default.
+  const chooseProvider = () => {
+    const section = document.querySelector('[data-section="model-access"]');
+    section?.scrollIntoView?.({ block: "start" });
+    section?.querySelector<HTMLElement>(".wb-provider")?.focus();
+  };
   const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
   return (
     <>
@@ -112,7 +124,7 @@ export default function ModelsPage(props: SettingsPageProps) {
           {nothingConnected ? (
             <div className="wb-inline-controls" data-no-model="true">
               <span className="wb-no-model-note">{zh ? "尚未连接模型" : "No model connected"}</span>
-              <button type="button" className="wb-btn" data-action="connect-model" disabled={props.busy} onClick={props.onConnect}>
+              <button type="button" className="wb-btn" data-action="connect-model" disabled={props.busy} onClick={chooseProvider}>
                 {zh ? "连接模型" : "Connect a model"}
               </button>
             </div>
