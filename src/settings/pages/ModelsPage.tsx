@@ -89,8 +89,8 @@ export default function ModelsPage(props: SettingsPageProps) {
   const { locale, tt: t } = props;
   const zh = locale === "zh";
   // Nothing is connected: no provider is ready and no custom API exists, so catalog models would belong to an unconnected provider.
-  // A model list that already loaded counts as connected, so the first seconds of a session never claim otherwise.
-  const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0 && props.models.length === 0;
+  // Until the provider list has loaded nothing is claimed either way (the catalog models list is not a sign of a connection).
+  const nothingConnected = !props.providers.some((provider) => provider.ready) && props.customApis.length === 0 && props.providers.length > 0;
   const profiles = [...props.profiles].sort((one, two) => PROFILE_ORDER.indexOf(one.id) - PROFILE_ORDER.indexOf(two.id));
   return (
     <>

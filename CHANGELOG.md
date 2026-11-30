@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Rounds 4 to 7 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
+Rounds 4 to 8 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
 
 ### A calmer interface
 
@@ -54,9 +54,17 @@ Rounds 4 to 7 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry o
 - With no model connected, the model button is one readable **Connect a model** row, the title bar status dot is a hollow dot with a plain tooltip (and is hidden when everything is ready), and suggestion prompts wait for a model. The title bar star stays: double-click it for the meteor and a link-free promo for the channel, now written in the interface language.
 - Chat shows search and Ctrl+K; in Chat, Ctrl+K moves to the sidebar search. The effort chip shows only a level that is on.
 - Settings: no focus line under the title bar, the settings column lines up with the sidebar, first run has provider search and a pinned footer, and **Continue** waits for a choice. Automations are "定时任务" in Chinese, rows show the branch in plain words, and a workflow's primary action is **Review and approve**. Importing a theme without a label is safe.
-- Panes: native selects look like kit fields, the four Git publication steps fit, a half-cut tab fades, and "Available in a worktree" is quiet text instead of an amber warning.
+- Panes: native selects look like kit fields, the four Git publication steps fit, tabs are no longer cut off at the start edge, and "Available in a worktree" is quiet text instead of an amber warning.
 - Plugins: downgrade and **Keep plugin data** now reach the main process, shifted chords such as Ctrl+Shift+1 fire, an emptied number setting restores its value, and a plugin reload waits for a busy run.
 - Shell fixes: dark custom themes get the dark status and code colors, a failed window-state save no longer throws, Ctrl+Shift+= zooms, and a shortcut recorded by key code no longer captures Esc, Enter or Ctrl+C.
+
+### Round 8
+
+- Shell: the composer's + menu shows a tick for the active choice (a ticked box means next-step suggestions are on), and the model and permission menus open above the whole composer instead of over the input line. The sidebar's no-model dot is a filled amber dot. The title bar star works from the keyboard (Enter or Space sends the meteor) and its promo no longer catches the pointer. In forced-colors mode the Settings search uses system colors, and on very wide windows (2200 px and up) the inspector grows with the window.
+- Selects open on the checked option and announce their value to screen readers. Switch to Obsidian follows the theme's light or dark tone, and New window does nothing while the app is shutting down.
+- Closing the app quits in a fixed order and waits for the engine's pipes, which makes an exit crash rarer (it is not gone; see the integration handoff). Every pane select is now the kit menu.
+- Settings and Agents: the permission rules form no longer paints the Effect select as a button, and the integration actions have one clear primary button. Workflow details use plainer words (Plan version, Repeated failures, Run history), show a one-line check summary and keep digests behind Details. Document and plan previews use the interface font. The model list always shows the selected provider with a check, provider marks fit their tiles, the layout preset you chose carries a check, nested settings blocks lose their extra frames, and the 25th custom theme no longer leaves a stale light or dark pairing. Models shows **No model connected** with a Connect action, and the About author row is back.
+- Panes and Customize: disclosures use the kit chevron instead of the system triangle, text fields have a visible edge, and a disabled Verify says which model it needs. Tabs scroll whole at the start edge (a tab may still be partly visible at the right edge as a scroll cue). The Artifacts heading sits at the top, code review shows a short id and "Review in progress", the project pane drops rows that need a worktree, and plugin rows show a name, one line and at most one chip, with files behind **Show files**.
 
 ### Fixes
 

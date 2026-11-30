@@ -212,7 +212,8 @@ void (async () => {
         return { inside: a.left >= r.left - 1 && a.right <= r.right + 1, before: a.left < r.left, rail: { x: r.x + r.width / 2, y: r.y + r.height / 2 } };
       }, pane);
       assert(info, "tab exists: " + pane);
-      if (info.inside) return tabRect(pane);
+      // Aim at the label's start: the close mark floats over the tab's end, and on a short tab (Files) the centre sits on its edge.
+      if (info.inside) { const box = await tabRect(pane); return { ...box, cx: box.x + Math.min(box.width / 2, 14) }; }
       await wheel(info.rail.x, info.rail.y, info.before ? 120 : -120);
     }
     throw new Error("tab not revealed: " + pane);
