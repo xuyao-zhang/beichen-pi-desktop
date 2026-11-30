@@ -200,21 +200,27 @@ void (async () => {
     return Boolean(node && node.getClientRects().length && !node.closest("[hidden]"));
   }, contributed[pane]);
   const tabRect = (pane) => rect(`#wb-inspector [data-dock-tab="${pane}"]`);
-  // Bring a tab into its rail's visible box with real wheel input (the rail maps vertical wheel to horizontal scroll).
+  // Bring a tab into its rail: a tab that does not fit whole waits in the "More tabs" menu, so open it there with real clicks.
   async function revealTab(pane) {
-    for (let attempt = 0; attempt < 40; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const info = await page((id) => {
         const tab = document.querySelector(`#wb-inspector [data-dock-tab="${id}"]`);
         const rail = tab?.closest(".wb-dock-tabs");
         if (!tab || !rail) return null;
         const a = tab.getBoundingClientRect();
         const r = rail.getBoundingClientRect();
-        return { inside: a.left >= r.left - 1 && a.right <= r.right + 1, before: a.left < r.left, rail: { x: r.x + r.width / 2, y: r.y + r.height / 2 } };
+        const more = rail.parentElement.querySelector(".wb-dock-overflow")?.getBoundingClientRect();
+        return { inside: !tab.closest("[data-overflow]") && a.left >= r.left - 1 && a.right <= r.right + 1,
+          more: more ? { x: more.x + more.width / 2, y: more.y + more.height / 2 } : null };
       }, pane);
       assert(info, "tab exists: " + pane);
       // Aim at the label's start: the close mark floats over the tab's end, and on a short tab (Files) the centre sits on its edge.
       if (info.inside) { const box = await tabRect(pane); return { ...box, cx: box.x + Math.min(box.width / 2, 14) }; }
-      await wheel(info.rail.x, info.rail.y, info.before ? 120 : -120);
+      assert(info.more, "a tab that is not shown has the More tabs button: " + pane);
+      await click(info.more.x, info.more.y);
+      const item = await rect(`#wb-inspector [data-dock-overflow-item="${pane}"]`);
+      await click(item.x + item.width / 2, item.y + item.height / 2);
+      await delay(250);
     }
     throw new Error("tab not revealed: " + pane);
   }

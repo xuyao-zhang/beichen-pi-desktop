@@ -66,12 +66,12 @@
   align-items: stretch;
   min-width: 0;
   gap: 2px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
+  position: relative;
+  overflow: hidden;
 }
-.wb-dock-tabs::-webkit-scrollbar { display: none; }
+/* A tab that does not fit whole waits in the "More tabs" menu: never half shown, never in the tab order. */
+.wb-dock-tab[data-overflow] { visibility: hidden; }
+.wb-dock-overflow { align-self: center; }
 .wb-dock-tab {
   position: relative;
   display: flex;
@@ -189,6 +189,9 @@
   from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: none; }
 }
+
+/* The "More tabs" list is plain labels: no icon slot. */
+.wb-dock-tab-list .wb-menu-item { grid-template-columns: minmax(0, 1fr); }
 
 /* Drag feedback */
 .wb-dock-drop {

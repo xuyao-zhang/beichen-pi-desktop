@@ -16,6 +16,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { app } = require("electron");
 const { launchVisualWorkbench, until, delay } = require("./fixtures/visual-workbench.cjs");
+const { tabStripAudit, assertTabStrip } = require("./fixtures/tab-strip.cjs");
 const { contrastAudit, tokenAudit, chromaAudit, typographyAudit, syntaxAudit } = require("./fixtures/visual-audit.cjs");
 
 const requireRtx = process.argv.includes("--require-RTX5080");
@@ -516,7 +517,7 @@ void (async () => {
         belowComposerTop: Boolean(composer && node.closest('.composer-zone') === null && r.bottom > composer.top + 0.5 && r.top < composer.bottom) };
     })()`);
     // 1242, 1280 and 1440 px in English, then 1242 px again in Chinese (the longest button labels).
-    for (const [width, lang] of [[1242, "en"], [1280, "en"], [1440, "en"], [1242, "zh"], [1024, "en"], [1024, "zh"]]) {
+    for (const [width, lang] of [[1242, "en"], [1280, "en"], [1440, "en"], [1242, "zh"], [1024, "en"], [1024, "zh"], [2200, "en"], [2200, "zh"]]) {
       await setPreference("general.locale", lang);
       await until(() => js("document.documentElement.lang"), (value) => value === (lang === "zh" ? "zh-CN" : "en"), "hit language " + lang);
       const tag = lang === "zh" ? width + "-zh" : String(width);
@@ -528,22 +529,14 @@ void (async () => {
         const rect = (selector) => { const node = document.querySelector(selector); if (!node || !node.getClientRects().length) return null; const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; };
         return { inspector: rect('#wb-inspector'), composer: rect('.wb-conversation .composer'), transcript: rect('.wb-conversation .transcript-inner, .wb-conversation .wb-transcript-rows') };
       })()`);
-      // R5-P1-10: the tab strip never clips a label or runs under the ⋯ / + cluster (zh labels are the long ones at 1024 and 1242).
-      const strip = await js(`(() => {
-        const rail = document.querySelector('#wb-inspector .wb-dock-tabs');
-        if (!rail) return null;
-        const tabs = [...rail.querySelectorAll('[role=tab]')];
-        const actions = document.querySelector('#wb-inspector .wb-dock-actions');
-        const last = tabs.at(-1)?.getBoundingClientRect();
-        return { tabs: tabs.length, scrolls: rail.scrollWidth > rail.clientWidth + 1,
-          clipped: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1).map((tab) => tab.textContent),
-          underActions: Boolean(last && actions && last.right > actions.getBoundingClientRect().left + 0.5),
-          closeVisible: [...rail.querySelectorAll('.wb-dock-tab-close')].filter((node) => Number(getComputedStyle(node).opacity) > 0.01).length };
-      })()`);
+      // R5-P1-10, round 9a: the tab strip never shows a half-cut tab or runs under the ⋯ / + cluster; tabs that do not fit wait in the More tabs menu.
+      const strip = await js(`(${tabStripAudit.toString()})('#wb-inspector')`);
+      const closeVisible = await js("[...document.querySelectorAll('#wb-inspector .wb-dock-tabs .wb-dock-tab-close')].filter((node) => Number(getComputedStyle(node).opacity) > 0.01).length");
       report.tabStrip = report.tabStrip || {};
       report.tabStrip[tag] = strip;
       assert(strip && strip.tabs >= 1, width + " tab strip present");
-      assert(!strip.scrolls && strip.clipped.length === 0 && !strip.underActions, tag + " inspector tabs are not clipped " + JSON.stringify(strip));
+      assertTabStrip(assert, strip, lang, tag + " inspector tabs");
+      strip.closeVisible = closeVisible;
       assert.equal(strip.closeVisible, 0, tag + " tab close marks show on hover only " + JSON.stringify(strip));
       // Below 1100 px the inspector may overlay the page (the column checks apply from there up).
       if (width >= 1100) {
