@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { PaneSelect } from "../../design/MenuSelect";
 import { Check, ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Server, Trash2, X } from "lucide-react";
 import type { DeferredTranslate } from "../../app/deferredCopy";
 import { CUSTOM_API_PRESETS, remainingCustomApiPresets, type CustomApiPreset } from "../../uiUtils";
@@ -172,12 +173,12 @@ export function CustomApiManager({
           {activePreset ? <p className="custom-form-preset-hint">{t("customApiPresetHint")}</p> : null}
           <div className="custom-form-grid">
             <label><span>{t("customApiName")}</span><input required maxLength={80} value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} placeholder="My API" /></label>
-            <label><span>{t("apiProtocol")}</span><select value={form.api} onChange={(event) => setForm((value) => ({ ...value, api: event.target.value as CustomApiInput["api"] }))}>
+            <label><span>{t("apiProtocol")}</span><PaneSelect label={t("apiProtocol")} value={form.api} onChange={(next) => setForm((value) => ({ ...value, api: next as CustomApiInput["api"] }))}>
               <option value="openai-completions">OpenAI Chat Completions</option>
               <option value="openai-responses">OpenAI Responses</option>
               <option value="anthropic-messages">Anthropic Messages</option>
               <option value="google-generative-ai">Google Generative AI</option>
-            </select></label>
+            </PaneSelect></label>
             <label className="wide"><span>{t("apiBaseUrl")}</span><input required value={form.baseUrl} onChange={(event) => setForm((value) => ({ ...value, baseUrl: event.target.value }))} placeholder="https://api.example.com/v1" /></label>
             <label><span>{t("modelId")}</span><input required value={form.modelId} onChange={(event) => setForm((value) => ({ ...value, modelId: event.target.value }))} placeholder="model-id" /></label>
             <label><span>{t("modelName")}</span><input value={form.modelName} onChange={(event) => setForm((value) => ({ ...value, modelName: event.target.value }))} placeholder={form.modelId || "Model"} /></label>
@@ -190,9 +191,9 @@ export function CustomApiManager({
             <div className="custom-form-grid advanced-grid">
               <label><span>{t("contextLimit")}</span><input type="number" min={1024} max={10000000} value={form.contextWindow} onChange={(event) => setForm((value) => ({ ...value, contextWindow: Number(event.target.value) }))} /></label>
               <label><span>{t("maxOutputTokens")}</span><input type="number" min={256} max={2000000} value={form.maxTokens} onChange={(event) => setForm((value) => ({ ...value, maxTokens: Number(event.target.value) }))} /></label>
-              {form.reasoning ? <label><span>{t("thinkingProtocol")}</span><select value={form.thinkingFormat} onChange={(event) => setForm((value) => ({ ...value, thinkingFormat: event.target.value as CustomApiInput["thinkingFormat"] }))}>
+              {form.reasoning ? <label><span>{t("thinkingProtocol")}</span><PaneSelect label={t("thinkingProtocol")} value={form.thinkingFormat} onChange={(next) => setForm((value) => ({ ...value, thinkingFormat: next as CustomApiInput["thinkingFormat"] }))}>
                 <option value="auto">Auto / standard</option><option value="openai">OpenAI reasoning_effort</option><option value="openrouter">OpenRouter</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option>
-              </select></label> : null}
+              </PaneSelect></label> : null}
             </div>
             <div className="custom-check-grid">
               <label className="custom-check"><input type="checkbox" checked={form.reasoning} onChange={(event) => setForm((value) => ({ ...value, reasoning: event.target.checked, extendedThinking: event.target.checked ? value.extendedThinking : false }))} /><span>{t("reasoningModel")}</span></label>

@@ -96,8 +96,15 @@ async function run() {
         button?.click();return !!button;})()`);
     }
     function put(label, value) {
-      return evaluate(`(() => {const label=[...document.querySelectorAll('form label')].find(e=>e.firstChild?.textContent===${JSON.stringify(label)});
-        const element=label?.querySelector('input, select, textarea');if(!element)return false;
+      return evaluate(`(async () => {const label=[...document.querySelectorAll('form label')].find(e=>e.firstChild?.textContent===${JSON.stringify(label)});
+        const kit=label?.querySelector('.wb-select');
+        if(kit){ // the kit select: open its menu, click the row for the value
+          if(kit.dataset.value===${JSON.stringify(value)}) return true;
+          kit.click(); await new Promise(r=>setTimeout(r,120));
+          const row=[...document.querySelectorAll('[data-menu-item]')].find(n=>n.dataset.menuItem==='option:'+${JSON.stringify(value)});
+          if(!row) return false; row.click(); await new Promise(r=>setTimeout(r,120));
+          return kit.dataset.value===${JSON.stringify(value)}; }
+        const element=label?.querySelector('input, textarea');if(!element)return false;
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element),'value').set.call(element,${JSON.stringify(value)});
         element.dispatchEvent(new Event(element.tagName==='SELECT'?'change':'input',{bubbles:true})); return true;})()`);
     }

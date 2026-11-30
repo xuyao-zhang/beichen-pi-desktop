@@ -9,6 +9,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { app, BrowserWindow, dialog, safeStorage } = require("electron");
 const { setTimeout: delay } = require("node:timers/promises");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_WEB_APP_QA);
 assert.equal(fs.readdirSync(root).length, 0, "use an empty temporary profile");
@@ -238,7 +239,7 @@ void (async () => {
   assert.equal(initial.revision, 0);
   assert.deepEqual(initial.credentialAliases, ["FIXTURE"]);
   assert.equal(initial.policy.search, undefined);
-  await change(pane + " select[aria-label='Search provider']", "searxng");
+  await until(() => js(pickExpression(pane + " .wb-select[aria-label='Search provider']", "searxng")), Boolean, "choose the SearXNG provider");
   await change(pane + " fieldset:first-child input[type=url]", origin + "/search");
   await change(pane + " fieldset:first-child input[type=checkbox]", true);
   await click("Add origin");
@@ -249,14 +250,14 @@ void (async () => {
   await until(notice, (value) => value?.includes("Web settings saved"), "saved actual scoped origins and paths");
   assert.equal(report.searchRequests + report.fetchRequests, 0);
 
-  await change(pane + " fieldset:first-child label:last-of-type select", "FIXTURE");
+  await until(() => js(pickExpression(pane + " fieldset:first-child label:last-of-type .wb-select", "FIXTURE")), Boolean, "choose the credential alias");
   await click("Link secure credential");
   await until(notice, (value) => value?.includes("Credential linked"), "credential stored through native authorization");
   const credentialState = await settings();
   const reference = credentialState.credentials.find((entry) => entry.label === "FIXTURE");
   assert.equal(reference.origin, origin);
   assert(!JSON.stringify(credentialState).includes(header));
-  await change(pane + " fieldset:first-child label select", reference.id);
+  await until(() => js(pickExpression(pane + " fieldset:first-child label .wb-select", reference.id)), Boolean, "choose the credential reference");
   await click("Save Web settings");
   const configured = await until(settings, (value) => value?.policy.search?.credentialId === reference.id, "stored selected reference");
   assert.equal(configured.revision, 2);

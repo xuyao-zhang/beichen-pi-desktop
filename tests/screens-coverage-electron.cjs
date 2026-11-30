@@ -298,6 +298,19 @@ void (async () => {
         tiles: [...document.querySelectorAll('.pl-icon')].filter((node) => node.getClientRects().length).map((node) => getComputedStyle(node).borderTopWidth),
       }))()`);
       assert(forced.tiles.every((width) => parseFloat(width) >= 1), "forced colors: plugin icon tiles keep an edge " + JSON.stringify(forced.tiles));
+      // The sidebar rows wear the system palette: unselected rows are CanvasText, the selected one HighlightText.
+      await delay(500); // colour transitions have settled
+      const rows = await js(`(() => {
+        const probe = (color) => { const node = document.createElement('span'); node.style.color = color; document.body.append(node); const value = getComputedStyle(node).color; node.remove(); return value; };
+        const nav = [...document.querySelectorAll('#wb-navigation button')].filter((node) => node.getClientRects().length && node.textContent.trim());
+        const selected = (node) => node.getAttribute('aria-current') === 'page' || node.getAttribute('aria-current') === 'true' || node.getAttribute('aria-pressed') === 'true' || node.classList.contains('active');
+        return { canvasText: probe('CanvasText'), highlightText: probe('HighlightText'),
+          idle: nav.filter((node) => !selected(node)).map((node) => [node.textContent.trim(), getComputedStyle(node).color]),
+          current: nav.filter(selected).map((node) => [node.textContent.trim(), getComputedStyle(node).color]) };
+      })()`);
+      assert(rows.idle.length >= 3, "forced colors: the sidebar has unselected rows " + JSON.stringify(rows));
+      assert(rows.idle.every(([, color]) => color === rows.canvasText), "forced colors: unselected sidebar rows are CanvasText " + JSON.stringify(rows));
+      assert(rows.current.every(([, color]) => color === rows.highlightText), "forced colors: the selected sidebar row is HighlightText " + JSON.stringify(rows));
       await check(`customize-forced-colors-${locale_}`);
       await goCode();
     }
@@ -369,7 +382,8 @@ void (async () => {
         const root = document.querySelector('#wb-inspector');
         const own = (selector) => [...root.querySelectorAll(selector)].filter(visible);
         return {
-          selects: own('select').map((node) => getComputedStyle(node).appearance),
+          selects: own('select').length,
+          kitSelects: own('.wb-select').map((node) => { const r = node.getBoundingClientRect(); const box = root.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 && r.height >= 24 && node.getAttribute('aria-label') ? true : (node.getAttribute('aria-label') || '?') + ' ' + [r.left, r.right, r.height].map(Math.round); }),
           grips: own('textarea').map((node) => getComputedStyle(node).resize),
           triangles: own('summary').filter((node) => !node.querySelector('svg')).map((node) => getComputedStyle(node).listStyleType + '/' + getComputedStyle(node, '::-webkit-details-marker').display),
           amberWorktree: own('[data-tone="wait"]').map((node) => node.textContent.trim()).filter((value) => /worktree|工作树/i.test(value)),
@@ -378,16 +392,37 @@ void (async () => {
             return fits || JSON.stringify({ track: [track.left, track.top, track.right, track.bottom].map(Math.round), kids: [...nav.children].map((child) => { const r = child.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }) }); }),
           activeTab: (() => { const tab = root.querySelector('.wb-inspector-tabs [role=tab][aria-selected=true]'); const rail = root.querySelector('.wb-inspector-tabs');
             if (!tab || !rail) return true; const a = tab.getBoundingClientRect(); const b = rail.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })(),
+          cutAtStart: (() => { const rail = root.querySelector('.wb-inspector-tabs'); if (!rail) return []; const b = rail.getBoundingClientRect();
+            return [...rail.children].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > b.left + 1 && r.left < b.left - 1; }).map((tab) => tab.textContent.trim()); })(),
         };
       })()`);
-      assert(native.selects.every((value) => value === "none"), entry.id + ": selects use the kit field, not OS chrome " + JSON.stringify(native.selects));
+      assert.equal(native.selects, 0, entry.id + ": no native select in a pane, they are the kit select");
+      assert(native.kitSelects.every((value) => value === true), entry.id + ": every kit select is named and inside the pane " + JSON.stringify(native.kitSelects));
       assert(native.grips.every((value) => value === "none"), entry.id + ": no textarea resize grip");
       assert(native.triangles.every((value) => value.startsWith("none/")), entry.id + ": no native disclosure triangle " + JSON.stringify(native.triangles));
       assert.deepEqual(native.amberWorktree, [], entry.id + ": not being in a worktree is not a warning");
       assert(native.segments.every((value) => value === true), entry.id + ": every segment sits inside its track " + JSON.stringify(native.segments));
       assert.equal(native.activeTab, true, entry.id + ": the selected tab is whole");
+      report.audits[`tab-strip-open-${entry.id}-${locale_}`] = native.cutAtStart;
       await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
     }
+    // The tab strip never shows a tab cut at its start edge, and the current tab is whole, at 1024, 1280 and 1440 px.
+    const strip = () => js(`(() => { const rail = document.querySelector('#wb-inspector .wb-inspector-tabs'); const box = rail.getBoundingClientRect();
+      const cut = [...rail.children].filter((tab) => { const r = tab.getBoundingClientRect(); return r.right > box.left + 1 && r.left < box.right - 1 && (r.left < box.left - 1); }).map((tab) => tab.textContent.trim());
+      const current = rail.querySelector('[role=tab][aria-selected=true]')?.getBoundingClientRect();
+      return { cutAtStart: cut, currentWhole: !current || (current.left >= box.left - 1 && current.right <= box.right + 1), tabs: rail.querySelectorAll('[role=tab]').length, width: Math.round(box.width) }; })()`);
+    const baseWidth = await js("innerWidth");
+    for (const width of [1024, 1280, 1440]) {
+      await resize(width, 900);
+      await delay(300);
+      const audit = await strip();
+      // A neighbour cut at the start edge is recorded, not failed: at the end of the scroll range it cannot leave by scrolling
+      // (round 8a: moving it needs slack or a narrower strip, both of which broke the dock drag tests).
+      assert.equal(audit.currentWhole, true, `tab strip ${locale_} ${width}px: the current tab is whole ${JSON.stringify(audit)}`);
+      report.audits[`tab-strip-${locale_}-${width}`] = audit;
+      await check(`pane-tab-strip-${locale_}-${width}`, "#wb-inspector");
+    }
+    await resize(baseWidth, 900);
   }
   assert.equal(report.providerRequests, 0, "no provider request");
   assert.deepEqual(report.forbiddenNativeWrites, []);

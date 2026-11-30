@@ -1,12 +1,14 @@
-.wb-index-panel { display: grid; gap: 8px; }
+.wb-index-panel { display: grid; gap: 8px; align-content: start; }
 .wb-index-status { margin: 0; color: var(--wb-meta); font-size: 12px; }
-.wb-index-search { display: flex; align-items: stretch; gap: 5px; }
-.wb-index-search :is(select, input, button) {
+.wb-index-search { display: flex; align-items: center; gap: 5px; }
+.wb-index-search :is(input, button:not(.wb-select)) {
   min-width: 0; padding: 4px 6px; border: 1px solid var(--wb-border); border-radius: 5px;
   color: var(--wb-text); background: var(--wb-panel);
 }
-.wb-index-search input { flex: 1; }
-.wb-index-search button { display: grid; place-items: center; }
+.wb-index-search input { flex: 1; min-height: 32px; box-sizing: border-box; }
+.wb-index-search button:not(.wb-select) { display: grid; place-items: center; }
+/* The mode select keeps its own width; the field takes the rest of the row. */
+.wb-index-search .shell-menu-host:has(> .wb-select) { flex: none; width: auto; }
 .wb-index-results ol { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .wb-index-results li { min-width: 0; border-top: 1px solid var(--wb-border); padding-top: 5px; }
 .wb-index-results li > span { display: block; margin: 4px 0; color: var(--wb-meta); overflow-wrap: anywhere; }

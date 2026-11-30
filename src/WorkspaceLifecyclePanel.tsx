@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { ArrowDownToLine, ArrowLeft, GitBranch, GitMerge, Plus } from "lucide-react";
 import type { Locale } from "./types";
 import {
@@ -316,9 +317,9 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
       <button className="wb-btn" type="button" disabled={disabled} onClick={() => showSnapshot("create")}><Plus size={14} />{text.create}</button>
       {selected ? <button className="wb-btn" type="button" disabled={disabled || loading} onClick={() => void refresh()}>{text.refresh}</button> : null}
     </div>
-    {worktrees.length ? <select value={selected} disabled={disabled} aria-label={text.choose} onChange={(event) => setSelection(event.currentTarget.value)}>
+    {worktrees.length ? <PaneSelect label={text.choose} value={selected} disabled={disabled} onChange={setSelection}>
       {worktrees.map((item) => <option key={item.workspaceId} value={item.workspaceId}>{item.title}</option>)}
-    </select> : null}
+    </PaneSelect> : null}
     {loading && !active ? <p role="status">{text.loading}</p> : null}
     {active ? <>
       <div className="wb-lifecycle-state">
@@ -343,10 +344,10 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
         </button> : null}
         {actions.collect ? <button className="wb-btn" type="button" disabled={disabled} onClick={() => setConfirm({ scope: scopeKey, kind: "collect" })}>{text.collect}</button> : null}
       </div>
-      {integrations.length > 1 && integration ? <select aria-label={text.receipt} value={integration.mergeId} disabled={disabled || confirm?.kind === "apply"}
-        onChange={(event) => setIntegrationChoice(event.currentTarget.value)}>
+      {integrations.length > 1 && integration ? <PaneSelect label={text.receipt} value={integration.mergeId} disabled={disabled || confirm?.kind === "apply"}
+        onChange={setIntegrationChoice}>
         {integrations.map((item) => <option key={item.mergeId} value={item.mergeId}>{text[item.strategy]} · {text[item.phase]}</option>)}
-      </select> : null}
+      </PaneSelect> : null}
       {integration ? <IntegrationActions value={integration} text={text} disabled={disabled} pending={loading} review={onReview}
         resolve={(file, choice) => void perform(async () => { await api.mergeResolve({ mergeId: integration.mergeId, path: file, choice }); }, true)}
         continued={() => void perform(async () => { await api.mergeContinue({ mergeId: integration.mergeId }); }, true)}
@@ -366,9 +367,9 @@ export function WorkspaceLifecyclePanel({ api, projectKey, locale, worktrees, bu
       {"plan" in confirm && confirm.plan ? <WorkspaceSnapshotChoice plan={confirm.plan} enabled={include} chosen={files} locale={locale}
         label={confirm.kind === "return" ? text.savePreview : undefined} disabled={disabled} onEnabled={setInclude} onChosen={setFiles} /> : null}
       {confirm.kind === "merge" ? <>
-        <label>{text.strategy}<select value={strategy} onChange={(event) => setStrategy(event.currentTarget.value as IntegrationStrategy)}>
+        <label>{text.strategy}<PaneSelect label={text.strategy} value={strategy} onChange={(next) => setStrategy(next as IntegrationStrategy)}>
           <option value="squash">{text.squash}</option><option value="rebase">{text.rebase}</option>
-        </select></label>
+        </PaneSelect></label>
         {strategy === "squash" ? <label>{text.commitMessage}<textarea rows={2} maxLength={4096} value={message} onChange={(event) => setMessage(event.currentTarget.value)} /></label> : null}
       </> : null}
       <div className="wb-lifecycle-actions">

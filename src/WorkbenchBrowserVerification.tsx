@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import type { BrowserVerificationRoleStatus, VerificationDiagnostics, VerificationReport, VerificationViewport } from "../electron/browser-verifier/contracts";
 import type { BrowserVerificationDesktopApi, BrowserVerificationModelChoice } from "./browserVerificationTypes";
 import type { Locale } from "./types";
@@ -214,24 +215,24 @@ function BrowserVerificationPanel({ api, locale }: { api: BrowserVerificationDes
           onChange={(event) => setInstructions(event.currentTarget.value)} />
       </label>
       <label>{text.model}
-        <select value={selected ? modelKey(selected) : ""} disabled={!editable} onChange={(event) => setModel(event.currentTarget.value)}>
+        <PaneSelect label={text.model} value={selected ? modelKey(selected) : ""} disabled={!editable} onChange={setModel}>
           <option value="">{text.chooseModel}</option>
           {models?.map((choice) => <option key={modelKey(choice)} value={modelKey(choice)}>{choice.label}</option>)}
-        </select>
+        </PaneSelect>
       </label>
       <div className="wb-browser-verification-selects">
         <label>{text.thinking}
-          <select value={level ?? ""} disabled={!editable}
-            onChange={(event) => setThinking(event.currentTarget.value as typeof thinking)}>
-            {selected?.thinkingLevels.map((value) => <option key={value}>{value}</option>)}
-          </select>
+          <PaneSelect label={text.thinking} value={level ?? ""} disabled={!editable}
+            onChange={(next) => setThinking(next as typeof thinking)}>
+            {selected?.thinkingLevels.length ? selected.thinkingLevels.map((value) => <option key={value}>{value}</option>) : <option value="">—</option>}
+          </PaneSelect>
         </label>
         <label>{text.viewport}
-          <select value={viewport} disabled={!editable} onChange={(event) => setViewport(event.currentTarget.value)}>
+          <PaneSelect label={text.viewport} value={viewport} disabled={!editable} onChange={setViewport}>
             {Object.entries(viewports).map(([id, size]) => <option key={id} value={id}>
               {(id === "mobile" ? text.mobile : text.desktop) + " · " + size.width + " × " + size.height}
             </option>)}
-          </select>
+          </PaneSelect>
         </label>
       </div>
       <p>{text.approval}</p>

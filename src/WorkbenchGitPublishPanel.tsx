@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { Check, GitCommitHorizontal, GitPullRequest, RefreshCw, Upload } from "lucide-react";
 import type {
   ChecksDraft, ChecksPreview, CiWorkflowDraft, CommitMessagePreview, CommitPreview, GitRemote, GitReviewerModel, PublicationHistory, PublicationRecord,
@@ -178,12 +179,12 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
         <Icon size={14} />{copy.kinds[item]}
       </button>;
     })}</nav>
-    {history.length ? <label>{copy.history}<select value={selected} onChange={(event) => void reopen(event.currentTarget.value)}>
+    {history.length ? <label>{copy.history}<PaneSelect label={copy.history} value={selected} onChange={(next) => void reopen(next)}>
       <option value="">{copy.chooseHistory}</option>
       {history.filter((item) => item.kind !== "message" || api.message).map((item) => <option key={item.id} value={item.id}>
         {[copy.kinds[item.kind], item.subject ?? item.ref, copy.states[item.status], displayTime(item.createdAt)].filter(Boolean).join(" · ")}
       </option>)}
-    </select></label> : null}
+    </PaneSelect></label> : null}
     {activeError ? <p className="wb-git-publish-error" role="alert">{activeError}</p> : null}
 
     {view === "commit" ? <>
@@ -283,15 +284,15 @@ function ScopedPublication({ locale, api, currentModel, repairModels, onOpenLink
         const request: ChecksDraft = checksKind === "remote" ? { remote: checksRemote } : { pullRequestId: checksPull };
         void recordAction("preview-checks", () => api.checks.preview(request), setChecks);
       }}>
-        <label>{copy.chooseChecks}<select value={checksKind} onChange={(event) => setChecksKind(event.currentTarget.value === "pull" ? "pull" : "remote")}>
+        <label>{copy.chooseChecks}<PaneSelect label={copy.chooseChecks} value={checksKind} onChange={(next) => setChecksKind(next === "pull" ? "pull" : "remote")}>
           <option value="remote">{copy.fromRemote}</option><option value="pull">{copy.fromPr}</option>
-        </select></label>
+        </PaneSelect></label>
         {checksKind === "remote" ?
           <RemoteSelect copy={copy} remotes={remotes.filter(({ protocol }) => protocol === "https")} chosen={checksRemote} choose={setChecksRemote} />
-          : <label>{copy.pickPr}<select value={checksPull} onChange={(event) => setChecksPull(event.currentTarget.value)}>
+          : <label>{copy.pickPr}<PaneSelect label={copy.pickPr} value={checksPull} onChange={setChecksPull}>
             <option value="">{copy.pickPr}</option>
             {appliedPulls.map((entry) => <option key={entry.id} value={entry.id}>{entry.subject ?? entry.ref} · {displayTime(entry.createdAt)}</option>)}
-          </select></label>}
+          </PaneSelect></label>}
         <button className="wb-btn wb-btn--primary" type="submit" disabled={!(checksKind === "remote" ? checksRemote : checksPull) || busy.includes("preview-checks")}>{copy.previewChecks}</button>
       </form>
       {checks ? <PublicationCard copy={copy} item={checks} label={copy.kinds.checks}>
@@ -312,12 +313,12 @@ function Facts({ entries }: { entries: [string, string][] }) {
 }
 
 function RemoteSelect({ copy, remotes, chosen, choose }: { copy: GitPublishCopy; remotes: GitRemote[]; chosen: string; choose: (name: string) => void }) {
-  return <label>{copy.remote}<select value={chosen} onChange={(event) => choose(event.currentTarget.value)}>
+  return <label>{copy.remote}<PaneSelect label={copy.remote} value={chosen} onChange={choose}>
     <option value="">{copy.pickRemote}</option>
     {remotes.map(({ name, issue: problem, destination }) => <option key={name} value={name} disabled={Boolean(problem)}>
       {name} · {destination ?? copy.unavailable}
     </option>)}
-  </select></label>;
+  </PaneSelect></label>;
 }
 
 function Files({ copy, changes }: { copy: GitPublishCopy; changes: CommitPreview["changes"] }) {

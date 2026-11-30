@@ -21,6 +21,7 @@ const { app, BrowserWindow } = require("electron");
 const { startScriptedProvider } = require("./fixtures/scripted-provider.cjs");
 const { contrastAudit } = require("./fixtures/visual-audit.cjs");
 const { debugArtifact, PAYLOAD } = require("./fixtures/generative-ui.cjs");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const qaRoot = process.env.BEICHEN_GENERATIVE_UI_QA;
 if (!qaRoot || !fs.existsSync(qaRoot) || !/^beichen-generative-ui-qa-/.test(path.basename(qaRoot)) || fs.readdirSync(qaRoot).length) {
@@ -164,7 +165,7 @@ void (async () => {
   await until(metric, (value) => value === "3", "metric after raising the budget");
   await setControl(".wb-artifact-controls input[type=range]", "200");
   await until(metric, (value) => value === "2", "the same value gives the same view");
-  await setControl(".wb-artifact-controls select", "us");
+  await until(() => js(pickExpression(".wb-artifact-controls .wb-select", "us")), Boolean, "choose the us region");
   await until(rows, (value) => value === 2, "table filtered to us");
   await setControl(".wb-artifact-controls input[type=checkbox]", true);
   await until(bars, (value) => value === 2, "bars filtered to cached routes");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import type {
   ChecksPreview, CiCommittedSource, CiEvidenceHistory, CiEvidencePreview, CiRepairActions, CiWorkflowDraft, CiWorkflowObservation,
 } from "../electron/git-publish/contracts";
@@ -141,13 +142,13 @@ function ScopedRepair({ checks, failed, locale, api, models, openWorkflow }: {
   return <section className="wb-ci-repair" aria-label={copy.title}>
     <h3>{copy.title}</h3>
     {error ? <p role="alert" className="wb-git-publish-error">{publicationIssue(common, error)}</p> : null}
-    {history.length ? <label>{copy.evidenceHistory}<select value={evidence?.id ?? ""} onChange={(event) => {
-      if (event.currentTarget.value) void openEvidence(event.currentTarget.value);
+    {history.length ? <label>{copy.evidenceHistory}<PaneSelect label={copy.evidenceHistory} value={evidence?.id ?? ""} onChange={(next) => {
+      if (next) void openEvidence(next);
     }}><option value="">{copy.chooseEvidence}</option>
       {history.map((item) => <option key={item.id} value={item.id}>{
         common.states[item.status] + " · " + new Date(item.createdAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US")
       }</option>)}
-    </select></label> : null}
+    </PaneSelect></label> : null}
     <fieldset><legend>{copy.failedChecks}</legend>
       {failed.map((check) => <label className="wb-git-publish-checkbox" key={check.id}>
         <input type="checkbox" checked={checkIds.includes(check.id)} disabled={!checkIds.includes(check.id) && checkIds.length >= 4}

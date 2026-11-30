@@ -8,10 +8,10 @@ const files = walk("src");
 
 // The kit select is MenuSelect. Native selects left in the panes are styled by the pane rule in workbench.css; the
 // count may only go down, so a new pane control cannot bring the OS popup back.
-test("native <select> in panes does not grow past the round-7 count", () => {
-  const found = files.filter((file) => file.endsWith(".tsx") && !/src[\/](design|settings[\/]controls)/.test(file))
+test("native <select> in panes has none left", () => {
+  const found = files.filter((file) => file.endsWith(".tsx") && !/src[\\/](design|settings[\\/]controls)/.test(file))
     .flatMap((file) => [...fs.readFileSync(file, "utf8").matchAll(/<select[\s>]/g)].map(() => file));
-  assert.ok(found.length <= 37, `${found.length} native selects outside the kit (limit 37)`);
+  assert.ok(found.length <= 0, `${found.length} native selects outside the kit (limit 0)`);
 });
 
 test("pane textareas have no resize grip and pane selects carry the kit chevron", () => {
@@ -28,4 +28,12 @@ test("not being in a worktree is quiet text in the project pane", () => {
   assert.match(panel, /quiet \? undefined : "wait"/);
   const copy = fs.readFileSync("src/projectEnvironmentCopy.ts", "utf8");
   assert.doesNotMatch(copy, /A Git worktree is required/);
+});
+
+test("the pane select is the kit MenuSelect fed by option children", () => {
+  const kit = fs.readFileSync("src/design/MenuSelect.tsx", "utf8");
+  assert.match(kit, /export function PaneSelect/);
+  assert.match(kit, /disabled: element\.props\.disabled/);
+  const helper = fs.readFileSync("tests/helpers/kit-select.cjs", "utf8");
+  assert.match(helper, /option:/);
 });

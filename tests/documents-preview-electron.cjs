@@ -11,6 +11,7 @@ const { createPackage } = require("@electron/asar");
 const { makePdf } = require("./fixtures/pdf-document.cjs");
 const { DocumentService } = require("../electron/documents/document-service.cjs");
 const { registerDocumentIpc } = require("../electron/documents/ipc.cjs");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const repo = path.join(__dirname, "..");
 const fixture = path.join(__dirname, "fixtures", "documents-preview");
@@ -117,7 +118,7 @@ async function run() {
   assert(first.color[2] > first.color[1] && first.color[1] > first.color[0] && first.color[3] === 255, JSON.stringify(first));
   assert(first.glyphPixels > 10, JSON.stringify(first));
   assert.equal(calls.get("documents:pdf-source"), 1);
-  await js("const scale = document.querySelector('.wb-document-pdf-controls select'); scale.value = '1.5'; scale.dispatchEvent(new Event('change', { bubbles: true }));");
+  await until(() => js(pickExpression(".wb-document-pdf-controls .wb-select", "1.5")), "choose zoom 150%");
   const expanded = await raster(1.5);
   assert.deepEqual(expanded.color, first.color);
   assert(expanded.glyphPixels > first.glyphPixels);

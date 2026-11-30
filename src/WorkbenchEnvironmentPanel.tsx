@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { Box, Cable, Monitor, RefreshCw, TerminalSquare } from "lucide-react";
 import type { Locale } from "./types";
 import type { EnvironmentDraft, EnvironmentKind, EnvironmentProfile, EnvironmentState, WorkbenchEnvironmentApi, WorkbenchEnvironmentView } from "./environmentTypes";
@@ -177,21 +178,21 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
             consent: checked.kind === "ssh" ? "connect-trusted-host" : "run-native-probe" }), () => setConfirmation(undefined))}>{text.approve}</button></div>
       </div> : null}
       {form ? <form className="wb-environment-form" onSubmit={submit}>
-        <label>{text.kind}<select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.currentTarget.value as EnvironmentKind })}>
+        <label>{text.kind}<PaneSelect label={text.kind} value={form.kind} onChange={(next) => setForm({ ...form, kind: next as EnvironmentKind })}>
           <option value="wsl">{text.wsl}</option><option value="container">{text.container}</option><option value="ssh">{text.ssh}</option>
-        </select></label>
+        </PaneSelect></label>
         <label>{text.label}<input required maxLength={80} value={form.label} onChange={(event) => setForm({ ...form, label: event.currentTarget.value })} /></label>
-        {form.kind === "wsl" ? <label>{text.distro}<select required value={form.distribution} onChange={(event) => setForm({ ...form, distribution: event.currentTarget.value })}>
+        {form.kind === "wsl" ? <label>{text.distro}<PaneSelect label={text.distro} value={form.distribution} onChange={(next) => setForm({ ...form, distribution: next })}>
           <option value="">{distributions.length ? "—" : text.noDistro}</option>
           {distributions.map(({ name }) => <option key={name}>{name}</option>)}
-        </select></label> : null}
+        </PaneSelect></label> : null}
         {form.kind === "container" ? <>
           <label>{text.digest}<input required pattern="sha256:[a-f0-9]{64}" value={form.imageId} onChange={(event) => setForm({ ...form, imageId: event.currentTarget.value })} /></label>
           <label>{text.uid}<input required type="number" min="1" max="65534" value={form.uid} onChange={(event) => setForm({ ...form, uid: event.currentTarget.value })} /></label>
           <label>{text.gid}<input required type="number" min="1" max="65534" value={form.gid} onChange={(event) => setForm({ ...form, gid: event.currentTarget.value })} /></label>
-          {cap.host.platform === "win32" ? <label>{text.endpoint}<select value={form.endpoint} onChange={(event) => setForm({ ...form, endpoint: event.currentTarget.value as Form["endpoint"] })}>
+          {cap.host.platform === "win32" ? <label>{text.endpoint}<PaneSelect label={text.endpoint} value={form.endpoint} onChange={(next) => setForm({ ...form, endpoint: next as Form["endpoint"] })}>
             <option value="default">Docker Engine</option><option value="desktop-linux">Docker Desktop Linux</option>
-          </select></label> : null}
+          </PaneSelect></label> : null}
         </> : null}
         {form.kind === "ssh" ? <>
           <label>{text.hostAddress}<input required maxLength={253} value={form.host} onChange={(event) => setForm({ ...form, host: event.currentTarget.value })} /></label>
@@ -201,7 +202,7 @@ export function WorkbenchEnvironmentPanel({ api, locale, scopeKey, localNetwork 
           <label>{text.identity}<input required autoComplete="off" value={form.identityFile} onChange={(event) => setForm({ ...form, identityFile: event.currentTarget.value })} /></label>
         </> : null}
         <div className="wb-environment-actions"><button className="wb-btn" type="button" disabled={pending} onClick={() => setForm(undefined)}>{text.cancel}</button>
-          <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || (form.kind === "wsl" && !distributions.length)}>{text.save}</button></div>
+          <button className="wb-btn wb-btn--primary" type="submit" disabled={pending || (form.kind === "wsl" && (!distributions.length || !form.distribution))}>{text.save}</button></div>
       </form> : <button className="wb-btn" type="button" disabled={pending} onClick={() => setForm(blank())}>{text.add}</button>}
     </> : null}
   </section>;

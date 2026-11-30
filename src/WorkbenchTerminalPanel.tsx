@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { ChevronDown, ChevronUp, Plus, RotateCw, Square, Terminal as TerminalIcon } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -322,9 +323,9 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
         {show ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronUp size={13} aria-hidden="true" />}
       </button>
       {show ? <>
-        {tabs.length ? <select aria-label={text.tabs} value={selected?.terminalId ?? ""} onChange={(event) => setSelection(event.currentTarget.value)}>
+        {tabs.length ? <PaneSelect label={text.tabs} value={selected?.terminalId ?? ""} onChange={setSelection}>
           {tabs.map((tab) => <option key={tab.terminalId} value={tab.terminalId}>{tab.title} · {text[tab.state]}</option>)}
-        </select> : null}
+        </PaneSelect> : null}
         <button type="button" disabled={!available || hasRunning || opening} onClick={() => void open()}
           title={hasRunning ? text.scope : undefined}><Plus size={14} aria-hidden="true" />{text.create}</button>
         {selected ? activeTerminal(selected) ?

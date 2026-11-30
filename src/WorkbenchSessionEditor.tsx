@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import type { WorkbenchText } from "./workbenchCopy";
 import type { WorkbenchSession, WorkbenchSessionColor, WorkbenchSessionPatch } from "./types";
@@ -35,10 +36,10 @@ export function WorkbenchSessionEditor({ session, text, close, save }: {
       }}>
         <h2>{text.sessionOptions}</h2>
         <label>{text.sessionTitle}<input autoFocus required maxLength={180} value={title} onChange={(event) => setTitle(event.currentTarget.value)} /></label>
-        <label>{text.sessionColor}<select value={color} onChange={(event) => setColor(event.currentTarget.value as WorkbenchSessionColor | "")}>
+        <label>{text.sessionColor}<PaneSelect label={text.sessionColor} value={color} onChange={(next) => setColor(next as WorkbenchSessionColor | "")}>
           <option value="">{text.none}</option>
           {SESSION_COLORS.map((value) => <option key={value} value={value}>{text[value]}</option>)}
-        </select></label>
+        </PaneSelect></label>
         <label className="wb-check"><input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.currentTarget.checked)} />{text.pin}</label>
         <label className="wb-check"><input type="checkbox" checked={archived} onChange={(event) => setArchived(event.currentTarget.checked)} />{text.archive}</label>
         {error ? <p className="wb-error" role="alert">{error}</p> : null}

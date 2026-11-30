@@ -9,6 +9,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { app, BrowserWindow, dialog } = require("electron");
 const { setTimeout: delay } = require("node:timers/promises");
+const { pickExpression, optionLabelsExpression } = require("./helpers/kit-select.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_BROWSER_ROLE_APP_QA);
 assert.equal(fs.readdirSync(root).length, 0, "use an empty temporary profile");
@@ -156,8 +157,8 @@ void (async () => {
   }, title), Boolean, title);
   const renderedSession = (title) => until(() => evaluate((label) => {
     const row = document.querySelector(".wb-session-open[aria-current=true]");
-    const models = document.querySelector(".wb-browser-verification select");
-    return row?.title.startsWith(label) && models?.options.length > 1;
+    const models = document.querySelector(".wb-browser-verification .wb-select");
+    return row?.title.startsWith(label) && Boolean(models) && !models.disabled;
   }, title), Boolean, "renderer completed the native session switch");
   const gpu = await app.getGPUInfo("complete");
   assert.match(gpu.auxAttributes.glRenderer, /NVIDIA GeForce RTX 5080/i);
@@ -165,15 +166,15 @@ void (async () => {
   report.gpu = gpu.auxAttributes.glRenderer;
 
   await js(shellUi.openPanel("Browser verification"));
-  await until(() => js("document.querySelector('.wb-browser-verification select')?.options.length"), (n) => n > 1,
+  await until(() => js(optionLabelsExpression(".wb-browser-verification .wb-select")), (labels) => labels.length > 1,
     "lazy Browser preparation controls show a truly configured registry");
   const config = await status();
   assert(config.models.some(({ provider, modelId }) => provider === "fixture" && modelId === "browser-model"));
   assert.equal(await js("document.querySelector('.wb-browser-verification button[type=submit]').disabled"), true);
   await change(section + " input[type=url]", origin + "/check");
   await change(section + " textarea", "Check that Increase count changes the local output to 1.");
-  await change(section + " form > label select", JSON.stringify(["fixture", "browser-model"]));
-  await change(section + " .wb-browser-verification-selects label:nth-child(2) select", "mobile");
+  await until(() => js(pickExpression(section + " form > label .wb-select", JSON.stringify(["fixture", "browser-model"]))), Boolean, "choose the model");
+  await until(() => js(pickExpression(section + " .wb-browser-verification-selects label:nth-child(2) .wb-select", "mobile")), Boolean, "choose the viewport");
   await button("Approve origin and prepare");
   await until(notice, (value) => value?.includes("Origin approval was canceled"), "native default deny is rendered");
   assert.equal(report.originHits, 0);

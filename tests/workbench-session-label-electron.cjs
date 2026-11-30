@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow } = require("electron");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_SESSION_LABEL_QA);
 const reopening = process.argv.includes("--label-reopen");
@@ -121,14 +122,12 @@ void (async () => {
     // Round 4: the row's ⋯ opens a menu; "Name, colour and archive…" opens the editor.
     await js(shellUi.sessionMenu(".wb-session-row:has(.wb-session-open[aria-current=true] .wb-session-fork)", "details"));
     await until(() => js("Boolean(document.querySelector('.wb-session-editor'))"), Boolean, "live metadata form");
+    await until(() => js(pickExpression(".wb-session-editor .wb-select", "olive")), Boolean, "choose the olive color");
     assert(await onPage((name) => {
       const form = document.querySelector(".wb-session-editor");
       const titleInput = form.querySelector("input[required]");
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(titleInput, name);
       titleInput.dispatchEvent(new InputEvent("input", { bubbles: true, data: name, inputType: "insertText" }));
-      const palette = form.querySelector("select");
-      palette.value = "olive";
-      palette.dispatchEvent(new Event("change", { bubbles: true }));
       const pin = form.querySelector("input[type=checkbox]");
       if (!pin.checked) pin.click();
       form.querySelector("button[type=submit]").click();

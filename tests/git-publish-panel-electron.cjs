@@ -22,6 +22,7 @@ const { GitMessageService } = require("../electron/git-publish/message.cjs");
 const { GithubCredentials, protectedGithubVault } = require("../electron/git-publish/github-credentials.cjs");
 const { registerGitPublishIpc } = require("../electron/git-publish/ipc.cjs");
 const { GitCiRepairService } = require("../electron/git-publish/ci-repair.cjs");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const repo = path.join(__dirname, "..");
 const fixture = path.join(__dirname, "fixtures", "git-publish-panel");
@@ -194,8 +195,8 @@ async function verify() {
     "Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field," + JSON.stringify(value) + "); " +
     "field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', {bubbles:true})); })()");
   const status = (text) => until(() => js("document.querySelector('.wb-git-publish')?.innerText.includes(" + JSON.stringify(text) + ")"), text);
-  const option = (selector, value) => until(() => js("Array.from(document.querySelector(" + JSON.stringify(selector) +
-    ")?.options ?? []).some((item) => item.value === " + JSON.stringify(value) + ")"), "Available option");
+  // A kit select: open its menu and click the row for `value` (retries until the row exists).
+  const choose = (selector, value) => until(() => js(pickExpression(selector, value)), "Choose " + value + " in " + selector);
   async function capture(name) {
     await js("new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
     const frame = await owner.webContents.capturePage();
@@ -233,7 +234,7 @@ async function verify() {
   assert.equal(fs.readFileSync(independent, "utf8"), "Independent live edits\n");
 
   await click("Push");
-  await write("form select", "test-local");
+  await choose("form .wb-select", "test-local");
   await write("form input", "verified/only");
   await click("Preview push");
   await status("refs/heads/verified/only");
@@ -243,7 +244,7 @@ async function verify() {
   assert.equal((await git(bare, ["show-ref"])).text(), approvedHead + " refs/heads/verified/only");
 
   await click("Pull request");
-  await write("form select", "hosted");
+  await choose("form .wb-select", "hosted");
   await write("form label:nth-child(3) input", "main");
   await write("form label:nth-child(4) input", "Review fixed threshold");
   await write("form textarea", "Reviewed and staged via the fixture.");
@@ -257,10 +258,9 @@ async function verify() {
   assert.equal(await js("document.querySelector('output').textContent"), commentLink());
 
   await click("Checks");
-  await write("form label:nth-child(1) select", "pull");
+  await choose("form label:nth-child(1) .wb-select", "pull");
   const pullId = await until(() => js("window.fixtureGit.history().then((entries) => entries.find((item) => item.kind === 'pull-request' && item.status === 'applied')?.id)"), "Saved pull request");
-  await option("form label:nth-child(2) select", pullId);
-  await write("form label:nth-child(2) select", pullId);
+  await choose("form label:nth-child(2) .wb-select", pullId);
   await click("Preview check refresh");
   await status(approvedHead);
   assert.equal(apiCalls.length, 3);
@@ -321,8 +321,7 @@ async function verify() {
   const count = apiCalls.length;
   await owner.loadFile(entry);
   await status("Publication history");
-  await option(".wb-git-publish > label select", checksId);
-  await write(".wb-git-publish > label select", checksId);
+  await choose(".wb-git-publish > label .wb-select", checksId);
   await status("Windows CI");
   await until(() => js("document.querySelectorAll('[data-native-state=queued]').length === 2"), "Reopened same native repair receipt");
   assert.equal(apiCalls.length, count);

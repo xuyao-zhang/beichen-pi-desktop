@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { Camera, Circle, CircleStop, ExternalLink, Globe, Monitor, MousePointer2, Play, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import { browserText } from "./browserCopy";
@@ -192,13 +193,13 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
       ) : null}
       {state && controls ? <div className="wb-review-actions wb-preview-actions">
         {window.beichen.setWorkbenchPreviewViewport ? <>
-          <select aria-label={text.viewport} disabled={pending || Boolean(state.replay)} value={viewportLabel(state.viewport)}
-            onChange={(event) => {
-              const size = options.find((item) => viewportLabel(item) === event.currentTarget.value);
+          <PaneSelect label={text.viewport} disabled={pending || Boolean(state.replay)} value={viewportLabel(state.viewport)}
+            onChange={(next) => {
+              const size = options.find((item) => viewportLabel(item) === next);
               if (size) void run(() => window.beichen.setWorkbenchPreviewViewport?.(size));
             }}>
             {options.map((item) => <option key={viewportLabel(item)}>{viewportLabel(item)}</option>)}
-          </select>
+          </PaneSelect>
           <button type="button" title={text.fit} aria-label={text.fit} disabled={pending || Boolean(state.replay)} onClick={fit}><Monitor size={14} /></button>
         </> : null}
         {window.beichen.focusWorkbenchPreview ? <WorkbenchIconButton label={text.focus}
