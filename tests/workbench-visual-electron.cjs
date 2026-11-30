@@ -239,6 +239,10 @@ void (async () => {
     assert(addRows.length >= 3 && addRows.every((row) => row.display === "grid" && row.align === "start"), toneName + " composer menu rows use the kit grid " + JSON.stringify(addRows));
     assert.equal(new Set(addRows.map((row) => row.icon)).size, 1, toneName + " composer menu icons share one x " + JSON.stringify(addRows));
     assert.equal(new Set(addRows.map((row) => row.label)).size, 1, toneName + " composer menu labels share one x " + JSON.stringify(addRows));
+    // C9-P2-1: the menu sits fully above the composer card, with clear canvas between them.
+    const addGap = await js(`(() => { const menu = document.querySelector('.shell-menu').getBoundingClientRect(), card = document.querySelector('.wb-conversation .composer').getBoundingClientRect();
+      return { menuBottom: Math.round(menu.bottom), cardTop: Math.round(card.top) }; })()`);
+    assert(addGap.menuBottom <= addGap.cardTop - 4, toneName + " the + menu does not cover the composer input " + JSON.stringify(addGap));
     keyCombo("Escape");
     await until(() => js("!document.querySelector('.shell-menu')"), Boolean, "composer menu closed");
 
@@ -677,20 +681,17 @@ void (async () => {
       await shotOf("meteor-promo", localeName);
       const promoBox = await js("(() => { const node = document.querySelector('.shell-star .meteor-promo'); return node ? { events: getComputedStyle(node).pointerEvents, caret: getComputedStyle(node, '::before').content } : null; })()");
       assert(promoBox && promoBox.events === 'none' && promoBox.caret !== 'none', 'the promo ignores the pointer and has a caret ' + JSON.stringify(promoBox));
-      // Round 9a: the bubble sits in the 44 px title bar, to the right of the star and centred on it; it never covers a sidebar or content row.
+      // C9-P2-3 (round 9b): the bubble hangs below the title bar under the star, so it never covers the session title or the breadcrumb.
       const promoPlacement = `(() => {
         const promo = document.querySelector('.shell-star .meteor-promo'); const star = document.querySelector('.shell-star');
         const bar = document.querySelector('.shell-titlebar').getBoundingClientRect(); const box = promo.getBoundingClientRect(); const core = star.getBoundingClientRect();
-        const hits = [...document.querySelectorAll('.shell-sidebar, .shell-sidebar :is(button, a, [role=row], [role=option], .shell-row, .wb-session-row), .wb-body, .wb-conversation, .wb-inspector, main')].filter((node) => {
-          if (node.closest('.shell-titlebar')) return false;
-          const r = node.getBoundingClientRect();
-          return r.width > 0 && r.height > 0 && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
-        }).map((node) => node.className?.baseVal ?? node.className).slice(0, 5);
-        return { insideBar: box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5, rightOfStar: box.left >= core.right, centred: Math.abs((box.top + box.bottom) / 2 - (core.top + core.bottom) / 2) <= 1.5,
-          bar: [bar.top, bar.bottom], box: [box.top, box.bottom], hits };
+        const overTitle = [...document.querySelectorAll('.shell-titlebar-main *')].filter((node) => node.children.length === 0 && node.textContent.trim()).some((node) => {
+          const r = node.getBoundingClientRect(); return r.width > 0 && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top; });
+        return { belowBar: box.top >= bar.bottom - 0.5, nearStar: box.left <= core.left + 8 && box.left >= core.left - 12, overTitle, onScreen: box.right <= innerWidth, hits: [],
+          bar: [bar.top, bar.bottom], box: [box.top, box.bottom, box.left, box.right] };
       })()`;
       const placed = await js(promoPlacement);
-      assert(placed.insideBar && placed.rightOfStar && placed.centred && placed.hits.length === 0, 'the promo is in the title bar, right of the star, covering no sidebar or content row (' + localeName + ') ' + JSON.stringify(placed));
+      assert(placed.belowBar && placed.nearStar && !placed.overTitle && placed.onScreen, 'the promo hangs below the title bar under the star and covers no title text (' + localeName + ') ' + JSON.stringify(placed));
       await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "meteor promo ends " + localeName, 9000);
       // The same rule with the sidebar collapsed.
       const navToggle = ".shell-titlebar-brand .wb-icon-btn";
@@ -700,7 +701,7 @@ void (async () => {
         await js("document.querySelector('.shell-star').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
         await until(() => js("Boolean(document.querySelector('.shell-star .meteor-promo'))"), Boolean, "meteor promo, sidebar collapsed " + localeName);
         const placedCollapsed = await js(promoPlacement);
-        assert(placedCollapsed.insideBar && placedCollapsed.rightOfStar && placedCollapsed.centred && placedCollapsed.hits.length === 0, 'the promo keeps the rule with the sidebar collapsed (' + localeName + ') ' + JSON.stringify(placedCollapsed));
+        assert(placedCollapsed.belowBar && placedCollapsed.nearStar && !placedCollapsed.overTitle && placedCollapsed.onScreen, 'the promo keeps the rule with the sidebar collapsed (' + localeName + ') ' + JSON.stringify(placedCollapsed));
         await shotOf("meteor-promo-collapsed", localeName);
         await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "collapsed meteor promo ends " + localeName, 9000);
         await js(`document.querySelector('${navToggle}').click()`);
@@ -710,6 +711,14 @@ void (async () => {
       await js("document.querySelector('.shell-star').focus(); document.querySelector('.shell-star').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
       await until(() => js("Boolean(document.querySelector('.shell-star .meteor-promo'))"), Boolean, "meteor promo from the keyboard " + localeName);
       await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "keyboard meteor promo ends " + localeName, 9000);
+      // A7-P2-3: with reduced motion the star still answers (bubble without the flight).
+      const motionBefore = await js("document.querySelector('.app-shell').getAttribute('data-motion')");
+      await js("document.querySelector('.app-shell').setAttribute('data-motion', 'reduce'); document.querySelector('.shell-star').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+      await until(() => js("Boolean(document.querySelector('.shell-star .meteor-promo'))"), Boolean, "meteor promo under reduced motion " + localeName);
+      assert.equal(await js("document.querySelector('.shell-star').dataset.reduced"), "true", "the reduced flag is set");
+      assert.equal(await js("getComputedStyle(document.querySelector('.shell-star .star-core')).animationName"), "none", "no flight animation under reduced motion");
+      await js(`(() => { const app = document.querySelector('.app-shell'); const before = ${JSON.stringify(motionBefore)}; before === null ? app.removeAttribute('data-motion') : app.setAttribute('data-motion', before); })()`);
+      await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "reduced-motion promo ends " + localeName, 6000);
 
       // Ctrl+F over the seeded transcript.
       await js("document.querySelector('.wb-conversation textarea')?.focus()");

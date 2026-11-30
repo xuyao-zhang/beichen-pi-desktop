@@ -160,7 +160,7 @@ test("chord text parses into chords and the recorder names the physical key", ()
   assert.deepEqual(record({ key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }), { key: "k", code: "KeyK", mod: true, shift: true });
   assert.equal(formatChord(record({ key: "?", code: "Slash", ctrlKey: true, shiftKey: true })), "Ctrl+Shift+/");
   assert.deepEqual(record({ key: "ö", code: "Semicolon", ctrlKey: true }), { key: ";", code: "Semicolon", mod: true }, "a German layout records the same key");
-  assert.deepEqual(record({ key: "a", code: "KeyQ", ctrlKey: true }), { key: "q", code: "KeyQ", mod: true }, "AZERTY: the physical key, by code");
+  assert.deepEqual(record({ key: "a", code: "KeyQ", ctrlKey: true }), { key: "a", code: "KeyA", mod: true }, "AZERTY: the letter that was typed, not the QWERTY position");
   assert.equal(record({ key: "Control", code: "ControlLeft", ctrlKey: true }), null);
   assert.equal(record({ key: "Dead", code: "Quote" }), null);
   assert.equal(record({ key: "Process", code: "KeyA" }), null, "IME composition keys are ignored");
@@ -236,4 +236,29 @@ test("a typed Latin letter wins over the physical code, so AZERTY Ctrl+Z never c
   // Non-Latin layouts keep working through the physical key, and a shifted digit still matches its digit chord.
   assert.ok(matchShortcuts(key("ц", { ctrlKey: true, code: "KeyW" })).includes("close-pane"));
   assert.ok(matchShortcuts(key("w", { ctrlKey: true, code: "KeyW" })).includes("close-pane"));
+});
+
+test("B9-01: a letter shortcut recorded on a non-QWERTY layout fires on the same press", () => {
+  const press = (event) => ({ type: "keydown", ctrlKey: true, metaKey: false, shiftKey: false, altKey: true, ...event });
+  const record = (event) => chordFromEvent({ ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...event });
+  for (const [label, event] of [["AZERTY z at KeyW", { key: "z", code: "KeyW" }], ["Dvorak k at KeyV", { key: "k", code: "KeyV" }],
+    ["Colemak f at KeyE", { key: "f", code: "KeyE" }], ["QWERTY control", { key: "k", code: "KeyK" }]]) {
+    const recorded = record({ ...event, ctrlKey: true, altKey: true });
+    assert.equal(recorded.key, event.key, `${label}: records the typed letter`);
+    assert.equal(core.chordMatches(recorded, press(event)), true, `${label}: the recorded chord matches the press that made it`);
+    assert.equal(formatChord(recorded), `Ctrl+Alt+${event.key.toUpperCase()}`, `${label}: the list shows the letter on the key cap`);
+    const reparsed = parseChordText(formatChord(recorded));
+    assert.equal(core.chordMatches(reparsed, press(event)), true, `${label}: still matches after it is stored as text and read back`);
+  }
+  // A non-Latin layout keeps working through the physical key.
+  const cyrillic = record({ key: "ц", code: "KeyW", ctrlKey: true });
+  assert.equal(cyrillic.key, "w");
+  assert.equal(core.chordMatches(cyrillic, key("ц", { ctrlKey: true, code: "KeyW" })), true);
+});
+
+test("B9-02: a chord with only a code still matches a letter key", () => {
+  assert.equal(core.chordMatches({ code: "KeyK", mod: true }, key("k", { ctrlKey: true, code: "KeyK" })), true);
+  assert.equal(core.chordMatches({ code: "KeyK", mod: true }, key("k", { ctrlKey: true, code: "KeyJ" })), false);
+  // With a key present the typed letter still wins (AZERTY Ctrl+Z is not close-pane).
+  assert.equal(core.chordMatches({ key: "w", code: "KeyW", mod: true }, key("z", { ctrlKey: true, code: "KeyW" })), false);
 });

@@ -67,7 +67,6 @@ const zh = {
   customize: "自定义",
   connection: (state: string) => `模型连接：${state}`,
   connectionNone: "未连接模型。在设置的“模型”中连接。",
-  noSessions: "还没有会话",
   // Composer
   addMenu: "添加",
   attach: "附加图片或 PDF",
@@ -167,7 +166,6 @@ const en: typeof zh = {
   customize: "Customize",
   connection: (state) => `Model connection: ${state}`,
   connectionNone: "No model connected. Connect one in Settings > Models.",
-  noSessions: "No sessions yet",
   addMenu: "Add",
   attach: "Attach image or PDF",
   documentPreview: "Add document preview",

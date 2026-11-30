@@ -774,6 +774,10 @@ void (async () => {
     await until(() => control("manual"), (value) => value?.mode === "manual" && !value.disabled, "picker after reload", 30_000);
     const toast = await until(() => js("document.querySelector('.toast')?.textContent ?? ''"), (value) => /reloaded|重新加载/.test(value),
       "recovery notice", 15_000);
+    // C9-P0-1: a long toast keeps a readable width (not one word wide) and stays inside the window.
+    const toastBox = await js(`(() => { const t = document.querySelector('.toast'); if (!t) return null; const r = t.getBoundingClientRect();
+      return { width: Math.round(r.width), height: Math.round(r.height), words: t.textContent.trim().split(/\\s+/).length, right: Math.round(r.right), vw: innerWidth }; })()`);
+    assert.ok(toastBox && toastBox.width >= 240 && toastBox.height <= 80 && toastBox.right <= toastBox.vw, "the recovery toast keeps a readable width " + JSON.stringify(toastBox));
     assert.equal(await dock(), null, "no stale approval dock after reload");
     assert.deepEqual(snapshot(), beforeCrash, "nothing was written");
     await shot("after-renderer-crash");

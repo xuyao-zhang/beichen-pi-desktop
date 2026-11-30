@@ -147,9 +147,12 @@ const LONE_KEYS = new Set(["control", "shift", "alt", "meta", "os", "altgraph", 
 export function chordFromEvent(event: Pick<ShortcutKey, "key" | "code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">): Chord | null {
   const key = event.key.toLowerCase();
   if (!key || LONE_KEYS.has(key)) return null;
-  // With Shift (or a layout's own symbols) the character changes; record the physical key for letters, digits and punctuation.
+  // A Latin letter is recorded as typed (AZERTY's "z" on KeyW is "z"), because the matcher trusts a Latin `key`.
+  // With Shift (or a layout's own symbols) a digit or punctuation key changes character, so those record the physical key.
   const code = event.code ?? "";
-  const physical = /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase()
+  const typedLetter = /^[a-z]$/.test(key);
+  const physical = typedLetter ? undefined
+    : /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase()
     : /^Digit[0-9]$/.test(code) ? code.slice(5)
     : Object.entries(PUNCTUATION_CODES).find(([, value]) => value === code)?.[0];
   const chord: Chord = { key: physical ?? key };

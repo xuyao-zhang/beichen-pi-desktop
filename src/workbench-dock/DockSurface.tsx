@@ -302,6 +302,8 @@ export function DockSurface({
   const [focusTab, setFocusTab] = useState<string>();
   const [overflow, setOverflow] = useState<Record<string, string[]>>({});
   const [tabList, setTabList] = useState<{ groupId: string; right: number } | null>(null);
+  // B9-03: when every tab fits again the open "More tabs" menu goes away for good; it must not reopen on its own later.
+  useLayoutEffect(() => { if (tabList && !overflow[tabList.groupId]?.length) setTabList(null); }, [overflow, tabList]);
   const pendingDrag = useRef<{ pane: string; pointerId: number; x: number; y: number } | null>(null);
   const dragging = useRef(false);
   const clickGuard = useRef(0);

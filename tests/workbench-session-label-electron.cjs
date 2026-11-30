@@ -175,6 +175,7 @@ void (async () => {
   assert.equal(hash(fixture.parent), fixture.parentHash);
   assert.equal(hash(fixture.childFile), fixture.childHash);
   assert.equal(report.nativeProviderPackets, 0);
+  await until(() => js(`(() => Boolean(document.querySelector('.shell-titlebar') && document.querySelector('.wb-conversation .composer')) && !/Opening…|Starting…|正在启动|正在打开/.test(document.querySelector('.app-shell')?.innerText ?? ''))()`), Boolean, "the shell is on screen before the label shot");
   const frame = await web.capturePage(undefined, { keepAwake: true, stayHidden: true });
   fs.writeFileSync(path.join(root, reopening ? "label-reopen.png" : "label-edit.png"), frame.toPNG());
   report.ok = true;
