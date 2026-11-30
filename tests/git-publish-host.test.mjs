@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { createGit, resolveGitExecutable } from "../electron/git-publish/git.cjs";
 import { GitCommitService } from "../electron/git-publish/commit.cjs";
 import { GitMessageService } from "../electron/git-publish/message.cjs";
@@ -86,7 +87,6 @@ test("Stop cancels only the commit message reviewer of that exact Code session",
   const server = http.createServer((request, response) => { requests++; held.add(response); request.resume(); arrived(); });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   f.onClose(() => { for (const response of held) response.destroy(); return new Promise((resolve) => server.close(resolve)); });
-  const { ModelRuntime } = await import("@earendil-works/pi-coding-agent");
   const selection = { provider: "host-fixture", modelId: "held-reviewer", thinkingLevel: "off" };
   const modelsPath = path.join(f.root, "models.json");
   await fs.writeFile(modelsPath, JSON.stringify({ providers: { [selection.provider]: {

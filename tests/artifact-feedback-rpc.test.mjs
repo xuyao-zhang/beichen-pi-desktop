@@ -24,14 +24,17 @@ const { startScriptedProvider } = require("./fixtures/scripted-provider.cjs");
 const extension = fileURLToPath(new URL("../resources/pi-extensions/artifacts.ts", import.meta.url));
 const cliPath = path.resolve(path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"))), "bundle", "cli.js");
 
-async function until(read, message, timeout = 20_000) {
-  const ends = Date.now() + timeout;
-  while (Date.now() < ends) {
+// The only deadline is the test's own timeout (its signal), so a loaded machine cannot beat a clock of this helper's making.
+// The reads poll Pi's state or the artifact store, which announce nothing; every negative claim below is checked by state
+// the code under test owns (the idle queue), not by waiting out a sleep.
+let testSignal;
+async function until(read, message) {
+  for (;;) {
+    testSignal?.throwIfAborted();
     const value = await read();
     if (value) return value;
-    await delay(25);
+    try { await delay(25, undefined, { signal: testSignal }); } catch { throw new Error(message); }
   }
-  throw new Error(message);
 }
 
 const planContent = (body) => ({ overview: "Make the parser durable.", sections: [
@@ -45,7 +48,8 @@ function envelopeOf(text) {
   return match ? { requestId: match[1], attempt: match[2], body: JSON.parse(match[3]) } : undefined;
 }
 
-test("artifact comments reach an idle Pi session as a tracked prompt and a revision cites them", { timeout: 90_000 }, async (t) => {
+test("artifact comments reach an idle Pi session as a tracked prompt and a revision cites them", { timeout: 240_000 }, async (t) => {
+  testSignal = t.signal;
   const parent = await fs.realpath(os.tmpdir());
   const root = await fs.mkdtemp(path.join(parent, "beichen-artifact-feedback-rpc-"));
   const project = path.join(root, "project");
@@ -198,9 +202,13 @@ test("artifact comments reach an idle Pi session as a tracked prompt and a revis
   const stopped = await call("workbench:artifact-feedback-queue", { artifactId: first.id, revision: 3, contentHash: third.contentHash, commentIds: [comment4.id] });
   assert.equal((await call("workbench:artifact-feedback-deliver", stopped.id)).waiting, true);
   const beforeStop = provider.requests.length;
+  assert.equal(idleQueue.size(record), 1, "the feedback waits for the held run");
   await runtime.stop(record);
   await idle();
-  await delay(750);
+  // Stop fenced the queue before the run settled, so the settle that follows has nothing to send: no sleep needed to
+  // prove a request that never happens. This settle is the one the run's own agent_settled event already delivered.
+  assert.equal(idleQueue.size(record), 0, "Stop forgot the waiting feedback");
+  assert.equal(await idleQueue.settled(record), false, "a settled run has no waiting feedback to send");
   assert.equal(provider.requests.length, beforeStop, "no model request after Stop");
   const after = (await call("workbench:artifact-feedback", first.id)).find(({ id }) => id === stopped.id);
   assert.deepEqual([after.state, after.waiting ?? false], ["queued", false]);

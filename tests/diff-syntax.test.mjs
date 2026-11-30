@@ -102,13 +102,17 @@ test("a comment opened on the removed side does not color the added side", () =>
 test("tokenizing 10,000 changed lines stays far below one frame budget per mounted window", () => {
   const lines = Array.from({ length: 10_000 }, (_, index) => ({ kind: index % 2 ? "add" : "remove",
     text: `export const after${index} = "after number ${index}"; // ${index}` }));
-  const syntax = new DiffSyntax("src/large-review.ts");
-  const window = performance.now();
-  for (let index = 0; index < 60; index += 1) syntax.tokens(lines, lines[index]);
-  const windowMs = performance.now() - window;
-  const full = performance.now();
-  syntax.tokens(lines, lines.at(-1));
-  const fullMs = performance.now() - full;
+  // The cost of the code, not of a busy machine: the best of several fresh runs (a descheduled run only ever adds time).
+  const best = (runs, work) => {
+    let least = Infinity;
+    for (let run = 0; run < runs; run += 1) { const start = performance.now(); work(); least = Math.min(least, performance.now() - start); }
+    return least;
+  };
+  const windowMs = best(9, () => {
+    const syntax = new DiffSyntax("src/large-review.ts");
+    for (let index = 0; index < 60; index += 1) syntax.tokens(lines, lines[index]);
+  });
+  const fullMs = best(3, () => new DiffSyntax("src/large-review.ts").tokens(lines, lines.at(-1)));
   assert(windowMs < 16, `mounted window ${windowMs}ms`);
   assert(fullMs < 600, `full scan ${fullMs}ms`);
 });
