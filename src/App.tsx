@@ -209,7 +209,6 @@ const DeferredProjectEnvironment = lazyExport(() => import("./WorkbenchProjectEn
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
   DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent } from "./app/appFormat";
-import { DARK_THEMES } from "./settings/preferences.ts";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 // ---- end r3-ux entry budget ----
 
@@ -2149,7 +2148,7 @@ export default function App() {
     setSettingsOpen(false);
   };
 
-  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme((current) => DARK_THEMES.has(current) ? "paper" : "codex"));
+  const toggleWorkbenchTone = () => switchThemeAtomically(() => setTheme(() => workbenchTone === "parchment" ? "codex" : "paper"));
 
   const silentProfileActive = isSilentProfileActive(config?.surface || "codex", Boolean(activeProfile?.silent));
   const conversationEntries = useMemo(

@@ -18,8 +18,10 @@ export function ShellMenuList({ items, label, onClose, className = "", autoFocus
   close.current = onClose;
   useLayoutEffect(() => {
     if (!autoFocus) return;
-    const first = ref.current?.querySelector<HTMLButtonElement>("[role^=menuitem]:not(:disabled)");
+    const current = ref.current?.querySelector<HTMLButtonElement>("[role=menuitemradio][aria-checked=true]:not(:disabled)");
+    const first = current ?? ref.current?.querySelector<HTMLButtonElement>("[role^=menuitem]:not(:disabled)");
     first?.focus({ preventScroll: true });
+    if (current) current.scrollIntoView?.({ block: "nearest" });
   }, [autoFocus]);
   useEffect(() => {
     const outside = (event: PointerEvent) => {
@@ -68,7 +70,7 @@ function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: () => vo
       <span className="wb-menu-icon shell-menu-icon" aria-hidden="true">{item.checked && !(item.icon && !item.radio) ? <Check size={14} /> : item.icon}</span>
       <span className="wb-menu-label shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
       {item.shortcut ? <Keycaps chord={item.shortcut} /> : null}
-      {item.checked && item.icon && !item.radio ? <span className="wb-menu-check" aria-hidden="true"><Check size={14} /></span> : null}
+      {item.checked !== undefined && item.icon && !item.radio ? <span className="wb-menu-check" data-on={item.checked ? "true" : "false"} aria-hidden="true">{item.checked ? <Check size={12} strokeWidth={2} /> : null}</span> : null}
     </button>
   </>;
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, ClipboardList, FilePen, Hand, ListChecks, ShieldAlert, Zap } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ClipboardList, FilePen, Hand, ListChecks, ShieldAlert, Zap } from "lucide-react";
 import type { Locale } from "./types";
 import type { WorkbenchEffectiveRules, WorkbenchPermissionMode, WorkbenchPermissionStatus } from "./permissionTypes";
 import { PERMISSION_MODES, permissionModeCopy } from "./permissionModeCopy.ts";
@@ -110,6 +110,7 @@ export function WorkbenchPermissionPicker({ status, locale, busy, describedBy, o
                     </span>
                     <span className="wb-permission-option-hint">{text.modeHint[mode]}</span>
                   </span>
+                  {mode === status.mode ? <span className="wb-permission-option-check" aria-hidden="true"><Check size={14} strokeWidth={2} /></span> : null}
                 </button>
               );
             })}

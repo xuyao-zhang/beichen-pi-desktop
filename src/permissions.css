@@ -343,3 +343,4 @@
 .wb-rules-list [data-effect="allow"] strong { color: var(--wb-good); }
 .wb-rules-list code { min-width: 0; overflow-wrap: anywhere; font: 12px/1.45 var(--wb-mono); }
 .wb-approval-rule { margin: 4px 0 0; color: var(--wb-text); font-size: 12px; }
+.wb-permission-option-check { display: grid; flex: none; margin-inline-start: auto; padding-top: 1px; color: var(--wb-text); }

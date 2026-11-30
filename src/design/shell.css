@@ -88,9 +88,10 @@
 .app-shell.workbench-shell .shell-star .star-core svg { display: block; }
 .app-shell.workbench-shell .shell-star .meteor-promo {
   position: absolute;
-  top: calc(100% + var(--wb-space-2));
+  top: calc(100% + 10px);
   left: 0;
   z-index: 5;
+  pointer-events: none;
   width: auto;
   height: auto;
   padding: var(--wb-space-2) var(--wb-space-4);
@@ -102,6 +103,7 @@
   opacity: 1;
   animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
 }
+.app-shell.workbench-shell .shell-star .meteor-promo::before { content: ""; position: absolute; top: -4px; left: 8px; width: 8px; height: 8px; background: var(--wb-tooltip-bg); transform: rotate(45deg); }
 .app-shell.workbench-shell .shell-star .meteor-promo i { display: none; }
 .app-shell.workbench-shell .shell-star .meteor-promo strong { position: static; width: auto; color: inherit; background: none; font: inherit; font-weight: var(--wb-weight-strong); text-align: start; }
 .app-shell.workbench-shell .shell-star.flying .star-core { color: var(--wb-accent-fg, var(--wb-accent)); animation: shell-star-flight 1.6s var(--wb-ease-enter) 2; }
@@ -1361,3 +1363,10 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   margin-inline: 0;
   padding-inline: var(--wb-edge) calc(var(--wb-edge) + var(--wb-sb));
 }
+
+/* The composer's two popovers (model, permission) open above the whole composer card, never over the input line. */
+.app-shell.workbench-shell .wb-conversation .composer :is(.model-reasoning-control, .wb-permission-control) { position: static; }
+.app-shell.workbench-shell .wb-conversation .composer .model-reasoning-popover { bottom: calc(100% + var(--wb-space-3)); max-height: calc(100vh - 160px); overflow-y: auto; }
+.app-shell.workbench-shell .wb-conversation .composer .wb-permission-popover { bottom: calc(100% + var(--wb-space-3)); max-height: calc(100vh - 160px); overflow-y: auto; }
+/* The sidebar's "no model" dot is filled, so it reads as a state and not as decoration. */
+.shell-connection[data-state="none"] { background: var(--wb-wait); box-shadow: none; }

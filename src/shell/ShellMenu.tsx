@@ -31,9 +31,11 @@ export interface ShellMenuItem {
 }
 
 /** A button that opens a ShellMenuList anchored to it. */
-export function ShellMenuButton({ label, title, className = "", children, items, align = "start", side = "below", menuClassName,
+export function ShellMenuButton({ label, valueLabel, title, className = "", children, items, align = "start", side = "below", menuClassName,
   disabled, onOpenChange, buttonProps, header }: {
   label: string;
+  /** A select passes its current value; it is announced after the name (aria-description). */
+  valueLabel?: string;
   title?: string;
   className?: string;
   children: ReactNode;
@@ -51,7 +53,7 @@ export function ShellMenuButton({ label, title, className = "", children, items,
   const id = useId();
   const toggle = (next: boolean) => { setOpen(next); onOpenChange?.(next); };
   return <span className="shell-menu-host" data-align={align} data-side={side}>
-    <button ref={button} type="button" className={className} aria-label={label} title={title ?? label} aria-haspopup="menu"
+    <button ref={button} type="button" className={className} aria-label={label} aria-description={valueLabel} title={title ?? label} aria-haspopup="menu"
       aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} {...buttonProps}
       onClick={() => toggle(!open)}
       onKeyDown={(event) => { if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !open) { event.preventDefault(); toggle(true); } }}>

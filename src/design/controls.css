@@ -287,7 +287,9 @@
 .wb-menu-label { display: grid; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .wb-menu-label small { overflow: hidden; color: var(--wb-meta); font-size: 12px; text-overflow: ellipsis; }
 .wb-menu-item > .wb-keycap-group { justify-self: end; }
-.wb-menu-check { display: grid; justify-self: end; color: var(--wb-text); }
+.wb-menu-check { display: grid; width: 16px; height: 16px; place-items: center; justify-self: end; color: var(--wb-accent-ink); background: var(--wb-accent); border: 1px solid var(--wb-accent); border-radius: var(--wb-radius-xs); box-sizing: border-box; }
+.wb-menu-check[data-on="false"] { background: transparent; border-color: var(--wb-meta); }
+@media (forced-colors: active) { .wb-menu-check { color: HighlightText; background: Highlight; border-color: Highlight; } .wb-menu-check[data-on="false"] { background: Canvas; border-color: CanvasText; } }
 .wb-menu-separator { height: 1px; margin: var(--wb-space-2) 0; background: var(--wb-border); border: 0; }
 .wb-menu-heading { margin: var(--wb-space-3) 0 var(--wb-space-1); padding: 0 var(--wb-space-4); color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
 @media (forced-colors: active) { .wb-menu { border: 1px solid CanvasText; } .wb-menu-item:focus-visible { outline: 2px solid Highlight; } }
@@ -332,3 +334,11 @@
 .wb-key-hints { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
 .wb-key-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 @media (forced-colors: active) { :is(.wb-settings-search, .wb-session-search) input::placeholder { color: GrayText; opacity: 1; } }
+
+/* Forced colors: the Settings and session search fields use the button text color end to end. GrayText is the system's disabled green, so the placeholder is the same color, dimmed, and never green. */
+@media (forced-colors: active) {
+  .wb-search-field:is(.wb-settings-search, .wb-session-search) { forced-color-adjust: none; color: ButtonText; background: Canvas; }
+  .wb-search-field:is(.wb-settings-search, .wb-session-search) input { color: ButtonText; background: Canvas; }
+  .wb-search-field:is(.wb-settings-search, .wb-session-search) input::placeholder { color: ButtonText; opacity: .7; }
+  .wb-search-field:is(.wb-settings-search, .wb-session-search) svg { color: ButtonText; }
+}

@@ -4,8 +4,8 @@ import type { Locale } from "../types";
 // The star beside the brand name (owner content): a double-click sends a meteor and shows the owner's channel promo.
 // It loads as its own chunk, with its copy, so none of it counts against the entry bundle.
 const COPY = {
-  zh: { meteor: "北辰流星", hint: "双击看流星", promo: "关注 B 站的北辰捡垃圾" },
-  en: { meteor: "Meteor", hint: "Double-click for a meteor", promo: "Follow 北辰捡垃圾 on Bilibili" },
+  zh: { meteor: "北辰流星", hint: "双击或按 Enter 看流星", promo: "关注 B 站的北辰捡垃圾" },
+  en: { meteor: "Meteor", hint: "Double-click or press Enter for a meteor", promo: "Follow 北辰捡垃圾 on Bilibili" },
 } as const;
 
 const FLIGHT_MS = 5200;
@@ -25,10 +25,10 @@ export default function ShellStar({ locale }: { locale: Locale }) {
     // Only on a double-click, never on its own, and never with reduced motion.
     if (flying || document.querySelector(".app-shell")?.getAttribute("data-motion") === "reduce") return;
     setFlying(true);
-    void window.beichen.markStarSeen();
+    void Promise.resolve(window.beichen.markStarSeen()).catch(() => undefined);
     timer.current = window.setTimeout(() => setFlying(false), FLIGHT_MS);
   };
-  return <button type="button" className={`shell-star ${flying ? "flying" : ""}`} onDoubleClick={fly} aria-label={text.meteor} title={text.hint}>
+  return <button type="button" className={`shell-star ${flying ? "flying" : ""}`} onDoubleClick={fly} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fly(); } }} aria-label={text.meteor} title={text.hint}>
     <span className="star-core" aria-hidden="true"><StarGlyph /></span>
     {flying ? <span className="meteor-promo" role="status"><i /><strong>{text.promo}</strong></span> : null}
   </button>;
