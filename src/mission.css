@@ -173,3 +173,15 @@
 /* N-P2-7: a draft task is a label above a raised block, never a frame inside the dialog frame. */
 .wb-mission-task-draft.wb-card { padding: 12px; background: var(--wb-raised); border: 0; }
 .wb-mission-task-draft.wb-card > legend { padding: 0 0 var(--wb-space-2); font: 600 12px/1.4 var(--wb-font-ui); }
+
+/* The footer is a hard edge with a short fade above it, so a row never looks cut against it. */
+.wb-mission-draft .wb-form-footer { border-top: 1px solid var(--wb-border); }
+.wb-mission-draft .wb-form-footer::before {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 8px;
+  pointer-events: none;
+  content: "";
+  background: linear-gradient(to top, var(--wb-raised), transparent);
+}

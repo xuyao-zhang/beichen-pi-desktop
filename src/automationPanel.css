@@ -91,5 +91,5 @@ dialog.wb-automation-report { width: min(760px, calc(100vw - 28px)); }
 .wb-automation-merge li span { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
 
 /* N-P2-7: a section inside a dialog is a label above a raised block, never a frame inside a frame. */
-.wb-automation-triggers.wb-card { padding: 12px; background: var(--wb-raised); border: 0; }
-.wb-automation-triggers.wb-card > legend { padding: 0 0 var(--wb-space-2); font: 600 12px/1.4 var(--wb-font-ui); }
+.wb-automation-triggers.wb-card { margin-top: 12px; padding: 12px 0 0; background: none; border: 0; border-top: 1px solid var(--wb-border); border-radius: 0; }
+.wb-automation-triggers.wb-card > legend { padding: 0 0 var(--wb-space-2); color: var(--wb-text); font: 600 12px/1.4 var(--wb-font-ui); }

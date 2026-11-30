@@ -241,6 +241,7 @@ void (async () => {
   const markFit = await js("[...document.querySelectorAll('.wb-provider')].every((row) => { const mark = row.querySelector('.wb-provider-mark'); return mark.scrollWidth <= mark.clientWidth && mark.getBoundingClientRect().width === 40; })");
   assert.equal(markFit, true, "every provider mark fits its 40 px tile");
   assert.equal(await js("(() => { const checked = document.querySelectorAll('.wb-provider.is-checked'); return checked.length === 1 && checked[0].getBoundingClientRect().height > 0 && Boolean(checked[0].querySelector('.wb-provider-selected svg')); })()"), true, "exactly one visible provider row is selected, with a check");
+  assert.equal(await js("(() => { const list = document.querySelector('.wb-provider-list'); const row = list?.querySelector('[aria-checked=true]'); if (!list || !row) return false; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; })()"), true, "the ticked provider row is inside the list's own viewport");
   assert.equal(await js("document.querySelectorAll('.wb-profile-text strong').length > 0 && [...document.querySelectorAll('.wb-profile-text strong')].every((node) => !/[A-Z]{4,}/.test(node.textContent))"), true, "response profiles have plain names");
   await shot("paper-models");
 
@@ -318,6 +319,7 @@ void (async () => {
     if (stepNumber < 3) await js("document.querySelector('.wb-first-run-actions .wb-btn--primary').click()");
   }
   assert.match(await js("document.querySelector('.wb-first-run-folder .wb-setting-path')?.textContent || ''"), /project$/, "the current folder is shown");
+  assert.equal(await js("(() => { const path = document.querySelector('.wb-first-run-folder .wb-setting-path'); const head = path?.querySelector('.wb-setting-path-head'); return Boolean(head) && path.title.length > 0 && path.title.startsWith(head.textContent.slice(0, 3)) && getComputedStyle(path).direction === 'ltr'; })()"), true, "the folder path is cut in the middle: the drive stays first, the full path is the tooltip");
   await js("document.querySelector('.wb-first-run-actions .wb-btn--ghost').click()");
   await until(() => js("!document.querySelector('.wb-first-run')"), Boolean, "Set up later closes the setup");
   step("first run", 3);

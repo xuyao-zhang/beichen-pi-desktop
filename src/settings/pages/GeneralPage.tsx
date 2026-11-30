@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PathText } from "../PathText.tsx";
 import { Download, FolderOpen, Plus, Upload } from "lucide-react";
 import { notificationSettingsCopy, WorkbenchNotificationSettings } from "../../WorkbenchNotificationSettings";
 import { getPreferences, setPreferences, usePreference } from "../usePreferences.ts";
@@ -65,7 +66,7 @@ export default function GeneralPage(props: SettingsPageProps) {
 
       <SettingSection title={zh ? "工作区与窗口" : "Workspace and windows"}>
         <SettingRow id="general.workspace" locale={locale}
-          description={<code className="wb-setting-path" title={props.config.cwd}>{props.config.cwd}</code>}>
+          description={<PathText path={props.config.cwd} />}>
           <button type="button" className="wb-btn" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "更改…" : "Change…"}</button>
         </SettingRow>
         <SettingRow id="general.newWindow" locale={locale}>

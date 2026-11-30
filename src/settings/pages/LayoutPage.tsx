@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { DEFAULT_PREFERENCES, type Preferences } from "../preferences.ts";
 import { setPreferences, usePreference, usePreferences } from "../usePreferences.ts";
@@ -47,7 +48,9 @@ const PRESET_COPY: Record<PresetId, { zh: [string, string]; en: [string, string]
 function LayoutPreview({ prefs, navigation, inspector, side }: { prefs: Preferences; navigation: boolean; inspector: boolean; side: "start" | "end" }) {
   return (
     <div className="wb-layout-preview" aria-hidden="true" data-side={side}>
-      {navigation ? <span className="wb-layout-preview-sidebar" /> : null}
+      <span className={`wb-layout-preview-sidebar${navigation ? "" : " is-hidden"}`} data-shown={navigation}>
+        {navigation ? <><i /><i /><i className="is-short" /></> : null}
+      </span>
       <span className="wb-layout-preview-main">
         <span className="wb-layout-preview-title">{prefs["interface.breadcrumb"] ? <i /> : null}</span>
         <span className="wb-layout-preview-lines"><i /><i /><i className="is-short" /></span>
@@ -61,7 +64,9 @@ function LayoutPreview({ prefs, navigation, inspector, side }: { prefs: Preferen
           <b className="is-send" />
         </span>
       </span>
-      {inspector ? <span className="wb-layout-preview-inspector" /> : null}
+      <span className={`wb-layout-preview-inspector${inspector ? "" : " is-hidden"}`} data-shown={inspector}>
+        {inspector ? <><i /><i className="is-short" /></> : null}
+      </span>
     </div>
   );
 }
@@ -74,6 +79,10 @@ export default function LayoutPage(props: SettingsPageProps) {
   const [timestamps, setTimestamps] = usePreference("interface.timestamps");
   const layout = props.layout ?? { navigation: true, inspector: false, inspectorSide: prefs["interface.inspectorSide"] };
   const preset = matchingPreset(prefs);
+  // Pointing at a preset card previews what it would change, before it is applied.
+  const [peek, setPeek] = useState<PresetId | null>(null);
+  const shown = peek && peek !== preset ? { prefs: { ...prefs, ...LAYOUT_PRESETS[peek].prefs } as Preferences, navigation: LAYOUT_PRESETS[peek].navigation, inspector: LAYOUT_PRESETS[peek].inspector }
+    : { prefs, navigation: layout.navigation, inspector: layout.inspector };
   const toggle = (key: (typeof INTERFACE_KEYS)[number]) => (
     <Switch checked={prefs[key] as boolean} onChange={(checked) => setPreferences({ [key]: checked })} />
   );
@@ -83,13 +92,14 @@ export default function LayoutPage(props: SettingsPageProps) {
   };
   return (
     <>
-      <LayoutPreview prefs={prefs} navigation={layout.navigation} inspector={layout.inspector} side={layout.inspectorSide} />
+      <LayoutPreview prefs={shown.prefs} navigation={shown.navigation} inspector={shown.inspector} side={layout.inspectorSide} />
       <SettingSection title={zh ? "预设" : "Presets"}>
         <SettingRow id="layout.preset" locale={locale} stack hideLabel>
           <div className="wb-preset-list" role="radiogroup" aria-label={zh ? "布局预设" : "Layout preset"}>
             {(Object.keys(LAYOUT_PRESETS) as PresetId[]).map((id) => (
               <button key={id} type="button" role="radio" aria-checked={preset === id} className={`wb-preset${preset === id ? " is-checked" : ""}`}
-                tabIndex={preset === id || (!preset && id === "standard") ? 0 : -1} data-preset={id} onClick={() => applyPreset(id)}>
+                tabIndex={preset === id || (!preset && id === "standard") ? 0 : -1} data-preset={id} onClick={() => applyPreset(id)}
+                onPointerEnter={() => setPeek(id)} onPointerLeave={() => setPeek(null)} onFocus={() => setPeek(id)} onBlur={() => setPeek(null)}>
                 {preset === id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}
                 <strong>{PRESET_COPY[id][locale][0]}</strong>
                 <small>{PRESET_COPY[id][locale][1]}</small>

@@ -456,8 +456,14 @@ void (async () => {
   report.resume.evidenceUi = await until(() => evaluate(() => [...document.querySelectorAll(".wb-workflow-evidence-checks li")]
     .map((item) => [item.dataset.evidence, item.querySelector("span")?.textContent, item.querySelector("small")?.textContent])),
   (rows) => rows.length === 3, "evidence rows");
-  assert.deepEqual(report.resume.evidenceUi, [["claimed", "Fixture checks", "Failed · No recorded evidence"],
-    ["bound", "Fixture checks", "Passed · Confirmed in the run"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"]]);
+  // Newest result first; the older result sits under "Earlier results".
+  assert.deepEqual(report.resume.evidenceUi, [["bound", "Fixture checks", "Passed · Confirmed in the run"], ["claimed", "Manual smoke test", "Passed · No recorded evidence"],
+    ["claimed", "Fixture checks", "Failed · No recorded evidence"]]);
+  const evidenceLabels = await evaluate(() => ({ labels: [...document.querySelectorAll(".wb-workflow-evidence-item > p")].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
+    earlier: document.querySelector(".wb-workflow-earlier")?.open === false, repeated: (document.querySelector(".wb-workflow-evidence")?.textContent.match(/Checks:/g) ?? []).length }));
+  assert.equal(evidenceLabels.labels.length, 2, "two evidence blocks");
+  for (const label of evidenceLabels.labels) assert.match(label, /^Plan version \d+ · .+ · \d+ passed, \d+ failed/, "each result names its plan version: " + label);
+  assert(evidenceLabels.earlier && evidenceLabels.repeated === 0, "the older result is collapsed and no label repeats 'Checks:' " + JSON.stringify(evidenceLabels));
   await capture("workflow-resumed.png");
 
   // Integrate: every completed Executor checkout becomes one reviewed change,

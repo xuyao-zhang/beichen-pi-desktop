@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PathText } from "./PathText.tsx";
 import { Check, FolderOpen, FolderPlus, KeyRound, UserRound } from "lucide-react";
 import { withDeferredCopy } from "../app/deferredCopy";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
@@ -115,7 +116,7 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
           <div className="wb-first-run-body">
             <div className="wb-first-run-folder">
               <span>{text.current}</span>
-              <code className="wb-setting-path" title={props.config.cwd}>{props.config.cwd}</code>
+              <PathText path={props.config.cwd} />
             </div>
             <div className="wb-inline-controls wb-first-run-folder-actions">
               <button type="button" className="wb-btn" onClick={props.onPickDirectory}><FolderOpen size={14} strokeWidth={1.75} aria-hidden="true" />{text.choose}</button>
