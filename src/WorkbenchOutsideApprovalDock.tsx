@@ -131,7 +131,7 @@ export function WorkbenchOutsideApprovalDock({ api, locale, scopeKey, placement 
       </header>
       <code>{item.file}</code>
       <small>{item.size} {text.bytes}{item.proposedSize !== undefined ? ` → ${item.proposedSize} ${text.bytes}` : ""}</small>
-      {item.proposedSha && item.expectedSha ? <details>
+      {item.proposedSha && item.expectedSha ? <details className="wb-disclosure">
         <summary>SHA-256</summary>
         <dl><dt>{text.expected}</dt><dd><code>{item.expectedSha}</code></dd>
           <dt>{text.replacement}</dt><dd><code>{item.proposedSha}</code></dd></dl>
@@ -146,20 +146,20 @@ export function WorkbenchOutsideApprovalDock({ api, locale, scopeKey, placement 
       </> : <div className="wb-outside-actions"><small role="status">{text.running}</small>
         <button className="wb-btn" type="button" onClick={() => void act(() => api.cancel({ id: item.id }))}>{text.cancel}</button></div>}
     </article>) : null}
-    {showHistory && data?.grants.length ? <details open={placement === "panel"}><summary>{text.grants}</summary>
+    {showHistory && data?.grants.length ? <details className="wb-disclosure" open={placement === "panel"}><summary>{text.grants}</summary>
       <ul>{data.grants.map((entry) => <li key={entry.id}>
         <span>{text[entry.action]} <code>{entry.file}</code></span><button className="wb-btn" type="button" disabled={disabled}
           aria-label={`${text.revoke} · ${text[entry.action]} · ${entry.file}`}
           onClick={() => void act(() => api.revoke({ id: entry.id }))}>{text.revoke}</button>
       </li>)}</ul>
     </details> : null}
-    {data?.recovery.length ? <details open><summary>{text.recovery}</summary>
+    {data?.recovery.length ? <details className="wb-disclosure" open><summary>{text.recovery}</summary>
       <ul>{data.recovery.map((entry) => <li key={entry.id}>
         <code>{entry.file}</code><button className="wb-btn" type="button" disabled={disabled || !data.updateAvailable}
           onClick={() => void act(() => api.recover({ id: entry.id }))}>{text.recover}</button>
       </li>)}</ul>
     </details> : null}
-    {showHistory && data?.audit.length ? <details><summary>{text.history}</summary>
+    {showHistory && data?.audit.length ? <details className="wb-disclosure"><summary>{text.history}</summary>
       <ul>{data.audit.slice(0, 12).map((entry, index) => <li key={`${entry.id}:${entry.state}:${index}`} title={entry.reason}>
         <span>{text[entry.action]} <code>{entry.file}</code></span>
         <small>{stateLabel(text, entry.state)}{entry.authorization ? ` · ${stateLabel(text, entry.authorization + "_auth")}` : ""}</small>

@@ -15,6 +15,9 @@
   min-width: 0;
 }
 
+.wb-rule-tabs { align-items: stretch; gap: 2px; flex: none; width: fit-content; }
+.wb-rule-tabs .wb-segment { min-width: 72px; }
+
 .wb-rule-header {
   position: sticky;
   top: 0;

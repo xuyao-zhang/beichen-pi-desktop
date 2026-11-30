@@ -249,7 +249,6 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
         <span className="pl-row-text">
           <span className="pl-row-line">
             <strong>{plugin.name}</strong>
-            <span className="wb-badge">{copy.scope[plugin.scope]}</span>
           </span>
           <span className="pl-row-description">{plugin.description}</span>
         </span>
@@ -259,8 +258,8 @@ function PluginRow({ plugin, copy, restricted, selected, busy, onSelect, onToggl
           <span className={`pl-status is-${status.tone}`}>{status.tone === "wait" ? <TriangleAlert size={12} aria-hidden="true" /> : null}{status.text}</span>
         ) : (
           <>
-            {badges.slice(0, 3).map((key) => <ContributionBadge key={key} kind={key} copy={copy} runsScripts={plugin.executables?.some((item) => item.kind === "skill")} />)}
-            {badges.length > 3 ? <span className="wb-badge">+{badges.length - 3}</span> : null}
+            {badges.length === 1 ? <ContributionBadge kind={badges[0]} copy={copy} runsScripts={plugin.executables?.some((item) => item.kind === "skill")} />
+              : badges.length > 1 ? <span className="wb-badge">{copy.parts(badges.length)}</span> : null}
           </>
         )}
       </span>
@@ -346,7 +345,6 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
                       <span className="pl-inventory-label">{target ?? item.label}</span>
                       <span className="pl-inventory-kind">{inventoryKindLabel(item.kind, locale)}</span>
                     </span>
-                    {item.path.includes("#/") ? null : <MiddlePath path={item.path} className="pl-path" />}
                   </span>
                 </>
               );
@@ -363,6 +361,14 @@ function PluginDetails({ plugin, snapshot, copy, locale, busy, onToggle, onOpen,
             })}
           </ul>
         ) : <p className="pl-meta">{copy.nothingAdded}</p>}
+        {inventory.some((item) => !item.path.includes("#/")) ? (
+          <details className="wb-disclosure pl-files">
+            <summary>{copy.showFiles}</summary>
+            <ul className="pl-file-list">
+              {inventory.filter((item) => !item.path.includes("#/")).map((item, index) => <li key={item.kind + item.id + index}><MiddlePath path={item.path} className="pl-path" /></li>)}
+            </ul>
+          </details>
+        ) : null}
       </Section>
 
       <Section title={copy.sections.permissions}>
@@ -573,7 +579,7 @@ function DisclosureDialog({ disclosure, copy, locale, busy, onCancel, onAllow }:
           {texts.map((item) => <div key={item.path}><code className="pl-path">{item.path}</code><pre className="pl-body">{item.body}</pre></div>)}
         </details>
       ) : null}
-      <p className="pl-footnote">{copy.restrictedNote} {copy.footnote}</p>
+      <p className="pl-footnote">{copy.restrictedNote}<br />{copy.footnote}</p>
     </Dialog>
   );
 }

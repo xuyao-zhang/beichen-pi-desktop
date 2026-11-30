@@ -388,26 +388,11 @@ export function DockSurface({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameKey]);
 
-  // Keep every group's current tab in view inside its scrolling rail.
+  // Keep every group's current tab in view inside its scrolling rail, and never leave a tab half-cut at either edge.
   useLayoutEffect(() => {
     const node = area.current;
     if (!node) return;
-    for (const rail of node.querySelectorAll<HTMLElement>(".wb-dock-tabs")) {
-      const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.parentElement;
-      if (!selected) continue;
-      const container = rail.getBoundingClientRect();
-      const control = selected.getBoundingClientRect();
-      if (control.left < container.left) rail.scrollLeft += control.left - container.left;
-      else if (control.right > container.right) rail.scrollLeft += control.right - container.right;
-      // A neighbour left half-cut at the start edge reads as a rendering fault: scroll it fully out of sight when the
-      // current tab stays whole.
-      const start = rail.getBoundingClientRect().left;
-      const cut = Array.from(rail.children).find((tab) => { const box = tab.getBoundingClientRect(); return box.left < start - .5 && box.right > start + .5; });
-      if (cut && cut !== selected) {
-        const shift = cut.getBoundingClientRect().right - start;
-        if (selected.getBoundingClientRect().left - shift >= start - .5) rail.scrollLeft += shift;
-      }
-    }
+    for (const rail of node.querySelectorAll<HTMLElement>(".wb-dock-tabs")) tidyRail(rail);
   }, [frameKey]);
 
   useEffect(() => {
@@ -784,4 +769,43 @@ export function DockSurface({
     </div> : null}
     <p className="wb-dock-status" role="status" aria-live="polite">{announcement}</p>
   </div>;
+}
+
+/**
+ * Settles a scrolling tab rail when its current tab, its width or its labels change: the current tab is scrolled into view,
+ * and a neighbour cut at the start edge scrolls fully out of sight (or fully in when more than half of it shows). When the
+ * rail is already at the end of its range it grows trailing slack so that move is possible. Any other layout change (a drag,
+ * a resize elsewhere) leaves the reader's scroll position alone.
+ */
+function tidyRail(rail: HTMLElement) {
+  const labels = Array.from(rail.querySelectorAll('[role="tab"]'), (tab) => tab.textContent).join("/");
+  const key = `${rail.querySelector('[role="tab"][aria-selected="true"]')?.id}|${Math.round(rail.clientWidth)}|${labels}`;
+  if (rail.dataset.tidyKey === key) return;
+  rail.dataset.tidyKey = key;
+  const edge = () => rail.getBoundingClientRect();
+  const slack = parseFloat(rail.style.paddingInlineEnd) || 0;
+  if (rail.scrollWidth - slack <= rail.clientWidth + 1) {
+    if (slack) rail.style.paddingInlineEnd = "";
+    return;
+  }
+  const selected = rail.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.parentElement;
+  if (selected) {
+    const container = edge();
+    const control = selected.getBoundingClientRect();
+    if (control.left < container.left) rail.scrollLeft += control.left - container.left;
+    else if (control.right > container.right) rail.scrollLeft += control.right - container.right;
+  }
+  const left = edge().left;
+  const cut = Array.from(rail.children).find((tab) => { const box = tab.getBoundingClientRect(); return box.left < left - .5 && box.right > left + .5; });
+  if (!cut) return;
+  const box = cut.getBoundingClientRect();
+  const hidden = left - box.left;
+  const shown = box.right - left;
+  const canHide = cut !== selected && (!selected || selected.getBoundingClientRect().left - shown >= left - .5);
+  const canReveal = cut === selected || !selected || selected.getBoundingClientRect().right + hidden <= edge().right + .5;
+  if (canHide && (shown <= box.width / 2 || !canReveal)) {
+    const room = rail.scrollWidth - rail.clientWidth - rail.scrollLeft;
+    if (room < shown) rail.style.paddingInlineEnd = `${slack + shown - room}px`;
+    rail.scrollLeft += shown;
+  } else if (canReveal) rail.scrollLeft -= hidden;
 }

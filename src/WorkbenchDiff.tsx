@@ -704,7 +704,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
         </>
       ) : entries.length ? <p className="wb-empty">{text.selectChange}</p> : null}
       {allNotes.length ? (
-        <details className="wb-review-notes" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
+        <details className="wb-disclosure wb-review-notes" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
           <summary>{text.allComments} {allNotes.length}</summary>
           <div className="wb-review-actions">
             <button className="wb-btn" type="button" onClick={() => setChosen(allNotes.slice(0, 50).map((note) => note.id))}>{text.selectAll}</button>

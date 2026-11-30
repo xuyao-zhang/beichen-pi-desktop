@@ -79,7 +79,7 @@ function ImportPreview({ copy, result, busy, issue, close, accept }: {
           </label>
         </li>)}
       </ul> : <p className="wb-ecosystem-meta">{copy.noneFound}</p>}
-      {result.issues.length ? <details className="wb-ecosystem-source-issues">
+      {result.issues.length ? <details className="wb-disclosure wb-ecosystem-source-issues">
         <summary>{copy.preview} · {result.issues.length}</summary>
         <ul>{result.issues.map((warning) => <li key={warning.vendor + warning.source + warning.code}>
           {ECO_VENDOR_LABELS[warning.vendor]} · <code>{warning.source}</code> · {issueText(copy, warning.code)}
@@ -241,7 +241,7 @@ function EcosystemProject({ api, locale, projectRoot, onOpenProject }: Ecosystem
           {status.protocolVersion ? <p className="wb-ecosystem-meta">{copy.protocol} <code>{status.protocolVersion}</code>
             {status.timings ? " · " + (status.timings.connectionMs + status.timings.discoveryMs) + " " + copy.ms +
               " · " + status.timings.definitionBytes + " " + copy.schemaBytes : ""}</p> : null}
-          {item.enabled && (status.tools || tools.length) ? <details className="wb-ecosystem-tools" open={tools.length > 0}>
+          {item.enabled && (status.tools || tools.length) ? <details className="wb-disclosure wb-ecosystem-tools" open={tools.length > 0}>
             <summary>{copy.toolApproval} · {tools.length}</summary>
             {tools.length ? <ul>{tools.map((tool) => <li key={tool.name}>
               <div><code>{tool.name}</code>{tool.enabled ? <small>{copy.granted}</small> : null}

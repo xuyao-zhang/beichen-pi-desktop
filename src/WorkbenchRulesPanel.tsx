@@ -9,7 +9,7 @@ import "./workbenchRules.css";
 const copy = {
   zh: {
     instructions: "规则", hooks: "钩子", refresh: "刷新", loading: "正在读取作用域…", global: "全局", selected: "当前目录", ready: "隔离可用",
-    targets: "项目目标文件（每行一个）", pathHelp: "相对仓库根目录。路径规则会针对这些文件加载。", saveTargets: "更新范围",
+    targets: "限定规则的路径", pathPlaceholder: "每行一个路径", pathHelp: "相对仓库根目录。路径规则会针对这些文件加载。", saveTargets: "更新范围",
     higher: "后列规则在重叠范围内优先。", none: "这个目录暂无规则。", noHooks: "这个项目暂无钩子。", file: "名称", applies: "适用目标",
     active: "已纳入", empty: "空文件", disabled: "已停用", omitted: "超出预算", refused: "无法读取", "out-of-scope": "目标未匹配", shadowed: "已被覆盖",
     issue: "读取问题", override: "覆盖同目录中的 AGENTS.md", overlap: "同名章节内容不同", priority: "优先规则", exact: "查看本次预览",
@@ -24,7 +24,7 @@ const copy = {
   },
   en: {
     instructions: "Rules", hooks: "Hooks", refresh: "Refresh", loading: "Reading scope…", global: "Global", selected: "Current folder", ready: "Isolation available",
-    targets: "Project paths, one per line", pathHelp: "Paths are relative to the repository root and select matching path rules.", saveTargets: "Update scope",
+    targets: "Limit rules to paths", pathPlaceholder: "One path per line", pathHelp: "Paths are relative to the repository root and select matching path rules.", saveTargets: "Update scope",
     higher: "Later rules take precedence where scopes overlap.", none: "This directory has no rules.", noHooks: "This project has no hooks.", file: "Name", applies: "Matching paths",
     active: "Included", empty: "Empty", disabled: "Disabled", omitted: "Over budget", refused: "Unavailable", "out-of-scope": "Unmatched", shadowed: "Overridden",
     issue: "Read issues", override: "Overrides AGENTS.md in the same directory", overlap: "Different text in a matching section", priority: "Higher priority", exact: "View this preview",
@@ -164,13 +164,13 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           <span className="wb-rule-metrics">{(rules.bytes / 1024).toFixed(1)} / {(rules.maxContextBytes / 1024).toFixed(1)} KiB</span>
           {rules.lastRun?.nativePreservedCount ? <span>{text.preserved} {rules.lastRun.nativePreservedCount}</span> : null}
         </div>
-        <details className="wb-rule-section">
+        <details className="wb-disclosure wb-rule-section">
           <summary>{text.targets}{rules.targets.length ? ` · ${rules.targets.length}` : ""}</summary>
           <form onSubmit={(event) => {
             event.preventDefault();
             void mutate(() => api.targets({ targetPaths: scopeDraft.split(/\r?\n/).map((value) => value.trim()).filter(Boolean) }));
           }}>
-            <label>{text.targets}<textarea rows={3} value={scopeDraft} onChange={(event) => setScopeDraft(event.currentTarget.value)} /></label>
+            <label>{text.targets}<textarea rows={3} placeholder={text.pathPlaceholder} value={scopeDraft} onChange={(event) => setScopeDraft(event.currentTarget.value)} /></label>
             <small>{text.pathHelp}</small>
             <button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.saveTargets}</button>
           </form>
@@ -185,12 +185,12 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           <code>{text.priority} · {ruleName(sourceForId(item.higherPriority))}</code>
           {item.kind === "different-section" ? <small>{item.sourceIds.map((id) => ruleName(sourceForId(id))).join(" · ")}</small> : null}
         </div>)}
-        {rules.issues.length ? <details className="wb-rule-section">
+        {rules.issues.length ? <details className="wb-disclosure wb-rule-section">
           <summary>{text.issue} · {rules.issues.length}</summary>
           <ul className="wb-rule-list">{rules.issues.map((item, index) => <li key={`${item.file}-${index}`}><code>{item.file || ruleName(sourceForId(item.sourceId ?? ""))}</code><span>{item.reason}</span></li>)}</ul>
         </details> : null}
-        {rules.context ? <details className="wb-rule-section"><summary>{text.exact}</summary><pre>{rules.context}</pre></details> : null}
-        <details className="wb-rule-section">
+        {rules.context ? <details className="wb-disclosure wb-rule-section"><summary>{text.exact}</summary><pre>{rules.context}</pre></details> : null}
+        <details className="wb-disclosure wb-rule-section">
           <summary>{text.importGlobal}</summary>
           {globalConfirm ? <div className="wb-rule-detail">
             <span>{standards[globalConfirm.standard]} · {globalConfirm.label}</span>
@@ -252,7 +252,7 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           <label>{text.script}<textarea required rows={6} maxLength={2500} value={hookDraft.script} onChange={(event) => setHookDraft({ ...hookDraft, script: event.currentTarget.value })} /></label>
           <div className="wb-rule-actions"><button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.saveHook}</button><button className="wb-btn" type="button" onClick={() => setHookDraft(undefined)}>{text.cancel}</button></div>
         </form> : <button className="wb-rule-new-hook" type="button" disabled={busy} onClick={() => setHookDraft(blankHook())}>{text.newHook}</button>}
-        {hooks.audit.length ? <details className="wb-rule-section">
+        {hooks.audit.length ? <details className="wb-disclosure wb-rule-section">
           <summary>{text.audit} · {hooks.audit.length}</summary>
           <ul className="wb-rule-list">{hooks.audit.map((entry) => <li key={entry.id}>
             <span>{hooks.hooks.find((hook) => hook.id === entry.hookId)?.label ?? entry.event}</span>

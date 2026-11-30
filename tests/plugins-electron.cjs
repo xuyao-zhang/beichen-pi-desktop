@@ -188,7 +188,12 @@ void (async () => {
 
   // 1. Built-ins are listed; install the declarative fixture from a folder.
   await openCustomize();
-  for (const id of ["beichen-themes-classic", "beichen-git-helpers", "beichen-writing"]) assert.match((await pluginRow(id)).text, /Built-in/);
+  // A row is the name, one description line and at most one chip; the scope and the file paths live in the details.
+  for (const id of ["beichen-themes-classic", "beichen-git-helpers", "beichen-writing"]) {
+    const row = await pluginRow(id);
+    assert.doesNotMatch(row.text, /Built-in|.md|.json/, id + ": the row carries no scope chip and no file path");
+    assert.ok(await js(`document.querySelectorAll('.pl-row[data-plugin-id="${id}"] .pl-row-badges .wb-badge').length`) <= 1, id + ": at most one kind chip");
+  }
   // The counts of Skills, MCP and Instructions come from their own host APIs, a moment after the page opens.
   const tabsText = await until(() => js("[...document.querySelectorAll('.cz-tabs button')].map((node) => node.textContent).join('|')"),
     (text) => /Instructions\d/.test(text), "a count on the Instructions tab");
@@ -302,6 +307,9 @@ void (async () => {
   });
   const listText = () => js("document.querySelector('.pl-list').textContent");
   await showDetails("beichen-git-helpers", "Git helpers");
+  assert.match(await js("document.querySelector('.pl-details-title').textContent"), /Built-in/, "the details name the scope");
+  assert.equal(await js("document.querySelectorAll('.pl-inventory .pl-path').length"), 0, "no file path in the list of what a plugin adds");
+  assert.equal(await js("(() => { const d = document.querySelector('.pl-files'); return d ? d.open : null; })()"), false, "the files sit in a closed 'Show files' disclosure");
   // Display text only (names, descriptions, item labels); command bodies are the authors' own prompts.
   const enDetails = await js("[...document.querySelectorAll('.pl-details-title, .pl-prose, .pl-inventory-label')].map((node) => node.textContent).join(' ')");
   // The product name 北辰 Pi is the one allowed Chinese text in the English UI (it is the brand, shown in every language).
@@ -321,7 +329,7 @@ void (async () => {
   assert.match(zhDisclosure.text, /扩展 · marker/);
   assert.match(zhDisclosure.text, /在沙箱之外以你的用户权限运行/);
   assert.match(zhDisclosure.text, /未经北辰 Pi 验证/);
-  assert.match(zhDisclosure.text, /受限模式会关闭以上全部内容/);
+  assert.match(zhDisclosure.text, /受限模式下这些内容不会运行。/);
   await capture("plugin-disclosure-zh.png");
   await click(".pl-dialog .wb-btn", "取消", "cancel the disclosure");
   await until(disclosureView, (value) => value === null, "disclosure closed");
@@ -340,7 +348,8 @@ void (async () => {
   assert.match(disclosure.text, /Extension · marker/);
   assert.doesNotMatch(disclosure.text, /Pi extension/);
   assert.match(disclosure.text, /Not verified by 北辰 Pi/);
-  assert.match(disclosure.text, /Restricted mode turns all of this off/);
+  assert.match(disclosure.text, /In restricted mode none of this runs./);
+  assert.equal(await js("document.querySelectorAll('.pl-dialog .pl-footnote br').length"), 1, "the two footnote sentences sit on separate lines");
   assert.equal(disclosure.focused, "Cancel", "Cancel is the default button");
   await capture("plugin-disclosure-en.png");
   const spawnsBeforeApproval = report.spawns.length;

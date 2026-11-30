@@ -500,7 +500,9 @@ async function mainPhase() {
   }
   assert(snapshot.skipped.some(({ reason, path: file }) => reason === "protected" && file === undefined), "the .env file is excluded without its name");
   assert(!captured.snapshot.includes("QA_ONLY"));
-  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint')?.textContent"), captured.fingerprint);
+  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint')?.title"), captured.fingerprint, "the full id stays in the tooltip");
+  assert.equal(await js("document.querySelector('.wb-code-review-fingerprint')?.textContent"), captured.fingerprint.slice(0, 7), "the card shows a short id");
+  assert.equal(await js("(() => { const b = document.querySelector('.wb-code-review-source'); return b ? getComputedStyle(b).justifyContent + '/' + getComputedStyle(b).textAlign : 'none'; })()").then((v) => v === 'none' || v.startsWith('flex-start/')), true, "the location button is start aligned");
   assert.equal(await js("document.querySelector('.wb-code-review-start textarea')?.value"), "check the numeric formatting");
   report.g18 = { capture: { id: captured.id, sessionId: captured.session_id, files: snapshot.files.map(({ path: file, revision, hunks }) => ({ path: file, revision, hunks: hunks.length })),
     skipped: snapshot.skipped.map(({ reason }) => reason), fingerprint: captured.fingerprint, focusAfterCapture, screenshot: await shot("g18-captured") } };
@@ -517,7 +519,7 @@ async function mainPhase() {
   await setValue(".composer textarea", "/code-review --unstaged");
   await js("document.querySelector('.composer textarea').focus()");
   await press("Enter");
-  await wait(() => js("document.querySelector('.wb-code-review-detail [data-state]')?.textContent === 'Captured' && document.querySelector('.wb-code-review-fingerprint')?.textContent !== " + JSON.stringify(captured.fingerprint)), "fresh capture");
+  await wait(() => js("document.querySelector('.wb-code-review-detail [data-state]')?.textContent === 'Captured' && document.querySelector('.wb-code-review-fingerprint')?.title !== " + JSON.stringify(captured.fingerprint)), "fresh capture");
   rows = sqlite(reviewsDb, "SELECT id, state, fingerprint FROM code_reviews ORDER BY created_at");
   const fresh = rows.at(-1);
   const startedAt = Date.now();

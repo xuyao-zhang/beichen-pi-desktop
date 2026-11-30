@@ -322,7 +322,7 @@ function RemoteSelect({ copy, remotes, chosen, choose }: { copy: GitPublishCopy;
 }
 
 function Files({ copy, changes }: { copy: GitPublishCopy; changes: CommitPreview["changes"] }) {
-  return <details open><summary>{copy.stagedFiles} · {changes.length}</summary><ul className="wb-git-publish-file-list">
+  return <details className="wb-disclosure" open><summary>{copy.stagedFiles} · {changes.length}</summary><ul className="wb-git-publish-file-list">
     {changes.map(({ status, path, from }) => <li key={path}><code>{status} {from ? from + " → " : ""}{path}</code></li>)}
   </ul></details>;
 }
