@@ -226,3 +226,14 @@ test("conflicts are found across window shortcuts and the keys focused controls 
   const ontoTab = effectiveShortcuts({ "toggle-view": { key: "tab", shift: true } });
   assert.deepEqual(findShortcutConflicts(ontoTab), [{ chord: "Shift+Tab", ids: ["toggle-view"], references: ["list-scope"] }]);
 });
+
+test("a typed Latin letter wins over the physical code, so AZERTY Ctrl+Z never closes a pane", () => {
+  // AZERTY: the key at the QWERTY W position types "z".
+  assert.deepEqual(matchShortcuts(key("z", { ctrlKey: true, code: "KeyW" })).filter((id) => id === "close-pane"), []);
+  assert.ok(!matchShortcuts(key("Z", { ctrlKey: true, code: "KeyW", shiftKey: true })).includes("close-pane"));
+  // The real Ctrl+W on AZERTY types "z" at the QWERTY Z position and still closes.
+  assert.ok(matchShortcuts(key("w", { ctrlKey: true, code: "KeyZ" })).includes("close-pane"));
+  // Non-Latin layouts keep working through the physical key, and a shifted digit still matches its digit chord.
+  assert.ok(matchShortcuts(key("ц", { ctrlKey: true, code: "KeyW" })).includes("close-pane"));
+  assert.ok(matchShortcuts(key("w", { ctrlKey: true, code: "KeyW" })).includes("close-pane"));
+});

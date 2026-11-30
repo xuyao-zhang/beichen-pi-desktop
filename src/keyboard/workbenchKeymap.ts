@@ -68,7 +68,10 @@ export function chordMatches(chord: Chord, event: ShortcutKey) {
   if (Boolean(chord.mod) !== mod || Boolean(chord.shift) !== event.shiftKey || Boolean(chord.alt) !== event.altKey) return false;
   // AltGr types characters on many Windows layouts; it is never a Ctrl+Alt shortcut.
   if (chord.alt && chord.mod && event.altGraph) return false;
-  if (chord.code && event.code === chord.code) return true;
+  // A Latin letter in `key` is what the user typed on their layout (AZERTY sends key "z" with code KeyW), so it decides.
+  // Everything else (a shifted digit, a non-Latin layout, punctuation) falls back to the physical key.
+  const typedLetter = /^[a-z]$/i.test(event.key ?? "");
+  if (chord.code && event.code === chord.code && !typedLetter) return true;
   return chord.key !== undefined && event.key.toLowerCase() === chord.key;
 }
 

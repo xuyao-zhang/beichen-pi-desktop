@@ -684,7 +684,35 @@ void (async () => {
       await shotOf("meteor-promo", localeName);
       const promoBox = await js("(() => { const node = document.querySelector('.shell-star .meteor-promo'); return node ? { events: getComputedStyle(node).pointerEvents, caret: getComputedStyle(node, '::before').content } : null; })()");
       assert(promoBox && promoBox.events === 'none' && promoBox.caret !== 'none', 'the promo ignores the pointer and has a caret ' + JSON.stringify(promoBox));
+      // Round 9a: the bubble sits in the 44 px title bar, to the right of the star and centred on it; it never covers a sidebar or content row.
+      const promoPlacement = `(() => {
+        const promo = document.querySelector('.shell-star .meteor-promo'); const star = document.querySelector('.shell-star');
+        const bar = document.querySelector('.shell-titlebar').getBoundingClientRect(); const box = promo.getBoundingClientRect(); const core = star.getBoundingClientRect();
+        const hits = [...document.querySelectorAll('.shell-sidebar, .shell-sidebar :is(button, a, [role=row], [role=option], .shell-row, .wb-session-row), .wb-body, .wb-conversation, .wb-inspector, main')].filter((node) => {
+          if (node.closest('.shell-titlebar')) return false;
+          const r = node.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
+        }).map((node) => node.className?.baseVal ?? node.className).slice(0, 5);
+        return { insideBar: box.top >= bar.top - 0.5 && box.bottom <= bar.bottom + 0.5, rightOfStar: box.left >= core.right, centred: Math.abs((box.top + box.bottom) / 2 - (core.top + core.bottom) / 2) <= 1.5,
+          bar: [bar.top, bar.bottom], box: [box.top, box.bottom], hits };
+      })()`;
+      const placed = await js(promoPlacement);
+      assert(placed.insideBar && placed.rightOfStar && placed.centred && placed.hits.length === 0, 'the promo is in the title bar, right of the star, covering no sidebar or content row (' + localeName + ') ' + JSON.stringify(placed));
       await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "meteor promo ends " + localeName, 9000);
+      // The same rule with the sidebar collapsed.
+      const navToggle = ".shell-titlebar-brand .wb-icon-btn";
+      if (await js(`document.querySelector('${navToggle}')?.getAttribute('aria-pressed') === 'true'`)) {
+        await js(`document.querySelector('${navToggle}').click()`);
+        await until(() => js(`document.querySelector('${navToggle}')?.getAttribute('aria-pressed')`), (value) => value === 'false', "sidebar collapses for the promo " + localeName);
+        await js("document.querySelector('.shell-star').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))");
+        await until(() => js("Boolean(document.querySelector('.shell-star .meteor-promo'))"), Boolean, "meteor promo, sidebar collapsed " + localeName);
+        const placedCollapsed = await js(promoPlacement);
+        assert(placedCollapsed.insideBar && placedCollapsed.rightOfStar && placedCollapsed.centred && placedCollapsed.hits.length === 0, 'the promo keeps the rule with the sidebar collapsed (' + localeName + ') ' + JSON.stringify(placedCollapsed));
+        await shotOf("meteor-promo-collapsed", localeName);
+        await until(() => js("!document.querySelector('.shell-star .meteor-promo')"), Boolean, "collapsed meteor promo ends " + localeName, 9000);
+        await js(`document.querySelector('${navToggle}').click()`);
+        await until(() => js(`document.querySelector('${navToggle}')?.getAttribute('aria-pressed')`), (value) => value === 'true', "sidebar reopens after the promo " + localeName);
+      }
       // Keyboard: Enter on the focused star sends the meteor as well.
       await js("document.querySelector('.shell-star').focus(); document.querySelector('.shell-star').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
       await until(() => js("Boolean(document.querySelector('.shell-star .meteor-promo'))"), Boolean, "meteor promo from the keyboard " + localeName);

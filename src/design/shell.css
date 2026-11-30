@@ -88,8 +88,10 @@
 .app-shell.workbench-shell .shell-star .star-core svg { display: block; }
 .app-shell.workbench-shell .shell-star .meteor-promo {
   position: absolute;
-  top: calc(100% + 10px);
-  left: 0;
+  /* Inside the 44 px title bar, to the right of the star and centered on it, so it never covers a sidebar or content row. */
+  top: 50%;
+  inset-inline-start: calc(100% + 10px);
+  transform: translateY(-50%);
   z-index: 5;
   pointer-events: none;
   width: auto;
@@ -103,7 +105,7 @@
   opacity: 1;
   animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
 }
-.app-shell.workbench-shell .shell-star .meteor-promo::before { content: ""; position: absolute; top: -4px; left: 8px; width: 8px; height: 8px; background: var(--wb-tooltip-bg); transform: rotate(45deg); }
+.app-shell.workbench-shell .shell-star .meteor-promo::before { content: ""; position: absolute; top: calc(50% - 4px); inset-inline-start: -4px; width: 8px; height: 8px; background: var(--wb-tooltip-bg); transform: rotate(45deg); }
 .app-shell.workbench-shell .shell-star .meteor-promo i { display: none; }
 .app-shell.workbench-shell .shell-star .meteor-promo strong { position: static; width: auto; color: inherit; background: none; font: inherit; font-weight: var(--wb-weight-strong); text-align: start; }
 .app-shell.workbench-shell .shell-star.flying .star-core { color: var(--wb-accent-fg, var(--wb-accent)); animation: shell-star-flight 1.6s var(--wb-ease-enter) 2; }
