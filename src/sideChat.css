@@ -69,3 +69,8 @@
 .wb-sidechat-send:disabled { color: var(--wb-meta); background: var(--wb-selected); opacity: 1; }
 .wb-sidechat-retry { display: inline-flex; gap: var(--wb-space-3); align-self: flex-start; padding: 0 var(--wb-space-5); height: var(--wb-h-button); border-radius: var(--wb-radius-sm); }
 .wb-sidechat-empty { padding-top: 36%; }
+
+/* The card carries the focus mark; the field inside it never draws a second frame. */
+.app-shell.workbench-shell .wb-sidechat-composer textarea:focus-visible { outline: none; }
+.app-shell.workbench-shell .wb-sidechat-composer:focus-within { border-color: var(--wb-focus, var(--wb-accent)); box-shadow: 0 0 0 1px var(--wb-focus, var(--wb-accent)); }
+@media (forced-colors: active) { .app-shell.workbench-shell .wb-sidechat-composer:focus-within { outline: 2px solid Highlight; } }

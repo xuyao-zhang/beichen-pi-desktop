@@ -906,6 +906,11 @@ async function runPhase() {
     const duringHash = sha256(carry.rootFile);
     await submit("/btw what is the main task doing [SIDE]");
     await until(() => js("document.querySelector('.wb-sidechat-composer textarea')?.value ?? ''"), (value) => value.includes("[SIDE]"), "side chat draft");
+    // One frame: the card shows the focus mark and the field inside it draws no outline of its own.
+    const frame = await js(`(() => { const field = document.querySelector('.wb-sidechat-composer textarea'); field.focus();
+      return { field: getComputedStyle(field).outlineStyle, card: getComputedStyle(field.closest('.wb-sidechat-composer')).boxShadow }; })()`);
+    assert.equal(frame.field, "none", "side chat field draws no second frame");
+    assert.notEqual(frame.card, "none", "side chat card carries the focus mark");
     await domClick(".wb-sidechat-composer button[type=submit]");
     const answer = await until(() => js("document.querySelector('.wb-sidechat-answer')?.textContent ?? ''"), (value) => value.includes("[SIDE-OK]"), "side answer");
     assert(!main.finishedAt && !main.closedAt, "main provider response still open while Side Chat answered");

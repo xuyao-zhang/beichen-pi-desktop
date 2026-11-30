@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties, useCallback, useEffect, useLayoutEffect, 
 import { ChevronDown, ChevronUp, MessageSquare, X } from "lucide-react";
 import { WorkbenchIconButton } from "./WorkbenchControls";
 import type { ShellMenuItem } from "./shell/ShellMenu";
-import { DiffContext, DiffSummary, useDiffWrap, viewMenuItems, type DiffScope } from "./WorkbenchDiffControls";
+import { DiffContext, DiffSummary, useDiffWrap, useNarrowPane, viewMenuItems, type DiffScope } from "./WorkbenchDiffControls";
 import { fillReviewText, type ReviewCopy } from "./reviewCopy";
 import { isStaleReview, reviewFailure } from "./reviewErrors";
 import { buildDiffRows, type DiffRow } from "./reviewRows";
@@ -324,7 +324,10 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
   const root = workbenchLayoutKey(cwd);
   const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
   const [staged, setStaged] = useState(false);
-  const [split, setSplitState] = useState(readSplit);
+  const [splitChoice, setSplitState] = useState(readSplit);
+  const panel = useRef<HTMLElement>(null);
+  const narrow = useNarrowPane(panel);
+  const split = splitChoice && !narrow;
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
   const [snapshot, setSnapshot] = useState<{ root: string; data: WorkspaceChanges; json: string } | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; data: WorkspaceDiff } | null>(null);
@@ -357,7 +360,6 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
   live.current = { root, selected, staged, ignoreWhitespace, diffKey, revision: diff?.revision, json: snapshot?.root === root ? snapshot.json : undefined,
     notesJson: notes?.root === root ? notes.json : undefined, active, pending, busy };
   const polling = useRef(false);
-  const panel = useRef<HTMLElement>(null);
 
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
   const fail = useCallback((reason: unknown) => setError(reviewFailure(text, reason)), [text]);
@@ -603,7 +605,7 @@ function WorktreeDiff({ cwd, active, busy, revision, text, locale = "en", focus,
   });
   // Everything optional lives in the one ⋯ menu: layout, long lines, whitespace, file actions, refresh.
   const menu: ShellMenuItem[] = [
-    ...viewMenuItems(text, split, setSplit, wrap),
+    ...viewMenuItems(text, split, setSplit, wrap, narrow),
     { id: "ignore", label: text.ignore, checked: ignoreWhitespace, separatorBefore: true, disabled: pending,
       onSelect: () => { setConfirm(null); setIgnoreWhitespace(!ignoreWhitespace); } },
     ...(entries.length && window.beichen.updateWorkbenchIndex && window.beichen.readWorkbenchDiff ? [{ id: "stage-all", label: allStaged ? text.unstageAll : text.stageAll,

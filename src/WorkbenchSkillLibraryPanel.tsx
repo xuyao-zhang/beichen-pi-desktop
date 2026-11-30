@@ -204,7 +204,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
     </div>
     {data ? <>
       <label className="wb-skill-policy">
-        <span><input type="checkbox" checked={data.policy.enabled} disabled={Boolean(task)} onChange={(event) => {
+        <span><input className="wb-skill-check" type="checkbox" checked={data.policy.enabled} disabled={Boolean(task)} onChange={(event) => {
           const enabled = event.currentTarget.checked;
           void invoke("update", () => api.setProject({ enabled, revision: data.policy.revision }), () => {
             setPreview(undefined);
@@ -244,7 +244,7 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
         {data.skills.map((item) => <li key={item.id} className="wb-skill-box" data-skill-kind={item.kind}>
           <div className="wb-skill-row">
             <strong>{item.name}</strong>
-            {data.sharingAvailable ? <input type="checkbox" checked={marked?.has(item.id) ?? false} disabled={Boolean(task)}
+            {data.sharingAvailable ? <input className="wb-skill-check" type="checkbox" checked={marked?.has(item.id) ?? false} disabled={Boolean(task)}
               aria-label={`${text.selected} · ${item.name}`} onChange={() => toggle(item)} /> : null}
           </div>
           <p>{item.description}</p>

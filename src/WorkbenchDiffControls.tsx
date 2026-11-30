@@ -1,4 +1,4 @@
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { ChevronRight, MoreHorizontal } from "lucide-react";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { fillReviewText, type ReviewCopy } from "./reviewCopy";
@@ -39,10 +39,28 @@ export function useDiffWrap() {
 }
 
 /** The layout and long-line items every Changes view carries in its ⋯ menu. */
-export function viewMenuItems(text: ReviewCopy, split: boolean, setSplit: (split: boolean) => void, wrap: boolean): ShellMenuItem[] {
+/** Below this width two diff halves are about 100 px each and every line wraps to several rows, so the pane reads unified instead. */
+export const SPLIT_MIN_WIDTH = 560;
+
+export function useNarrowPane(ref: RefObject<HTMLElement | null>) {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      const width = element.clientWidth;
+      if (width > 0) setNarrow(width < SPLIT_MIN_WIDTH);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return narrow;
+}
+
+export function viewMenuItems(text: ReviewCopy, split: boolean, setSplit: (split: boolean) => void, wrap: boolean, narrow = false): ShellMenuItem[] {
   return [
     { id: "unified", label: text.unified, radio: true, checked: !split, heading: text.layoutHeading, onSelect: () => setSplit(false) },
-    { id: "split", label: text.split, radio: true, checked: split, onSelect: () => setSplit(true) },
+    { id: "split", label: text.split, radio: true, checked: split, disabled: narrow, ...(narrow ? { detail: text.splitNarrow } : {}), onSelect: () => setSplit(true) },
     { id: "wrap", label: text.wrapLines, radio: true, checked: wrap, heading: text.longLines, onSelect: () => writeWrap(true) },
     { id: "scroll", label: text.scrollLines, radio: true, checked: !wrap, onSelect: () => writeWrap(false) },
   ];

@@ -2,7 +2,7 @@
 .wb-index-status { margin: 0; color: var(--wb-meta); font-size: 12px; }
 .wb-index-search { display: flex; align-items: center; gap: 5px; }
 .wb-index-search :is(input, button:not(.wb-select)) {
-  min-width: 0; padding: 4px 6px; border: 1px solid var(--wb-border); border-radius: 5px;
+  min-width: 0; padding: 4px 6px; border: 1px solid var(--wb-strong-border); border-radius: 5px;
   color: var(--wb-text); background: var(--wb-panel);
 }
 .wb-index-search input { flex: 1; min-height: 32px; box-sizing: border-box; }
