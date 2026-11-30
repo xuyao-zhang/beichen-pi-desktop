@@ -269,6 +269,14 @@ void (async () => {
       await evaluate((query) => { document.querySelector(query + " details.wb-disclosure").open = true; }, field);
       await setValue(field + " [data-field=checkout]", task.checkout);
     }
+    // The footer is a hard edge with a short fade above it, drawn from the footer itself (so it must be positioned), above a 1 px rule.
+    const footer = await js("(() => { const node = document.querySelector('.wb-mission-draft .wb-form-footer'); const fade = getComputedStyle(node, '::before'); let body = node.parentElement; while (body && body.scrollHeight <= body.clientHeight + 1) body = body.parentElement; const a = node.getBoundingClientRect(); const buttons = [...node.querySelectorAll('button')]; return { position: getComputedStyle(node).position, rule: getComputedStyle(node).borderTopWidth, fadeHeight: fade.height, fadeBottom: fade.bottom, content: fade.content, scrolls: Boolean(body) && body.contains(node), hit: buttons.every((button) => { const r = button.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === button; }) }; })()");
+    assert.notEqual(footer.position, "static", "the footer is positioned, so its fade sits on its top edge " + JSON.stringify(footer));
+    assert.ok(parseFloat(footer.rule) > 0 && parseFloat(footer.rule) <= 1, "the footer has its 1 px rule " + JSON.stringify(footer));
+    assert.equal(footer.fadeHeight, "8px", "a short fade above the footer " + JSON.stringify(footer));
+    assert.equal(footer.scrolls, true, "the long draft scrolls under the footer " + JSON.stringify(footer));
+    assert.equal(footer.hit, true, "the fade never covers the footer buttons " + JSON.stringify(footer));
+    report.draftFooter = footer;
     await capture("mission-draft.png");
     await click(".wb-mission-draft button[type=submit]", "Create mission");
     await until(() => js("document.querySelector('.wb-project-missions [role=status]')?.textContent"), (text) => /Mission created/.test(text ?? ""), "draft saved");

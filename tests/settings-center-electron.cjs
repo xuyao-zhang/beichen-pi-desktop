@@ -55,6 +55,24 @@ async function assertNothingTicked(js, until, label, reasonPattern, capture) {
 }
 
 
+// The font sample wraps instead of clipping: every sample sits inside its field and its row, shows all its text and stays within three lines.
+const FONT_SAMPLES = `(() => { const samples = [...document.querySelectorAll('.wb-font-sample')]; samples[0]?.scrollIntoView({ block: 'center' });
+  return samples.map((node) => { const field = node.closest('.wb-font-field').getBoundingClientRect(); const row = node.closest('.wb-setting-row, .wb-setting-block').getBoundingClientRect(); const box = node.getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(node).lineHeight); return { text: node.textContent, width: Math.round(box.width), field: Math.round(field.width), inside: box.left >= field.left - 1 && box.right <= field.right + 1 && box.bottom <= row.bottom + 1,
+      clipped: node.scrollWidth > node.clientWidth + 1, lines: Math.round(box.height / line), overflowX: getComputedStyle(node).overflowX, wordBreak: getComputedStyle(node).wordBreak }; }); })()`;
+async function assertFontSamples(js, label) {
+  const samples = await js(FONT_SAMPLES);
+  assert.ok(samples.length >= 2, label + ": the UI and code font samples are shown " + JSON.stringify(samples));
+  for (const sample of samples) {
+    assert.equal(sample.clipped, false, label + ": the font sample is not clipped " + JSON.stringify(sample));
+    assert.equal(sample.inside, true, label + ": the font sample stays inside its field and row " + JSON.stringify(sample));
+    assert.ok(sample.lines >= 1 && sample.lines <= 3, label + ": the font sample wraps to at most three lines " + JSON.stringify(sample));
+    assert.notEqual(sample.overflowX, "hidden", label + ': the sample wraps rather than hiding its end');
+    assert.equal(sample.wordBreak, "keep-all", label + ": a word is never split across lines, so the product name stays whole " + JSON.stringify(sample));
+  }
+  return samples;
+}
+
 void (async () => {
   const s = await harness.boot();
   const { js, page, shot, web } = s;
@@ -189,6 +207,10 @@ void (async () => {
 
   // 5c. The round-4 designs, in English: gallery, notifications, Permissions & safety, Models, About and Keyboard.
   await goPage("appearance");
+  report.fontSamples = await assertFontSamples(js, "appearance (en)");
+  await delay(150);
+  report.screens["paper-appearance-fonts"] = path.basename(await shot("paper-appearance-fonts"));
+  await js("document.querySelector('.wb-settings-column')?.scrollTo?.(0, 0); document.querySelector('.wb-settings-content, .wb-settings-main')?.scrollTo?.(0, 0)");
   await until(() => js("document.querySelectorAll('.wb-theme-preview[data-art]').length"), (count) => count >= 4, "art themes show their artwork", 20_000);
   const gallery = await js(`(() => [...document.querySelectorAll('.wb-theme-tile')].map((tile) => {
     const title = tile.querySelector('.wb-theme-title'); const caption = tile.querySelector('.wb-theme-name small'); const frame = tile.querySelector('.wb-theme-preview-frame');
@@ -365,6 +387,11 @@ void (async () => {
     await delay(250);
     const name = "paper-settings-" + id + "-zh";
     report.screens[name] = path.basename(await shot(name));
+    if (id === "appearance") {
+      report.fontSamplesZh = await assertFontSamples(js, "appearance (zh)");
+      await delay(150);
+      report.screens["paper-appearance-fonts-zh"] = path.basename(await shot("paper-appearance-fonts-zh"));
+    }
     if (id === "models") report.providerPickZh = await assertNothingTicked(js, until, "models (zh)", /请先在上方选择一个服务商/, async () => { report.screens["paper-models-nothing-picked-zh"] = path.basename(await shot("paper-models-nothing-picked-zh")); });
     const audit = await page(contrastAudit, ".wb-settings");
     assert.deepEqual(audit.failures, [], name + " contrast");

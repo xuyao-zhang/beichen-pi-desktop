@@ -347,7 +347,7 @@
 .wb-font-field { display: flex; width: 280px; flex-direction: column; align-items: stretch; }
 .wb-font-input { display: flex; align-items: center; gap: 4px; }
 .wb-font-input .wb-input { flex: 1; }
-.wb-font-sample { margin: 6px 0 0; color: var(--wb-muted); font-size: var(--wb-st-text-ui); line-height: 1.5; overflow-wrap: anywhere; }
+.wb-font-sample { margin: 6px 0 0; color: var(--wb-muted); font-size: var(--wb-st-text-ui); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 
 /* ---- Theme builder ---- */
 .wb-builder { display: grid; grid-template-columns: minmax(0, 1fr) 216px; gap: 16px 24px; }
