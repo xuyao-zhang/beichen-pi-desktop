@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PaneSelect } from "../design/MenuSelect";
 import { createPortal } from "react-dom";
 import {
   BookOpen, Check, ChevronRight, CircleAlert, Copy, Cpu, FileText, FolderOpen, Keyboard, MoreHorizontal, Palette, Plug, Puzzle, RefreshCw,
@@ -444,9 +445,9 @@ function SettingRow({ setting, copy, busy, onChange }: { setting: PluginSettingC
     control = <Switch label={setting.title} checked={setting.value === true} disabled={busy} onChange={onChange} />;
   } else if (setting.type === "enum") {
     control = (
-      <select id={id} className="pl-input" value={String(setting.value)} disabled={busy} onChange={(event) => onChange(event.target.value)}>
+      <PaneSelect id={id} label={setting.title} className="pl-input" value={String(setting.value)} disabled={busy} onChange={onChange}>
         {(setting.enum ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
-      </select>
+      </PaneSelect>
     );
   } else {
     const commit = () => {

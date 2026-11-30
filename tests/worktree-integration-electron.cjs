@@ -10,6 +10,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow } = require("electron");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "beichen-g04-g06-electron-"));
 const project = path.join(root, "project");
@@ -174,17 +175,17 @@ async function verify() {
   void inspectorOpen;
   await window.webContents.executeJavaScript(shellUi.openPanel("Worktrees"));
   const selectedWorktree = await until(() => window.webContents.executeJavaScript(`
-    document.querySelector('.wb-lifecycle select[aria-label="Select a worktree"]')?.value === ${JSON.stringify(worktree.workspaceId)}`),
+    document.querySelector('.wb-lifecycle .wb-select[aria-label="Select a worktree"]')?.dataset.value === ${JSON.stringify(worktree.workspaceId)}`),
     "Registered Worktree visible in normal UI");
   assert(selectedWorktree);
-  const selectedId = await window.webContents.executeJavaScript("document.querySelector('.wb-lifecycle select[aria-label=\"Select a worktree\"]')?.value");
+  const selectedId = await window.webContents.executeJavaScript("document.querySelector('.wb-lifecycle .wb-select[aria-label=\"Select a worktree\"]')?.dataset.value");
   assert.equal(selectedId, worktree.workspaceId);
   await until(() => window.webContents.executeJavaScript(`(() => {
     const item = ${buttonQuery(".wb-lifecycle > .wb-lifecycle-actions button", "Integrate changes")};
     return Boolean(item && !item.disabled && document.querySelector('.wb-lifecycle')?.getAttribute('aria-busy') === 'false');
   })()`), "Worktree Git status enables integration controls");
   await click(".wb-lifecycle > .wb-lifecycle-actions button", "Integrate changes");
-  await write(".wb-lifecycle-form select", "rebase");
+  await until(() => window.webContents.executeJavaScript(pickExpression(".wb-lifecycle-form .wb-select", "rebase")), "Choose the rebase strategy");
   await click(".wb-lifecycle-form button[type=submit]", "Prepare integration");
 
   const pending = await until(async () => {

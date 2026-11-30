@@ -18,6 +18,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow, safeStorage, shell } = require("electron");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const repo = path.join(__dirname, "..");
 const requireGpu = process.argv.includes("--require-RTX5080");
@@ -231,8 +232,8 @@ async function write(selector, value) {
 }
 const panelText = () => js(`document.querySelector(${JSON.stringify(PANEL)})?.innerText ?? ""`);
 const shows = (text, label = text, timeout) => until(async () => (await panelText()).includes(text), "Panel text " + label, timeout);
-const option = (selector, value) => until(() => evaluate((query, wanted) =>
-  [...(document.querySelector(query)?.options ?? [])].some((item) => item.value === wanted && item.getAttribute("aria-disabled") !== "true"), selector, value), "Option " + value);
+// A kit select: open its menu and click the row for `value` (retries until the row exists, as the old option() wait did).
+const choose = (selector, value) => until(() => js(pickExpression(selector, value)), "Choose " + value + " in " + selector);
 // Renderer API calls report the real rejection text instead of executeJavaScript's generic failure.
 async function api(expression) {
   const result = await js(`Promise.resolve().then(() => ${expression}).then((value) => ({ value }), (error) => ({ error: String(error?.message ?? error) }))`);
@@ -292,7 +293,7 @@ async function freshPreview(kind, action) {
   await action();
   const id = await until(async () => (await publication()).find((item) => item.kind === kind && item.status === "preview" && !before.has(item.id))?.id,
     "Fresh " + kind + " preview");
-  await until(() => js("document.querySelector('.wb-git-publish > label select')?.value").then((value) => value === id), "Panel selected " + id);
+  await until(() => js("document.querySelector('.wb-git-publish > label .wb-select')?.dataset.value").then((value) => value === id), "Panel selected " + id);
   return id;
 }
 const step = (name, details = {}) => { report.steps.push({ name, ...details }); };
@@ -425,8 +426,7 @@ async function verify() {
 
   // ── G14 · push to the explicitly selected local bare remote; Stop before git push blocks it ────────────────
   await click("Push");
-  await option(".wb-git-publish form select", "test-local");
-  await write(".wb-git-publish form select", "test-local");
+  await choose(".wb-git-publish form .wb-select", "test-local");
   await write(".wb-git-publish form input", "verified/only");
   await freshPreview("push", () => click("Preview push"));
   await shows("refs/heads/verified/only", "Push destination");
@@ -448,8 +448,7 @@ async function verify() {
 
   // ── G15 · PR + checks through the loopback GitHub API; Stop mid-request sends nothing further ──────────────
   await click("Pull request");
-  await option(".wb-git-publish form select", "hosted");
-  await write(".wb-git-publish form select", "hosted");
+  await choose(".wb-git-publish form .wb-select", "hosted");
   await write(".wb-git-publish form label:nth-child(3) input", "main");
   await write(".wb-git-publish form label:nth-child(4) input", "Review fixed threshold");
   await write(".wb-git-publish form textarea", "Reviewed, staged and approved in the Workbench.");
@@ -482,11 +481,10 @@ async function verify() {
   await until(() => js("!document.querySelector('.wb-git-publish-link-confirm')"), "Link prompt closes");
 
   await click("Checks");
-  await write(".wb-git-publish form label:nth-child(1) select", "pull");
+  await choose(".wb-git-publish form label:nth-child(1) .wb-select", "pull");
   const pullId = await until(async () => (await publication()).find((item) => item.kind === "pull-request" && item.status === "applied")?.id,
     "Recorded pull request");
-  await option(".wb-git-publish form label:nth-child(2) select", pullId);
-  await write(".wb-git-publish form label:nth-child(2) select", pullId);
+  await choose(".wb-git-publish form label:nth-child(2) .wb-select", pullId);
   await freshPreview("checks", () => click("Preview check refresh"));
   await shows(approvedHead, "Checks preview pinned to commit");
   assert.equal(report.githubCalls.length, 4);

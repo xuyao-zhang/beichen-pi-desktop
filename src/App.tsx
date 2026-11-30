@@ -15,6 +15,7 @@ import {
   type ReactNode,
   createContext,
   useContext,
+  type ComponentType,
 } from "react";
 import {
   AppWindow,
@@ -183,40 +184,28 @@ import type {
 const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 type TranscriptMemory = { position?: TranscriptPosition; disclosures: TranscriptDisclosures };
 
+// A pane that is a named export of its own module, loaded on demand.
+const lazyExport = <M, K extends keyof M>(load: () => Promise<M>, key: K) =>
+  lazy(() => load().then((module) => ({ default: module[key] as Extract<M[K], ComponentType<any>> })));
 const DeferredTranscript = lazy(() => import("./transcript/WorkbenchTranscriptViewport").then(({ WorkbenchTranscriptViewport }) =>
   ({ default: WorkbenchTranscriptViewport<ConversationRow> })));
-const DeferredTerminalPanel = lazy(() => import("./WorkbenchTerminalPanel").then(({ WorkbenchTerminalPanel }) =>
-  ({ default: WorkbenchTerminalPanel })));
-const DeferredAutomationPanel = lazy(() => import("./AutomationPanel").then(({ AutomationPanel }) =>
-  ({ default: AutomationPanel })));
-const DeferredWorkflowPanel = lazy(() => import("./WorkbenchWorkflowPanel").then(({ WorkbenchWorkflowPanel }) =>
-  ({ default: WorkbenchWorkflowPanel })));
-const DeferredEcosystemPanel = lazy(() => import("./EcosystemPanel").then(({ EcosystemPanel }) =>
-  ({ default: EcosystemPanel })));
-const DeferredDocumentPreview = lazy(() => import("./WorkbenchDocumentPreview").then(({ WorkbenchDocumentPreview }) =>
-  ({ default: WorkbenchDocumentPreview })));
-const DeferredIndexPanel = lazy(() => import("./WorkbenchIndexPanel").then(({ WorkbenchIndexPanel }) =>
-  ({ default: WorkbenchIndexPanel })));
-const DeferredRulesPanel = lazy(() => import("./WorkbenchRulesPanel").then(({ WorkbenchRulesPanel }) =>
-  ({ default: WorkbenchRulesPanel })));
-const DeferredArchivePanel = lazy(() => import("./WorkbenchArchivePanel").then(({ WorkbenchArchivePanel }) =>
-  ({ default: WorkbenchArchivePanel })));
-const DeferredBrowserVerification = lazy(() => import("./WorkbenchBrowserVerification").then(({ WorkbenchBrowserVerification }) =>
-  ({ default: WorkbenchBrowserVerification })));
-const DeferredBrowserPreview = lazy(() => import("./WorkbenchBrowser").then(({ WorkbenchBrowser }) =>
-  ({ default: WorkbenchBrowser })));
-const DeferredOperatorPanel = lazy(() => import("./WorkbenchOperatorPanel").then(({ WorkbenchOperatorPanel }) =>
-  ({ default: WorkbenchOperatorPanel })));
+const DeferredTerminalPanel = lazyExport(() => import("./WorkbenchTerminalPanel"), "WorkbenchTerminalPanel");
+const DeferredAutomationPanel = lazyExport(() => import("./AutomationPanel"), "AutomationPanel");
+const DeferredWorkflowPanel = lazyExport(() => import("./WorkbenchWorkflowPanel"), "WorkbenchWorkflowPanel");
+const DeferredEcosystemPanel = lazyExport(() => import("./EcosystemPanel"), "EcosystemPanel");
+const DeferredDocumentPreview = lazyExport(() => import("./WorkbenchDocumentPreview"), "WorkbenchDocumentPreview");
+const DeferredIndexPanel = lazyExport(() => import("./WorkbenchIndexPanel"), "WorkbenchIndexPanel");
+const DeferredRulesPanel = lazyExport(() => import("./WorkbenchRulesPanel"), "WorkbenchRulesPanel");
+const DeferredArchivePanel = lazyExport(() => import("./WorkbenchArchivePanel"), "WorkbenchArchivePanel");
+const DeferredBrowserVerification = lazyExport(() => import("./WorkbenchBrowserVerification"), "WorkbenchBrowserVerification");
+const DeferredBrowserPreview = lazyExport(() => import("./WorkbenchBrowser"), "WorkbenchBrowser");
+const DeferredOperatorPanel = lazyExport(() => import("./WorkbenchOperatorPanel"), "WorkbenchOperatorPanel");
 // Mission plans load with Mission Control, not with the first Code render.
-const DeferredMissions = lazy(() => import("./WorkbenchMissions").then(({ WorkbenchMissions }) => ({ default: WorkbenchMissions })));
-const DeferredArtifactsPanel = lazy(() => import("./WorkbenchArtifacts").then(({ WorkbenchArtifacts }) =>
-  ({ default: WorkbenchArtifacts })));
-const DeferredGitPublish = lazy(() => import("./WorkbenchGitPublishInspector").then(({ WorkbenchGitPublishInspector }) =>
-  ({ default: WorkbenchGitPublishInspector })));
-const DeferredSkillLibraryPanel = lazy(() => import("./WorkbenchSkillLibraryPanel").then(({ WorkbenchSkillLibraryPanel }) =>
-  ({ default: WorkbenchSkillLibraryPanel })));
-const DeferredProjectEnvironment = lazy(() => import("./WorkbenchProjectEnvironment").then(({ WorkbenchProjectEnvironmentPanel }) =>
-  ({ default: WorkbenchProjectEnvironmentPanel })));
+const DeferredMissions = lazyExport(() => import("./WorkbenchMissions"), "WorkbenchMissions");
+const DeferredArtifactsPanel = lazyExport(() => import("./WorkbenchArtifacts"), "WorkbenchArtifacts");
+const DeferredGitPublish = lazyExport(() => import("./WorkbenchGitPublishInspector"), "WorkbenchGitPublishInspector");
+const DeferredSkillLibraryPanel = lazyExport(() => import("./WorkbenchSkillLibraryPanel"), "WorkbenchSkillLibraryPanel");
+const DeferredProjectEnvironment = lazyExport(() => import("./WorkbenchProjectEnvironment"), "WorkbenchProjectEnvironmentPanel");
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
   DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";

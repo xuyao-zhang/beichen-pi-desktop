@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { RefreshCw, Search } from "lucide-react";
 import type { IndexHit, IndexLocation, IndexStatus, IndexTextResult } from "../electron/indexing/contracts";
 import type { Locale } from "./types";
@@ -100,9 +101,9 @@ export function WorkbenchIndexPanel({ api, locale, branch, onOpen }: {
         return { result: { kind: "symbols", items: found.hits.filter((item): item is SymbolHit => item.kind === "symbol") }, truncated: found.truncated };
       });
     }}>
-      <select aria-label={text.mode} value={mode} onChange={(event) => setMode(event.currentTarget.value as typeof mode)}>
+      <PaneSelect label={text.mode} value={mode} onChange={(next) => setMode(next as typeof mode)}>
         <option value="symbols">{text.symbols}</option><option value="text" disabled={!status?.ripgrep}>{text.text}</option>
-      </select>
+      </PaneSelect>
       <input aria-label={text.search} type="search" value={query} maxLength={150} onChange={(event) => setQuery(event.currentTarget.value)} />
       <button type="submit" aria-label={text.search} disabled={querying || !query.trim() || (mode === "text" && !status?.ripgrep)}>
         <Search size={15} />

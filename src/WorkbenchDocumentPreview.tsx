@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { ChevronLeft, ChevronRight, File, Upload } from "lucide-react";
 import type {
   DocumentAttachmentRequest, DocumentPaging, DocumentPdfSource, DocumentPdfSourceRequest, DocumentRequest,
@@ -276,9 +277,9 @@ function DocumentPanel({ locale, actions, source, attachment, onAttachPdfPage }:
         {canPreview ? <div className="wb-document-pdf-controls" role="group" aria-label={copy.layers}>
           <button type="button" aria-pressed={view === "evidence"} onClick={() => setView("evidence")}>{copy.evidence}</button>
           <button type="button" aria-pressed={view === "page"} onClick={() => setView("page")}>{copy.preview}</button>
-          {view === "page" ? <label>{copy.zoom} <select value={zoom} onChange={(event) => setZoom(Number(event.currentTarget.value))}>
+          {view === "page" ? <label>{copy.zoom} <PaneSelect label={copy.zoom} value={zoom} onChange={(next) => setZoom(Number(next))}>
             {ZOOM.map((size) => <option value={size} key={size}>{size * 100}%</option>)}
-          </select></label> : null}
+          </PaneSelect></label> : null}
         </div> : null}
         {view === "page" && canPreview ? <PdfPagePreview selection={current.selection} result={result} page={pdfPage}
           zoom={zoom} source={actions.readPdfSource} copy={copy} /> : <div className="wb-document-evidence">

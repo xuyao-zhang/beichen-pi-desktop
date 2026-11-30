@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { ArrowLeft, ArrowRight, GitCompare, RefreshCw } from "lucide-react";
 import type {
   ArtifactAnchor, ArtifactComment, ArtifactFeedback, ArtifactMetadata, ArtifactRecord, SourceLink,
@@ -201,10 +202,10 @@ export function WorkbenchArtifacts({ active, canDeliver, streaming = false, loca
         <strong>{title ?? text.title}</strong>
         <WorkbenchIconButton label={text.refresh} onClick={() => { setError(""); refresh(); }}><RefreshCw size={14} /></WorkbenchIconButton>
       </div>
-      {items.length ? <select className="wb-artifact-picker" aria-label={text.title} value={chosen?.id ?? ""}
-        onChange={(event) => { setSelected(event.currentTarget.value); openVersion(null); }}>
+      {items.length ? <PaneSelect className="wb-artifact-picker" label={text.title} value={chosen?.id ?? ""}
+        onChange={(next) => { setSelected(next); openVersion(null); }}>
         {items.map((item) => <option key={item.id} value={item.id}>{item.title} · {text[item.kind]}</option>)}
-      </select> : null}
+      </PaneSelect> : null}
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
       {!error && (loading || (chosen && !artifact)) ? <p className="wb-empty" role="status">{text.loading}</p> : null}
       {!loading && !items.length && !error ? <p className="wb-empty">{text.empty}</p> : null}

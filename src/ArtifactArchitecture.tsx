@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import type { ArchitectureArtifact } from "../electron/artifacts/contracts";
 import type { ArtifactText } from "./artifactCopy";
 import { architectureColumns } from "./artifactState";
@@ -35,9 +36,9 @@ export function ArtifactArchitecture({ content, text, selection, select }: {
   return (
     <div className="wb-artifact-map">
       <label>{text.zoom}
-        <select value={zoom} onChange={(event) => setZoom(Number(event.currentTarget.value))}>
+        <PaneSelect label={text.zoom} value={zoom} onChange={(next) => setZoom(Number(next))}>
           {[0.75, 1, 1.25, 1.5].map((value) => <option value={value} key={value}>{value * 100}%</option>)}
-        </select>
+        </PaneSelect>
       </label>
       <div className="wb-artifact-map-scroll" tabIndex={0} aria-label={text.architecture}>
         <div className="wb-artifact-map-size" style={{ width: width * zoom, height: height * zoom }}>

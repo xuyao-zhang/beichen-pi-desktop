@@ -1065,6 +1065,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   /* Rows that are not selected read as plain buttons (never the system link colour), and their icons follow the text. */
   .app-shell.workbench-shell .shell-row:not([aria-pressed="true"], [aria-current="page"]) { forced-color-adjust: none; color: ButtonText; background: transparent; }
   .app-shell.workbench-shell .shell-row svg { color: currentColor; }
+  /* Hover keeps the system text colour (the token grey is not a system colour) and says so with an edge. */
+  .app-shell.workbench-shell .shell-row:not([aria-pressed="true"], [aria-current="page"]):hover:not(:disabled) { color: ButtonText; outline: 1px solid ButtonText; outline-offset: -1px; }
   .app-shell.workbench-shell .send-button { forced-color-adjust: none; color: HighlightText; background: Highlight; border: 1px solid HighlightText; }
   .app-shell.workbench-shell :is(.user-message .message-content, .wb-approval-dock, .wb-find-bar, .shell-connection-card, .wb-sidechat-composer, .wb-undo-notice) { border: 1px solid CanvasText; }
   .app-shell.workbench-shell :is(.wb-menu-item, .wb-btn, .wb-failed-turn > button) { border: 1px solid ButtonText; }

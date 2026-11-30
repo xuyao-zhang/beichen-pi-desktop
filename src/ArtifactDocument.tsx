@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import type {
   ArtifactAnchor, ArtifactRecord, Cell, Control, EvaluatedArtifact, SourceLink,
 } from "../electron/artifacts/contracts";
@@ -90,9 +91,9 @@ function InteractiveControl({ control, value, onChange }: { control: Control; va
       onChange={(event) => onChange(event.currentTarget.checked)} />{control.label}</label>;
   }
   if (control.kind === "select") {
-    return <label>{control.label}<select value={String(value)} onChange={(event) => onChange(event.currentTarget.value)}>
+    return <label>{control.label}<PaneSelect label={control.label} value={String(value)} onChange={onChange}>
       {control.options.map((option) => <option key={option}>{option}</option>)}
-    </select></label>;
+    </PaneSelect></label>;
   }
   return <label>{control.label}<input type="range" min={control.min} max={control.max} step={control.step}
     value={Number(value)} onChange={(event) => onChange(event.currentTarget.valueAsNumber)} /><output>{Number(value)}</output></label>;

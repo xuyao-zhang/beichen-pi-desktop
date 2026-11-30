@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { Trash2 } from "lucide-react";
 import type { Locale } from "./types";
 import type { PermissionRuleEffect, PermissionRules, SafetyApi, SafetyStatus } from "./safetyTypes";
@@ -96,9 +97,9 @@ export function WorkbenchPermissionRules({ api, locale, status, onStatus }: {
       ))}
       <form className="wb-permission-rule-form" onSubmit={(event) => { event.preventDefault(); void add(); }}>
         <label htmlFor={effectId}>{text.effectLabel}</label>
-        <select id={effectId} value={effect} disabled={busy} onChange={(event) => setEffect(event.currentTarget.value as PermissionRuleEffect)}>
+        <PaneSelect id={effectId} label={text.effectLabel} value={effect} disabled={busy} onChange={(next) => setEffect(next as PermissionRuleEffect)}>
           {EFFECTS.map((group) => <option key={group} value={group}>{text.effects[group]}</option>)}
-        </select>
+        </PaneSelect>
         <label htmlFor={ruleId}>{text.ruleLabel}</label>
         <input id={ruleId} value={rule} disabled={busy} placeholder={text.placeholder} aria-describedby={hintId} spellCheck={false}
           autoComplete="off" onChange={(event) => setRule(event.currentTarget.value)} />

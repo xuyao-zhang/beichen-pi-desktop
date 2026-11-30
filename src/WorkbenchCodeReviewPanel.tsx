@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { ChevronRight, FileDiff, GitBranch, MessageSquarePlus, RefreshCw } from "lucide-react";
 import type {
   CodeReview, CodeReviewDetails, CodeReviewMode, CodeReviewStart,
@@ -145,9 +146,9 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
       event.preventDefault();
       void capture(mode, files);
     }}>
-      <label>{copy.source}<select value={mode} onChange={(event) => setMode(event.currentTarget.value as CodeReviewMode)}>
+      <label>{copy.source}<PaneSelect label={copy.source} value={mode} onChange={(next) => setMode(next as CodeReviewMode)}>
         {MODES.map((option) => <option key={option} value={option}>{copy[option]}</option>)}
-      </select></label>
+      </PaneSelect></label>
       <details open={paths ? true : undefined}>
         <summary>{copy.paths}</summary>
         <textarea aria-label={copy.pathHint} placeholder={copy.pathHint} rows={2} maxLength={12_000}
@@ -157,12 +158,12 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
     </form>
     {errorText ? <p className="wb-code-review-error" role="alert">{errorText}</p> : null}
     {reviews.length ? <label>{copy.history}
-      <select value={selected.current} onChange={(event) => select(event.currentTarget.value)}>
+      <PaneSelect label={copy.history} value={selected.current} onChange={select}>
         {reviews.map((item) => <option key={item.id} value={item.id}>{[
           new Date(item.createdAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US"),
           copy[item.selection.mode ?? "all"], copy[item.state],
         ].join(" · ")}</option>)}
-      </select>
+      </PaneSelect>
     </label> : loaded ? <p className="wb-code-review-meta">{copy.empty}</p> : !error ? <p role="status">{copy.load}</p> : null}
     {review ? <article className="wb-code-review-detail">
       <div className="wb-code-review-title-row">
@@ -178,20 +179,20 @@ function ScopedCodeReview({ locale, api, models, currentModel, allowedThinkingLe
         <label>{copy.focus}<textarea value={focus} maxLength={8192} rows={3} placeholder={copy.focusHint}
           onChange={(event) => setFocus(event.currentTarget.value)} /></label>
         <div className="wb-code-review-models">
-          <label>{copy.model}<select value={model ? modelKey({ provider: model.provider, id: model.modelId }) : ""}
-            onChange={(event) => {
-              const option = models.find((entry) => modelKey(entry) === event.currentTarget.value);
+          <label>{copy.model}<PaneSelect label={copy.model} value={model ? modelKey({ provider: model.provider, id: model.modelId }) : ""}
+            onChange={(next) => {
+              const option = models.find((entry) => modelKey(entry) === next);
               setModel(option ? { provider: option.provider, modelId: option.id,
                 thinkingLevel: currentModel?.provider === option.provider && currentModel.modelId === option.id ? currentModel.thinkingLevel : "off" } : undefined);
             }}>
             <option value="">{currentModel ? copy.useCurrent + " · " + currentModel.modelId : copy.useCurrent}</option>
             {model && !selectedModel ? <option value={modelKey({ provider: model.provider, id: model.modelId })}>{model.modelId}</option> : null}
             {models.map((entry) => <option key={modelKey(entry)} value={modelKey(entry)}>{entry.name} · {entry.provider}</option>)}
-          </select></label>
-          {model && levels.length > 1 ? <label>{copy.thinking}<select value={model.thinkingLevel}
-            onChange={(event) => setModel({ ...model, thinkingLevel: event.currentTarget.value })}>
+          </PaneSelect></label>
+          {model && levels.length > 1 ? <label>{copy.thinking}<PaneSelect label={copy.thinking} value={model.thinkingLevel}
+            onChange={(next) => setModel({ ...model, thinkingLevel: next })}>
             {levels.map((level) => <option key={level} value={level}>{level}</option>)}
-          </select></label> : null}
+          </PaneSelect></label> : null}
         </div>
         <button className="wb-btn wb-btn--primary wb-code-review-primary" type="submit" ref={startButton} disabled={busy.includes("start")}>{copy.start}</button>
       </form> : null}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import type { WebFetchGrant, WebSearchConfiguration, WebToolsPolicy } from "../electron/web-tools/contracts";
 import type { WebToolsCheck, WebToolsSettings, WebToolsSettingsApi } from "./webToolsSettingsTypes";
 import type { Locale } from "./types";
@@ -158,12 +159,12 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
     {saved ? <form onSubmit={save}>
       <fieldset disabled={Boolean(pending)}>
         <legend>{text.search}</legend>
-        <select aria-label={text.search} value={draft.search?.provider ?? ""} onChange={(event) => {
-          const enabled = event.currentTarget.value === "searxng";
+        <PaneSelect label={text.search} value={draft.search?.provider ?? ""} onChange={(next) => {
+          const enabled = next === "searxng";
           update((value) => ({ ...value, search: enabled ? { provider: "searxng", endpoint: "" } : undefined }));
         }}>
           <option value="">{text.disabled}</option><option value="searxng">SearXNG</option>
-        </select>
+        </PaneSelect>
         {draft.search ? <>
           <label>{text.endpoint}
             <input type="url" required autoComplete="off" spellCheck={false} value={draft.search.endpoint}
@@ -178,18 +179,18 @@ function WebToolsSettingsPane({ api, locale }: { api: WebToolsSettingsApi; local
               onChange={(event) => editSearch({ allowLoopback: event.currentTarget.checked || undefined })} />{text.loopback}
           </label>
           <label>{text.credential}
-            <select disabled={!saved.secureStorage || !references.length} value={draft.search.credentialId ?? ""}
-              onChange={(event) => editSearch({ credentialId: event.currentTarget.value || undefined })}>
+            <PaneSelect label={text.credential} disabled={!saved.secureStorage || !references.length} value={draft.search.credentialId ?? ""}
+              onChange={(next) => editSearch({ credentialId: next || undefined })}>
               <option value="">{text.none}</option>
               {references.map((reference) => <option key={reference.id} value={reference.id}>{reference.label}</option>)}
-            </select>
+            </PaneSelect>
           </label>
           {!saved.secureStorage || !references.length ? <p>{saved.secureStorage ? text.noReferences : text.referencesUnavailable}</p> : null}
           {saved.policy.search && saved.credentialAliases.length ? <>
-            <label>{text.alias}<select value={alias} disabled={changed} onChange={(event) => setAlias(event.currentTarget.value)}>
+            <label>{text.alias}<PaneSelect label={text.alias} value={alias} disabled={changed} onChange={setAlias}>
               <option value="">{text.noAlias}</option>
               {saved.credentialAliases.map((item) => <option key={item}>{item}</option>)}
-            </select></label>
+            </PaneSelect></label>
             <button className="wb-btn" type="button" disabled={changed || !alias} onClick={linkCredential}>{text.link}</button>
           </> : null}
         </> : null}

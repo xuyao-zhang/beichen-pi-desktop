@@ -18,6 +18,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { app, BrowserWindow } = require("electron");
+const { pickExpression } = require("./helpers/kit-select.cjs");
 
 const root = fs.realpathSync.native(process.env.BEICHEN_SAFETY_QA || "");
 assert.match(path.basename(root), /^beichen-safety-qa-/);
@@ -359,11 +360,13 @@ void (async () => {
       message: card.querySelector("[role=alert], [role=status]")?.textContent ?? null,
       busy: Boolean(card.querySelector("button[type=submit]")?.disabled) } : null;
   });
-  const addRule = (effect, rule) => evaluate(window, (value) => {
+  const addRule = async (effect, rule) => {
+    // The effect is a kit select: open its menu and click the row.
+    await until(() => js(window, pickExpression(".wb-permission-rule-form .wb-select", effect)), Boolean, "choose the " + effect + " effect");
+    return addRuleText(effect, rule);
+  };
+  const addRuleText = (effect, rule) => evaluate(window, (value) => {
     const card = document.querySelector(".wb-permission-rules");
-    const select = card.querySelector("select");
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(select, value.effect);
-    select.dispatchEvent(new Event("change", { bubbles: true }));
     const input = card.querySelector(".wb-permission-rule-form input");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value.rule);
     input.dispatchEvent(new Event("input", { bubbles: true }));

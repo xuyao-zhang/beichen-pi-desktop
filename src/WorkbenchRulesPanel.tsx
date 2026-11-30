@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { PaneSelect } from "./design/MenuSelect";
 import { FileText, RefreshCw, Workflow } from "lucide-react";
 import type { Locale } from "./types";
 import { hookEvents, ruleStandards, type GlobalRuleDraft, type HookDefinition, type HookDraft, type HookView,
@@ -199,9 +200,9 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
               onClick={() => void mutate(() => api.importGlobal(globalConfirm), () => { setGlobalConfirmation(undefined); setGlobalDraft(blankGlobal()); })}>{text.confirmImport}</button>
             <button className="wb-btn" type="button" onClick={() => setGlobalConfirmation(undefined)}>{text.cancel}</button></div>
           </div> : <form onSubmit={previewGlobal}>
-            <label>{text.selectStandard}<select value={globalDraft.standard} onChange={(event) => setGlobalDraft({ ...globalDraft, standard: event.currentTarget.value as GlobalRuleDraft["standard"] })}>
+            <label>{text.selectStandard}<PaneSelect label={text.selectStandard} value={globalDraft.standard} onChange={(next) => setGlobalDraft({ ...globalDraft, standard: next as GlobalRuleDraft["standard"] })}>
               {ruleStandards.map((kind) => <option key={kind} value={kind}>{standards[kind]}</option>)}
-            </select></label>
+            </PaneSelect></label>
             <label>{text.file}<input maxLength={120} required value={globalDraft.label} onChange={(event) => setGlobalDraft({ ...globalDraft, label: event.currentTarget.value })} /></label>
             <label>{text.body}<textarea rows={4} maxLength={24 * 1024} required value={globalDraft.content} onChange={(event) => setGlobalDraft({ ...globalDraft, content: event.currentTarget.value })} /></label>
             <button className="wb-btn wb-btn--primary" type="submit" disabled={busy}>{text.previewImport}</button>
@@ -239,10 +240,10 @@ export function WorkbenchRulesPanel({ api, locale, scopeKey }: { api: WorkbenchR
           event.preventDefault(); void mutate(() => api.saveHook(hookDraft), () => setHookDraft(undefined));
         }}>
           <label>{text.file}<input required maxLength={80} value={hookDraft.label} onChange={(event) => setHookDraft({ ...hookDraft, label: event.currentTarget.value })} /></label>
-          <label>{text.event}<select value={hookDraft.event} onChange={(event) => setHookDraft({ ...hookDraft,
-            event: event.currentTarget.value as HookDraft["event"], content: false, tool: null })}>
+          <label>{text.event}<PaneSelect label={text.event} value={hookDraft.event} onChange={(next) => setHookDraft({ ...hookDraft,
+            event: next as HookDraft["event"], content: false, tool: null })}>
             {hookEvents.map((kind) => <option key={kind}>{kind}</option>)}
-          </select></label>
+          </PaneSelect></label>
           {hookDraft.event === "PreToolUse" || hookDraft.event === "PostToolUse" ? <label>{text.matchTool}<input maxLength={64} value={hookDraft.tool ?? ""}
             onChange={(event) => setHookDraft({ ...hookDraft, tool: event.currentTarget.value || null })} /></label> : null}
           {hookDraft.event === "UserPromptSubmit" || hookDraft.event === "PostToolUse" ? <label className="wb-rule-checkbox">
