@@ -268,7 +268,7 @@ export function WorkbenchNavigation({
           </div>;
         })}
         {error ? <p className="wb-error" role="alert">{error}</p> : null}
-        {!ordered.length ? <p className="wb-empty" role="status">{loading ? text.loadingSessions : text.noSessions}</p> : null}
+        {!ordered.length ? <p className="wb-empty" role="status">{loading ? text.loadingSessions : archived ? text.noArchived : text.noSessions}</p> : null}
       </div>
       </> : null}
       <footer className="shell-sidebar-footer">

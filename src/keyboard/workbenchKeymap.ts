@@ -70,7 +70,8 @@ export function chordMatches(chord: Chord, event: ShortcutKey) {
   if (chord.alt && chord.mod && event.altGraph) return false;
   // A Latin letter in `key` is what the user typed on their layout (AZERTY sends key "z" with code KeyW), so it decides.
   // Everything else (a shifted digit, a non-Latin layout, punctuation) falls back to the physical key.
-  if (chord.code && event.code === chord.code && !/^[a-z]$/i.test(event.key ?? "")) return true;
+  // A chord with only a code (a hand-edited or synced profile) has no typed letter to compare, so the physical key decides.
+  if (chord.code && event.code === chord.code && (chord.key === undefined || !/^[a-z]$/i.test(event.key ?? ""))) return true;
   return chord.key !== undefined && event.key.toLowerCase() === chord.key;
 }
 

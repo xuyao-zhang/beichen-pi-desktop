@@ -151,9 +151,11 @@ void (async () => {
       const region = await until(() => js(`(() => {
         const node = document.querySelector('.toast-region');
         return node ? { role: node.getAttribute('role'), live: node.getAttribute('aria-live'), text: node.textContent.trim(),
-          width: node.getBoundingClientRect().width } : null;
+          width: node.getBoundingClientRect().width, height: node.getBoundingClientRect().height } : null;
       })()`), (value) => value?.text, "toast in the live region");
-      assert.deepEqual({ role: region.role, live: region.live, width: region.width }, { role: "status", live: "polite", width: 0 });
+      assert.deepEqual({ role: region.role, live: region.live }, { role: "status", live: "polite" });
+      // C9-P0-1: the region once collapsed to 0 px wide, so a toast shrank to one word per line. A five-word toast is one readable line.
+      assert(region.width >= 150 && region.height <= 80, "the toast keeps a readable width " + JSON.stringify(region));
       assert.equal(region.text, "All sessions marked as read.");
       return region;
     });
@@ -170,6 +172,8 @@ void (async () => {
       const forced = await until(() => js(`({ matches: matchMedia('(forced-colors: active)').matches,
         adjust: getComputedStyle(document.querySelector('.send-button')).forcedColorAdjust })`), (value) => value.matches, "forced colors applied");
       assert.equal(forced.adjust, "none");
+      // C9-P2-5: the shot must show the shell, not a splash or a loading line.
+      await until(() => js(`(() => Boolean(document.querySelector('.shell-titlebar') && document.querySelector('.wb-conversation .composer')) && !/Opening…|Starting…|正在启动|正在打开/.test(document.querySelector('.app-shell')?.innerText ?? ''))()`), Boolean, "the shell is on screen before the forced-colors shot");
       const shot = await web.capturePage(undefined, { stayHidden: true });
       fs.writeFileSync(path.join(root, "forced-colors.png"), shot.toPNG());
       await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });

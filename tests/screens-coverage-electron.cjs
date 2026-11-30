@@ -384,6 +384,17 @@ void (async () => {
       // Web tools are a Settings page, not a pane.
       if (await settingsOpen()) {
         report.panes.push({ locale: locale_, [entry.id]: "opens Settings" });
+        // A7-P2-7: the permission-rule form sits below the fold; bring it on screen so the shot proves the Effect select is a field, not an accent bar.
+        if (await exists(".wb-permission-rule-form")) {
+          await js("document.querySelector('.wb-permission-rule-form').scrollIntoView({ block: 'center' })");
+          await delay(200);
+          const ruleForm = await js(`(() => { const form = document.querySelector('.wb-permission-rule-form'); const trigger = form.querySelector('.wb-select'); const input = form.querySelector('input'); const submit = form.querySelector('button[type=submit]');
+            const r = form.getBoundingClientRect(); return { trigger: getComputedStyle(trigger).backgroundColor, input: getComputedStyle(input).backgroundColor, submit: getComputedStyle(submit).backgroundColor,
+              height: trigger.getBoundingClientRect().height, inView: r.top >= 0 && r.bottom <= innerHeight }; })()`);
+          assert.equal(ruleForm.trigger, ruleForm.input, `${locale_}: the Effect select looks like the rule field, not an accent bar ${JSON.stringify(ruleForm)}`);
+          assert.notEqual(ruleForm.trigger, ruleForm.submit, `${locale_}: only the Add button wears the accent`);
+          assert(ruleForm.inView && ruleForm.height <= 40, `${locale_}: the rule form is on screen and the select is field height ${JSON.stringify(ruleForm)}`);
+        }
         await check(`pane-${entry.id}-in-settings-${locale_}`, ".wb-settings");
         await closeSettings();
         await js(clickText(".wb-session-open", "Review the")).catch(() => {});
@@ -448,6 +459,17 @@ void (async () => {
         const listed = await js("[...document.querySelectorAll('#wb-inspector .wb-dock-tab-list [role=menuitem]')].map((node) => node.textContent.trim())");
         assert.deepEqual(listed, audit.waiting, `the menu lists the tabs that are not shown (${locale_})`);
         await check(`pane-tab-strip-menu-${locale_}`, "#wb-inspector", { allowLeak: true });
+        // B9-03: widening the window until every tab fits closes the menu for good; narrowing again must not reopen it by itself.
+        await resize(2200, 900);
+        await delay(400);
+        if ((await strip()).waiting.length === 0) {
+          assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tab-list')"), null, "the menu is gone when every tab fits");
+          await resize(1024, 900);
+          await delay(500);
+          assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tab-list')"), null, `the More tabs menu does not reopen by itself (${locale_})`);
+          await js("document.querySelector('#wb-inspector .wb-dock-overflow').click()");
+          await until(() => js("Boolean(document.querySelector('#wb-inspector .wb-dock-tab-list'))"), Boolean, "the More tabs menu opens again");
+        }
         await js("document.querySelector('#wb-inspector .wb-dock-tab-list [role=menuitem]:last-child').click()");
         await delay(400);
         const picked = await strip();

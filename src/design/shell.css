@@ -88,10 +88,9 @@
 .app-shell.workbench-shell .shell-star .star-core svg { display: block; }
 .app-shell.workbench-shell .shell-star .meteor-promo {
   position: absolute;
-  /* Inside the 44 px title bar, to the right of the star and centered on it, so it never covers a sidebar or content row. */
-  top: 50%;
-  inset-inline-start: calc(100% + 10px);
-  transform: translateY(-50%);
+  /* Below the title bar, under the star, so it never covers the session title (C9-P2-3). */
+  top: calc(100% + var(--wb-space-5));
+  inset-inline-start: calc(var(--wb-space-2) * -1);
   z-index: 5;
   pointer-events: none;
   width: auto;
@@ -105,7 +104,9 @@
   opacity: 1;
   animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
 }
-.app-shell.workbench-shell .shell-star .meteor-promo::before { content: ""; position: absolute; top: calc(50% - 4px); inset-inline-start: -4px; width: 8px; height: 8px; background: var(--wb-tooltip-bg); transform: rotate(45deg); }
+.app-shell.workbench-shell .shell-star[data-reduced] .star-core,
+.app-shell.workbench-shell .shell-star[data-reduced] .meteor-promo { animation: none; }
+.app-shell.workbench-shell .shell-star .meteor-promo::before { content: ""; position: absolute; top: -4px; inset-inline-start: calc(var(--wb-space-2) + 8px); width: 8px; height: 8px; background: var(--wb-tooltip-bg); transform: rotate(45deg); }
 .app-shell.workbench-shell .shell-star .meteor-promo i { display: none; }
 .app-shell.workbench-shell .shell-star .meteor-promo strong { position: static; width: auto; color: inherit; background: none; font: inherit; font-weight: var(--wb-weight-strong); text-align: start; }
 .app-shell.workbench-shell .shell-star.flying .star-core { color: var(--wb-accent-fg, var(--wb-accent)); animation: shell-star-flight 1.6s var(--wb-ease-enter) 2; }
@@ -756,6 +757,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border: 0;
   border-radius: var(--wb-radius-md);
 }
+/* C9-P2-1: the menu anchors to the composer card (not the button row), so it opens fully above the input line. */
+.app-shell.workbench-shell .composer .shell-menu-host:has(> .wb-composer-add) { position: static; }
+.app-shell.workbench-shell .composer .shell-menu-host:has(> .wb-composer-add) > .shell-menu-anchor { bottom: calc(100% + var(--wb-space-3)); left: 0; }
 .wb-composer-add:hover, .wb-composer-add[aria-expanded="true"] { color: var(--wb-text); background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-permission-control { display: flex; align-items: center; gap: 0; padding: 0; background: transparent; border: 0; }
 .app-shell.workbench-shell .wb-permission-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1020,9 +1024,16 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   left: 50%;
   z-index: 200;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
+  height: auto;
   pointer-events: none;
 }
 .app-shell.workbench-shell .toast {
+  position: static;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: var(--wb-space-4);

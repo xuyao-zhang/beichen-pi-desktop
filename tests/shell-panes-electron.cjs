@@ -693,6 +693,8 @@ void (async () => {
       return empty && ref ? { empty: left(empty), ref: left(ref) } : null; })()`);
     report.measures["sidebar.archived.empty." + locale] = emptyAlign;
     if (emptyAlign) assert(Math.abs(emptyAlign.empty - emptyAlign.ref) <= 2, "the empty-list text starts where session titles start " + JSON.stringify(emptyAlign));
+    const emptyText = await js("document.querySelector('.shell-sidebar .wb-empty')?.textContent ?? null");
+    if (emptyText !== null) assert.equal(emptyText, locale === "zh" ? "没有已归档的会话。" : "No archived sessions.", "the archived list says what it is");
     await capture("sidebar-archived-" + locale);
     await js("document.querySelector('.shell-project .wb-archive-toggle').click()");
     await until(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=\"active\"]'))"), Boolean, "the archive menu again");

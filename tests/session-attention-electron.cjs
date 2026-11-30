@@ -226,6 +226,7 @@ async function runPhase(w1) {
       else assert.deepEqual(glyph.dot, glyph.status === "waiting" ? [7, 7] : [6, 6]);
     }
     report.glyphs = glyphs;
+    await until(() => w1.onPage(() => Boolean(document.querySelector('.shell-titlebar') && document.querySelector('.wb-conversation .composer')) && !/Opening…|Starting…|正在启动|正在打开/.test(document.querySelector('.app-shell')?.innerText ?? '')), Boolean, "the shell is on screen before the live shot");
     fs.writeFileSync(path.join(root, "attention-live-charcoal.png"), (await w1.web.capturePage(undefined, { stayHidden: true })).toPNG());
     carry.windows = { w2: w2.win.id, w3: w3.win.id };
     return shown;

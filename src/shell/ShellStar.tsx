@@ -9,6 +9,7 @@ const COPY = {
 } as const;
 
 const FLIGHT_MS = 5200;
+const CALM_MS = 3000;
 
 function StarGlyph({ size = 12 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true" focusable="false">
@@ -19,16 +20,19 @@ function StarGlyph({ size = 12 }: { size?: number }) {
 export default function ShellStar({ locale }: { locale: Locale }) {
   const text = COPY[locale];
   const [flying, setFlying] = useState(false);
+  const [reduced, setReduced] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const fly = () => {
-    // Only on a double-click, never on its own, and never with reduced motion.
-    if (flying || document.querySelector(".app-shell")?.getAttribute("data-motion") === "reduce") return;
+    // Only on a double-click or Enter, never on its own. With reduced motion the bubble still shows, without the flight.
+    if (flying) return;
+    const calm = document.querySelector(".app-shell")?.getAttribute("data-motion") === "reduce";
+    setReduced(calm);
     setFlying(true);
     void Promise.resolve(window.beichen.markStarSeen()).catch(() => undefined);
-    timer.current = window.setTimeout(() => setFlying(false), FLIGHT_MS);
+    timer.current = window.setTimeout(() => setFlying(false), calm ? CALM_MS : FLIGHT_MS);
   };
-  return <button type="button" className={`shell-star ${flying ? "flying" : ""}`} onDoubleClick={fly} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fly(); } }} aria-label={text.meteor} title={text.hint}>
+  return <button type="button" className={`shell-star ${flying ? "flying" : ""}`} data-reduced={flying && reduced ? "true" : undefined} onDoubleClick={fly} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); fly(); } }} aria-label={text.meteor} title={text.hint}>
     <span className="star-core" aria-hidden="true"><StarGlyph /></span>
     {flying ? <span className="meteor-promo" role="status"><i /><strong>{text.promo}</strong></span> : null}
   </button>;
