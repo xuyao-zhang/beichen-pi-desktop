@@ -377,6 +377,22 @@ void (async () => {
         assert(page.pills.every((value) => value === true), entry.id + ": the selected segment fills its track " + JSON.stringify(page.pills));
         assert(page.fields.every((value) => value === true), entry.id + ": every text field has an edge " + JSON.stringify(page.fields));
         await check(`pane-${entry.id}-in-customize-${locale_}`);
+        if (entry.id === "skills") {
+          // Round 10a: the ticked checkbox is the product accent at the kit size, in this language too. Tick it, look, and put it back.
+          const box = "document.querySelector('.wb-skill-policy input[type=checkbox]')";
+          const look = () => js(`(() => { const box = ${box}; const style = getComputedStyle(box); const r = box.getBoundingClientRect();
+            return { checked: box.checked, width: Math.round(r.width), height: Math.round(r.height), accent: style.accentColor, token: getComputedStyle(document.documentElement).getPropertyValue('--wb-accent').trim() }; })()`);
+          const before = await look();
+          assert.equal(before.checked, false);
+          await js(`${box}.click()`);
+          await until(look, (value) => value.checked, "skill source checkbox ticks");
+          const ticked = await look();
+          assert.equal(ticked.width, 16); assert.equal(ticked.height, 16);
+          assert.notEqual(ticked.accent, "auto", `the ticked skill checkbox uses the accent (${locale_}) ${JSON.stringify(ticked)}`);
+          await check(`skill-checkbox-checked-${locale_}`, ".cz-page");
+          await js(`${box}.click()`);
+          await until(look, (value) => !value.checked, "skill source checkbox unticks");
+        }
         await goCode();
         await js(clickText(".wb-session-open", "Review the")).catch(() => {});
         continue;
@@ -441,6 +457,35 @@ void (async () => {
       report.audits[`tab-strip-open-${entry.id}-${locale_}`] = native.strip;
       await check(`pane-${entry.id}-${locale_}`, "#wb-inspector");
     }
+    // Round 10a: the side chat card shows exactly one focus frame (the card's own edge), in both languages.
+    {
+      await goCode();
+      await js(clickText(".wb-session-open", "Review the")).catch(() => {});
+      await openLauncher();
+      await until(() => exists('.shell-launcher-menu [data-menu-item="side-chat"]'), Boolean, "side chat entry");
+      await js("document.querySelector('.shell-launcher-menu [data-menu-item=\"side-chat\"]').click()");
+      await until(() => exists(".wb-sidechat-composer textarea"), Boolean, "side chat opens");
+      await delay(500);
+      const frame = () => js(`(() => { const field = document.querySelector('.wb-sidechat-composer textarea'); const card = field.closest('.wb-sidechat-composer');
+        const cs = getComputedStyle(card); const fs = getComputedStyle(field);
+        return { focused: document.activeElement === field, fieldOutline: fs.outlineStyle, fieldShadow: fs.boxShadow, fieldBorder: fs.borderTopWidth, cardBorder: cs.borderTopColor, cardShadow: cs.boxShadow, cardOutline: cs.outlineStyle }; })()`);
+      await js("document.querySelector('.wb-sidechat-composer textarea').blur()");
+      await delay(250);
+      const resting = await frame();
+      await js("document.querySelector('.wb-sidechat-composer textarea').focus()");
+      await delay(300);
+      const focused = await frame();
+      report.audits["side-chat-focus-" + locale_] = { resting, focused };
+      await check("side-chat-focus-" + locale_, "#wb-inspector", { allowLeak: true });
+      assert.equal(focused.focused, true);
+      assert.equal(focused.fieldOutline, "none", "side chat field draws no frame of its own");
+      assert.equal(focused.fieldShadow, "none");
+      assert.equal(focused.fieldBorder, "0px", JSON.stringify(focused));
+      assert.notEqual(focused.cardBorder + focused.cardShadow + focused.cardOutline, resting.cardBorder + resting.cardShadow + resting.cardOutline, "the card's edge changes when the field has focus");
+      await js("document.querySelector('#wb-inspector [data-dock-tab=\"side-chat\"]')?.focus()");
+      await press("Delete");
+      await delay(300);
+    }
     // The tab strip never shows a half-cut tab, at 1024, 1280, 1440 and 2200 px; what does not fit is in the More tabs menu.
     const strip = () => js(`(${tabStripAudit.toString()})('#wb-inspector')`);
     const baseWidth = await js("innerWidth");
@@ -490,6 +535,44 @@ void (async () => {
           const wanted = which === "last" ? names.at(-1) : names[0];
           assert.equal(await js("document.activeElement?.getAttribute('role') + ':' + document.activeElement?.textContent.trim()"), "tab:" + wanted, `${key} focuses the ${which} tab`);
           assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tabs [role=tab][aria-selected=true]').textContent.trim()"), wanted, `${key} opens the ${which} tab`);
+        }
+        // Round 10a (B9 not-proven items), tried with trusted mouse and key input at 1024 px where tabs wait in the menu.
+        const tabIds = () => js("[...document.querySelectorAll('#wb-inspector .wb-dock-tabs [role=tab]')].map((node) => node.dataset.dockTab)");
+        const mouse = (type, x, y, extra = {}) => web.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1, ...extra });
+        {
+          await js("document.querySelector('#wb-inspector .wb-dock-tabs [role=tab]').click()");
+          await delay(400);
+          const before = await tabIds();
+          const first = await js("(() => { const tab = document.querySelector('#wb-inspector .wb-dock-tabs .wb-dock-tab:not([data-overflow]) [role=tab]'); const r = tab.getBoundingClientRect(); return { id: tab.dataset.dockTab, x: r.x + Math.min(r.width / 2, 14), y: r.y + r.height / 2 }; })()");
+          const more = await js("(() => { const r = document.querySelector('#wb-inspector .wb-dock-overflow').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
+          // Drop the first tab over the More tabs button: it must land at the end of the strip, after the tabs waiting in the menu.
+          mouse("mouseMove", first.x, first.y);
+          mouse("mouseDown", first.x, first.y);
+          for (let step = 1; step <= 14; step++) { mouse("mouseMove", first.x + (more.x - first.x) * step / 14, first.y + (more.y - first.y) * step / 14, { modifiers: ["leftButtonDown"] }); await delay(18); }
+          await delay(60);
+          await js("1");
+          report.screens[`tab-drop-over-more-${locale_}`] = path.basename(await shot(`tab-drop-over-more-${locale_}`));
+          mouse("mouseUp", more.x, more.y);
+          await delay(500);
+          const after = await tabIds();
+          report.audits[`tab-drop-over-more-${locale_}`] = { before, after, dropped: first.id };
+          assert.equal(after.at(-1), first.id, `a tab dropped over the More tabs button lands at the end (${locale_}) ${JSON.stringify({ before, after })}`);
+          assert.deepEqual(after.filter((id) => id !== first.id), before.filter((id) => id !== first.id), "the other tabs keep their order");
+          assertTabStrip(assert, await strip(), locale_, `tab strip ${locale_} after a drop over More tabs`);
+          // Delete the last shown tab, which is not the current one, while the next tab waits in the menu: focus stays in the strip.
+          await js("document.querySelector('#wb-inspector .wb-dock-tabs [role=tab]').click()");
+          await delay(400);
+          const edge = await js("(() => { const shown = [...document.querySelectorAll('#wb-inspector .wb-dock-tabs .wb-dock-tab:not([data-overflow]) [role=tab]')]; const tab = shown.at(-1); const waiting = document.querySelectorAll('#wb-inspector .wb-dock-tabs [data-overflow]').length; tab.focus(); return { id: tab.dataset.dockTab, current: tab.getAttribute('aria-selected') === 'true', waiting, shown: shown.length }; })()");
+          assert(edge.waiting > 0 && !edge.current, `the last shown tab has a hidden neighbour and is not the current one ${JSON.stringify(edge)}`);
+          await press("Delete");
+          await delay(500);
+          const focus = await js("(() => { const a = document.activeElement; return { role: a?.getAttribute('role'), id: a?.dataset?.dockTab, inRail: Boolean(a?.closest('#wb-inspector .wb-dock-tabs')), visible: Boolean(a && !a.closest('[data-overflow]') && a.getClientRects().length), tag: a?.tagName }; })()");
+          report.audits[`tab-delete-next-to-hidden-${locale_}`] = { closed: edge, focus };
+          assert(!(await tabIds()).includes(edge.id), "the tab was closed");
+          assert(focus.role === "tab" && focus.inRail && focus.visible, `focus stays on a shown tab after deleting the tab next to a hidden one (${locale_}) ${JSON.stringify(focus)}`);
+          assertTabStrip(assert, await strip(), locale_, `tab strip ${locale_} after Delete`);
+          await js(shellUi.openPanes([edge.id]));
+          await delay(300);
         }
       }
     }

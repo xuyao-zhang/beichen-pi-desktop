@@ -254,6 +254,28 @@ void (async () => {
     await capture("browser-check-panel-" + tone + ".png");
   }
 
+  // 4b. The same saved run in Chinese: the rows wrap inside the pane and no English label stays behind.
+  await js(shellUi.setLanguage("zh"));
+  await until(() => js("document.documentElement.lang || document.querySelector('.wb-browser-verification')?.closest('[lang]')?.lang || ''"), (value) => /^zh/.test(value), "Chinese UI");
+  await delay(400);
+  if (!await js("Boolean(document.querySelector('.wb-browser-verification-run li'))")) await click("section.wb-browser-verification-run[aria-label] > button", null);
+  await until(() => js("Boolean(document.querySelector('.wb-browser-verification-run li'))"), Boolean, "saved runs listed in Chinese");
+  await delay(300);
+  const zhRows = await js("[...document.querySelectorAll('.wb-browser-verification-run li button')].map((node) => node.textContent.trim())");
+  report.zhRows = zhRows;
+  assert(zhRows.length > 0 && zhRows.every((value) => /[一-鿿]/.test(value) && !/console errors|failed requests/.test(value)), "run rows are Chinese " + JSON.stringify(zhRows));
+  const zhOverflow = await js(`(() => { const root = document.querySelector('.wb-browser-verification'); const edge = root.getBoundingClientRect().right;
+    return { scroll: root.scrollWidth - root.clientWidth, past: [...root.querySelectorAll('textarea, select, button, li, code')].filter((node) => node.getBoundingClientRect().right > edge + 1).map((node) => node.tagName) }; })()`);
+  assert(zhOverflow.scroll <= 1 && zhOverflow.past.length === 0, "zh browser verification pane overflows: " + JSON.stringify(zhOverflow));
+  await capture("browser-check-panel-zh-runs.png");
+  await click(".wb-browser-verification-run li button", "失败");
+  await until(() => js("Boolean(document.querySelector('.wb-browser-verification-errors'))"), Boolean, "page errors view in Chinese");
+  await js("document.querySelector('.wb-browser-verification-errors').scrollIntoView({ block: 'center' })");
+  await delay(300);
+  await capture("browser-check-panel-zh.png");
+  await js(shellUi.setLanguage("en"));
+  await delay(300);
+
   // 5. Plan mode: observing is allowed, operating the page is refused by the host.
   await js("window.beichen.setWorkbenchPermissionMode('plan')");
   await until(state, (value) => value && !value.isStreaming, "Plan backend", 30_000);

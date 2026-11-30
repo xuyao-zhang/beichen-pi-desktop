@@ -55,6 +55,8 @@
   line-height: 1.6;
   field-sizing: content;
 }
+/* The card is the one frame: the field inside never draws an edge or a ring of its own, even when a pane-wide field rule is stronger. */
+.workbench-shell .wb-sidechat-composer textarea:is(:focus, :focus-visible) { border: 0; outline: none; box-shadow: none; }
 .wb-sidechat-composer textarea::placeholder { color: var(--wb-meta); opacity: 1; }
 .wb-sidechat-actions { display: flex; justify-content: flex-end; }
 .wb-sidechat-send, .wb-sidechat-retry {
