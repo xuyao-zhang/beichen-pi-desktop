@@ -165,6 +165,8 @@
 [data-motion="reduce"] .pl-chevron { transition: none; }
 @media (forced-colors: active) {
   .pl-executable { border: 1px solid CanvasText; }
+  /* GrayText is the system's disabled green: the search placeholder uses the button text color, dimmed (A8-P2-4). */
+  .pl-search input::placeholder { color: ButtonText; opacity: .7; }
   /* The icon tile keeps its place: a drawn edge, and the mask glyph in the text colour (forced colours drop a background). */
   .pl-icon { border: 1px solid CanvasText; box-sizing: border-box; }
   .pl-icon-mask { forced-color-adjust: none; background: CanvasText; }

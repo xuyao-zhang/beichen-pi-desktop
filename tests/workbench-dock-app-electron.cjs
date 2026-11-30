@@ -560,6 +560,20 @@ void (async () => {
       assert.deepEqual({ overflow: toolbar.overflow, overlaps: toolbar.overlaps }, { overflow: false, overlaps: [] }, JSON.stringify(toolbar));
       report.composerToolbar = toolbar;
 
+      // C10-P2-2: on an active tab the close mark sits clear of the label, so it never draws over a letter.
+      const closeClear = await page(() => [...document.querySelectorAll("#wb-inspector .wb-dock-tab[data-active=true]")].filter((tab) => tab.getClientRects().length).map((tab) => {
+        const label = tab.querySelector("[role=tab]");
+        const close = tab.querySelector(".wb-dock-tab-close");
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const text = range.getBoundingClientRect();
+        const box = label.getBoundingClientRect();
+        const style = getComputedStyle(label);
+        const visibleEnd = Math.min(text.right, box.right - parseFloat(style.paddingRight));
+        return { name: label.textContent, textEnd: visibleEnd, closeStart: close.getBoundingClientRect().left };
+      }));
+      assert(closeClear.length > 0, "an active dock tab is on screen");
+      for (const tab of closeClear) assert(tab.textEnd <= tab.closeStart + 0.5, "the close mark covers the end of the tab label: " + JSON.stringify(tab));
       const final = await dock();
       report.final = final;
       report.screenshot = await shot("dock-arranged.png");

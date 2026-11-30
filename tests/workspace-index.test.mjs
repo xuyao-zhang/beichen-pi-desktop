@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -274,4 +274,28 @@ test("the pinned ripgrep that ships with the app turns text search on, so the pa
   assert.match(main, /resolveRipgrep: resolveBundledOrInstalledRipgrep/);
   const panel = await fs.readFile(new URL("../src/WorkbenchIndexPanel.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(panel, /[Ii]nstall ripgrep|安装 ripgrep/);
+});
+
+test("text search keeps its matches when ripgrep cannot read one file (exit 2)", async (t) => {
+  if (process.platform !== "win32") return t.skip("a locked file is a Windows case");
+  const { resolveSearchTool } = await import("../electron/workspace/search-tools.cjs");
+  const bundled = await resolveSearchTool("rg");
+  if (!bundled) return t.skip("search tools are not prepared in this checkout");
+  const f = await fixture(t);
+  await write(f.project, "a.txt", "needle in a readable file\n");
+  await write(f.project, "locked.txt", "needle in a file another program holds\n");
+  const lockedPath = path.join(f.project, "locked.txt");
+  const holder = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `$h=[IO.File]::Open($env:LOCKED,'Open','ReadWrite','None'); [Console]::Out.WriteLine('locked'); Start-Sleep -Seconds 60; $h.Close()`],
+    { env: { ...process.env, LOCKED: lockedPath }, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  const released = new Promise((resolve) => holder.once("exit", resolve));
+  try {
+    await new Promise((resolve, reject) => { holder.stdout.once("data", resolve); holder.once("error", reject); holder.once("exit", () => reject(new Error("lock holder exited"))); });
+    const index = f.index({ resolveRipgrep: async () => bundled.path });
+    const found = await index.text(f.project, { query: "needle" });
+    assert.deepEqual(found.matches.map((m) => m.path), ["a.txt"]);
+  } finally {
+    holder.kill();
+    await released;
+  }
 });
