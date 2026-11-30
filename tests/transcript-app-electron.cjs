@@ -84,8 +84,8 @@ function seedHistory(id, count, title) {
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(read, test, label) {
-  const deadline = Date.now() + 12_000;
+async function until(read, test, label, timeoutMs = 12_000) {
+  const deadline = Date.now() + timeoutMs;
   let value;
   while (Date.now() < deadline) {
     value = await read();
@@ -359,8 +359,14 @@ void (async () => {
   assert(report.history.thumbTrace.some((event) => event.type === "pointerup" && event.trusted));
   sendKey("End");
   await until(snapshot, bottom, "keyboard resume after scrollbar release");
-  await wheelUp();
-  const detached = await until(snapshot, (value) => value && value.limit - value.top > 100, "actual wheel detaches tail following");
+  // A synthetic wheel sent right after the scrollbar release and End key can be dropped by offscreen Chromium
+  // (2 of 6 runs on a busy machine); send it again until one lands, the assertion still needs a real wheel.
+  let detached = null;
+  for (let attempt = 0; attempt < 4 && !detached; attempt += 1) {
+    await wheelUp();
+    try { detached = await until(snapshot, (value) => value && value.limit - value.top > 100, "actual wheel detaches tail following", 1500); }
+    catch (error) { if (attempt === 3) throw error; await delay(200); }
+  }
   report.history.wheelDetachedPx = detached.limit - detached.top;
 
   const emit = (...events) => {
