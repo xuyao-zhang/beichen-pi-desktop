@@ -31,6 +31,48 @@ app.on("will-quit", () => { if (failed) app.exit(1); });
 
 const PAGES = ["general", "appearance", "layout", "models", "agent", "keyboard", "about"];
 
+// With nothing connected no provider row is ticked until the person picks one, and the sign-in button waits with a one-line reason.
+const PROVIDER_STATE = `(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const row = scope.querySelector('[data-setting="models.connection"]');
+  const button = row?.querySelector('.wb-btn'); const rows = [...scope.querySelectorAll('.wb-provider')];
+  return { rows: rows.length, connected: scope.querySelectorAll('.wb-provider .wb-setting-status.is-good').length, checked: scope.querySelectorAll('.wb-provider.is-checked').length,
+    ariaChecked: rows.filter((item) => item.getAttribute('aria-checked') === 'true').length, disabled: Boolean(button?.disabled), reason: row?.innerText.replace(/\\s+/g, ' ').trim() ?? '' }; })()`;
+async function assertNothingTicked(js, until, label, reasonPattern, capture) {
+  const before = await js(PROVIDER_STATE);
+  // This fixture has a connected provider, so a row is ticked from the start; the nothing-connected case (no tick, button off,
+  // reason shown, en and zh) is asserted in no-model.
+  if (before.connected > 0) { assert.equal(before.checked, 1, label + ": with a connected provider exactly one row is ticked " + JSON.stringify(before)); assert.equal(before.ariaChecked, 1); return before; }
+  if (before.rows < 2) return before;
+  assert.equal(before.checked, 0, label + ": nothing is ticked until the person picks a row " + JSON.stringify(before));
+  assert.equal(before.ariaChecked, 0, label + ": no row is aria-checked " + JSON.stringify(before));
+  assert.equal(before.disabled, true, label + ": the sign-in button waits for a pick " + JSON.stringify(before));
+  assert.match(before.reason, reasonPattern, label + ": the button says why it is off " + JSON.stringify(before));
+  if (capture) await capture();
+  // Pick the fourth row (the one the old default used to tick); exactly that row is ticked, in view, and the button is on.
+  await js("(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const rows = scope.querySelectorAll('.wb-provider'); rows[Math.min(3, rows.length - 1)].click(); })()");
+  await until(() => js(PROVIDER_STATE), (state) => state.checked === 1 && !state.disabled, label + ": picking a row ticks it and enables the button");
+  assert.equal(await js("(() => { const scope = document.querySelector('.wb-first-run') || document.querySelector('.wb-settings'); const list = scope.querySelector('.wb-provider-list'); const row = list.querySelector('[aria-checked=true]'); const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; })()"), true, label + ": the picked row is in view");
+  return before;
+}
+
+
+// The font sample wraps instead of clipping: every sample sits inside its field and its row, shows all its text and stays within three lines.
+const FONT_SAMPLES = `(() => { const samples = [...document.querySelectorAll('.wb-font-sample')]; samples[0]?.scrollIntoView({ block: 'center' });
+  return samples.map((node) => { const field = node.closest('.wb-font-field').getBoundingClientRect(); const row = node.closest('.wb-setting-row, .wb-setting-block').getBoundingClientRect(); const box = node.getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(node).lineHeight); return { text: node.textContent, width: Math.round(box.width), field: Math.round(field.width), inside: box.left >= field.left - 1 && box.right <= field.right + 1 && box.bottom <= row.bottom + 1,
+      clipped: node.scrollWidth > node.clientWidth + 1, lines: Math.round(box.height / line), overflowX: getComputedStyle(node).overflowX, wordBreak: getComputedStyle(node).wordBreak }; }); })()`;
+async function assertFontSamples(js, label) {
+  const samples = await js(FONT_SAMPLES);
+  assert.ok(samples.length >= 2, label + ": the UI and code font samples are shown " + JSON.stringify(samples));
+  for (const sample of samples) {
+    assert.equal(sample.clipped, false, label + ": the font sample is not clipped " + JSON.stringify(sample));
+    assert.equal(sample.inside, true, label + ": the font sample stays inside its field and row " + JSON.stringify(sample));
+    assert.ok(sample.lines >= 1 && sample.lines <= 3, label + ": the font sample wraps to at most three lines " + JSON.stringify(sample));
+    assert.notEqual(sample.overflowX, "hidden", label + ': the sample wraps rather than hiding its end');
+    assert.equal(sample.wordBreak, "keep-all", label + ": a word is never split across lines, so the product name stays whole " + JSON.stringify(sample));
+  }
+  return samples;
+}
+
 void (async () => {
   const s = await harness.boot();
   const { js, page, shot, web } = s;
@@ -165,6 +207,10 @@ void (async () => {
 
   // 5c. The round-4 designs, in English: gallery, notifications, Permissions & safety, Models, About and Keyboard.
   await goPage("appearance");
+  report.fontSamples = await assertFontSamples(js, "appearance (en)");
+  await delay(150);
+  report.screens["paper-appearance-fonts"] = path.basename(await shot("paper-appearance-fonts"));
+  await js("document.querySelector('.wb-settings-column')?.scrollTo?.(0, 0); document.querySelector('.wb-settings-content, .wb-settings-main')?.scrollTo?.(0, 0)");
   await until(() => js("document.querySelectorAll('.wb-theme-preview[data-art]').length"), (count) => count >= 4, "art themes show their artwork", 20_000);
   const gallery = await js(`(() => [...document.querySelectorAll('.wb-theme-tile')].map((tile) => {
     const title = tile.querySelector('.wb-theme-title'); const caption = tile.querySelector('.wb-theme-name small'); const frame = tile.querySelector('.wb-theme-preview-frame');
@@ -240,6 +286,7 @@ void (async () => {
   assert(marks.length > 1 && marks.every((row) => row.mark && [...row.mark].length === 1 && !row.cloud), "provider marks are one initial each, not a shared cloud");
   const markFit = await js("[...document.querySelectorAll('.wb-provider')].every((row) => { const mark = row.querySelector('.wb-provider-mark'); return mark.scrollWidth <= mark.clientWidth && mark.getBoundingClientRect().width === 40; })");
   assert.equal(markFit, true, "every provider mark fits its 40 px tile");
+  report.providerPick = await assertNothingTicked(js, until, "models (en)", /Pick a provider above to continue/, async () => { report.screens["paper-models-nothing-picked"] = path.basename(await shot("paper-models-nothing-picked")); });
   assert.equal(await js("(() => { const checked = document.querySelectorAll('.wb-provider.is-checked'); return checked.length === 1 && checked[0].getBoundingClientRect().height > 0 && Boolean(checked[0].querySelector('.wb-provider-selected svg')); })()"), true, "exactly one visible provider row is selected, with a check");
   assert.equal(await js("(() => { const list = document.querySelector('.wb-provider-list'); const row = list?.querySelector('[aria-checked=true]'); if (!list || !row) return false; const a = list.getBoundingClientRect(); const b = row.getBoundingClientRect(); return b.top >= a.top - 1 && b.bottom <= a.bottom + 1; })()"), true, "the ticked provider row is inside the list's own viewport");
   assert.equal(await js("document.querySelectorAll('.wb-profile-text strong').length > 0 && [...document.querySelectorAll('.wb-profile-text strong')].every((node) => !/[A-Z]{4,}/.test(node.textContent))"), true, "response profiles have plain names");
@@ -340,6 +387,12 @@ void (async () => {
     await delay(250);
     const name = "paper-settings-" + id + "-zh";
     report.screens[name] = path.basename(await shot(name));
+    if (id === "appearance") {
+      report.fontSamplesZh = await assertFontSamples(js, "appearance (zh)");
+      await delay(150);
+      report.screens["paper-appearance-fonts-zh"] = path.basename(await shot("paper-appearance-fonts-zh"));
+    }
+    if (id === "models") report.providerPickZh = await assertNothingTicked(js, until, "models (zh)", /请先在上方选择一个服务商/, async () => { report.screens["paper-models-nothing-picked-zh"] = path.basename(await shot("paper-models-nothing-picked-zh")); });
     const audit = await page(contrastAudit, ".wb-settings");
     assert.deepEqual(audit.failures, [], name + " contrast");
   }

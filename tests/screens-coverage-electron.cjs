@@ -202,6 +202,22 @@ void (async () => {
         assert.equal(await js("document.querySelectorAll('.wb-automation-dialog .wb-btn--primary').length"), 1, "one primary button in the form");
         assert.equal(await js("document.activeElement?.dataset?.field"), "title", "focus starts in the title field");
         await check("automations-new-job-" + suffix, ".wb-automation-dialog");
+        // Trigger sources: the label, the schedule field and (on a calendar schedule) time, zone and weekdays share one left edge,
+        // and nothing leaves the dialog body. The rule above the section is a shadow, so the label is not notched into it.
+        await js("(() => { const field = document.querySelector('.wb-automation-dialog [data-field=schedule]'); field.click(); })()");
+        await until(() => js("Boolean(document.querySelector('[data-menu-item=\"option:calendar\"]'))"), Boolean, suffix + ": the schedule menu opens");
+        await js("document.querySelector('[data-menu-item=\"option:calendar\"]').click()");
+        await until(() => js("Boolean(document.querySelector('.wb-automation-dialog .wb-automation-days'))"), Boolean, suffix + ": the calendar schedule shows its weekdays");
+        const trig = await js(`(() => { const set = document.querySelector('.wb-automation-triggers'); const box = set.getBoundingClientRect(); const left = (node) => Math.round(node.getBoundingClientRect().left);
+          const fields = [...set.querySelectorAll('.wb-field')]; const dialog = document.querySelector('.wb-automation-dialog .wb-form-body, .wb-automation-dialog');
+          return { legend: left(set.querySelector(':scope > legend')), fields: fields.map(left), days: left(set.querySelector('.wb-automation-days > legend')), set: Math.round(box.left),
+            rightOk: fields.every((node) => node.getBoundingClientRect().right <= box.right + 1), border: getComputedStyle(set).borderTopWidth, shadow: getComputedStyle(set).boxShadow !== 'none', bodyScrollX: dialog.scrollWidth > dialog.clientWidth + 1 }; })()`);
+        assert.equal(trig.border, "0px", suffix + ": the trigger section has no notched border " + JSON.stringify(trig));
+        assert.equal(trig.shadow, true, suffix + ": the trigger section keeps its rule " + JSON.stringify(trig));
+        assert.ok(trig.fields.length >= 3 && trig.fields[0] === trig.legend && trig.set === trig.legend && trig.days === trig.legend, suffix + ": trigger sources share one left edge " + JSON.stringify(trig));
+        assert.equal(trig.rightOk, true, suffix + ": trigger fields stay inside the section " + JSON.stringify(trig));
+        assert.equal(trig.bodyScrollX, false, suffix + ": the dialog does not scroll sideways " + JSON.stringify(trig));
+        await check("automations-new-job-calendar-" + suffix, ".wb-automation-dialog");
         await js(clickText(".wb-automation-dialog .wb-btn", "^" + t.cancel + "$"));
         await until(async () => !(await exists(".wb-automation-dialog")), Boolean, "form closed");
         await js(clickText(".wb-automation-list .wb-btn", "^" + t.editJob + "$"));
