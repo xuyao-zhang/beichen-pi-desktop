@@ -143,3 +143,6 @@ export function installTitleTips(doc: Document = document): () => void {
     if (original.title) Object.defineProperty(htmlProto, "title", original.title);
   };
 }
+
+// Importing the module is what turns the hints on (main.tsx imports it after the first paint).
+if (typeof document !== "undefined") installTitleTips();

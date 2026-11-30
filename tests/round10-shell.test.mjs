@@ -10,9 +10,11 @@ const read = (...parts) => fs.readFileSync(path.join(root, ...parts), "utf8");
 // Round 10a, item 1: the first WM_CLOSE was ignored because Chromium's native `title` tooltip is its own unowned top-level
 // window and, while the pointer rests on a titled control, it is the process's "main window" for CloseMainWindow.
 test("no native title tooltip: titles are taken over at the start and drawn in the page", () => {
-  const main = read("src", "main.tsx");
-  assert.match(main, /import\("\.\/shell\/titleTips"\)[\s\S]{0,80}installTitleTips\(\)/, "the renderer installs the hints module at start");
+  const extras = read("src", "shell", "ShellExtras.ts");
+  assert(extras.includes('import "./titleTips";'), "the title bar chunk loads the hints module");
+  assert(read("src", "shell", "TitleBar.tsx").includes('import("./ShellExtras")'), "the title bar loads that chunk after the first paint");
   const tips = read("src", "shell", "titleTips.ts");
+  assert.match(tips, /^if \(typeof document !== "undefined"\) installTitleTips\(\);/m, "loading the module turns the hints on");
   assert.match(tips, /setAttribute = function/, "setAttribute('title') is intercepted (React writes titles that way)");
   assert.match(tips, /Object\.defineProperty\(htmlProto, "title"/, "el.title is intercepted");
   assert.match(tips, /MutationObserver/, "markup that carries a title is taken over as well");
