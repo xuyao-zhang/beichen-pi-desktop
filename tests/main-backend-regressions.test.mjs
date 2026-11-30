@@ -74,6 +74,7 @@ function rpcChild(state = {}) {
     queueMicrotask(() => {
       child.exitCode = 0;
       child.emit("exit", 0, null);
+      child.emit("close", 0, null); // a real process closes its pipes after it exits; the stop waits for that
     });
   };
   return child;
@@ -362,6 +363,9 @@ test("stop remains pending after SIGKILL until the child reports a terminal even
 
   child.signalCode = "SIGKILL";
   child.emit("exit", null, "SIGKILL");
+  await Promise.resolve();
+  assert.equal(settled, false, "exit alone does not end the stop: the child's pipes are still open");
+  child.emit("close", null, "SIGKILL");
   await stopping;
   assert.equal(settled, true);
 });
@@ -711,7 +715,8 @@ test("before-quit waits for backend shutdown before allowing the final quit", as
   assert.equal(quitCalls, 0);
 
   releaseStop();
-  await new Promise((resolve) => setImmediate(resolve));
+  // After the stops settle, the stores close and the event loop gets one turn before the final quit.
+  for (let turn = 0; turn < 20 && quitCalls === 0; turn++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(quitCalls, 1);
 
   harness.app.emit("before-quit", quitEvent);
@@ -760,6 +765,7 @@ test("shutdown blocks an in-flight restart from spawning a replacement child", a
     queueMicrotask(() => {
       first.exitCode = 0;
       first.emit("exit", 0, null);
+      first.emit("close", 0, null);
     });
   };
   const unexpectedReplacement = rpcChild();
@@ -796,6 +802,7 @@ test("shutdown blocks an in-flight restart from spawning a replacement child", a
   assert.equal(harness.spawned.length, 1);
   assert.equal(first.stdin.ended, true);
   assert.equal(unexpectedReplacement.stdin.ended, false);
+  for (let turn = 0; turn < 20 && quitCalls === 0; turn++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(quitCalls, 1);
 });
 
@@ -814,6 +821,7 @@ test("closing a window blocks its delayed restart from spawning an orphan", asyn
     queueMicrotask(() => {
       first.exitCode = 0;
       first.emit("exit", 0, null);
+      first.emit("close", 0, null);
     });
   };
   const unexpectedReplacement = rpcChild();
