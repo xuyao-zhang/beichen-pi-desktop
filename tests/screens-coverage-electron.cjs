@@ -470,13 +470,14 @@ void (async () => {
           await js("document.querySelector('#wb-inspector .wb-dock-overflow').click()");
           await until(() => js("Boolean(document.querySelector('#wb-inspector .wb-dock-tab-list'))"), Boolean, "the More tabs menu opens again");
         }
-        await js("document.querySelector('#wb-inspector .wb-dock-tab-list [role=menuitem]:last-child').click()");
+        // Take the label in the same step as the click: the list may still change while a layout settles.
+        const chosen = await js("(() => { const item = document.querySelector('#wb-inspector .wb-dock-tab-list [role=menuitem]:last-child'); const label = item.textContent.trim(); item.click(); return label; })()");
         await delay(400);
         const picked = await strip();
         assertTabStrip(assert, picked, locale_, `tab strip ${locale_} after choosing from the menu`);
         assert.equal(await js("document.querySelector('#wb-inspector .wb-dock-tab-list')"), null, "the menu closes after a choice");
-        assert(picked.shown.includes(listed.at(-1)), `the chosen tab (${listed.at(-1)}) is now shown ${JSON.stringify(picked)}`);
-        assert.equal(await js("document.activeElement?.getAttribute('role') + ':' + document.activeElement?.textContent.trim()"), "tab:" + listed.at(-1), "focus follows to the chosen tab");
+        assert(picked.shown.includes(chosen), `the chosen tab (${chosen}) is now shown ${JSON.stringify(picked)}`);
+        assert.equal(await js("document.activeElement?.getAttribute('role') + ':' + document.activeElement?.textContent.trim()"), "tab:" + chosen, "focus follows to the chosen tab");
         await check(`pane-tab-strip-picked-${locale_}`, "#wb-inspector", { allowLeak: true });
         // Keyboard along the strip: End and Home reach the last and first tab even when it waits in the menu.
         for (const [key, which] of [["End", "last"], ["Home", "first"]]) {

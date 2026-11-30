@@ -107,9 +107,9 @@ Open Settings with Ctrl+, or from the sidebar. The search box finds any setting.
 
 **Response profile** (Models): Balanced is the everyday default; Thorough measures and verifies before concluding; Fast thinks less; Quiet works without progress notes; Quiet + summarized reasoning and Quiet + drop old reasoning shrink the context of long sessions. The model, effort and profile are independent choices.
 
-**Customizing.** Density has three steps; reading width, line spacing and fonts are free. Settings › Layout presets set several options at once and each stays adjustable. Settings › General exports your appearance, layout and shortcuts to a file and restores them.
+**Customizing.** Density has three steps; reading width, line spacing and fonts are free. Settings › Layout presets set several options at once and each stays adjustable; pointing at or focusing a preset previews it, with the sidebar and inspector drawn and hidden ones dashed. Settings › General exports your appearance, layout and shortcuts to a file and restores them.
 
-**Keyboard.** Click a shortcut, press the new keys to record them. A conflict is shown before it is applied. Esc, Enter, F6, the editing keys (Ctrl+C, V, X, Z, Y, A) and Alt+F4 cannot be changed, and Ctrl+1 to Ctrl+9 are fixed. **Reset all shortcuts** restores the defaults.
+**Keyboard.** Click a shortcut, press the new keys to record them. A conflict is shown before it is applied. A letter key is recorded as the letter you type, so shortcuts work on AZERTY, Dvorak and other layouts. Esc, Enter, F6, the editing keys (Ctrl+C, V, X, Z, Y, A) and Alt+F4 cannot be changed, and Ctrl+1 to Ctrl+9 are fixed. **Reset all shortcuts** restores the defaults.
 
 ## Customize and plugins
 
@@ -130,7 +130,7 @@ The developer reference is [PLUGINS.md](PLUGINS.md).
 **Agents** has three tabs.
 
 - **Missions**: a **mission** splits a goal into tasks that run side by side, each in its own worktree. Choose **New mission**, name it, add tasks (a title, instructions, a role of planner, executor or reviewer, and what each waits for), and **Start mission**. Tasks wait for a free worker, and the number running at once is limited in the parallel-tasks setting. A task that needs you shows **Needs input**; answer it from its row. Details, live output, documents and the activity log are under each task. **Cancel mission** stops the rest.
-- **Workflows**: a reusable plan. Plan it, review it, then run it step by step. In the composer, /plan starts one.
+- **Workflows**: a reusable plan. Plan it, review it, then run it step by step. In the composer, /plan starts one. Check results show the plan version they ran against, newest first; older ones are under **Earlier results**.
 - **Automations**: run on a schedule, a Git event or a file change, in their own worktree, and wait for your review.
 
 ## About, logs and diagnostics

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Rounds 4 to 8 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
+Rounds 4 to 9 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
 
 ### A calmer interface
 
@@ -65,6 +65,12 @@ Rounds 4 to 8 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry o
 - Closing the app quits in a fixed order and waits for the engine's pipes, which makes an exit crash rarer (it is not gone; see the integration handoff). Every pane select is now the kit menu.
 - Settings and Agents: the permission rules form no longer paints the Effect select as a button, and the integration actions have one clear primary button. Workflow details use plainer words (Plan version, Repeated failures, Run history), show a one-line check summary and keep digests behind Details. Document and plan previews use the interface font. The model list always shows the selected provider with a check, provider marks fit their tiles, the layout preset you chose carries a check, nested settings blocks lose their extra frames, and the 25th custom theme no longer leaves a stale light or dark pairing. Models shows **No model connected** with a Connect action, and the About author row is back.
 - Panes and Customize: disclosures use the kit chevron instead of the system triangle, text fields have a visible edge, and a disabled Verify says which model it needs. Tabs scroll whole at the start edge (a tab may still be partly visible at the right edge as a scroll cue). The Artifacts heading sits at the top, code review shows a short id and "Review in progress", the project pane drops rows that need a worktree, and plugin rows show a name, one line and at most one chip, with files behind **Show files**.
+
+### Round 9
+
+- Shell: toasts are one readable card instead of a one-word column; the composer's + menu opens above the whole composer card; the title bar star's promo hangs below the title bar instead of over the session title (with reduced motion it shows without the flight); the archived list says "No archived sessions."; shortcuts recorded on AZERTY, Dvorak, Colemak and other Latin layouts now fire (a letter is recorded as typed; overrides already recorded on those layouts must be recorded again); the More tabs menu no longer reopens by itself after a resize.
+- Settings and agents: with nothing connected the provider list starts at the top and keeps the ticked row in view; the workspace folder shows its drive and last folder with the middle cut; the font sample wraps in the field's width; the layout preview always draws the sidebar and inspector, shows hidden ones as dashed outlines and previews a preset when you point at or focus its card; workflow steps are "步骤" in Chinese; workflow check results read "Plan version N", list the newest first and fold older ones under **Earlier results**; trigger sources line up with the other fields; the mission dialog footer fades the list above it.
+- Panes: the browser verification pane and its saved runs wrap inside the pane, skill checkboxes use the accent color, the side chat shows one focus frame, the diff reads unified below 560 px (Split says "Pane too narrow"), and the index note reads "Text search is off. Install ripgrep to turn it on."
 
 ### Fixes
 
