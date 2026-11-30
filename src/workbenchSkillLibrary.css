@@ -69,3 +69,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .wb-skill-box { transition: border-color 160ms cubic-bezier(0.16, 1, 0.3, 1); }
 }
+
+/* The kit's check size and accent for every skill-library checkbox, never the system blue box. */
+.wb-skill-check { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--wb-accent); }

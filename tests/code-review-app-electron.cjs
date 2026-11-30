@@ -317,7 +317,22 @@ async function mainPhase() {
   assert.equal(textMatches, true);
   report.g10 = { unified: { rows: await rowCount(), expected: unifiedRows(diff), hunks: diff.hunks.length }, tokens,
     unifiedScreenshot: await shot("g10-unified-charcoal") };
-  await diffMenu("split");
+  // In the default 360 px pane Split is off for the reader: the item is disabled with its reason and the rows stay unified.
+  const narrowWidth = await js("document.querySelector('.wb-diff:not([hidden])').clientWidth");
+  assert(narrowWidth < 560, "the fixture pane is narrow (" + narrowWidth + ")");
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  await wait(() => js("Boolean(document.querySelector('.shell-menu [data-menu-item=split]'))"), "diff menu split item");
+  const narrowItem = await js("(() => { const item = document.querySelector('.shell-menu [data-menu-item=split]'); return { disabled: item.disabled, text: item.textContent }; })()");
+  assert.equal(narrowItem.disabled, true, "Split is disabled in a narrow pane");
+  assert(narrowItem.text.includes("Pane too narrow"), narrowItem.text);
+  await shot("g10-split-narrow-charcoal");
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  await js("document.querySelector('.wb-diff:not([hidden])').style.cssText += ';min-width:720px;width:720px'");
+  await wait(async () => (await js("document.querySelector('.wb-diff:not([hidden])').clientWidth")) >= 560, "pane widened");
+  await wait(async () => !(await js("Boolean(document.querySelector('.shell-menu'))")), "menu closed");
+  await js("document.querySelector('.wb-diff:not([hidden]) .wb-diff-more').click()");
+  await wait(() => js("document.querySelector('.shell-menu [data-menu-item=split]')?.disabled === false"), "Split is enabled once the pane is wide");
+  await js("document.querySelector('.shell-menu [data-menu-item=split]').click()");
   await wait(async () => (await rowCount()) === splitRows(diff), "split rows equal the paired Git Diff");
   report.g10.split = { rows: await rowCount(), expected: splitRows(diff), screenshot: await shot("g10-split-charcoal") };
   report.g10.charcoal = await tokenColors();

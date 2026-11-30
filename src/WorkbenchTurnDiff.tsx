@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { History } from "lucide-react";
 import type { ShellMenuItem } from "./shell/ShellMenu";
-import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
+import { DiffSummary, useDiffWrap, useNarrowPane, viewMenuItems } from "./WorkbenchDiffControls";
 import { fillReviewText } from "./reviewCopy";
 import { reviewFailure } from "./reviewErrors";
 import { buildDiffRows } from "./reviewRows";
@@ -27,7 +27,10 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   const [snapshot, setSnapshot] = useState<{ root: string; data: WorkspaceTurnChanges; json: string } | null>(null);
   const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; data: WorkspaceTurnDiff } | null>(null);
-  const [split, setSplitState] = useState(readSplit);
+  const [splitChoice, setSplitState] = useState(readSplit);
+  const panel = useRef<HTMLElement>(null);
+  const narrow = useNarrowPane(panel);
+  const split = splitChoice && !narrow;
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [filesOpen, setFilesOpen] = useState(true);
@@ -44,7 +47,7 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
   const fail = useCallback((reason: unknown) => setError(fillReviewText(text.turnUnavailable, { reason: reviewFailure(text, reason) })), [text]);
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
   const [wrap] = useDiffWrap();
-  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap),
+  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap, narrow),
     { id: "refresh", label: text.refresh, separatorBefore: true, onSelect: () => { setError(""); setTick((value) => value + 1); } }];
 
   const refresh = useCallback(async (force: boolean) => {
@@ -103,7 +106,7 @@ export function WorkbenchTurnDiff({ cwd, active, revision, text, locale = "en", 
     .format(status.turn.startedAt) : "";
 
   return (
-    <section className="wb-review-panel wb-diff wb-turn-diff" aria-label={text.scopeTurn} hidden={hidden} aria-busy={active && !status && !error}>
+    <section ref={panel} className="wb-review-panel wb-diff wb-turn-diff" aria-label={text.scopeTurn} hidden={hidden} aria-busy={active && !status && !error}>
       <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
         expanded={filesOpen} onToggleFiles={() => setFilesOpen((open) => !open)} filesId="wb-diff-files-turn" fileName={selected || undefined}
         fileStats={selectedEntry && !selectedEntry.binary && selectedEntry.added !== undefined ? { added: selectedEntry.added, removed: selectedEntry.removed ?? 0 } : null}

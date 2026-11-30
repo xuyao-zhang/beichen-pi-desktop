@@ -97,6 +97,10 @@ async function run() {
     assert.equal(await click("Review instructions"), true);
     await until(() => has("Exact on-demand body canary."), "Explicit source preview missing");
     assert.equal(await has("The separate session is unavailable here."), true);
+    // The checkboxes carry the product accent at the kit size, not the system blue box.
+    const check = await evaluate('(() => { const style = getComputedStyle(document.querySelector(".wb-skill-policy input")); const accent = getComputedStyle(document.documentElement).getPropertyValue("--wb-accent").trim(); return { width: style.width, height: style.height, accent: style.accentColor, token: accent }; })()');
+    assert.equal(check.width, "16px"); assert.equal(check.height, "16px");
+    assert.notEqual(check.accent, "auto", "skill checkbox uses the accent color");
     await screenshot("scoped-source-charcoal.png");
     await evaluate('document.querySelector("[aria-label^=\\"Select for export\\"]").click()');
     assert.equal(await click("Export selected skills"), true);

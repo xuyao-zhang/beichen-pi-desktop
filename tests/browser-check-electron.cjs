@@ -246,6 +246,11 @@ void (async () => {
     report.contrast[tone] = { measured: audit.measured, minimum: audit.minimum, failures: audit.failures };
     assert(audit.measured >= 4, tone + " measured " + audit.measured);
     assert.deepEqual(audit.failures, [], tone + " contrast");
+    // A saved run wraps inside the pane: nothing in the panel reaches past the panel's own right edge.
+    const overflow = await js(`(() => { const root = document.querySelector('.wb-browser-verification'); const edge = root.getBoundingClientRect().right;
+      return { scroll: root.scrollWidth - root.clientWidth, past: [...root.querySelectorAll('textarea, select, button, li, code')].filter((node) => node.getBoundingClientRect().right > edge + 1).map((node) => node.tagName) }; })()`);
+    assert(overflow.scroll <= 1 && overflow.past.length === 0, tone + " browser verification pane overflows: " + JSON.stringify(overflow));
+    assert.equal(await js("getComputedStyle(document.querySelector('.wb-browser-verification-run li')).listStyleType"), "none", "run rows have no bullets");
     await capture("browser-check-panel-" + tone + ".png");
   }
 

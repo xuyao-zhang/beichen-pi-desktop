@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ShellMenuItem } from "./shell/ShellMenu";
-import { DiffSummary, useDiffWrap, viewMenuItems } from "./WorkbenchDiffControls";
+import { DiffSummary, useDiffWrap, useNarrowPane, viewMenuItems } from "./WorkbenchDiffControls";
 import { fillReviewText } from "./reviewCopy";
 import { reviewFailure } from "./reviewErrors";
 import { buildDiffRows } from "./reviewRows";
@@ -24,7 +24,10 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden }: Wor
   const [snapshot, setSnapshot] = useState<{ root: string; data: WorkspaceBranchChanges; json: string } | null>(null);
   const [selection, setSelection] = useState<{ root: string; path: string } | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; data: WorkspaceBranchDiff } | null>(null);
-  const [split, setSplitState] = useState(readSplit);
+  const [splitChoice, setSplitState] = useState(readSplit);
+  const panel = useRef<HTMLElement>(null);
+  const narrow = useNarrowPane(panel);
+  const split = splitChoice && !narrow;
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [filesOpen, setFilesOpen] = useState(true);
@@ -41,7 +44,7 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden }: Wor
   const polling = useRef(false);
   const setSplit = (value: boolean) => { setSplitState(value); writeSplit(value); };
   const [wrap] = useDiffWrap();
-  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap),
+  const menu: ShellMenuItem[] = [...viewMenuItems(text, split, setSplit, wrap, narrow),
     ...(status?.bases.length ? status.bases.map((ref, index): ShellMenuItem => ({ id: `base-${ref}`, label: shortRef(ref), radio: true,
       checked: ref === status.base?.ref, separatorBefore: index === 0, ...(index === 0 ? { heading: text.baseBranch } : {}),
       onSelect: () => { setSelection(null); setBase({ root, ref }); } })) : []),
@@ -99,7 +102,7 @@ export function WorkbenchBranchDiff({ cwd, active, revision, text, hidden }: Wor
   };
 
   return (
-    <section className="wb-review-panel wb-diff wb-branch-diff" aria-label={text.scopeBranch} hidden={hidden} aria-busy={active && !status && !error}>
+    <section ref={panel} className="wb-review-panel wb-diff wb-branch-diff" aria-label={text.scopeBranch} hidden={hidden} aria-busy={active && !status && !error}>
       <DiffSummary text={text} menu={menu} files={totals?.files} added={totals?.added} removed={totals?.removed}
         expanded={filesOpen} onToggleFiles={() => setFilesOpen((open) => !open)} filesId="wb-diff-files-branch" fileName={selected || undefined}
         fileStats={selectedEntry && !selectedEntry.binary && selectedEntry.added !== undefined ? { added: selectedEntry.added, removed: selectedEntry.removed ?? 0 } : null}

@@ -1,5 +1,6 @@
 .wb-browser-verification {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--wb-space);
   padding: var(--wb-space);
   color: var(--wb-text);
@@ -47,3 +48,11 @@
 .wb-browser-verification-errors li { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--wb-text); }
 .wb-browser-verification-errors code { color: var(--wb-meta); font-family: var(--wb-mono); font-size: 12px; }
 .wb-browser-verification-errors small { color: var(--wb-meta); font-variant-numeric: tabular-nums; }
+
+/* A saved run is a full-width row that wraps; it never widens the pane. */
+.wb-browser-verification-run ul { list-style: none; padding-inline-start: 0; display: grid; gap: 6px; }
+.wb-browser-verification-run li { list-style: none; min-width: 0; }
+.wb-browser-verification-run li > .wb-btn {
+  width: 100%; max-width: 100%; height: auto; min-height: 28px; padding-block: 6px;
+  white-space: normal; line-height: 1.4; text-align: start; justify-content: flex-start; overflow-wrap: anywhere;
+}
