@@ -1383,3 +1383,18 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-conversation .composer .wb-permission-popover { bottom: calc(100% + var(--wb-space-3)); max-height: calc(100vh - 160px); overflow-y: auto; }
 /* The sidebar's "no model" dot is filled, so it reads as a state and not as decoration. */
 .shell-connection[data-state="none"] { background: var(--wb-wait); box-shadow: none; }
+
+/* Hover hint for controls with a title (src/shell/titleTips.ts): drawn in the page, so no native tooltip window opens. */
+.wb-title-tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(320px, calc(100vw - var(--wb-space-6) * 2));
+  padding: var(--wb-space-2) var(--wb-space-4);
+  color: var(--wb-tooltip-text);
+  background: var(--wb-tooltip-bg);
+  border-radius: var(--wb-radius-sm);
+  font: var(--wb-weight-regular, 400) var(--wb-text-sm) / 1.4 var(--wb-font-ui);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
+}

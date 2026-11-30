@@ -41,6 +41,9 @@ void import("./settings/usePreferences").then(({ getPreferences, subscribePrefer
   subscribePreferences(reportLocale);
 });
 
+// Hover hints are drawn in the page: a native tooltip is a separate top-level window that swallows a polite close request.
+void import("./shell/titleTips").then((tips) => tips.installTitleTips());
+
 const report = (kind: string) => (error: unknown, info?: { componentStack?: string }) =>
   console.error(`[beichen] ${kind}`, error, info?.componentStack ?? "");
 
