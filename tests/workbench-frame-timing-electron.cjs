@@ -80,6 +80,22 @@ void (async () => {
       web.invalidate();
       await delay(600);
     }
+    // The prime above can pass and the wheel still be dropped afterwards: offscreen Chromium sometimes ignores the first notches of a
+    // new gesture that follows an ended one (the "wheel input scrolled the transcript 0 px" failures; the same drop made
+    // transcript-app resend its wheel, ede73b6). Probe with a few real notches before measuring and send them again until one
+    // lands. The measured burst below is unchanged and its budgets are not touched; only a stalled input pipeline is re-primed.
+    report.wheelProbes = report.wheelProbes ?? [];
+    for (let attempt = 0; ; attempt++) {
+      await delay(300);
+      const before = await js("document.querySelector('.wb-virtual-transcript, .transcript').scrollTop");
+      for (let notch = 0; notch < 4; notch++) { web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 40, canScroll: true }); await delay(budget); }
+      await delay(150);
+      const landed = (await js("document.querySelector('.wb-virtual-transcript, .transcript').scrollTop")) !== before;
+      web.sendInputEvent({ type: "mouseWheel", ...point, deltaX: 0, deltaY: 0, phase: "ended", canScroll: true });
+      if (landed || attempt >= 3) { report.wheelProbes.push({ rate, attempts: attempt + 1, landed }); break; }
+      web.focus();
+      web.sendInputEvent({ type: "mouseMove", x: point.x, y: point.y });
+    }
     await delay(300);
     harness.frames.log.length = 0;
     const started = performance.now();

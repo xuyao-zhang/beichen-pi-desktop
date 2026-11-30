@@ -4096,6 +4096,15 @@ const appShutdown = createShutdown({
   ],
   quit: () => { allowQuitAfterBackendStop = true; app.quit(); },
 });
+// Once the bounded shutdown above has finished there is nothing left to wait for, so the process ends itself instead of
+// walking Electron's native teardown, where a late libuv completion sometimes crashed it (0x80000003). Handlers that
+// already ran for will-quit (the desktop tests' failure exit) get their turn first, in the same tick.
+app.on("will-quit", () => {
+  if (!allowQuitAfterBackendStop) return;
+  // Preferences live in the page's localStorage: ask Chromium to write it before the process ends.
+  try { require("electron").session.defaultSession.flushStorageData(); } catch { /* best effort */ }
+  setImmediate(() => app.exit(0));
+});
 app.on("before-quit", (event) => {
   if (allowQuitAfterBackendStop) return;
   event.preventDefault();

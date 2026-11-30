@@ -6,8 +6,8 @@ import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
 import { shellCopy } from "./shellCopy";
 import type { Locale } from "../types";
 
-// The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx).
-const ShellStar = lazy(() => import("./ShellStar"));
+// The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx), together with the hover hints (src/shell/ShellExtras.ts).
+const ShellStar = lazy(() => import("./ShellExtras"));
 
 export interface Breadcrumb {
   project: string;

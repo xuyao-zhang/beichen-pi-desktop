@@ -194,7 +194,7 @@ void (async () => {
   const chips = async () => { if (!stripOn) stripOn = await js(shellUi.setPreference("interface.runContext", true)); return chipRows(); };
   const chipRows = () => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) => {
     const label = item.querySelector(".wb-run-chip-label")?.textContent ?? "";
-    return [label, { value: item.querySelector(".wb-run-chip-value")?.textContent ?? "", title: item.querySelector("[title]")?.getAttribute("title") ?? "",
+    return [label, { value: item.querySelector(".wb-run-chip-value")?.textContent ?? "", title: item.querySelector("[data-wb-tip]")?.getAttribute("title") ?? "",
       tone: item.dataset.tone ?? "" }];
   })));
   const capture = async (selector, name) => {
