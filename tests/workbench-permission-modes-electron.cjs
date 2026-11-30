@@ -467,6 +467,11 @@ void (async () => {
       item.querySelector(".wb-permission-option-hint")?.textContent, item.getAttribute("aria-checked")]));
     assert.equal(hints.length, 5);
     for (const [, hint] of hints) assert.ok(hint && hint.length > 10, JSON.stringify(hints));
+    // The active mode carries a check (not only a focus ring), and the menu opens above the whole composer card.
+    const marks = await evaluate(() => ({ checked: [...document.querySelectorAll(".wb-permission-option")].filter((item) => item.querySelector(".wb-permission-option-check")).map((item) => item.getAttribute("aria-checked")),
+      popBottom: document.querySelector(".wb-permission-popover").getBoundingClientRect().bottom, inputTop: document.querySelector(".wb-conversation .composer textarea").getBoundingClientRect().top }));
+    assert.deepEqual(marks.checked, ["true"], "only the active mode shows a check " + JSON.stringify(marks));
+    assert.ok(marks.popBottom <= marks.inputTop, "the permission menu does not cover the input line " + JSON.stringify(marks));
     await shot("permission-picker");
     const menuContrast = await contrast(".wb-permission-popover");
     assert.ok(menuContrast.ratio >= 4.5, JSON.stringify(menuContrast));

@@ -240,6 +240,11 @@ void (async () => {
   assert.deepEqual(initial.credentialAliases, ["FIXTURE"]);
   assert.equal(initial.policy.search, undefined);
   await until(() => js(pickExpression(pane + " .wb-select[aria-label='Search provider']", "searxng")), Boolean, "choose the SearXNG provider");
+  // A kit select announces its current value and opens on the current row, so Enter, Enter changes nothing.
+  const kit = await js(`(() => { const button = document.querySelector(${JSON.stringify(pane + " .wb-select[aria-label='Search provider']")}); const name = button.getAttribute('aria-description') ?? ''; button.focus(); button.click(); return { name, value: button.querySelector('.wb-select-value')?.textContent ?? '', attr: button.dataset.value }; })()`);
+  assert(kit.value && kit.name === kit.value, "the select announces its current value (aria-description) " + JSON.stringify(kit));
+  await until(() => js("document.activeElement?.dataset?.menuItem"), (value) => value === "option:" + kit.attr, "the menu opens focused on the current option");
+  await js("document.activeElement.closest('[role=menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await change(pane + " fieldset:first-child input[type=url]", origin + "/search");
   await change(pane + " fieldset:first-child input[type=checkbox]", true);
   await click("Add origin");

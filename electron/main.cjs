@@ -3761,6 +3761,8 @@ ipcMain.handle("app:accept-security-notice", () => {
 });
 
 ipcMain.handle("window:new", (event) => {
+  // Shutting down: a window opened now would fail to start its engine and flash away.
+  if (appShutdownStarted) return undefined;
   const record = recordForEvent(event);
   // r2-safety: a new window starts in the folder's remembered mode, never in this window's Plan or Bypass.
   const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });

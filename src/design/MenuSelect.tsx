@@ -21,7 +21,7 @@ export function MenuSelect({ label, value, options, onChange, disabled, classNam
   field?: string;
 }) {
   const current = options.find((option) => option.value === value) ?? options[0];
-  return <ShellMenuButton label={label} title={label} className={`wb-select ${className}`} disabled={disabled} menuClassName="wb-select-menu"
+  return <ShellMenuButton label={label} valueLabel={current?.label} title={label} className={`wb-select ${className}`} disabled={disabled} menuClassName="wb-select-menu"
     buttonProps={{ "data-value": value, id, "data-field": field }}
     items={() => options.map((option) => ({ id: `option:${option.value}`, label: option.label, detail: option.detail,
       checked: option.value === value, radio: true, disabled: option.disabled, onSelect: () => onChange(option.value) }))}>

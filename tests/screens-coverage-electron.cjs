@@ -168,9 +168,10 @@ void (async () => {
         await js("document.querySelector('.composer .wb-composer-add').click()");
         await until(() => exists(".wb-menu-item"), Boolean, suffix + ": the + menu opens");
         await delay(250);
-        const rows = await js("[...document.querySelectorAll('.wb-menu-item')].map((row) => ({ label: row.dataset.label, icon: Boolean(row.querySelector('.wb-menu-icon svg')), checked: row.getAttribute('aria-checked'), check: Boolean(row.querySelector('.wb-menu-check')) }))");
+        const rows = await js("[...document.querySelectorAll('.wb-menu-item')].map((row) => ({ label: row.dataset.label, icon: Boolean(row.querySelector('.wb-menu-icon svg')), checked: row.getAttribute('aria-checked'), check: Boolean(row.querySelector('.wb-menu-check')), on: row.querySelector('.wb-menu-check')?.dataset.on }))");
         assert(rows.every((row) => row.icon), suffix + ": every + menu row has an icon " + JSON.stringify(rows));
         assert(rows.every((row) => row.checked !== 'true' || row.check), suffix + ": a row that is on shows a check " + JSON.stringify(rows));
+        assert(rows.filter((row) => row.label === 'Next-step suggestions' || row.label === '下一步建议').every((row) => row.check && (row.on === 'true') === (row.checked === 'true')), suffix + ": the next-step suggestions row always shows its state (box ticked or empty) " + JSON.stringify(rows));
         await check("composer-menu-" + suffix);
         await press("Escape");
       }
@@ -290,6 +291,8 @@ void (async () => {
             return { tag: node.tagName, border: style.borderTopWidth, outline: style.outlineStyle, type: node.type }; }))()`);
         assert(controls.length > 3, "controls found on " + pageId);
         await check(`settings-${pageId}-forced-colors-${locale_}`, ".wb-settings", { allowClip: false });
+        const search = await js(`(() => { const probe = document.createElement('i'); probe.style.color = 'ButtonText'; document.body.append(probe); const text = getComputedStyle(probe).color; probe.style.color = 'GrayText'; const gray = getComputedStyle(probe).color; probe.remove(); const input = document.querySelector('.wb-settings-search input'); return input ? { text, gray, input: getComputedStyle(input).color, icon: getComputedStyle(document.querySelector('.wb-settings-search svg')).color, placeholder: getComputedStyle(input, '::placeholder').color } : null; })()`);
+        if (search) assert(search.input === search.text && search.icon === search.text && search.placeholder === search.text && search.placeholder !== search.gray, 'forced colors: the settings search is button text, never the green disabled color ' + JSON.stringify(search));
       }
       await closeSettings();
       await openCustomize();

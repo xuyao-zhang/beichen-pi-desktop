@@ -94,6 +94,11 @@ void (async () => {
         return (hi + .05) / (lo + .05);
       })()`);
       assert(ratio >= 4.5, suffix + ": the connect row text reads at 4.5:1 or more (" + ratio.toFixed(2) + ")");
+      // The popover opens above the whole composer card, never over the input line; the sidebar's no-model dot is a filled 8 px state.
+      await delay(300);
+      const geometry = await js(`(() => { const pop = document.querySelector('.model-reasoning-popover').getBoundingClientRect(); const card = document.querySelector('.wb-conversation .composer').getBoundingClientRect(); const input = document.querySelector('.wb-conversation .composer textarea').getBoundingClientRect(); const dot = document.querySelector('.shell-connection[data-state=none]'); const style = dot && getComputedStyle(dot); return { popBottom: pop.bottom, cardTop: card.top, inputTop: input.top, dot: dot ? { w: dot.getBoundingClientRect().width, h: dot.getBoundingClientRect().height, bg: style.backgroundColor, title: dot.title } : null }; })()`);
+      assert(geometry.popBottom <= geometry.cardTop + 1 && geometry.popBottom <= geometry.inputTop, suffix + ": the model popover sits above the composer, not over its input " + JSON.stringify(geometry));
+      assert(geometry.dot && geometry.dot.w === 8 && geometry.dot.h === 8 && !/rgba(0, 0, 0, 0)|transparent/.test(geometry.dot.bg) && geometry.dot.title, suffix + ": the no-model dot is a filled 8 px state with a tooltip " + JSON.stringify(geometry.dot));
       await screen("model-picker-no-model-" + suffix, null, locale);
 
       // 3. Its button opens Settings > Models.
