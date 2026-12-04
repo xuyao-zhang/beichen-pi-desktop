@@ -282,8 +282,13 @@ test("Pi hooks preserve transcript, validate recall schema, and report only coun
     assert.doesNotMatch(line, /private|VERBATIM|signature/);
     return JSON.parse(line.slice("BEICHEN_CONTEXT_REPORT ".length));
   });
-  assert.deepEqual(Object.keys(parsed[0]), ["v", "run", "estimatedBefore", "estimatedAfter", "targetTokens", "contextWindow", "compactedResults", "omittedThinkingBlocks", "overBudget"]);
-  assert.equal(parsed[0].v, 1);
+  assert.deepEqual(Object.keys(parsed[0]), [
+    "v", "run", "estimatedBefore", "estimatedAfter", "targetTokens", "contextWindow",
+    "compactedResults", "omittedThinkingBlocks", "overBudget",
+    "zone0Tokens", "zone1Tokens", "zone2Tokens", "prefixStableTokens",
+    "prefixStabilityPct", "prefixBrokenAt", "uncachedDeltaTokens",
+  ]);
+  assert.equal(parsed[0].v, 2);
   assert.ok(parsed[0].run > 0);
   assert.ok(parsed[0].estimatedBefore > parsed[0].estimatedAfter);
   assert.ok(parsed[0].estimatedBefore > 5_000);
