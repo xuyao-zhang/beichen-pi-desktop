@@ -53,6 +53,87 @@ import type {
 } from "../electron/artifacts/contracts";
 
 declare global {
+  interface MemoryNode {
+    id: string;
+    scope: "global" | "project";
+    cwd?: string;
+    kind: string;
+    title: string;
+    content: string;
+    tags: string[];
+    pinned: boolean;
+    confidence: number;
+    createdAt: number;
+    updatedAt: number;
+  }
+  interface MemoryNodeInput {
+    scope?: "global" | "project";
+    kind?: string;
+    title: string;
+    content: string;
+    tags?: string[];
+    pinned?: boolean;
+    confidence?: number;
+  }
+  interface MemoryEdge {
+    id: string;
+    fromId: string;
+    toId: string;
+    relation: string;
+    createdAt?: number;
+  }
+  interface MemoryStats {
+    total: number;
+    globalCount: number;
+    projectCount: number;
+    edgeCount: number;
+    pinnedCount?: number;
+  }
+  interface PermissionRuleLists {
+    deny: string[];
+    ask: string[];
+    allow: string[];
+  }
+  interface UniversalAttachment {
+    id: string;
+    path: string;
+    name: string;
+    kind: "code" | "text" | "folder" | "csv" | "json" | "docx" | "xlsx" | "pdf" | "image" | "binary";
+    bytes: number;
+    estimatedTokens: number;
+    truncated?: boolean;
+    content?: string;
+    summary?: string;
+    fileCount?: number;
+  }
+  interface ModelRouteTarget {
+    provider: string;
+    modelId: string;
+    thinkingLevel?: string;
+  }
+  type ModelRoutePurpose = "main" | "side_chat" | "title" | "compaction" | "fast_query";
+  interface ModelRouterConfig {
+    enabled: boolean;
+    routes: Partial<Record<ModelRoutePurpose, ModelRouteTarget | null>>;
+    fallbacks: ModelRouteTarget[];
+    timeoutMs?: number;
+  }
+  interface ResolvedModelRoute {
+    purpose: ModelRoutePurpose;
+    target: ModelRouteTarget | null;
+    fallbacks: ModelRouteTarget[];
+    source: "rule" | "fallback" | "primary";
+  }
+  interface ResumableMission {
+    missionId: string;
+    title: string;
+    updatedAt: number;
+    totalTasks: number;
+    completedTasks: number;
+    pendingTasks: number;
+    status: string;
+  }
+
   interface Window {
     beichen: {
       bootstrap(): Promise<BootstrapData>;
@@ -76,12 +157,44 @@ declare global {
       onWorkbenchTasks?(callback: () => void): () => void;
       openWorkbenchTask?(id: string): Promise<void>;
       listWorkbenchMissions?(): Promise<WorkbenchMission[]>;
-      automations?: AutomationPanelActions;
+      automations?: AutomationPanelActions & {
+        replan?(input: { reportId: string; feedback: string }): Promise<{ ok: boolean; runId?: string }>;
+        escalate?(input: { reportId: string }): Promise<{ ok: boolean; prompt: string; cwd?: string }>;
+      };
       ecosystem?: EcosystemPanelActions & {
         available(): Promise<boolean>;
         resolveProject(input: { id: string; revision: number }): Promise<{ projectRoot: string }>;
       };
-      documents?: WorkbenchDocumentActions & { available(): Promise<boolean> };
+      documents?: WorkbenchDocumentActions & {
+        available(): Promise<boolean>;
+        attachUniversal?(input: { paths: string[] }): Promise<{ items: UniversalAttachment[]; totalEstimatedTokens: number }>;
+        pickFiles?(): Promise<string[]>;
+        pickFolder?(): Promise<string | null>;
+        estimateTokens?(input: { text?: string; bytes?: number; kind?: string }): Promise<{ tokens: number }>;
+      };
+      memory?: {
+        list(input?: { scope?: "all" | "global" | "project"; kind?: string; query?: string; limit?: number }): Promise<{ nodes: MemoryNode[]; edges: MemoryEdge[]; stats: MemoryStats }>;
+        search(input: { query: string; scope?: "all" | "global" | "project"; limit?: number }): Promise<MemoryNode[]>;
+        save(input: MemoryNodeInput): Promise<MemoryNode>;
+        update(input: { id: string; title?: string; content?: string; tags?: string[]; pinned?: boolean; confidence?: number }): Promise<MemoryNode>;
+        remove(id: string): Promise<{ ok: boolean }>;
+        link(input: { fromId: string; toId: string; relation: string }): Promise<MemoryEdge>;
+        injectPreview(input?: { prompt?: string; tokenBudget?: number }): Promise<{ text: string; tokens: number; nodeIds: string[] }>;
+        onChanged(cb: () => void): () => void;
+      };
+      permissionRules?: {
+        projectInspect(): Promise<{ trusted: boolean; path: string; rules: PermissionRuleLists; merged: PermissionRuleLists }>;
+        projectSave(rules: PermissionRuleLists): Promise<{ ok: boolean; rules: PermissionRuleLists }>;
+        previewImport(): Promise<{ sources: Array<{ source: "claude" | "codex"; path: string; rules: PermissionRuleLists }> }>;
+        importRules(input: { target: "user" | "project"; rules: PermissionRuleLists }): Promise<{ ok: boolean; added: number }>;
+        planState(): Promise<{ active: boolean; approvedPlan?: { id: string; title: string; summary: string; updatedAt: number } }>;
+      };
+      modelRouter?: {
+        getConfig(): Promise<ModelRouterConfig>;
+        saveConfig(config: ModelRouterConfig): Promise<ModelRouterConfig>;
+        resolveRoute(input: { purpose: ModelRoutePurpose; primary?: ModelRouteTarget }): Promise<ResolvedModelRoute>;
+        onChanged(cb: () => void): () => void;
+      };
       workflows?: WorkflowPanelActions & { command(text: string): Promise<WorkflowCommand | undefined> };
       sideChat?: SideChatApi;
       terminal?: TerminalApi & {
@@ -110,7 +223,10 @@ declare global {
       replyWorkbenchMissionApproval?(input: MissionApprovalReply): Promise<{ submitted: true }>;
       readWorkbenchMissionOutput?(taskId: string): Promise<import("./missionTypes").MissionLiveOutput>; // r3-missions
       messageWorkbenchMissionWorker?(input: { taskId: string; text: string }): Promise<{ queued: true }>; // r3-missions
-      missionControl?: MissionControlApi;
+      missionControl?: MissionControlApi & {
+        resumable?(): Promise<ResumableMission[]>;
+        resume?(missionId: string): Promise<{ ok: boolean; resumedTasks: number }>;
+      };
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
       setWorkbenchPermissionMode?(mode: WorkbenchPermissionMode): Promise<WindowConfig>;

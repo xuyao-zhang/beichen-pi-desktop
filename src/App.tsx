@@ -78,7 +78,6 @@ import { useWorkbenchMentions } from "./WorkbenchMentions";
 import { useWorkbenchSlashMenu, WorkbenchSlashMenu } from "./WorkbenchSlashMenu";
 import { builtinSlashCommands, piSlashCommands } from "./slashCommands";
 import type { PluginCommandContribution } from "./plugins/pluginTypes";
-import { generativeUiCommand, generativeUiIssue } from "./generativeUi"; // r3-missions: /generative_ui
 import { useCommandWorktrees, type CheckoutRequest } from "./workbenchCommandWorktrees";
 import { reconcileReferences, verifiedReferences, type WorkbenchMentionDraft } from "./workbenchMentionState";
 import { workspaceIndexTitle, workspaceReferenceError, workspaceReferenceTarget } from "./workspaceIndexApi";
@@ -136,8 +135,8 @@ function messageMenuRequest(event: { clientX: number; clientY: number; currentTa
   return { x: keyboard ? box.right - 196 : event.clientX, y: keyboard ? box.top + 8 : event.clientY, entryId, text,
     returnFocus: (event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, [tabindex]") : null) ?? event.currentTarget };
 }
-import { WorkbenchSteeringQueue } from "./WorkbenchSteeringQueue";
-import { WorkbenchCompactionMarker } from "./WorkbenchCompactionMarker";
+const WorkbenchSteeringQueue = lazy(() => import("./WorkbenchSteeringQueue").then((module) => ({ default: module.WorkbenchSteeringQueue })));
+const WorkbenchCompactionMarker = lazy(() => import("./WorkbenchCompactionMarker").then((module) => ({ default: module.WorkbenchCompactionMarker })));
 import { sessionControlsCopy } from "./sessionControlsCopy";
 import { describeRunError, EMPTY_STEERING_QUEUE, formatCharacterCount, formatTokens, isStoppedMessage, mergeQueuedIntoDraft, parseCompactCommand,
   queuedCount, steeringQueueFromEvent, transcriptRowForEntry } from "./sessionControlsState";
@@ -207,8 +206,9 @@ const DeferredGitPublish = lazyExport(() => import("./WorkbenchGitPublishInspect
 const DeferredSkillLibraryPanel = lazyExport(() => import("./WorkbenchSkillLibraryPanel"), "WorkbenchSkillLibraryPanel");
 const DeferredProjectEnvironment = lazyExport(() => import("./WorkbenchProjectEnvironment"), "WorkbenchProjectEnvironmentPanel");
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
-import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
+import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMemoryPanel, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
   DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, prefetchSettings, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+import { recordFirstToken, recordTurnSettled, recordTurnStart } from "./sessionDetails/turnTelemetryStore";
 import { formatPercent } from "./app/appFormat";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 // ---- end r3-ux entry budget ----
@@ -779,6 +779,19 @@ export default function App() {
   useDraftRecovery(input, setInput, Boolean(config && bootstrap));
   useDeferredUiPrefetch(Boolean(config && bootstrap));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [universalAttachments, setUniversalAttachments] = useState<UniversalAttachment[]>([]);
+  const universalAttachmentsRef = useRef<UniversalAttachment[]>([]);
+  const replaceUniversalAttachments = useCallback((next: UniversalAttachment[]) => {
+    universalAttachmentsRef.current = next;
+    setUniversalAttachments(next);
+  }, []);
+  const appendUniversalAttachments = useCallback((items: UniversalAttachment[]) => {
+    if (!items.length) return;
+    const seen = new Set(universalAttachmentsRef.current.map((item) => item.id));
+    const merged = [...universalAttachmentsRef.current, ...items.filter((item) => !seen.has(item.id))];
+    replaceUniversalAttachments(merged);
+  }, [replaceUniversalAttachments]);
+  const changePermissionModeRef = useRef<(mode: WorkbenchPermissionMode) => Promise<void>>(async () => undefined);
   const [pendingAttachmentCount, setPendingAttachmentCount] = useState(0);
   const [backendStatus, setBackendStatus] = useState<{ state: string; message?: string }>({ state: "starting" });
   const [toast, setToast] = useState<string | null>(null);
@@ -827,6 +840,7 @@ export default function App() {
   const workbench = config?.surface === "codex";
   const fullCode = workbench && config?.routeTier === "full";
   const workspaceIndex = fullCode ? window.beichen.workspaceIndex : undefined;
+  const memoryApi = workbench ? window.beichen.memory : undefined;
   const workbenchRules = fullCode && sessionStats?.sessionId ? window.beichen.rules : undefined;
   const worktreeArchiveApi = fullCode && sessionStats?.sessionId ? window.beichen.worktreeArchives : undefined;
   const rulesTitle = locale === "zh" ? "规则" : "Instructions";
@@ -1279,6 +1293,7 @@ export default function App() {
         case "agent_start":
           runSettledRef.current = false;
           runMetricsRef.current = { startedAt: performance.now(), estimatedTokens: 0, actualTokens: 0 };
+          recordTurnStart({ at: runMetricsRef.current.startedAt });
           setTokenRate(0);
           setRunTokens(0);
           setRunElapsed(0);
@@ -1310,6 +1325,7 @@ export default function App() {
             typeof event.assistantMessageEvent?.delta === "string" &&
             (event.assistantMessageEvent.type === "text_delta" || event.assistantMessageEvent.type === "thinking_delta")
           ) {
+            recordFirstToken();
             runMetricsRef.current.estimatedTokens += estimateTokenCount(event.assistantMessageEvent.delta);
           }
           break;
@@ -1323,7 +1339,10 @@ export default function App() {
             // Batched with the message append: the live row and the final message swap in one render.
             liveStore.clear();
             if (isErrorAssistant(event.message)) {
+              recordTurnSettled({ outputTokens: event.message?.usage?.output ?? runMetricsRef.current.actualTokens, usage: event.message?.usage, error: true });
               settleRunMetrics();
+            } else if (event.message?.usage) {
+              recordTurnSettled({ outputTokens: event.message.usage.output ?? runMetricsRef.current.actualTokens, usage: event.message.usage });
             }
           }
           if (typeof event.message?.usage?.output === "number") {
@@ -1389,6 +1408,7 @@ export default function App() {
           }
           break;
         case "agent_settled":
+          recordTurnSettled({ outputTokens: runMetricsRef.current.actualTokens || runMetricsRef.current.estimatedTokens });
           settleRunMetrics();
           if (!runSettledRef.current) {
             runSettledRef.current = true;
@@ -1715,8 +1735,9 @@ export default function App() {
 
   const sendPrompt = useCallback(async () => {
     let message = input.trim();
+    const outgoingUniversal = universalAttachmentsRef.current;
     if (
-      (!message && attachments.length === 0) ||
+      (!message && attachments.length === 0 && outgoingUniversal.length === 0) ||
       pendingAttachmentCount > 0 ||
       switching ||
       stopping ||
@@ -1726,13 +1747,33 @@ export default function App() {
     ) return;
     // r4-plugins: "/plugin:command args" puts the plugin's prompt in the composer to read first; it is never sent as typed.
     const plugins = pluginRuntimeRef.current;
-    const pluginCommand = plugins && !attachments.length ? plugins.matchPluginCommand(message, pluginCommandsRef.current.commands, pluginCommandsRef.current.reserved) : undefined;
+    const pluginCommand = plugins && !attachments.length && !outgoingUniversal.length ? plugins.matchPluginCommand(message, pluginCommandsRef.current.commands, pluginCommandsRef.current.reserved) : undefined;
     if (plugins && pluginCommand) {
       setInput(plugins.expandPluginCommand(pluginCommand.command.body, pluginCommand.args));
       return;
     }
     if (message) promptHistory.record(message);
     const codeSurface = configRef.current?.surface === "codex";
+    if (codeSurface && /^\/plan(?:\s|$)/i.test(message)) {
+      const { handlePlanSlashCommand } = await import("./workbench/planCommand");
+      const planResult = await handlePlanSlashCommand(message, {
+        locale,
+        cwd: configRef.current?.cwd,
+        currentMode: permissionStatus?.mode ?? configRef.current?.permissionMode,
+        setPermissionMode: window.beichen.setWorkbenchPermissionMode
+          ? (mode) => changePermissionModeRef.current(mode)
+          : undefined,
+        setToast,
+        setInput,
+      });
+      if (planResult.handled) {
+        if (!planResult.forwardMessage) {
+          setInput("");
+          return;
+        }
+        message = planResult.forwardMessage.trim();
+      }
+    }
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
         setToast(attachments.length ? (locale === "zh" ? "请先移除附件。" : "Remove attachments first.") :
@@ -1833,9 +1874,14 @@ export default function App() {
       return;
     }
     // r3-missions: /generative_ui becomes one ordinary, tracked prompt for an interactive artifact.
-    const generative = codeSurface ? generativeUiCommand(message) : undefined;
-    if (generative && generative.kind !== "prompt") { setToast(generativeUiIssue(locale, generative.kind)); return; }
-    if (generative) message = generative.text;
+    const generative = codeSurface && /^\/generative_ui(?:\s|$)/i.test(message)
+      ? await import("./generativeUi").then(({ generativeUiCommand, generativeUiIssue }) => {
+          const parsed = generativeUiCommand(message);
+          return parsed ? { parsed, issue: parsed.kind !== "prompt" ? generativeUiIssue(locale, parsed.kind) : undefined } : undefined;
+        })
+      : undefined;
+    if (generative?.issue) { setToast(generative.issue); return; }
+    if (generative?.parsed.kind === "prompt") message = generative.parsed.text;
     if (shouldRestoreFullRouteBeforePrompt({
       routeTier: configRef.current?.routeTier,
       restorePending: restoreFullAfterLightRef.current,
@@ -1857,7 +1903,7 @@ export default function App() {
       currentRoute: configRef.current?.routeTier || "full",
       message,
       messageCount: messages.length,
-      hasAttachments: outgoingAttachments.length > 0 || selectedRefs.length > 0 || outgoingQuotes.length > 0 || projectExcerpts.length > 0,
+      hasAttachments: outgoingAttachments.length > 0 || outgoingUniversal.length > 0 || selectedRefs.length > 0 || outgoingQuotes.length > 0 || projectExcerpts.length > 0,
       isStreaming,
     });
     let lightRouteActive = false;
@@ -1874,9 +1920,13 @@ export default function App() {
       }
     }
 
+    const universalPrefix = outgoingUniversal.length
+      ? (await import("./composer/universalAttachments")).formatUniversalAttachmentsPrompt(outgoingUniversal)
+      : "";
+    const promptBody = universalPrefix ? (message ? `${universalPrefix}\n\n${message}` : universalPrefix) : (message || "请查看附件");
     const localMessage: AgentMessage = {
       role: "user",
-      content: outgoingQuotes.length ? quotedPromptPreview(message, outgoingQuotes) : message || "请查看附件",
+      content: outgoingQuotes.length ? quotedPromptPreview(message, outgoingQuotes) : message || (outgoingUniversal.length ? outgoingUniversal.map((item) => item.name).join(", ") : "请查看附件"),
       timestamp: Date.now(),
       local: true,
     };
@@ -1886,13 +1936,14 @@ export default function App() {
     if (!steering) setMessages((current) => [...current, localMessage]);
     setInput("");
     replaceAttachments([]);
+    if (outgoingUniversal.length) replaceUniversalAttachments([]);
     if (outgoingQuotes.length) replaceQuoteDraft(undefined);
     if (projectExcerpts.length) projectRefs.replace(indexScope, []);
 
     try {
       await command({
         type: "prompt",
-        message: message || "请查看附件",
+        message: promptBody,
         ...(projectExcerpts.length ? { projectReferences: { sessionId: sessionStats?.sessionId, references: projectExcerpts } } : {}),
         ...(selectedRefs.length ? { workspaceReferences: {
           sessionId: sessionStats?.sessionId, targets: selectedRefs.map(({ target }) => workspaceReferenceTarget(target)),
@@ -1920,6 +1971,7 @@ export default function App() {
         if ((!selectedRefs.length && !pdfPages.length && !outgoingQuotes.length && !projectExcerpts.length) || indexScopeRef.current === indexScope) {
           setComposerDraft((draft) => draft.text ? draft : composerDraft);
           if (!attachmentsRef.current.length) replaceAttachments(outgoingAttachments);
+          if (outgoingUniversal.length && !universalAttachmentsRef.current.length) replaceUniversalAttachments(outgoingUniversal);
           // Stale receipts are dropped so the user re-selects from the current saved branch.
           if (outgoingQuotes.length && !quoteFailure?.stale && !quoteDraftRef.current) replaceQuoteDraft({ scope: indexScope, quotes: outgoingQuotes });
           if (projectExcerpts.length && indexScopeRef.current === indexScope) projectRefs.replace(indexScope, projectExcerpts);
@@ -2359,7 +2411,7 @@ export default function App() {
       return <BranchSummary label={rewind.summaryLabel} summary={message.summary} />;
     }
     if (message.role === "compactionSummary" && typeof message.summary === "string") {
-      return <WorkbenchCompactionMarker summary={message.summary} tokensBefore={message.tokensBefore} locale={locale} />;
+      return <Suspense fallback={null}><WorkbenchCompactionMarker summary={message.summary} tokensBefore={message.tokensBefore} locale={locale} /></Suspense>;
     }
     const savedId = live ? undefined : messageNodes.get(message);
     const id = canShowFork ? savedId : undefined;
@@ -2408,7 +2460,8 @@ export default function App() {
     (tab === "operator" && !operatorApi) ||
     (tab === "artifacts" && !artifactsAvailable) || (tab === "side-chat" && !sideChatOpen) ||
     (tab === "terminal" && !terminalApi) || (tab === "index" && !workspaceIndex) ||
-    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi) || (tab === "project" && !runContextApi));
+    (tab === "archives" && !worktreeArchiveApi) || (tab === "publish" && !gitPublishApi) || (tab === "project" && !runContextApi) ||
+    (tab === "memory" && !memoryApi));
   const inspectorTab = inspectorPaneAvailable(preferredInspectorTab) ? preferredInspectorTab : "details";
   // ---- Inspector dock (W11–W13): arrangement, per-pane visibility and pane maximize ----
   const selectInspectorTabRef = useRef<(tab: InspectorTab) => void>(() => undefined);
@@ -2434,6 +2487,7 @@ export default function App() {
   // Rules and MCP subscribe only while shown (as their inspector tabs did); a started skill role keeps its panel.
   const mountRules = Boolean(workbenchRules && customizeVisible && (customizeTab === "rules" || customizeTab === "instructions"));
   const mountEcosystem = Boolean(ecosystemApi && customizeVisible && customizeTab === "mcp");
+  const mountMemory = Boolean(memoryApi && customizeVisible && customizeTab === "memory");
   const mountCustomize = useVisitedInspector(customizeVisible, "window");
   const terminalVisible = Boolean(terminalApi && inspectorShows("terminal"));
   useEffect(() => {
@@ -2632,6 +2686,7 @@ export default function App() {
       setToast((await import("./permissionCopy")).describePermissionError(error, locale));
     }
   };
+  changePermissionModeRef.current = changePermissionMode;
   const decidePlan = async (decision: PlanDecision, feedback: string) => {
     const dialogId = planDialog?.id;
     const decide = window.beichen.decideWorkbenchPlan;
@@ -3127,7 +3182,7 @@ export default function App() {
   }
 
   // Round 4: Rules, Skills and MCP are configuration; they live on the Customize page (spec §4.5, §6.1).
-  const customizePanels: Partial<Record<"skills" | "mcp" | "rules" | "commands", ReactNode>> = {
+  const customizePanels: Partial<Record<"skills" | "mcp" | "rules" | "commands" | "memory", ReactNode>> = {
     ...(workbenchRules ? { rules: mountRules ? <Suspense fallback={null}>
       <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
     </Suspense> : null } : {}),
@@ -3141,6 +3196,9 @@ export default function App() {
           const { projectRoot } = await ecosystemApi.resolveProject(selected);
           if (indexScopeRef.current !== indexScope || !await restartWith({ cwd: projectRoot })) throw new Error("ecosystem_unavailable");
         }} />
+    </Suspense> : null } : {}),
+    ...(memoryApi ? { memory: mountMemory ? <Suspense fallback={null}>
+      <DeferredMemoryPanel key={indexScope} locale={locale} cwd={config.cwd} placement="customize" />
     </Suspense> : null } : {}),
   };
   // r4-settings: one props object for the Settings center and the first-run setup (which reuses the Models page).
@@ -3330,6 +3388,12 @@ export default function App() {
           }} />
       </Suspense> : null,
     }] : []),
+    ...(memoryApi ? [{
+      tab: "memory" as const, label: paneTitles[locale].memory,
+      panel: inspectorShows("memory") ? <Suspense fallback={null}>
+        <DeferredMemoryPanel key={indexScope} locale={locale} cwd={config.cwd} placement="inspector" />
+      </Suspense> : null,
+    }] : []),
   ];
 
   // ---- Round 4 shell: title bar, sidebar, environment popover, composer controls, inspector launcher ----
@@ -3453,6 +3517,7 @@ export default function App() {
     ...(operatorApi ? [{ id: "operator", label: operatorLabel, group: "agent" as const, open: inspectorOpen("operator"), onSelect: () => openInspectorTab("operator") }] : []),
     ...(runContextApi ? [{ id: "project", label: projectEnvLabel, group: "agent" as const, open: inspectorOpen("project"), onSelect: () => openInspectorTab("project") }] : []),
     ...(workspaceIndex ? [{ id: "index", label: workspaceIndexTitle(locale), group: "agent" as const, open: inspectorOpen("index"), onSelect: () => openInspectorTab("index") }] : []),
+    ...(memoryApi ? [{ id: "memory", label: paneTitles[locale].memory, group: "agent" as const, open: inspectorOpen("memory"), onSelect: () => openInspectorTab("memory") }] : []),
     ...(workbenchRules ? [{ id: "rules", label: rulesTitle, group: "configure" as const, onSelect: () => openInspectorTab("rules") }] : []),
     ...(skillLibraryApi ? [{ id: "skills", label: skillsTitle, group: "configure" as const, onSelect: () => openInspectorTab("skills") }] : []),
     ...(ecosystemApi ? [{ id: "ecosystem", label: ecosystem.title, group: "configure" as const, onSelect: () => openInspectorTab("ecosystem") }] : []),
@@ -3671,16 +3736,35 @@ export default function App() {
               onDrop={(event) => {
                 if (!workbench || !event.dataTransfer.files.length) return;
                 event.preventDefault();
-                receiveComposerFiles(Array.from(event.dataTransfer.files));
+                const dropped = Array.from(event.dataTransfer.files);
+                const nonImages = dropped.filter((file) => !file.type.startsWith("image/"));
+                const nativePaths = nonImages.map((file) => (file as File & { path?: string }).path).filter((p): p is string => Boolean(p));
+                if (documentsApi?.attachUniversal && nativePaths.length) {
+                  void import("./composer/universalAttachments").then(({ attachDroppedPaths }) =>
+                    attachDroppedPaths(nativePaths, {
+                      locale, cwd: config.cwd,
+                      onAttached: (items) => appendUniversalAttachments(items),
+                      setToast,
+                    }),
+                  ).then((attached) => {
+                    if (!attached.length) receiveComposerFiles(dropped);
+                    else {
+                      const images = dropped.filter((file) => file.type.startsWith("image/"));
+                      if (images.length) void addAttachments(images);
+                    }
+                  }).catch(() => receiveComposerFiles(dropped));
+                } else {
+                  receiveComposerFiles(dropped);
+                }
               }}
             >
-              {workbench ? <WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
+              {workbench && queuedCount(steeringQueue) > 0 ? <Suspense fallback={null}><WorkbenchSteeringQueue queue={steeringQueue} locale={locale} busy={stopping}
                 onEditItem={(index) => void takeQueuedMessage(index, "edit")} onRemoveItem={(index) => void takeQueuedMessage(index, "remove")}
-                onEdit={() => void editQueuedMessages()} /> : null}
+                onEdit={() => void editQueuedMessages()} /></Suspense> : null}
               {showRunStrip ? <Suspense fallback={null}><WorkbenchRunContextBar context={runContext.context} failure={runContext.failure} locale={locale}
                 onOpen={() => openInspectorTab("project")} onRetry={runContext.refresh} /></Suspense> : null}
               {projectRefs.references.length ? <Suspense fallback={null}><ProjectReferenceChips references={projectRefs.references} locale={locale} onRemove={projectRefs.remove} /></Suspense> : null}
-              {attachments.length ? (
+              {attachments.length || universalAttachments.length ? (
                 <div className="attachment-strip">
                   {attachments.map((attachment, index) => (
                     <div className={`attachment-preview${attachment.kind === "pdf" ? " wb-pdf-attachment" : ""}`} key={`${attachment.name}-${index}`}>
@@ -3701,6 +3785,18 @@ export default function App() {
                             replaceAttachments([...current.slice(0, index), removed, ...current.slice(index)]);
                           });
                         }}><X size={12} aria-hidden="true" /></button>
+                    </div>
+                  ))}
+                  {universalAttachments.map((item) => (
+                    <div className="attachment-preview wb-pdf-attachment" key={item.id}>
+                      <span title={item.path}><FileCode2 size={16} aria-hidden="true" />
+                        {item.name} · ~{item.estimatedTokens} tok
+                      </span>
+                      <button type="button" aria-label={`${removeAttachmentText} · ${item.name}`}
+                        title={removeAttachmentText}
+                        onClick={() => replaceUniversalAttachments(universalAttachmentsRef.current.filter((entry) => entry.id !== item.id))}>
+                        <X size={12} aria-hidden="true" />
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -3752,6 +3848,16 @@ export default function App() {
                   />
                   <ShellMenuButton label={shell.addMenu} className="wb-composer-add" side="above" items={() => [
                     { id: "attach", label: workbench && documentsApi ? shell.attach : t("attach"), icon: <Paperclip size={14} />, onSelect: () => fileInputRef.current?.click() },
+                    ...(documentsApi?.attachUniversal && documentsApi?.pickFiles ? [{ id: "attach-files", label: locale === "zh" ? "附加代码或文档…" : "Attach files…", icon: <FileCode2 size={14} />, onSelect: () => {
+                      void import("./composer/universalAttachments").then(({ pickUniversalAttachments }) =>
+                        pickUniversalAttachments("files", { locale, cwd: config.cwd, onAttached: (items) => appendUniversalAttachments(items), setToast }),
+                      );
+                    } }] : []),
+                    ...(documentsApi?.attachUniversal && documentsApi?.pickFolder ? [{ id: "attach-folder", label: locale === "zh" ? "附加文件夹…" : "Attach folder…", icon: <FileText size={14} />, onSelect: () => {
+                      void import("./composer/universalAttachments").then(({ pickUniversalAttachments }) =>
+                        pickUniversalAttachments("folder", { locale, cwd: config.cwd, onAttached: (items) => appendUniversalAttachments(items), setToast }),
+                      );
+                    } }] : []),
                     ...(documentsApi ? [{ id: "documents", label: shell.documentPreview, icon: <FileText size={14} />, onSelect: () => openInspectorTab("documents") }] : []),
                     ...(workspaceIndex ? [{ id: "reference", label: shell.reference, icon: <AtSign size={14} />, onSelect: () => insertComposerText("@") }] : []),
                     ...(slashCodeSurface ? [{ id: "commands", label: shell.commands, icon: <SquareSlash size={14} />, onSelect: () => insertComposerText(input ? " /" : "/") }] : []),
@@ -3793,7 +3899,7 @@ export default function App() {
                     </Suspense>} /> : <span className="wb-visually-hidden" data-context-meter="composer">{contextMeter}</span>}
                   {isStreaming ? (
                     <div className="wb-composer-run-controls">
-                      {workbench && (input.trim() || attachments.length) ? (
+                      {workbench && (input.trim() || attachments.length || universalAttachments.length) ? (
                         <button type="button" className="send-button wb-steer" aria-label={wb.steer} title={wb.steer}
                           disabled={stopping || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}>
                           <CornerDownLeft size={16} />
@@ -3807,8 +3913,8 @@ export default function App() {
                   ) : (
                     <button className="send-button" aria-label={sendText}
                       title={!modelReady ? (locale === "zh" ? "请先连接模型" : "Connect a model first")
-                        : !input.trim() && !attachments.length ? (locale === "zh" ? "先输入内容" : "Type a message first") : sendText}
-                      disabled={(!input.trim() && !attachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={17} aria-hidden="true" /></button>
+                        : !input.trim() && !attachments.length && !universalAttachments.length ? (locale === "zh" ? "先输入内容" : "Type a message first") : sendText}
+                      disabled={(!input.trim() && !attachments.length && !universalAttachments.length) || pendingAttachmentCount > 0 || switching || routeRestoring} onClick={() => void sendPrompt()}><ArrowUp size={17} aria-hidden="true" /></button>
                   )}
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
@@ -9,6 +9,8 @@ import { isUsableProvider, partitionProviders } from "../providerFilter.ts";
 import { ProviderMark, providerDisplayName, providerLetters } from "../providerMark.tsx";
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
+
+const DeferredModelRouterSection = lazy(() => import("../ModelRouterSection"));
 
 export { isUsableProvider, partitionProviders };
 
@@ -175,6 +177,16 @@ export default function ModelsPage(props: SettingsPageProps) {
             onSave={props.onSaveCustomApi} onDelete={props.onDeleteCustomApi} initiallyOpen={props.customApiFormOpen} />
         </SettingBlock>
       </SettingSection>
+
+      <Suspense fallback={null}>
+        <DeferredModelRouterSection
+          locale={locale}
+          providers={props.providers}
+          models={props.models}
+          activeProvider={props.config.provider}
+          activeModelId={props.config.modelId}
+        />
+      </Suspense>
 
       <SettingSection title={zh ? "回复风格" : "Response profile"}
         description={zh ? "决定智能体怎样汇报进度，以及回合结束后保留多少思考。" : "How the agent reports progress, and how much reasoning it keeps after a turn."}>

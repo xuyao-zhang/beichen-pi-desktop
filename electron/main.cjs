@@ -92,6 +92,8 @@ const { bindDesktopSkillLibrary } = require("./skill-library/desktop.cjs");
 const { createNativeAssistScope } = require("./skill-library/native-scope.cjs");
 const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assist/desktop.cjs");
 const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
+const { installWave2Domains } = require("./wave2-registry.cjs");
+let wave2Domains;
 // r2-safety: crash-safe settings files.
 const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
 // r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
@@ -1025,7 +1027,8 @@ function makeBackend(record, config) {
     // and, r3-missions, browser_check (electron/browser-verifier/check.cjs).
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
       ? composeBindings(projectEnvironment.bindBackend(record, backend), delegation.bindBackend(record, backend),
-        permissionModes().bindBackend(record, backend), browserCheck.bindBackend(record, backend)) : undefined,
+        permissionModes().bindBackend(record, backend), browserCheck.bindBackend(record, backend),
+        wave2Domains?.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config) });
 }
 
@@ -3409,7 +3412,7 @@ const browserVerificationIpc = registerBrowserVerificationRoleIpc({
   showApproval: createBrowserVerificationApproval(dialog),
 });
 function authorizeDocumentRecord(record) { assertStableCodeScope(record, "document_scope_unavailable"); }
-const disposeDocuments = registerDocumentIpc({ ipcMain, recordForEvent, createService: () => new DocumentService(),
+const disposeDocuments = registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService: () => new DocumentService(),
   authorizeRecord: authorizeDocumentRecord,
   bindRecord: (record) => bindDocumentRecord({ record, workbench: getWorkbench(), backend: ensureBackend(record), authorizeRecord: authorizeDocumentRecord }),
   prepareResult: pdfEvidence.issue });
@@ -3433,6 +3436,7 @@ const sideChatIpc = registerSideChatIpc({
   ipcMain,
   recordForEvent,
   createService: () => new SideChatService({
+    modelRouter: { resolveRoute: (purpose, fallback) => wave2Domains ? wave2Domains.modelRouter.resolveRoute(purpose, fallback) : fallback },
     openTransport: createSideChatTransport({
       resolveNodeRuntime,
       resolvePiCli,
@@ -4061,6 +4065,7 @@ require("./workbench/safety-ipc.cjs").registerSafetyIpc({
   ipcMain, recordForEvent, readSettings: readAppSettings, writeSettings: writeAppSettings,
   settingsHealth: () => appSettingsRecovery, windows: () => windows.values(),
   projectTrust: () => projectEnvironment.trust,
+  permissionModes,
   // r3-safety: Settings → Safety → Sandbox tools and environment.
   sandboxTools: () => (process.platform === "win32" && process.arch === "x64" ? getPowerShellHost().sandboxToolchains() : undefined),
   // r3-safety: changed permission rules reach every running Pi through its mode channel.
@@ -4100,6 +4105,13 @@ const projectEnvironment = installProjectEnvironmentDesktop({
   onTrustChanged: () => pluginHost?.refresh(),
 });
 // --- end project-env ---
+
+// --- Wave 2 Phase 2.0 plugin-style domain registrar (electron/wave2-registry.cjs) ---
+wave2Domains = installWave2Domains({
+  ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
+  readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
+  projectTrust: () => projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+});
 
 // --- r4-plugins: plugin host (electron/plugins/, docs/PLUGINS.md) ---
 let pluginHost;
@@ -4323,6 +4335,7 @@ const appShutdown = createShutdown({
       { name: "composer assist", run: () => composerAssist.dispose() },
       { name: "project environment", run: () => projectEnvironment.dispose() },
       { name: "plugin host", run: () => pluginHost?.dispose() },
+      { name: "wave2 domains", run: () => wave2Domains?.dispose() },
     );
     for (const record of windows.values()) {
       steps.push({ name: "window backend", run: () => {

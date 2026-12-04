@@ -5,7 +5,7 @@ import { firstDockGroup, groupForPane, revealDockPane, type DockLayout } from ".
 import { defaultInspectorDock, parseInspectorDock } from "./workbench-dock/inspectorDock.ts";
 
 export type WorkbenchPane = "navigation" | "conversation" | "inspector";
-export type InspectorTab = "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish" | "project";
+export type InspectorTab = "details" | "worktrees" | "files" | "documents" | "changes" | "index" | "operator" | "archives" | "rewind" | "browser" | "browser-verification" | "artifacts" | "side-chat" | "terminal" | "publish" | "project" | "memory";
 /** Configuration that used to be inspector tabs; their entries open Customize or Settings (spec §4.5). */
 export type ConfigureTab = "rules" | "skills" | "ecosystem" | "web";
 export const CONFIGURE_TABS: readonly ConfigureTab[] = ["rules", "skills", "ecosystem", "web"];
@@ -44,7 +44,7 @@ export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayout = {
 };
 
 export type WidthPane = keyof typeof PANEL_BOUNDS;
-const INSPECTOR_TABS: InspectorTab[] = ["details", "worktrees", "files", "documents", "changes", "index", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish", "project"];
+const INSPECTOR_TABS: InspectorTab[] = ["details", "worktrees", "files", "documents", "changes", "index", "operator", "archives", "rewind", "browser", "browser-verification", "artifacts", "side-chat", "terminal", "publish", "project", "memory"];
 
 export function clampPaneWidth(pane: WidthPane, width: number) {
   const { min, max } = PANEL_BOUNDS[pane];

@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld("beichen", {
     configureScheduler: (input) => invoke("workbench:mission-scheduler-configure", input),
     taskArtifacts: (taskId) => invoke("workbench:mission-task-artifacts", taskId),
     taskArtifact: (input) => invoke("workbench:mission-task-artifact", input),
+    resumable: () => invoke("workbench:mission-resumable"),
+    resume: (missionId) => invoke("workbench:mission-resume", missionId),
   },
   workflows: {
     command: (text) => invoke("workflow:command", { text }),
@@ -112,6 +114,8 @@ contextBridge.exposeInMainWorld("beichen", {
     rotateWebhook: (input) => invoke("automation:webhook-rotate", input),
     review: (input) => invoke("automation:review", input),
     merge: (input) => invoke("automation:merge", input), // r3-missions
+    replan: (input) => invoke("automation:replan", input),
+    escalate: (input) => invoke("automation:escalate", input),
     onChange: (callback) => subscribe("automation:changed", callback),
   },
   ecosystem: {
@@ -132,6 +136,34 @@ contextBridge.exposeInMainWorld("beichen", {
     read: (input) => invoke("documents:read", input),
     previewAttachment: (input) => invoke("documents:attachment", input),
     readPdfSource: (input) => invoke("documents:pdf-source", input),
+    attachUniversal: (input) => invoke("documents:attach-universal", input),
+    pickFiles: () => invoke("documents:pick-files"),
+    pickFolder: () => invoke("documents:pick-folder"),
+    estimateTokens: (input) => invoke("documents:estimate-tokens", input),
+  },
+  // Wave 2 frozen IPC namespaces (Phase 2.0 contracts).
+  memory: {
+    list: (input) => invoke("memory:list", input),
+    search: (input) => invoke("memory:search", input),
+    save: (input) => invoke("memory:save", input),
+    update: (input) => invoke("memory:update", input),
+    remove: (id) => invoke("memory:remove", id),
+    link: (input) => invoke("memory:link", input),
+    injectPreview: (input) => invoke("memory:inject-preview", input),
+    onChanged: (callback) => subscribe("memory:changed", () => callback()),
+  },
+  permissionRules: {
+    projectInspect: () => invoke("permission-rules:project-inspect"),
+    projectSave: (rules) => invoke("permission-rules:project-save", rules),
+    previewImport: () => invoke("permission-rules:import-preview"),
+    importRules: (input) => invoke("permission-rules:import-apply", input),
+    planState: () => invoke("permission-rules:plan-state"),
+  },
+  modelRouter: {
+    getConfig: () => invoke("model-router:get"),
+    saveConfig: (config) => invoke("model-router:save", config),
+    resolveRoute: (input) => invoke("model-router:resolve", input),
+    onChanged: (callback) => subscribe("model-router:changed", () => callback()),
   },
   stopWorkbenchRun: () => invoke("workbench:stop"),
   getWorkbenchPermissions: () => invoke("workbench:permissions"),
