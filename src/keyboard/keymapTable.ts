@@ -18,6 +18,9 @@ export const SHORTCUT_SEARCH_SYNONYMS: Readonly<Partial<Record<ShortcutId, strin
   "changes": "diff changes review 改动 差异 审查",
   "terminal": "terminal shell powershell 终端 命令行",
   "find": "find search conversation 查找 搜索 对话",
+  "compute-hud": "compute hud gpu vram local radar airgap 本地算力 显存 显卡 雷达 离线",
+  "context-xray": "context xray kv cache token masking 上下文 透视 缓存 遮罩",
+  "arena": "arena compare models side by side 双模型 对比 舞台",
 };
 
 /** Normalizes zh UI copy to the unified workbench glossary (`检视器`, `侧边问答`). */
@@ -52,6 +55,9 @@ export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
   { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true },
   { id: "side-chat", group: "run", chords: [{ key: ";", code: "Semicolon", mod: true }] },
   { id: "model-menu", group: "run", chords: [{ key: "i", code: "KeyI", mod: true, shift: true }] },
+  { id: "compute-hud", group: "run", chords: [{ key: "g", code: "KeyG", mod: true, shift: true }] },
+  { id: "context-xray", group: "run", chords: [{ key: "x", code: "KeyX", mod: true, shift: true }] },
+  { id: "arena", group: "run", chords: [{ key: "a", code: "KeyA", mod: true, shift: true }] },
   { id: "terminal", group: "layout", chords: [{ key: "`", code: "Backquote", mod: true }] },
   { id: "toggle-sidebar", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true }] },
   { id: "toggle-inspector", group: "layout", chords: [{ key: "b", code: "KeyB", mod: true, alt: true }] },

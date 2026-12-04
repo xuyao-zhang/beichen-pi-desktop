@@ -11,6 +11,7 @@ import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
 
 const DeferredModelRouterSection = lazy(() => import("../ModelRouterSection"));
+const DeferredLocalRadarSection = lazy(() => import("../LocalRadarSection"));
 
 export { isUsableProvider, partitionProviders };
 
@@ -177,6 +178,10 @@ export default function ModelsPage(props: SettingsPageProps) {
             onSave={props.onSaveCustomApi} onDelete={props.onDeleteCustomApi} initiallyOpen={props.customApiFormOpen} />
         </SettingBlock>
       </SettingSection>
+
+      <Suspense fallback={null}>
+        <DeferredLocalRadarSection locale={locale} busy={props.busy} />
+      </Suspense>
 
       <Suspense fallback={null}>
         <DeferredModelRouterSection

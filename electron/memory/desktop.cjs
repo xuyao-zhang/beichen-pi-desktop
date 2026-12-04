@@ -5,6 +5,18 @@ const path = require("node:path");
 const { MemoryStore } = require("./store.cjs");
 const { buildMemoryInjection, DEFAULT_MAX_TOKENS } = require("./injector.cjs");
 
+function loadHybridRrf() {
+  try {
+    return require("./hybrid-rrf.cjs");
+  } catch (error) {
+    if (error && (error.code === "MODULE_NOT_FOUND" || error.code === "ERR_MODULE_NOT_FOUND") &&
+      String(error.message || "").includes("./hybrid-rrf.cjs")) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 const MEMORY_TOOLS = Object.freeze(["memory_recall", "memory_save", "memory_forget"]);
 const IPC_CHANNELS = Object.freeze([
   "memory:list",
@@ -198,9 +210,27 @@ function installMemoryDomain(ctx) {
     }
   }
 
+  async function hybridSearch(input = {}) {
+    const hybridMod = loadHybridRrf();
+    if (hybridMod && typeof hybridMod.hybridSearch === "function") {
+      return hybridMod.hybridSearch({ store, ...input });
+    }
+    return store.search({
+      cwd: input?.cwd || "",
+      query: typeof input?.query === "string" ? input.query : "",
+      scope: input?.scope || "all",
+      kind: input?.kind || "",
+      tier: input?.tier || "",
+      limit: Number.isInteger(input?.limit) ? input.limit : 24,
+      includeRelated: true,
+      trackRecall: false,
+    });
+  }
+
   return {
     store,
     dbPath,
+    hybridSearch,
     bindBackend,
     dispose,
   };

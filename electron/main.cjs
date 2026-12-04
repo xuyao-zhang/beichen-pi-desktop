@@ -84,6 +84,7 @@ const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assi
 const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
 const { installWave2Domains } = require("./wave2-registry.cjs");
 const { installWave3Domains } = require("./wave3-registry.cjs");
+const { installWave4Domains } = require("./wave4-registry.cjs");
 const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
 const permissionPreferences = require("./workbench/permission-preferences.cjs");
 const { createPermissionModes } = require("./workbench/permission-modes.cjs");
@@ -112,6 +113,7 @@ const artifactIdleQueue = createFeedbackIdleQueue();
 const pdfEvidence = createPdfEvidenceAuthority();
 let wave2Domains;
 let wave3Domains;
+let wave4Domains;
 let managedGitResolver;
 const resolveManagedWorktreeGit = (cwd) =>
   (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd });
@@ -628,6 +630,7 @@ function makeBackend(record, config) {
     if (backend === record.backend && channel === "pi:event" && (payload.type === "agent_end" || payload.type === "agent_settled")) {
       rememberRecordSession(record, backend);
     }
+    wave4Domains?.observeEvent(record, backend, channel, payload);
   }, {
     filterEnvironment: withoutWorkbenchBrokerEnvironment,
     bindMcp: (backend) => bindBackendMcp(record, backend),
@@ -637,7 +640,7 @@ function makeBackend(record, config) {
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
       ? composeBindings(domains.projectEnvironment.bindBackend(record, backend), domains.delegation.bindBackend(record, backend),
         permissionModes().bindBackend(record, backend), domains.browserCheck.bindBackend(record, backend),
-        wave2Domains?.bindBackend(record, backend)) : undefined,
+        wave2Domains?.bindBackend(record, backend), wave4Domains?.bindBackend(record, backend)) : undefined,
     documents: nativeDocuments(config),
   });
 }
@@ -938,6 +941,16 @@ wave3Domains = installWave3Domains({
   },
 });
 
+wave4Domains = installWave4Domains({
+  app, ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
+  readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey, pathsEqual, readJson,
+  projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+  piAgentDir: PI_AGENT_DIR, sessionDatabasePath, workspaceStateDirectory, ensureBackend,
+  getWorkbench: () => getWorkbench(), getWorkbenchRuntime: () => workbenchRuntime, getModelRuntime,
+  getWave2Domains: () => wave2Domains, isShuttingDown: () => appShutdownStarted,
+  resolveNodeRuntime, resolvePiCli, resolveContextExtension, resolveSideChatResource, configuredChildEnvironment,
+});
+
 function pluginRouteFor(config) {
   return config?.routeTier !== "light" && config?.surface !== "chatgpt" && workspaceToolsEnabled(config);
 }
@@ -1081,6 +1094,7 @@ const appShutdown = createShutdown({
       { name: "plugin host", run: () => pluginHost?.dispose() },
       { name: "wave2 domains", run: () => wave2Domains?.dispose() },
       { name: "wave3 domains", run: () => wave3Domains?.dispose() },
+      { name: "wave4 domains", run: () => wave4Domains?.dispose() },
     );
     for (const record of windows.values()) {
       steps.push({

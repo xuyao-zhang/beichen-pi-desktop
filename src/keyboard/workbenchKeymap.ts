@@ -10,7 +10,7 @@ export type ShortcutId =
   | "restore-pane" | "toggle-view" | "attention-next" | "mark-all-read" | "stop" | "restore-layout"
   | "turn-previous" | "turn-next" | "pane-next" | "pane-previous" | "undo" | "settings" | "toggle-sidebar" | "toggle-inspector"
   | "find" | "close-pane" | "session-next" | "session-previous" | "go-to-session" | "changes" | "browser" | "model-menu"
-  | "rename-session" | "zoom-in" | "zoom-out" | "zoom-reset";
+  | "rename-session" | "zoom-in" | "zoom-out" | "zoom-reset" | "compute-hud" | "context-xray" | "arena";
 
 export type ShortcutGroup = "general" | "run" | "layout" | "navigation" | "composer" | "lists";
 

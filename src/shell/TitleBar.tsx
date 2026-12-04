@@ -9,6 +9,8 @@ import type { Locale } from "../types";
 // The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx), together with the hover hints (src/shell/ShellExtras.ts).
 const ShellStar = lazy(() => import("./ShellExtras"));
 const OpenInEditorMenu = lazy(() => import("../ambient/OpenInEditorMenu"));
+const BranchDagPill = lazy(() => import("../branchDag/BranchDagPill"));
+const LocalStatusDot = lazy(() => import("../computeHud/LocalStatusDot"));
 
 export interface Breadcrumb {
   project: string;
@@ -102,8 +104,14 @@ export function TitleBar({
         </button>
         {environmentOpen ? environment : null}
       </div> : null}
+      <Suspense fallback={null}>
+        <BranchDagPill locale={locale} onOpen={() => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "branch-dag" } }))} />
+      </Suspense>
     </div>
     <div className="shell-titlebar-actions">
+      <Suspense fallback={null}>
+        <LocalStatusDot locale={locale} onOpenHud={() => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "compute-hud" } }))} />
+      </Suspense>
       {breadcrumb?.path ? <Suspense fallback={null}><OpenInEditorMenu locale={locale} path={breadcrumb.path} /></Suspense> : null}
       {onCommands ? <button type="button" className="wb-icon-btn shell-command-button" aria-label={text.commandCenter}
         title={`${text.commandCenter} (${commandShortcut})`} aria-keyshortcuts="Control+K" onClick={onCommands}>

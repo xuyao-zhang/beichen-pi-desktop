@@ -462,6 +462,55 @@ declare global {
       onBackendStatus(callback: (payload: { state: string; message?: string }) => void): () => void;
       onAuthPrompt(callback: (payload: AuthPromptRequest) => void): () => void;
       onAuthEvent(callback: (payload: Record<string, unknown>) => void): () => void;
+      // Wave 4 ("Next-Era Supremacy") frozen IPC namespaces.
+      localCompute?: {
+        scanRadar(): Promise<Array<Record<string, unknown>>>;
+        adoptModel(candidate: Record<string, unknown>): Promise<Record<string, unknown>>;
+        gpuSnapshot(): Promise<Record<string, unknown> | null>;
+        setGpuWatch(active: boolean): Promise<{ active: boolean }>;
+        getPrivacyMode(): Promise<"air-gapped" | "hybrid" | "cloud">;
+        setPrivacyMode(mode: "air-gapped" | "hybrid" | "cloud"): Promise<{ mode: "air-gapped" | "hybrid" | "cloud"; [key: string]: unknown }>;
+        onGpuUpdate(callback: (snapshot: Record<string, unknown>) => void): () => void;
+        onCliffAlert(callback: (alert: Record<string, unknown>) => void): () => void;
+        onPrivacyChanged(callback: (payload: { mode: "air-gapped" | "hybrid" | "cloud"; [key: string]: unknown }) => void): () => void;
+      };
+      reliability?: {
+        getConfig(): Promise<Record<string, unknown>>;
+        saveConfig(patch: Record<string, unknown>): Promise<Record<string, unknown>>;
+        getReceipts(sessionId?: string): Promise<Array<Record<string, unknown>>>;
+        onLoopTripped(callback: (event: Record<string, unknown>) => void): () => void;
+        onReceiptReady(callback: (receipt: Record<string, unknown>) => void): () => void;
+      };
+      contextXray?: {
+        inspect(): Promise<Record<string, unknown>>;
+        applyDirective(input: { entryId: string; action: "pin" | "mask" | "evict" | "restore" }): Promise<Record<string, unknown>>;
+        maskOldOutputs(input?: { minTokens?: number; protectLastTurns?: number }): Promise<Record<string, unknown>>;
+        restoreAll(): Promise<Record<string, unknown>>;
+        hybridMemorySearch(input: { query: string; scope?: string; limit?: number }): Promise<Array<Record<string, unknown>>>;
+        onChanged(callback: (payload?: Record<string, unknown>) => void): () => void;
+      };
+      branchDag?: {
+        inspectTree(): Promise<Record<string, unknown>>;
+        switchBranch(nodeId: string): Promise<Record<string, unknown>>;
+        forkAtNode(nodeId: string): Promise<Record<string, unknown>>;
+        compareBranches(input: { leftNodeId: string; rightNodeId: string }): Promise<Record<string, unknown>>;
+        pruneBranch(nodeId: string): Promise<Record<string, unknown>>;
+        onChanged(callback: (payload?: Record<string, unknown>) => void): () => void;
+      };
+      arena?: {
+        start(input: { prompt: string; left: { provider: string; modelId: string; label?: string; baseUrl?: string }; right: { provider: string; modelId: string; label?: string; baseUrl?: string }; compareDiff?: boolean }): Promise<Record<string, unknown>>;
+        cancel(arenaId: string): Promise<Record<string, unknown>>;
+        pickWinner(input: { arenaId: string; side: "left" | "right" }): Promise<Record<string, unknown>>;
+        status(): Promise<Record<string, unknown> | null>;
+        onEvent(callback: (event: Record<string, unknown>) => void): () => void;
+      };
+      skillDistiller?: {
+        checkEligible(): Promise<Record<string, unknown> | null>;
+        distill(input?: { polish?: boolean }): Promise<Record<string, unknown>>;
+        saveSkill(input: { slug: string; title: string; markdown: string; scope: "user" | "project" }): Promise<Record<string, unknown>>;
+        dismiss(turnId: string): Promise<{ ok: boolean }>;
+        onEligible(callback: (event: Record<string, unknown>) => void): () => void;
+      };
     };
   }
 }

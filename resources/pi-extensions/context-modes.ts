@@ -2,6 +2,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { activeTurnStart, estimateTextTokens, estimateToolTokens, getContextBudget, latestUserIndex, type MessageLike } from "./context-budget.ts";
 import { compactThinkingText, EMPTY_REASONING_DIGEST } from "./reasoning-context-core.ts";
 import { compactToolEvidence, isEvidenceTool, isPlainToolText, isRecallEntryId, recallToolPage, RECALL_TOOL } from "./tool-evidence-context.ts";
+import { appendEphemeralZone2Tail, computePrefixProbe, createPrefixProbeState } from "./kv-prefix-probe.ts";
+import { normalizeInlineThinkBlocks } from "./think-normalizer.ts";
+import { applyContextDirectives } from "./context-directives-hook.ts";
 
 export { compactThinkingText } from "./reasoning-context-core.ts";
 
@@ -40,7 +43,7 @@ export function sanitizeAssistantReasoningLeak(message: MessageLike): MessageLik
 }
 
 function withoutThinking(message: MessageLike): MessageLike {
-  const sanitizedMessage = sanitizeAssistantReasoningLeak(message);
+  const sanitizedMessage = sanitizeAssistantReasoningLeak(normalizeInlineThinkBlocks(message));
   if (sanitizedMessage.role !== "assistant" || !Array.isArray(sanitizedMessage.content)) return sanitizedMessage;
 
   const original = sanitizedMessage.content as ContentBlock[];
@@ -56,7 +59,7 @@ function withoutThinking(message: MessageLike): MessageLike {
 }
 
 function withCompressedThinking(message: MessageLike): MessageLike {
-  const sanitizedMessage = sanitizeAssistantReasoningLeak(message);
+  const sanitizedMessage = sanitizeAssistantReasoningLeak(normalizeInlineThinkBlocks(message));
   if (sanitizedMessage.role !== "assistant" || !Array.isArray(sanitizedMessage.content)) return sanitizedMessage;
 
   return {
@@ -180,10 +183,15 @@ function countThinking(messages: MessageLike[]) {
 }
 
 export default function contextModes(pi: ExtensionAPI) {
+  const prefixProbeState = createPrefixProbeState();
+
   pi.on("message_end", async (event) => {
     const mode = process.env.BEICHEN_CONTEXT_MODE;
-    if (mode !== "ghost" && mode !== "quantum") return;
-    const message = sanitizeAssistantReasoningLeak(event.message);
+    const normalized = normalizeInlineThinkBlocks(event.message);
+    if (mode !== "ghost" && mode !== "quantum") {
+      return normalized === event.message ? undefined : { message: normalized as typeof event.message };
+    }
+    const message = sanitizeAssistantReasoningLeak(normalized);
     if (message === event.message) return;
     return { message: message as typeof event.message };
   });
@@ -207,31 +215,53 @@ export default function contextModes(pi: ExtensionAPI) {
   pi.on("context", (event, ctx) => {
     const mode = process.env.BEICHEN_CONTEXT_MODE;
     const original = event.messages;
-    const messages = transformContextForMode(mode, original);
+    const directed = applyContextDirectives(original as MessageLike[], ctx);
+    const messages = transformContextForMode(mode, directed);
     const budget = getBudget(ctx);
-    if (!budget) return messages === original ? undefined : { messages: messages as typeof event.messages };
+    if (!budget) {
+      const outgoing = appendEphemeralZone2Tail(messages, ctx);
+      return outgoing === original ? undefined : { messages: outgoing as typeof event.messages };
+    }
 
     const activeTools = new Set(pi.getActiveTools());
     const tools = pi.getAllTools().filter(({ name }) => activeTools.has(name));
-    const fixedTokens = estimateTextTokens(ctx.getSystemPrompt()) + estimateToolTokens(tools);
+    const systemPrompt = ctx.getSystemPrompt();
+    const fixedTokens = estimateTextTokens(systemPrompt) + estimateToolTokens(tools);
     const findOriginal = activeTools.has(RECALL_TOOL) ? originalToolText(ctx.sessionManager) : undefined;
     const view = compactToolEvidence(messages, fixedTokens, budget.targetTokens, findOriginal);
+    // VETO-2: Ephemeral Zone 2 is appended strictly at the tail after messages[last]
+    // on the outgoing request only — never mutating systemPrompt or persisting into JSONL.
+    const outgoing = appendEphemeralZone2Tail(view.messages, ctx);
     const run = rpcState[RPC_RUN];
     if (run) {
-      const report = {
-        v: 1,
-        run,
-        estimatedBefore: view.estimatedBefore,
-        estimatedAfter: view.estimatedAfter,
-        targetTokens: budget.targetTokens,
-        contextWindow: budget.contextWindow,
-        compactedResults: view.compactedResults,
-        omittedThinkingBlocks: mode === "ghost" ? countThinking(original) - countThinking(messages) : 0,
-        overBudget: view.estimatedAfter > budget.targetTokens,
-      };
+      const probe = computePrefixProbe(systemPrompt, tools, outgoing, prefixProbeState);
+      const report = probe
+        ? {
+          v: 2,
+          run,
+          estimatedBefore: view.estimatedBefore,
+          estimatedAfter: view.estimatedAfter,
+          targetTokens: budget.targetTokens,
+          contextWindow: budget.contextWindow,
+          compactedResults: view.compactedResults,
+          omittedThinkingBlocks: mode === "ghost" ? countThinking(original) - countThinking(messages) : 0,
+          overBudget: view.estimatedAfter > budget.targetTokens,
+          ...probe,
+        }
+        : {
+          v: 1,
+          run,
+          estimatedBefore: view.estimatedBefore,
+          estimatedAfter: view.estimatedAfter,
+          targetTokens: budget.targetTokens,
+          contextWindow: budget.contextWindow,
+          compactedResults: view.compactedResults,
+          omittedThinkingBlocks: mode === "ghost" ? countThinking(original) - countThinking(messages) : 0,
+          overBudget: view.estimatedAfter > budget.targetTokens,
+        };
       process.stderr.write(`BEICHEN_CONTEXT_REPORT ${JSON.stringify(report)}\n`);
     }
 
-    return view.messages === original ? undefined : { messages: view.messages as typeof event.messages };
+    return outgoing === original ? undefined : { messages: outgoing as typeof event.messages };
   });
 }

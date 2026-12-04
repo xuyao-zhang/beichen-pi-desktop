@@ -13,6 +13,7 @@ import {
 } from "react";
 import { BrainCircuit, ChevronRight, GitFork } from "lucide-react";
 import { eagerLazy } from "../eagerLazy.ts";
+import { DeferredPrefillHairline } from "../deferredUi";
 import type { LiveMessageShape, LiveMessageStore } from "../../streaming/liveMessageStore";
 import { textFromContent } from "../../messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "../../reasoningView";
@@ -340,19 +341,24 @@ export function DeferredTranscriptHost({
     </div>;
   }, [addTranscriptQuote, canForkMessage, canShowFork, composerAssistApi, contextProfile, historyHighlight, indexScope, liveStore, locale, messageNodes, projectionTag, requestWorkbenchFork, rewindSummaryLabel, setMessageMenu, silentWorking, wb, workbenchTools]);
 
-  return <WorkbenchTranscriptViewport
-    key={transcriptScope}
-    rows={conversationRows.rows}
-    live={liveRow}
-    trailing={trailingRows}
-    renderRow={renderTranscriptRow}
-    className="transcript"
-    contentClassName="transcript-inner"
-    empty={welcome}
-    label={locale === "zh" ? "会话记录" : "Transcript"}
-    apiRef={transcriptViewport}
-    initialPosition={transcriptState.position}
-    disclosures={transcriptState.disclosures}
-    onPositionChange={saveTranscriptPosition}
-  />;
+  return <>
+    <Suspense fallback={null}>
+      <DeferredPrefillHairline active={isStreaming && !showLive} locale={locale} />
+    </Suspense>
+    <WorkbenchTranscriptViewport
+      key={transcriptScope}
+      rows={conversationRows.rows}
+      live={liveRow}
+      trailing={trailingRows}
+      renderRow={renderTranscriptRow}
+      className="transcript"
+      contentClassName="transcript-inner"
+      empty={welcome}
+      label={locale === "zh" ? "会话记录" : "Transcript"}
+      apiRef={transcriptViewport}
+      initialPosition={transcriptState.position}
+      disclosures={transcriptState.disclosures}
+      onPositionChange={saveTranscriptPosition}
+    />
+  </>;
 }

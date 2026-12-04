@@ -90,6 +90,11 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
       <div className="wb-context-actions">
         <button type="button" className="wb-btn" aria-expanded={expanded} onClick={() => { setPinned(true); setExpanded((current) => !current); }}>{text.tokenDetails}</button>
         {onOpenDetails ? <button type="button" className="wb-btn" onClick={() => { setPinned(false); setHover(false); onOpenDetails(); }}>{text.openDetails}</button> : null}
+        {window.beichen.contextXray ? <button type="button" className="wb-btn" onClick={() => {
+          setPinned(false);
+          setHover(false);
+          window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "context-xray", open: true } }));
+        }}>{locale === "zh" ? "上下文透视" : "Context X-Ray"}</button> : null}
       </div>
       {expanded ? <div className="wb-context-details">{details}</div> : null}
     </div> : null}

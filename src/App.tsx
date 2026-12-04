@@ -55,7 +55,8 @@ import { isSilentProfileActive, isTerminalBackendStatus, shouldSubmitComposer } 
 import {
   DeferredAttention, DeferredCommandCenterHost, DeferredEnvironmentPopover, DeferredFindBarHost,
   DeferredFirstRun, DeferredInspectorHost, DeferredModalsHost, DeferredSecondaryViews,
-  DeferredSettingsPanel, DeferredTranscriptHost, prefetchSettings, SettingsLoading, useDeferredUiPrefetch,
+  DeferredSettingsPanel, DeferredTranscriptHost, DeferredWave4Overlays, prefetchSettings, SettingsLoading,
+  useDeferredUiPrefetch,
 } from "./app/deferredUi";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 import {
@@ -1093,6 +1094,12 @@ export default function App() {
           const folder = await window.beichen.firstRun?.scratchFolder();
           if (folder && folder !== config.cwd) await restartWith({ cwd: folder, routeTier: "full" });
         })()}
+      /></Suspense> : null}
+      {workbench ? <Suspense fallback={null}><DeferredWave4Overlays
+        locale={locale}
+        onPrompt={(text) => { setInput(text); focusComposer(); }}
+        onRefresh={refreshWorkbenchViews}
+        onOpenSettings={openSettingsTab}
       /></Suspense> : null}
 
       {pluginRuntime ? <pluginRuntime.PluginKeybindings snapshot={pluginSnapshot} run={(pluginCmd) => insertPluginCommand(pluginCmd)}

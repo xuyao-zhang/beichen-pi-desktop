@@ -60,6 +60,12 @@ export function runContextShortcut<Session extends { id: string }>(id: ShortcutI
     case "zoom-in": setPreference("appearance.zoom", Math.min(4, context.zoom + 0.5)); return true;
     case "zoom-out": setPreference("appearance.zoom", Math.max(-3, context.zoom - 0.5)); return true;
     case "zoom-reset": setPreference("appearance.zoom", 0); return true;
+    case "compute-hud":
+    case "context-xray":
+    case "arena": {
+      window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: id } }));
+      return true;
+    }
     default: return false;
   }
 }

@@ -1,5 +1,6 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { Suspense, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { AppWindow, Command, MessageSquare, Radar, Settings, SquareTerminal } from "lucide-react";
+import { DeferredWelcomeStudioCanvas } from "../deferredUi";
 import type { Translate } from "../../App";
 import { textFromContent } from "../../messageUtils";
 import type { NavigationView } from "../../WorkbenchNavigation";
@@ -252,6 +253,18 @@ export function buildShellChrome(p: {
         {[workspaceLabel(config.cwd), breadcrumb?.branch, breadcrumb?.environment].filter(Boolean).join(" · ")}</button> : null}
       {!modelReady ? <button type="button" className="shell-empty-primary" onClick={() => openSettingsTab("models")}>
         {CONNECT_MODEL[locale]}</button> : null}
+      {workbench ? (
+        <Suspense fallback={null}>
+          <DeferredWelcomeStudioCanvas
+            locale={locale}
+            cwd={config.cwd}
+            branch={breadcrumb?.branch}
+            modelReady={modelReady}
+            onOpenSettings={openSettingsTab}
+            onPrompt={(text) => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "welcome-prompt", text } }))}
+          />
+        </Suspense>
+      ) : null}
     </div>
   ) : null;
 
