@@ -16,7 +16,8 @@ internal sealed class ManagedLabelLease : IDisposable
         public string Security { get; set; }
     }
 
-    private const string LowLabel = "S:(ML;OICI;NW;;;LW)";
+    internal const string LowLabel = "S:(ML;OICI;NW;;;LW)";
+    internal const string FileLowLabel = "S:(ML;;NW;;;LW)";
     private static readonly Regex MandatoryAce = new Regex(@"\(ML;[^)]*\)", RegexOptions.CultureInvariant);
     private readonly SafeFileHandle root;
     private readonly Snapshot snapshot;
@@ -45,6 +46,90 @@ internal sealed class ManagedLabelLease : IDisposable
             handle.Dispose();
             throw;
         }
+    }
+
+    internal static SafeFileHandle OpenDirectoryForSecurity(string location)
+    {
+        // READ_CONTROL (0x20000) | WRITE_DAC (0x40000) | WRITE_OWNER (0x80000) | FILE_READ_ATTRIBUTES (0x80).
+        var handle = Win32.CreateFile(location, 0x000E0080, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+        Win32.Check(!handle.IsInvalid, "Open managed directory security handle");
+        try
+        {
+            Identity(handle);
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    internal static string ReadIdentity(SafeFileHandle handle)
+    {
+        return Identity(handle);
+    }
+
+    internal static string ValidateLabelPolicy(SafeFileHandle handle)
+    {
+        string label = ReadLabel(handle);
+        string ace = MandatoryAce.Match(label).Value;
+        if (label.StartsWith("S:P", StringComparison.Ordinal) ||
+            (ace.Length > 0 && !ace.EndsWith(";;;ME)", StringComparison.Ordinal)))
+            throw new InvalidOperationException("The managed worktree has a custom integrity policy");
+        return label;
+    }
+
+    internal static byte[] ReadDaclBinary(SafeFileHandle handle)
+    {
+        int needed;
+        Win32.GetKernelObjectSecurity(handle, Win32.DaclSecurityInformation, null, 0, out needed);
+        if (needed <= 0) Win32.Check(false, "Measure root DACL");
+        var buffer = new byte[needed];
+        Win32.Check(Win32.GetKernelObjectSecurity(handle, Win32.DaclSecurityInformation, buffer, needed, out needed),
+            "Read root DACL");
+        return buffer;
+    }
+
+    // Applies a DACL security descriptor directly to the directory object via NtSetSecurityObject
+    // without walking child entries. Preserves SE_DACL_AUTO_INHERITED when present on the descriptor.
+    internal static void ApplyDaclNonPropagating(SafeFileHandle handle, byte[] descriptor)
+    {
+        if (descriptor == null || descriptor.Length < 20)
+            throw new ArgumentException("Invalid root DACL snapshot");
+        var copy = new byte[descriptor.Length];
+        Buffer.BlockCopy(descriptor, 0, copy, 0, descriptor.Length);
+        if ((copy[3] & 0x04) != 0) copy[3] |= 0x01; // SE_DACL_AUTO_INHERITED -> set SE_DACL_AUTO_INHERIT_REQ
+        Win32.Check(Win32.SetKernelObjectSecurity(handle, Win32.DaclSecurityInformation, copy),
+            "Apply root DACL without propagation");
+    }
+
+    internal static void ApplyLabelNonPropagating(SafeFileHandle handle, string descriptorText)
+    {
+        IntPtr descriptor = IntPtr.Zero;
+        try
+        {
+            if (String.IsNullOrEmpty(descriptorText) || !MandatoryAce.IsMatch(descriptorText)) descriptorText = "S:";
+            uint size;
+            Win32.Check(Win32.ConvertStringSecurityDescriptorToSecurityDescriptor(descriptorText, 1, out descriptor, out size),
+                "Decode root integrity label");
+            Win32.Check(Win32.SetKernelObjectSecurity(handle, Win32.LabelSecurityInformation, descriptor),
+                "Apply root integrity label without propagation");
+        }
+        finally
+        {
+            if (descriptor != IntPtr.Zero) Win32.LocalFree(descriptor);
+        }
+    }
+
+    internal static void ApplyLabelPropagating(SafeFileHandle handle, string descriptorText)
+    {
+        ApplyLabel(handle, descriptorText ?? "S:");
+    }
+
+    internal static string ExtractMandatoryAce(SafeFileHandle handle)
+    {
+        return MandatoryAce.Match(ReadLabel(handle)).Value;
     }
 
     private static string Identity(SafeFileHandle handle)

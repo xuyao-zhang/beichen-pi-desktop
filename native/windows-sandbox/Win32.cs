@@ -24,7 +24,11 @@ internal static class Win32
     internal const uint CancelExitCode = 1223;
     internal const uint Synchronize = 0x00100000;
     internal const uint WaitTimeout = 258;
+    internal const uint DaclSecurityInformation = 0x00000004;
     internal const uint LabelSecurityInformation = 0x00000010;
+    internal const int AlreadyExistsHr = unchecked((int)0x800700B7);
+    internal const int UserObjectName = 2;
+    internal const string AllApplicationPackagesSid = "S-1-15-2-1";
     internal static readonly IntPtr HandleListAttribute = new IntPtr(0x00020002);
     internal static readonly IntPtr SecurityCapabilitiesAttribute = new IntPtr(0x00020009);
     internal static readonly IntPtr PseudoConsoleAttribute = new IntPtr(0x00020016);
@@ -242,6 +246,33 @@ internal static class Win32
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern bool ConvertSecurityDescriptorToStringSecurityDescriptor(IntPtr descriptor, uint revision,
         uint information, out IntPtr text, out uint length);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool GetKernelObjectSecurity(SafeFileHandle handle, uint requestedInformation,
+        byte[] securityDescriptor, int length, out int lengthNeeded);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool SetKernelObjectSecurity(SafeFileHandle handle, uint securityInformation,
+        byte[] securityDescriptor);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    internal static extern bool SetKernelObjectSecurity(SafeFileHandle handle, uint securityInformation,
+        IntPtr securityDescriptor);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr GetProcessWindowStation();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr GetThreadDesktop(uint threadId);
+
+    [DllImport("kernel32.dll")]
+    internal static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern bool GetUserObjectInformation(IntPtr obj, int index, StringBuilder info, int length, out int needed);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool GetUserObjectSecurity(IntPtr obj, ref uint requestedInformation, byte[] securityDescriptor, int length, out int needed);
 
     [DllImport("kernel32.dll")]
     internal static extern IntPtr LocalFree(IntPtr memory);

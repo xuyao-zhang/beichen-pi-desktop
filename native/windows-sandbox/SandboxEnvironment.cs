@@ -33,14 +33,20 @@ internal sealed class SandboxEnvironment
 
     internal static SandboxEnvironment Load(string file)
     {
-        var result = new SandboxEnvironment();
         var info = new FileInfo(file);
-        if (!info.Exists) return result;
+        if (!info.Exists) return new SandboxEnvironment();
         if ((info.Attributes & FileAttributes.ReparsePoint) != 0 || info.Length > FileLimit)
             throw new ArgumentException("Invalid sandbox environment file");
         var data = new JavaScriptSerializer().DeserializeObject(File.ReadAllText(file, new UTF8Encoding(false, true)))
             as Dictionary<string, object>;
         if (data == null) throw new ArgumentException("Invalid sandbox environment file");
+        return ParseObject(data);
+    }
+
+    internal static SandboxEnvironment ParseObject(Dictionary<string, object> data)
+    {
+        var result = new SandboxEnvironment();
+        if (data == null) return result;
         foreach (string key in data.Keys)
             if (key != "variables" && key != "path" && key != "toolchainRead")
                 throw new ArgumentException("Unknown sandbox environment field " + key);

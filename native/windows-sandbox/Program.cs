@@ -14,17 +14,22 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class Program
 {
-    private static readonly Regex Id = new Regex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+    internal static readonly Regex Id = new Regex("^[0-9a-f]{32}$", RegexOptions.CultureInvariant);
     private static readonly Regex WorkspaceName = new Regex("^sandbox-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
     private static readonly Regex WorktreeId = new Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOptions.CultureInvariant);
     private const int MissingProfile = unchecked((int)0x80070002);
     private const string ProfilePrefix = "Beichen.Workbench.Sandbox.";
 
-    private sealed class RunControl
+    internal sealed class RunControl
     {
         private readonly object gate = new object();
         private IntPtr job;
-        private bool cancelled, finished;
+        private bool cancelled, finished, ownerExited;
+
+        internal bool OwnerExited
+        {
+            get { lock (gate) return ownerExited; }
+        }
 
         internal void WatchInput(PseudoTerminal terminal = null)
         {
@@ -46,10 +51,26 @@ internal static class Program
             {
                 if (Win32.WaitForSingleObject(owner, 50) != Win32.WaitTimeout)
                 {
-                    Cancel();
+                    CancelFromOwner();
                     return;
                 }
                 lock (gate) if (finished) return;
+            }
+        }
+
+        internal void CancelDirect()
+        {
+            Cancel();
+        }
+
+        internal void CancelFromOwner()
+        {
+            lock (gate)
+            {
+                ownerExited = true;
+                if (finished) return;
+                cancelled = true;
+                if (job != IntPtr.Zero) Win32.TerminateJobObject(job, Win32.CancelExitCode);
             }
         }
 
@@ -83,7 +104,7 @@ internal static class Program
         }
     }
 
-    private sealed class Pipes : IDisposable
+    internal sealed class Pipes : IDisposable
     {
         internal SafeFileHandle InputRead, InputWrite, OutputRead, OutputWrite, ErrorRead, ErrorWrite;
 
@@ -150,7 +171,7 @@ internal static class Program
         return result.ToString();
     }
 
-    private static string ValidDirectory(string input, string leaf)
+    internal static string ValidDirectory(string input, string leaf)
     {
         if (!Path.IsPathRooted(input)) throw new ArgumentException("Sandbox location must be absolute");
         var directory = new DirectoryInfo(input);
@@ -160,12 +181,12 @@ internal static class Program
         return directory.FullName;
     }
 
-    private static bool Inside(string root, string candidate)
+    internal static bool Inside(string root, string candidate)
     {
         return candidate.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string OwnedParent(string workspace, string temporary)
+    internal static string OwnedParent(string workspace, string temporary)
     {
         var parent = new DirectoryInfo(Path.GetDirectoryName(workspace));
         if (!WorkspaceName.IsMatch(parent.Name) ||
@@ -174,7 +195,7 @@ internal static class Program
         return parent.FullName;
     }
 
-    private static string ManagedRoot(string path)
+    internal static string ManagedRoot(string path)
     {
         var candidate = new DirectoryInfo(path);
         if (!WorktreeId.IsMatch(candidate.Name) || candidate.Parent == null || candidate.Parent.Name != "git-worktrees")
@@ -182,7 +203,7 @@ internal static class Program
         return ValidDirectory(path, candidate.Name);
     }
 
-    private static string ValidExecutable(string input, string workspace, string windows)
+    internal static string ValidExecutable(string input, string workspace, string windows)
     {
         if (!Path.IsPathRooted(input) || input.StartsWith("\\\\") || input.IndexOf(':', 2) >= 0)
             throw new ArgumentException("A local executable path is required");
@@ -229,7 +250,7 @@ internal static class Program
         return Marshal.StringToHGlobalUni(String.Join("\0", values.Select(pair => pair.Key + "=" + pair.Value)) + "\0\0");
     }
 
-    private static void SetLowIntegrity(string location)
+    internal static void SetLowIntegrity(string location)
     {
         IntPtr descriptor;
         uint size;
@@ -251,7 +272,7 @@ internal static class Program
         }
     }
 
-    private static void SetAccess(string location, SecurityIdentifier sid, bool grant)
+    internal static void SetAccess(string location, SecurityIdentifier sid, bool grant)
     {
         var security = Directory.GetAccessControl(location, AccessControlSections.Access);
         var rule = new FileSystemAccessRule(sid, FileSystemRights.Modify,
@@ -268,7 +289,7 @@ internal static class Program
     // inheriting from the Worktree root before the root is granted: no ACE on it then names the run's AppContainer, and
     // the AppContainer cannot open it at all. Its original DACL is journaled first and restored exactly afterwards,
     // also by crash recovery.
-    private static void GuardGitPointer(string workspace, string journal)
+    internal static void GuardGitPointer(string workspace, string journal)
     {
         string pointer = Path.Combine(workspace, ".git");
         if (Directory.Exists(pointer)) throw new InvalidOperationException("The Worktree Git pointer is a directory");
@@ -286,7 +307,7 @@ internal static class Program
         File.SetAccessControl(pointer, security);
     }
 
-    private static bool ReleaseGitPointer(string workspace, string journal)
+    internal static bool ReleaseGitPointer(string workspace, string journal)
     {
         if (!File.Exists(journal)) return false;
         string pointer = Path.Combine(workspace, ".git");
@@ -357,7 +378,7 @@ internal static class Program
         }
     }
 
-    private static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
+    internal static Win32.ProcessInfo Spawn(string executable, string[] args, string workspace, string cwd, string temporary,
         string windows, Win32.SecurityCapabilities security, SandboxEnvironment extra, Pipes pipes, PseudoTerminal terminal = null)
     {
         IntPtr attributes = IntPtr.Zero, cap = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
@@ -422,7 +443,7 @@ internal static class Program
         }
     }
 
-    private static IntPtr CreateSandboxJob()
+    internal static IntPtr CreateSandboxJob()
     {
         IntPtr job = Win32.CreateJobObject(IntPtr.Zero, null);
         Win32.Check(job != IntPtr.Zero, "Create sandbox job");
@@ -443,7 +464,7 @@ internal static class Program
         }
     }
 
-    private static void VerifyChild(IntPtr job, Win32.ProcessInfo child, Win32.SecurityCapabilities security, Dictionary<string, object> result)
+    internal static void VerifyChild(IntPtr job, Win32.ProcessInfo child, Win32.SecurityCapabilities security, Dictionary<string, object> result)
     {
         Win32.Check(Win32.AssignProcessToJobObject(job, child.Process), "Assign restricted child to job");
         int count = VerifyToken(child.Process, security);
@@ -453,7 +474,7 @@ internal static class Program
         result["childPid"] = child.Pid;
     }
 
-    private static void CloseChild(Win32.ProcessInfo child)
+    internal static void CloseChild(Win32.ProcessInfo child)
     {
         if (child.Process != IntPtr.Zero)
         {
@@ -464,7 +485,7 @@ internal static class Program
         if (child.Thread != IntPtr.Zero) Win32.CloseHandle(child.Thread);
     }
 
-    private static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
+    internal static uint Execute(string executable, string[] args, string workspace, string cwd, string temporary,
         string windows, Win32.SecurityCapabilities security, SandboxEnvironment extra, RunControl control, Dictionary<string, object> result)
     {
         Win32.ProcessInfo child = new Win32.ProcessInfo();
@@ -614,6 +635,14 @@ internal static class Program
             try { using (var terminal = new PseudoTerminal(80, 25)) { } return 0; }
             catch (Exception error) { Console.Error.WriteLine(error.GetBaseException().Message); return 1; }
         }
+        if (args.Length == 1 && args[0] == "probe-desktop")
+            return WorktreeLease.ProbeDesktopCommand();
+        if (args.Length == 4 && args[0] == "cleanup-managed-lease")
+            return WorktreeLease.CleanupLeaseCommand(args[1], args[2], args[3]);
+        if (args.Length == 5 && args[0] == "serve-managed")
+            return WorktreeLease.ServeManaged(args);
+        if (args.Length >= 10 && (args[0] == "run-managed-leased" || args[0] == "run-managed-leased-internet-client"))
+            return WorktreeLease.RunManagedLeased(args, args[0] == "run-managed-leased-internet-client");
         bool terminalMode = args.Length >= 11 && args[0] == "run-managed-terminal";
         bool managed = terminalMode || (args.Length >= 9 && (args[0] == "run-managed" || args[0] == "run-managed-internet-client"));
         bool internetClient = args.Length >= 7 && (args[0] == "run-internet-client" || args[0] == "run-managed-internet-client");
