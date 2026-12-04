@@ -9,8 +9,8 @@ export function preloadTranscriptMarkdown() {
 }
 
 const Renderer = lazy(preloadTranscriptMarkdown);
-const RenderedBlock = memo(function RenderedBlock({ source }: { source: string }) {
-  return <Renderer>{source}</Renderer>;
+const RenderedBlock = memo(function RenderedBlock({ source, streaming = false }: { source: string; streaming?: boolean }) {
+  return <Renderer streaming={streaming}>{source}</Renderer>;
 });
 
 function StreamingBody({ source, streaming }: { source: string; streaming: boolean }) {
@@ -21,7 +21,7 @@ function StreamingBody({ source, streaming }: { source: string; streaming: boole
   useLayoutEffect(() => { previous.current = stream; }, [stream]);
   const blocks = stream.settled.map((block) => <RenderedBlock key={block.offset} source={block.source} />);
   if (stream.offset < renderedSource.length) {
-    blocks.push(<RenderedBlock key={stream.offset} source={renderedSource.slice(stream.offset)} />);
+    blocks.push(<RenderedBlock key={stream.offset} source={renderedSource.slice(stream.offset)} streaming={streaming} />);
   }
   return <>{blocks}</>;
 }

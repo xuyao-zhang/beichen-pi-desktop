@@ -24,8 +24,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Keep the first message clear of the floating Ctrl+F find bar (P1-5 / 08_findbar_turkish.png). */
+.app-shell.workbench-shell .wb-conversation:has(.wb-find-bar) .transcript-inner {
+  padding-top: calc(var(--wb-space, 16px) + 52px);
+}
+
+.app-shell.workbench-shell .wb-conversation:has(.wb-find-bar) .wb-virtual-transcript {
+  scroll-padding-top: 64px;
+}
+
+/* P2-2: Size reasoning viewport to content up to max height so 1-line thoughts stay compact (< 64px). */
 .wb-live-reasoning-scroll {
-  block-size: clamp(4.5rem, 18vh, 10rem);
+  block-size: auto;
+  max-block-size: clamp(4.5rem, 18vh, 10rem);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;

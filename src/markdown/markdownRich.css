@@ -1,0 +1,159 @@
+/* Scoped rich Markdown styles: MathML, Mermaid diagrams, and clickable file:line references.
+ * Strictly follows src/design/controls.css guardrails (400/600 weights, >= 12px, no blur, letter-spacing 0). */
+
+.wb-math-block {
+  display: block;
+  margin-block: 0 12px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  text-align: center;
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  color: var(--wb-text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.wb-math-block:last-child {
+  margin-bottom: 0;
+}
+
+.wb-math-inline {
+  display: inline;
+  color: inherit;
+  font-size: 1em;
+}
+
+.wb-math-el {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif;
+}
+
+.wb-math-el--block {
+  margin-inline: auto;
+}
+
+.wb-mermaid-block {
+  margin-block: 0 12px;
+  overflow: hidden;
+  background: var(--wb-code-bg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+
+.wb-mermaid-block:last-child {
+  margin-bottom: 0;
+}
+
+.wb-mermaid-header {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 12px;
+  background: var(--wb-code-header, color-mix(in srgb, var(--wb-code-bg) 90%, var(--wb-text)));
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-mermaid-lang {
+  color: var(--wb-meta);
+  font-size: var(--wb-text-sm);
+  font-weight: var(--wb-weight-regular);
+  line-height: 1;
+  text-transform: lowercase;
+}
+
+.wb-mermaid-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-mermaid-btn {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+  font-family: var(--wb-font-ui);
+  font-size: var(--wb-text-sm);
+  font-weight: var(--wb-weight-regular);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wb-mermaid-btn:hover {
+  color: var(--wb-text);
+  background: var(--wb-hover);
+}
+
+.wb-mermaid-btn:focus-visible {
+  outline: 1px solid var(--wb-focus, var(--wb-accent));
+  outline-offset: -1px;
+}
+
+.wb-mermaid-canvas {
+  display: flex;
+  justify-content: center;
+  padding: 14px 16px;
+  overflow: auto;
+  background: var(--wb-panel);
+}
+
+.wb-mermaid-svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+
+.wb-mermaid-source pre {
+  margin: 0;
+  padding: 12px 16px;
+  overflow: auto hidden;
+  color: var(--wb-code-text);
+  background: transparent;
+  border: 0;
+  font-family: var(--wb-font-mono);
+  font-size: var(--wb-text-code);
+  line-height: 20px;
+}
+
+.wb-mermaid-note {
+  margin: 0;
+  padding: 8px 14px 0;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-sm);
+}
+
+.wb-file-ref {
+  display: inline;
+  padding: 0 3px;
+  margin: 0;
+  color: var(--wb-accent-fg, var(--wb-accent));
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
+  border: 0;
+  border-radius: var(--wb-radius-xs);
+  font-family: var(--wb-font-mono);
+  font-size: inherit;
+  font-weight: var(--wb-weight-regular);
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--wb-accent) 45%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.wb-file-ref:hover {
+  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+  text-decoration-color: currentColor;
+}
+
+.wb-file-ref:focus-visible {
+  outline: 1px solid var(--wb-focus, var(--wb-accent));
+  outline-offset: 1px;
+}
