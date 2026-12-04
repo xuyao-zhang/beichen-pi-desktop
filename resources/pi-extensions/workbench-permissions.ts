@@ -75,9 +75,24 @@ type ShellHost = {
 };
 
 type Rules = { deny: string[]; ask: string[]; allow: string[] };
+type ApprovedPlan = {
+  id: string;
+  title: string;
+  summary: string;
+  steps: string[];
+  updatedAt: number;
+  sessionId: string | null;
+  needsReinjection?: boolean;
+  compactedAt?: number;
+};
 type ModeChannel = {
   effectiveMode(file: string | undefined, sessionId: string, launchMode: string): { mode: string; seq: number; rules: Rules };
   takeComment(file: string | undefined, approvalId: string): string | undefined;
+  readChannelPlan(file: string | undefined): ApprovedPlan | undefined;
+};
+type PlanHelpers = {
+  extractPlanSummary(title: string | undefined, markdown: string, options?: { id?: string; sessionId?: string | null; updatedAt?: number }): ApprovedPlan;
+  formatPlanReinjection(plan: ApprovedPlan): string;
 };
 type RuleEngine = {
   applyRules(rules: Rules, decision: "allow" | "confirm" | "deny", input: { tool: string; input: unknown; cwd: string; sensitive: boolean }):
@@ -144,7 +159,8 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   const require = createRequire(import.meta.url);
   const { POWERSHELL_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, PLAN_BLOCK, MODE_BLOCK, normalizePermissionMode, permissionFor, prepareTool,
     sensitiveEdits, revalidateToolPath, findInWorkspace } = require("../../electron/workbench/permissions.cjs") as Policy;
-  const { effectiveMode, takeComment } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
+  const { effectiveMode, takeComment, readChannelPlan } = require("../../electron/workbench/permission-mode-channel.cjs") as ModeChannel;
+  const { extractPlanSummary, formatPlanReinjection } = require("../../electron/workbench/permission-modes.cjs") as PlanHelpers;
   const { applyRules } = require("../../electron/workbench/permission-rules.cjs") as RuleEngine;
   const text = require("../../electron/workspace/text-tools.cjs") as TextTools;
   const search = require("../../electron/workspace/search-tools.cjs") as SearchTools;
@@ -404,8 +420,53 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     if (mode !== toolsMode) applyTools(mode);
   };
 
+  const approvedPlans = new Map<string, ApprovedPlan>();
+  const pendingPlanReinjection = new Set<string>();
+  const injectedCompactionAt = new Map<string, number>();
+
+  function resolveApprovedPlan(ctx: ExtensionContext): { plan?: ApprovedPlan; channelNeedsReinjection: boolean } {
+    const sessionId = ctx.sessionManager.getSessionId();
+    let plan = approvedPlans.get(sessionId);
+    let channelNeedsReinjection = false;
+    const fromChannel = readChannelPlan(channelFile);
+    if (fromChannel && (!fromChannel.sessionId || fromChannel.sessionId === sessionId)) {
+      if (!plan || fromChannel.updatedAt >= plan.updatedAt) {
+        plan = fromChannel;
+        approvedPlans.set(sessionId, fromChannel);
+      }
+      if (fromChannel.needsReinjection && fromChannel.compactedAt && injectedCompactionAt.get(sessionId) !== fromChannel.compactedAt) {
+        channelNeedsReinjection = true;
+      }
+    }
+    if (!plan) {
+      try {
+        const manager = ctx.sessionManager as unknown as { getBranch?: () => Array<{ type?: string; customType?: string; data?: unknown }> };
+        const entries = manager?.getBranch?.();
+        if (Array.isArray(entries)) {
+          for (let i = entries.length - 1; i >= 0; i--) {
+            const entry = entries[i];
+            if (entry?.type === "custom" && entry.customType === "beichen.approved-plan" && entry.data && typeof entry.data === "object") {
+              const candidate = entry.data as Partial<ApprovedPlan>;
+              if (candidate.title && candidate.summary) {
+                plan = extractPlanSummary(candidate.title, candidate.summary, {
+                  id: candidate.id,
+                  sessionId,
+                  updatedAt: candidate.updatedAt,
+                });
+                approvedPlans.set(sessionId, plan);
+                break;
+              }
+            }
+          }
+        }
+      } catch { /* session history inspection is best-effort */ }
+    }
+    return { plan, channelNeedsReinjection };
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     admitted.clear();
+    resolveApprovedPlan(ctx);
     const active = pi.getActiveTools();
     requestedShell ||= active.includes(POWERSHELL_TOOL) || planHidden.has(POWERSHELL_TOOL);
     requestedPlan ||= active.includes(SUBMIT_PLAN_TOOL);
@@ -421,7 +482,46 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     }
     applyTools(modeOf(ctx).mode);
   });
-  pi.on("before_agent_start", (_event, ctx) => { syncTools(ctx); });
+  pi.on("session_compact", (_event, ctx) => {
+    const sessionId = ctx.sessionManager.getSessionId();
+    const { plan } = resolveApprovedPlan(ctx);
+    if (plan) pendingPlanReinjection.add(sessionId);
+  });
+  pi.on("before_agent_start", (event, ctx) => {
+    syncTools(ctx);
+    const sessionId = ctx.sessionManager.getSessionId();
+    const { plan, channelNeedsReinjection } = resolveApprovedPlan(ctx);
+    if (!plan || (!pendingPlanReinjection.has(sessionId) && !channelNeedsReinjection)) return;
+    pendingPlanReinjection.delete(sessionId);
+    if (plan.compactedAt) injectedCompactionAt.set(sessionId, plan.compactedAt);
+    const reinjected = formatPlanReinjection(plan);
+    if (!reinjected) return;
+    return {
+      systemPrompt: `${event.systemPrompt}\n\n${reinjected}`,
+      message: {
+        customType: "beichen.plan-reinjection",
+        content: reinjected,
+        display: false,
+        details: { id: plan.id, title: plan.title, updatedAt: plan.updatedAt },
+      },
+    };
+  });
+  pi.on("context", (event, ctx) => {
+    const sessionId = ctx.sessionManager.getSessionId();
+    if (!pendingPlanReinjection.has(sessionId)) return;
+    const { plan } = resolveApprovedPlan(ctx);
+    pendingPlanReinjection.delete(sessionId);
+    if (!plan || !Array.isArray(event.messages)) return;
+    if (plan.compactedAt) injectedCompactionAt.set(sessionId, plan.compactedAt);
+    const reinjected = formatPlanReinjection(plan);
+    if (!reinjected) return;
+    return {
+      messages: [
+        ...event.messages,
+        { role: "user" as const, content: [{ type: "text" as const, text: reinjected }], timestamp: Date.now() },
+      ],
+    };
+  });
   pi.on("turn_end", (_event, ctx) => { syncTools(ctx); });
   pi.on("agent_end", () => { admitted.clear(); });
 
@@ -459,7 +559,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       "Plan mode and you continue implementing in this same turn) or asks you to keep planning with feedback.",
     promptSnippet: "Present the plan for approval (Plan mode only)",
     promptGuidelines: [
-      "Plan mode is active: only read, search and plan. Editing files and running commands are blocked until the plan is approved.",
+      "Plan mode is active: read, search, and run verified single read-only PowerShell inspection commands (Get-ChildItem, Get-Content, Select-String, Test-Path, Get-Item, Measure-Object, git status/diff/log/show/rev-parse/branch --list, rg, fd). Editing files and mutating/chained/redirected commands are blocked until the plan is approved.",
       "When the plan is complete, call beichen_submit_plan with the whole plan in Markdown and follow its result.",
     ],
     executionMode: "sequential",
@@ -511,8 +611,17 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         throw new Error("计划批准未能切换权限模式，仍处于 Plan 模式。 · The approval did not switch the permission mode; Plan mode is still on.");
       }
       applyTools(after.mode);
+      const sessionId = ctx.sessionManager.getSessionId();
+      const approved = extractPlanSummary(title, plan, {
+        id: artifact ? `${artifact.id}#${artifact.revision}` : undefined,
+        sessionId,
+        updatedAt: Date.now(),
+      });
+      approvedPlans.set(sessionId, approved);
+      pendingPlanReinjection.delete(sessionId);
+      try { pi.appendEntry?.("beichen.approved-plan", approved); } catch { /* persistence is best-effort */ }
       return { content: [{ type: "text", text: `The person approved the plan. The permission mode is now ${MODE_RESULT[after.mode]}` +
-        " Implement the approved plan now, step by step, and verify each step." }], details: { ...details, mode: after.mode } };
+        " Implement the approved plan now, step by step, and verify each step." }], details: { ...details, mode: after.mode, planId: approved.id } };
     },
   });
 

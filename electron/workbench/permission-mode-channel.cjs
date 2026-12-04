@@ -23,8 +23,13 @@ const VERSION = 1;
 const FILE_PATTERN = /^mode-[a-f0-9]{32}\.json$/;
 // A note the person attached to a denial, for the approval card with that name (read once by the extension).
 const COMMENT_PATTERN = /^mode-[a-f0-9]{32}\.json\.comment-[a-f0-9]{24}$/;
+// The approved plan sidecar for one running Pi process, so compaction can re-inject it.
+const PLAN_PATTERN = /^mode-[a-f0-9]{32}\.json\.plan\.json$/;
 const APPROVAL_NAME = /^[a-f0-9]{24}$/;
 const COMMENT_LIMIT = 2_000;
+const PLAN_SUMMARY_LIMIT = 12_000;
+const PLAN_TITLE_LIMIT = 200;
+const PLAN_STEPS_LIMIT = 40;
 
 function validEntry(value) {
   return value && typeof value === "object" && value.v === VERSION && MODES.has(value.mode) &&
@@ -40,6 +45,36 @@ function takeComment(file, approvalId) {
     const text = fs.readFileSync(target, "utf8").trim().slice(0, COMMENT_LIMIT);
     fs.unlinkSync(target);
     return text || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeChannelPlan(plan) {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) return undefined;
+  const id = typeof plan.id === "string" ? plan.id.trim().slice(0, 160) : "";
+  const title = typeof plan.title === "string" ? plan.title.trim().slice(0, PLAN_TITLE_LIMIT) : "";
+  const summary = typeof plan.summary === "string" ? plan.summary.trim().slice(0, PLAN_SUMMARY_LIMIT) : "";
+  if (!id || !title || !summary) return undefined;
+  const steps = Array.isArray(plan.steps)
+    ? plan.steps.filter((item) => typeof item === "string" && item.trim()).map((item) => item.trim().slice(0, 300)).slice(0, PLAN_STEPS_LIMIT)
+    : [];
+  const updatedAt = Number.isFinite(plan.updatedAt) ? Math.trunc(plan.updatedAt) : Date.now();
+  const sessionId = typeof plan.sessionId === "string" && plan.sessionId.trim() ? plan.sessionId.trim().slice(0, 200) : null;
+  const needsReinjection = plan.needsReinjection === true;
+  const compactedAt = Number.isFinite(plan.compactedAt) ? Math.trunc(plan.compactedAt) : undefined;
+  return {
+    id, title, summary, steps, updatedAt, sessionId,
+    ...(needsReinjection ? { needsReinjection: true } : {}),
+    ...(compactedAt !== undefined ? { compactedAt } : {}),
+  };
+}
+
+/** Reads the approved plan sidecar for `file`, or undefined when missing/unreadable. */
+function readChannelPlan(file) {
+  if (typeof file !== "string" || !file) return undefined;
+  try {
+    return normalizeChannelPlan(JSON.parse(fs.readFileSync(`${file}.plan.json`, "utf8")));
   } catch {
     return undefined;
   }
@@ -103,7 +138,7 @@ function createModeChannels(directory) {
   if (typeof directory !== "string" || !path.isAbsolute(directory)) throw new Error("permission_channel_directory_invalid");
   fs.mkdirSync(directory, { recursive: true });
   for (const name of fs.readdirSync(directory)) {
-    if (FILE_PATTERN.test(name) || COMMENT_PATTERN.test(name) || /^mode-[a-f0-9]{32}\.json\..+\.tmp$/.test(name)) {
+    if (FILE_PATTERN.test(name) || COMMENT_PATTERN.test(name) || PLAN_PATTERN.test(name) || /^mode-[a-f0-9]{32}\.json\..+\.tmp$/.test(name)) {
       try { fs.unlinkSync(path.join(directory, name)); } catch {}
     }
   }
@@ -139,13 +174,31 @@ function createModeChannels(directory) {
         writeAtomically(`${file}.comment-${approvalId}`, note);
         return true;
       },
+      /** Stores the approved plan sidecar for post-compaction re-injection. */
+      setPlan(plan) {
+        if (closed) throw new Error("permission_channel_closed");
+        const normalized = normalizeChannelPlan(plan);
+        if (!normalized) return false;
+        writeAtomically(`${file}.plan.json`, JSON.stringify(normalized));
+        return true;
+      },
+      getPlan() {
+        return closed ? undefined : readChannelPlan(file);
+      },
+      clearPlan() {
+        if (closed) return;
+        try { fs.unlinkSync(`${file}.plan.json`); } catch {}
+      },
       close() {
         if (closed) return;
         closed = true;
         try { fs.unlinkSync(file); } catch {}
-        for (const name of fs.readdirSync(directory)) {
-          if (name.startsWith(`${path.basename(file)}.comment-`)) { try { fs.unlinkSync(path.join(directory, name)); } catch {} }
-        }
+        try { fs.unlinkSync(`${file}.plan.json`); } catch {}
+        try {
+          for (const name of fs.readdirSync(directory)) {
+            if (name.startsWith(`${path.basename(file)}.comment-`)) { try { fs.unlinkSync(path.join(directory, name)); } catch {} }
+          }
+        } catch {}
       },
     });
   }
@@ -153,4 +206,4 @@ function createModeChannels(directory) {
   return Object.freeze({ directory, open });
 }
 
-module.exports = { createModeChannels, readModeChannel, effectiveMode, takeComment, PERMISSION_CHANNEL_ENV: "BEICHEN_WORKBENCH_PERMISSION_CHANNEL" };
+module.exports = { createModeChannels, readModeChannel, readChannelPlan, normalizeChannelPlan, effectiveMode, takeComment, PERMISSION_CHANNEL_ENV: "BEICHEN_WORKBENCH_PERMISSION_CHANNEL" };

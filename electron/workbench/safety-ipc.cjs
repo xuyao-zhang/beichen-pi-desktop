@@ -1,21 +1,55 @@
 "use strict";
 
-// Settings → Safety: the Bypass Permissions unlock and the health of the
-// app's own settings file. Every rule is enforced here, in the main process;
-// the renderer only shows the state and asks.
+// Settings → Safety: the Bypass Permissions unlock, settings file health,
+// user & project permission rules, Claude/Codex 1-click rule import, and
+// Plan mode state. Every rule is enforced here, in the main process; the
+// renderer only shows the state and asks.
 
 const preferences = require("./permission-preferences.cjs");
-
 const { normalizeRules, readRules } = require("./permission-rules.cjs");
+const { registerProjectTrustProvider } = require("./permission-modes.cjs");
+const {
+  mergeImportedRules,
+  mergePermissionRules,
+  previewRuleImport,
+  projectRulesPath,
+  readProjectRules,
+  saveProjectRules,
+} = require("./project-permission-rules.cjs");
+
 const PREFIX = "safety:";
+const PERMISSION_RULES_PREFIX = "permission-rules:";
 const BYPASS_CONSENT = "bypass-permissions-risk-understood";
 
 function issue(code) { return Object.assign(new Error(code), { code }); }
 
-function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSettings, settingsHealth, windows, notify = () => {},
-  projectTrust = () => undefined, sandboxTools, onPermissionRules = () => {} }) {
+function registerSafetyIpc({
+  ipcMain, recordForEvent, readSettings, writeSettings, settingsHealth, windows, notify = () => {},
+  projectTrust = () => undefined, permissionModes, sandboxTools, onPermissionRules = () => {},
+}) {
   if (!ipcMain || ![recordForEvent, readSettings, writeSettings, settingsHealth, windows].every((value) => typeof value === "function")) {
     throw issue("safety_authority_required");
+  }
+
+  // Register lazy trust resolver so live Pi mode channels merge trusted project rules without eager initialization.
+  if (typeof projectTrust === "function") {
+    registerProjectTrustProvider(projectTrust);
+  }
+
+  function isWorkspaceTrusted(cwd) {
+    if (typeof cwd !== "string" || !cwd) return false;
+    try { return projectTrust()?.view?.(cwd)?.state === "trusted"; } catch { return false; }
+  }
+
+  function publishAllRules(userRules) {
+    const resolved = readRules(userRules ?? readSettings()?.permissionRules);
+    try { onPermissionRules(resolved); } catch { /* Each Pi reads the stored rules again when it starts. */ }
+    if (typeof permissionModes === "function") {
+      try {
+        const service = permissionModes();
+        for (const record of windows()) service?.publishRules?.(record, resolved);
+      } catch { /* ignore if permission modes service is not active yet */ }
+    }
   }
 
   function status() {
@@ -58,7 +92,7 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
       throw issue(error?.code === "permission_rule_invalid" ? "safety_permission_rule_invalid" : "safety_request_invalid");
     }
     writeSettings((current) => ({ ...(current ?? {}), permissionRules: rules }));
-    try { onPermissionRules(rules); } catch { /* Each Pi reads the stored rules again when it starts. */ }
+    publishAllRules(rules);
     notify();
     return status();
   };
@@ -69,6 +103,7 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
     const store = projectTrust();
     if (!store || !store.list().some((entry) => entry.path === input.path)) throw issue("safety_trust_unknown");
     store.revoke(input.path);
+    publishAllRules();
     notify();
     return status();
   };
@@ -118,6 +153,82 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
     };
   }
 
+  // Wave 2 frozen Contract W2-B: per-project `.beichen/permissions.json`, Claude/Codex 1-click import, and Plan state.
+  const permissionRuleRoutes = {
+    "project-inspect"(record, input) {
+      if (input !== undefined) throw issue("safety_request_invalid");
+      const cwd = typeof record?.config?.cwd === "string" ? record.config.cwd : "";
+      const trusted = isWorkspaceTrusted(cwd);
+      const userRules = readRules(readSettings()?.permissionRules);
+      const projectRules = cwd ? readProjectRules(cwd) : { deny: [], ask: [], allow: [] };
+      const merged = mergePermissionRules(userRules, projectRules, { trusted });
+      return { trusted, path: cwd ? projectRulesPath(cwd) : "", rules: projectRules, merged };
+    },
+    "project-save"(record, input) {
+      const cwd = typeof record?.config?.cwd === "string" ? record.config.cwd : "";
+      if (!cwd) throw issue("safety_project_unavailable");
+      let saved;
+      try {
+        saved = saveProjectRules(cwd, input);
+      } catch (error) {
+        if (error?.code === "permission_rule_invalid") throw issue("safety_permission_rule_invalid");
+        if (error?.code === "permission_rules_invalid") throw issue("safety_request_invalid");
+        throw issue("safety_project_save_failed");
+      }
+      publishAllRules();
+      notify();
+      return { ok: true, rules: saved.rules };
+    },
+    "import-preview"(record, input) {
+      if (input !== undefined) throw issue("safety_request_invalid");
+      const cwd = typeof record?.config?.cwd === "string" ? record.config.cwd : undefined;
+      return previewRuleImport({ cwd });
+    },
+    "import-apply"(record, input) {
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+        (input.target !== "user" && input.target !== "project") ||
+        Object.keys(input).some((key) => key !== "target" && key !== "rules")) {
+        throw issue("safety_request_invalid");
+      }
+      let incoming;
+      try {
+        incoming = normalizeRules(input.rules);
+      } catch (error) {
+        throw issue(error?.code === "permission_rule_invalid" ? "safety_permission_rule_invalid" : "safety_request_invalid");
+      }
+      if (input.target === "user") {
+        const current = readRules(readSettings()?.permissionRules);
+        const { rules, added } = mergeImportedRules(current, incoming);
+        writeSettings((settings) => ({ ...(settings ?? {}), permissionRules: rules }));
+        publishAllRules(rules);
+        notify();
+        return { ok: true, added };
+      }
+      const cwd = typeof record?.config?.cwd === "string" ? record.config.cwd : "";
+      if (!cwd) throw issue("safety_project_unavailable");
+      const current = readProjectRules(cwd);
+      const { rules, added } = mergeImportedRules(current, incoming);
+      try {
+        saveProjectRules(cwd, rules);
+      } catch {
+        throw issue("safety_project_save_failed");
+      }
+      publishAllRules();
+      notify();
+      return { ok: true, added };
+    },
+    "plan-state"(record, input) {
+      if (input !== undefined) throw issue("safety_request_invalid");
+      if (typeof permissionModes === "function") {
+        try {
+          const service = permissionModes();
+          if (typeof service?.getPlanState === "function") return service.getPlanState(record);
+        } catch { /* fall through to lightweight status */ }
+      }
+      return { active: record?.config?.permissionMode === "plan" };
+    },
+  };
+
   for (const [name, route] of Object.entries(routes)) {
     ipcMain.handle(PREFIX + name, async (event, input) => {
       try {
@@ -128,7 +239,22 @@ function registerSafetyIpc({ ipcMain, recordForEvent, readSettings, writeSetting
       }
     });
   }
-  return () => { for (const name of Object.keys(routes)) ipcMain.removeHandler(PREFIX + name); };
+
+  for (const [name, route] of Object.entries(permissionRuleRoutes)) {
+    ipcMain.handle(PERMISSION_RULES_PREFIX + name, async (event, input) => {
+      try {
+        const record = recordForEvent(event);
+        return await route(record, input);
+      } catch (error) {
+        throw issue(/^safety_[a-z_]{1,60}$/.test(error?.code ?? "") ? error.code : "safety_unavailable");
+      }
+    });
+  }
+
+  return () => {
+    for (const name of Object.keys(routes)) ipcMain.removeHandler(PREFIX + name);
+    for (const name of Object.keys(permissionRuleRoutes)) ipcMain.removeHandler(PERMISSION_RULES_PREFIX + name);
+  };
 }
 
 module.exports = { registerSafetyIpc, BYPASS_CONSENT };

@@ -100,6 +100,73 @@ export const permissionCopy = {
   zh: { ...permissionModeCopy.zh, ...permissionCardCopy.zh },
 };
 
+export const permissionRulesCopy = {
+  en: {
+    title: "Permission rules",
+    intro: "Rules apply in every mode. Deny refuses a matching action, even in Bypass; Ask always asks; " +
+      "Allow lets a matching action run without asking where the mode would ask, except for protected files and Plan.",
+    syntax: "Read(glob) · Edit(glob) · PowerShell(command or prefix*) · WebFetch(domain:host) · WebSearch · MCP(tool)",
+    effects: { deny: "Deny", ask: "Ask", allow: "Allow" } as Record<"deny" | "ask" | "allow", string>,
+    empty: "No rules", effectLabel: "Effect", ruleLabel: "Rule", placeholder: "Edit(src/**)", add: "Add rule",
+    remove: (rule: string) => `Remove ${rule}`, saved: "Rules saved. Running agents use them from their next action.",
+    invalid: "That rule is not valid. Use one of the forms above, with a workspace-relative path.",
+    failed: "The rules could not be saved.", duplicate: "That rule is already listed.",
+    scopes: { user: "User rules", project: "Project rules" } as Record<"user" | "project", string>,
+    scopeLabel: "Permission rule scope",
+    projectPathLabel: "Project file",
+    projectUnavailable: "Open a workspace folder to edit per-project permission rules.",
+    projectTrusted: "Trusted workspace · merged with user rules using deny-wins precedence.",
+    projectUntrusted: "Untrusted workspace · project rules are ignored until you trust this folder.",
+    mergedSummary: (deny: number, ask: number, allow: number) =>
+      `Effective merged rules: ${deny} deny, ${ask} ask, ${allow} allow.`,
+    importTitle: "Import from Claude Code or Codex",
+    importHint: "Read-only inspection of .claude and .codex settings. Source files are never modified.",
+    importScan: "Scan configs",
+    importScanning: "Scanning…",
+    importNone: "No importable permission rules were found in this workspace or user directory.",
+    importFailed: "Could not inspect external permission configs.",
+    importApplyFailed: "Could not import the selected rules.",
+    importSourceLabel: { claude: "Claude Code", codex: "Codex" } as Record<"claude" | "codex", string>,
+    importToUser: "Import to user",
+    importToProject: "Import to project",
+    importAdded: (count: number) => count === 1 ? "Imported 1 new rule." : `Imported ${count} new rules.`,
+    importNoNew: "All rules from that source are already present.",
+    ruleCount: (count: number) => count === 1 ? "1 rule" : `${count} rules`,
+  },
+  zh: {
+    title: "权限规则",
+    intro: "规则在所有模式下生效。拒绝：匹配的操作一律拒绝，跳过逐项审批时也是；询问：始终询问；" +
+      "允许：模式本会询问时直接执行匹配的操作，但受保护文件和规划模式除外。",
+    syntax: "Read(路径通配) · Edit(路径通配) · PowerShell(命令或前缀*) · WebFetch(domain:主机) · WebSearch · MCP(工具)",
+    effects: { deny: "拒绝", ask: "询问", allow: "允许" } as Record<"deny" | "ask" | "allow", string>,
+    empty: "没有规则", effectLabel: "效果", ruleLabel: "规则", placeholder: "Edit(src/**)", add: "添加规则",
+    remove: (rule: string) => `删除 ${rule}`, saved: "规则已保存。运行中的智能体从下一次操作起使用新规则。",
+    invalid: "规则无效。请使用上面的写法，路径相对于工作区。",
+    failed: "无法保存规则。", duplicate: "这条规则已经存在。",
+    scopes: { user: "全局规则", project: "项目规则" } as Record<"user" | "project", string>,
+    scopeLabel: "权限规则范围",
+    projectPathLabel: "项目规则文件",
+    projectUnavailable: "打开工作区文件夹后可编辑项目级权限规则。",
+    projectTrusted: "工作区已信任 · 已按拒绝优先原则与全局规则合并生效。",
+    projectUntrusted: "工作区未信任 · 信任此文件夹前，项目规则不会生效。",
+    mergedSummary: (deny: number, ask: number, allow: number) =>
+      `当前合并生效规则：拒绝 ${deny} 条、询问 ${ask} 条、允许 ${allow} 条。`,
+    importTitle: "一键导入外部规则",
+    importHint: "仅以只读方式检测 Claude Code 与 Codex 配置文件，绝不修改原文件。",
+    importScan: "检测配置",
+    importScanning: "正在检测…",
+    importNone: "未在当前工作区或用户目录检测到可导入的权限规则。",
+    importFailed: "无法检测外部权限配置。",
+    importApplyFailed: "无法导入选中的规则。",
+    importSourceLabel: { claude: "Claude Code", codex: "Codex" } as Record<"claude" | "codex", string>,
+    importToUser: "导入到全局",
+    importToProject: "导入到项目",
+    importAdded: (count: number) => `已导入 ${count} 条新规则。`,
+    importNoNew: "该配置中的规则均已存在，未新增重复项。",
+    ruleCount: (count: number) => `共 ${count} 条`,
+  },
+};
+
 export interface ApprovalRequest {
   tool: string;
   label: string;

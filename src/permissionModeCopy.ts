@@ -16,7 +16,7 @@ export const permissionModeCopy = {
     modeHint: {
       manual: "Every file change, search and command asks first.",
       "accept-edits": "Workspace edits apply at once. Commands and sensitive files still ask.",
-      plan: "Read-only planning. Edits and commands are blocked until you approve the plan.",
+      plan: "Read-only planning. Verified read-only inspection runs; edits and mutating commands stay blocked until you approve the plan.",
       auto: "Safe in-scope actions run. Risky commands and sensitive files still ask.",
       bypass: BYPASS_SHORT.en,
     } as Record<WorkbenchPermissionMode, string>,
@@ -41,7 +41,7 @@ export const permissionModeCopy = {
     modeHint: {
       manual: "每次修改文件、检索和运行命令前都会询问。",
       "accept-edits": "工作区编辑直接生效，命令和敏感文件仍需审批。",
-      plan: "只读规划。批准计划前，编辑和命令都会被拦截。",
+      plan: "只读规划。允许只读巡检；批准计划前，编辑和写入命令都会被拦截。",
       auto: "范围内的安全操作直接执行，风险命令和敏感文件仍需审批。",
       bypass: BYPASS_SHORT.zh,
     } as Record<WorkbenchPermissionMode, string>,
