@@ -1,0 +1,398 @@
+/*
+ * Wave 4 — Unified Conversation & Checkpoint Time-Travel Branch DAG.
+ * Strictly Polaris Design Kit compliant: --wb-* tokens only, 400/600 weights only,
+ * min 12px font size, letter-spacing 0, zero backdrop-filter, zero hardcoded hex.
+ */
+
+.wb-branch-pill {
+  display: inline-flex;
+  height: 24px;
+  box-sizing: border-box;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  font: 400 12px/1 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+  background: var(--wb-hover);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  -webkit-app-region: no-drag;
+  transition: background-color var(--wb-motion-fast) var(--wb-ease-enter),
+    color var(--wb-motion-fast) var(--wb-ease-enter),
+    border-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.wb-branch-pill:hover {
+  color: var(--wb-text);
+  background: var(--wb-selected);
+  border-color: var(--wb-border-hover, var(--wb-strong-border));
+}
+
+.wb-branch-pill:focus-visible {
+  outline: var(--wb-focus-width) solid var(--wb-focus);
+  outline-offset: var(--wb-focus-offset);
+}
+
+.wb-branch-pill > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--wb-accent-fg, var(--wb-accent));
+}
+
+/* Subtle right-edge 1.5px SVG cubic-bezier branch rail (only mounted when branchCount >= 2). */
+.wb-branch-rail {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  width: 28px;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-md);
+  transform: translateY(-50%);
+  opacity: 0.72;
+  transition: opacity var(--wb-motion-fast) var(--wb-ease-enter),
+    background-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.wb-branch-rail:hover,
+.wb-branch-rail:focus-visible {
+  opacity: 1;
+  background: color-mix(in srgb, var(--wb-raised) 88%, transparent);
+  outline: none;
+}
+
+.wb-branch-rail:focus-visible {
+  outline: var(--wb-focus-width) solid var(--wb-focus);
+  outline-offset: 2px;
+}
+
+.wb-branch-rail-svg {
+  display: block;
+  overflow: visible;
+}
+
+.wb-branch-rail-edge {
+  fill: none;
+  stroke: var(--wb-strong-border);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.wb-branch-rail-edge--active {
+  stroke: var(--wb-accent);
+  stroke-width: 2;
+}
+
+.wb-branch-rail-dot {
+  fill: var(--wb-canvas);
+  stroke: var(--wb-meta);
+  stroke-width: 1.5;
+}
+
+.wb-branch-rail-dot--active {
+  fill: var(--wb-accent);
+  stroke: var(--wb-accent);
+}
+
+/* Lazy Time-Travel Branch DAG Scrubber overlay. */
+.wb-dag-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: calc(var(--wb-h-titlebar, 44px) + 8px) 16px 16px;
+  background: var(--wb-overlay);
+}
+
+.wb-dag-scrubber {
+  display: flex;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - var(--wb-h-titlebar, 44px) - 32px);
+  box-sizing: border-box;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-lg);
+  box-shadow: var(--wb-elevation-3);
+  transition: width var(--wb-motion-base) var(--wb-ease-enter);
+}
+
+.wb-dag-scrubber--wide {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.wb-dag-scrubber:focus {
+  outline: none;
+}
+
+.wb-dag-header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--wb-panel);
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-dag-title-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-dag-title-group > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--wb-accent-fg, var(--wb-accent));
+}
+
+.wb-dag-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--wb-text);
+  font: 600 13px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-dag-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-dag-error {
+  margin: 8px 14px 0;
+  padding: 8px 10px;
+  color: var(--wb-fail);
+  font: 400 12px/1.4 var(--wb-font-ui);
+  background: color-mix(in srgb, var(--wb-fail) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-fail) 35%, transparent);
+  border-radius: var(--wb-radius-sm);
+}
+
+.wb-dag-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px;
+  gap: 4px;
+}
+
+.wb-dag-empty {
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.wb-dag-empty-title {
+  margin: 0 0 6px;
+  color: var(--wb-text);
+  font: 600 13px/1.4 var(--wb-font-ui);
+}
+
+.wb-dag-empty-hint {
+  margin: 0;
+  color: var(--wb-meta);
+  font: 400 12px/1.5 var(--wb-font-ui);
+}
+
+.wb-dag-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-dag-node {
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--wb-text);
+  text-align: start;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--wb-radius-md);
+  cursor: pointer;
+  transition: background-color var(--wb-motion-fast) var(--wb-ease-enter),
+    border-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.wb-dag-node:hover {
+  background: var(--wb-hover);
+}
+
+.wb-dag-node[data-focused="true"] {
+  background: var(--wb-selected);
+  border-color: var(--wb-border-hover, var(--wb-strong-border));
+}
+
+.wb-dag-node:focus-visible {
+  outline: var(--wb-focus-width) solid var(--wb-focus);
+  outline-offset: -2px;
+}
+
+.wb-dag-graph-cell {
+  display: flex;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.wb-dag-node-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-dag-node-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-dag-node-snippet {
+  overflow: hidden;
+  color: var(--wb-text);
+  font: 400 13px/1.4 var(--wb-font-ui);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-dag-node[data-active="true"] .wb-dag-node-snippet {
+  font-weight: 600;
+}
+
+.wb-dag-node-time {
+  flex: none;
+  color: var(--wb-meta);
+  font: 400 12px/1 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-dag-node-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-dag-node-role {
+  color: var(--wb-meta);
+  font: 400 12px/1.2 var(--wb-font-ui);
+}
+
+.wb-dag-node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wb-dag-diff-panel {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+
+.wb-dag-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wb-dag-diff-title {
+  color: var(--wb-text);
+  font: 600 12px/1.3 var(--wb-font-ui);
+}
+
+.wb-dag-diff-stats {
+  color: var(--wb-meta);
+  font: 400 12px/1 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-dag-diff-lines {
+  display: flex;
+  max-height: 220px;
+  flex-direction: column;
+  overflow: auto;
+  font: 400 12px/1.55 var(--wb-font-mono);
+}
+
+.wb-dag-diff-line {
+  padding: 1px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: var(--wb-radius-xs);
+}
+
+.wb-dag-diff-line--added {
+  color: var(--wb-diff-add-fg, var(--wb-good));
+  background: var(--wb-diff-add-bg);
+}
+
+.wb-dag-diff-line--removed {
+  color: var(--wb-diff-del-fg, var(--wb-fail));
+  background: var(--wb-diff-del-bg);
+}
+
+.wb-dag-diff-line--same {
+  color: var(--wb-muted);
+}
+
+.wb-dag-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--wb-panel);
+  border-top: 1px solid var(--wb-border);
+}
+
+@media (max-width: 860px) {
+  .wb-dag-backdrop {
+    justify-content: center;
+    padding: calc(var(--wb-h-titlebar, 44px) + 6px) 12px 12px;
+  }
+  .wb-dag-scrubber,
+  .wb-dag-scrubber--wide {
+    width: calc(100vw - 24px);
+  }
+}

@@ -1,0 +1,388 @@
+/*
+ * Wave 4 — Side-by-Side Multi-Model Arena Stage.
+ * Strictly Polaris Design Kit compliant: --wb-* tokens only, 400/600 weights only,
+ * min 12px font size, letter-spacing 0, zero backdrop-filter, zero hardcoded hex.
+ * Responsive: min(1120px, calc(100% - 48px)) dual-column stage auto-collapsing cleanly
+ * to a .wb-segmented single-column tab switcher below 1040px (zero horizontal overflow!).
+ */
+
+.wb-arena-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 64;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 24px;
+  overflow: hidden;
+  background: var(--wb-overlay);
+}
+
+.wb-arena-stage {
+  display: flex;
+  width: min(1120px, calc(100vw - 48px));
+  max-width: 100%;
+  max-height: calc(100vh - 40px);
+  box-sizing: border-box;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-lg);
+  box-shadow: var(--wb-elevation-3);
+  transition: max-width var(--wb-motion-slow) var(--wb-ease-enter),
+    opacity var(--wb-motion-base) var(--wb-ease-enter);
+}
+
+.wb-arena-stage:focus {
+  outline: none;
+}
+
+.wb-arena-header {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  background: var(--wb-panel);
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-arena-title-group {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-arena-title-group > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--wb-accent-fg, var(--wb-accent));
+}
+
+.wb-arena-title {
+  margin: 0;
+  color: var(--wb-text);
+  font: 600 14px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+}
+
+.wb-arena-toolbar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Embedded Arena composer & model-pair selector bar */
+.wb-arena-composer {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--wb-raised);
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-arena-selectors {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-arena-slot-picker {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-arena-slot-label {
+  flex: none;
+  color: var(--wb-meta);
+  font: 600 12px/1 var(--wb-font-ui);
+}
+
+.wb-arena-select {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  color: var(--wb-text);
+  font: 400 12px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-sm);
+}
+
+.wb-arena-vs {
+  flex: none;
+  color: var(--wb-meta);
+  font: 600 12px/1 var(--wb-font-ui);
+}
+
+.wb-arena-prompt-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-arena-prompt-input {
+  min-width: 0;
+  flex: 1;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  color: var(--wb-text);
+  font: 400 13px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border);
+  border-radius: var(--wb-radius-sm);
+}
+
+.wb-arena-notice {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--wb-muted);
+  font: 400 12px/1.4 var(--wb-font-ui);
+  background: color-mix(in srgb, var(--wb-good) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-good) 28%, transparent);
+  border-radius: var(--wb-radius-sm);
+}
+
+.wb-arena-error {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--wb-fail);
+  font: 400 12px/1.4 var(--wb-font-ui);
+  background: color-mix(in srgb, var(--wb-fail) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-fail) 34%, transparent);
+  border-radius: var(--wb-radius-sm);
+}
+
+/* Compact switcher bar shown below 1040px */
+.wb-arena-narrow-bar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px 0;
+}
+
+.wb-arena-narrow-bar .wb-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Main comparison columns */
+.wb-arena-columns {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+
+.wb-arena-columns--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wb-arena-pane {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+
+.wb-arena-pane[data-winner="true"] {
+  border-color: var(--wb-accent);
+}
+
+.wb-arena-pane-head {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 10px 12px;
+  background: var(--wb-raised);
+  border-bottom: 1px solid var(--wb-border);
+}
+
+.wb-arena-pane-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-arena-pane-name {
+  overflow: hidden;
+  color: var(--wb-text);
+  font: 600 13px/1.3 var(--wb-font-ui);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-arena-pane-body {
+  min-width: 0;
+  min-height: 160px;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 14px;
+  color: var(--wb-text);
+  font: 400 13px/1.65 var(--wb-font-ui);
+  letter-spacing: 0;
+  word-break: break-word;
+}
+
+.wb-arena-plain-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+}
+
+.wb-arena-diff-lines {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wb-arena-diff-line {
+  padding: 1px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: var(--wb-radius-xs);
+}
+
+.wb-arena-diff-line--diff {
+  background: var(--wb-diff-add-bg);
+}
+
+.wb-arena-diff-line--added {
+  color: var(--wb-diff-add-fg, var(--wb-good));
+  background: var(--wb-diff-add-bg);
+}
+
+.wb-arena-diff-line--removed {
+  color: var(--wb-diff-del-fg, var(--wb-fail));
+  background: var(--wb-diff-del-bg);
+}
+
+.wb-arena-pane-metrics {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  color: var(--wb-meta);
+  font: 400 12px/1.3 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+  background: var(--wb-canvas);
+  border-top: 1px solid var(--wb-border);
+}
+
+.wb-arena-metric-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.wb-arena-metric-value {
+  color: var(--wb-text);
+  font-weight: 600;
+}
+
+.wb-arena-pane-actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--wb-raised);
+  border-top: 1px solid var(--wb-border);
+}
+
+.wb-arena-pick-btn:hover:not(:disabled),
+.wb-arena-pick-btn:focus-visible:not(:disabled) {
+  color: var(--wb-accent-text);
+  font-weight: 600;
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+}
+
+.wb-arena-empty {
+  display: flex;
+  min-height: 180px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  color: var(--wb-meta);
+  font: 400 13px/1.5 var(--wb-font-ui);
+  text-align: center;
+}
+
+.wb-arena-winner-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  color: var(--wb-text);
+  font: 400 12px/1.4 var(--wb-font-ui);
+  background: color-mix(in srgb, var(--wb-good) 12%, transparent);
+  border-top: 1px solid var(--wb-border);
+}
+
+@media (max-width: 1039px) {
+  .wb-arena-backdrop {
+    padding: 12px;
+  }
+  .wb-arena-stage {
+    width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px);
+  }
+  .wb-arena-selectors {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-arena-vs {
+    display: none;
+  }
+  .wb-arena-columns {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px;
+  }
+}
