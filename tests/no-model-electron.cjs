@@ -132,6 +132,9 @@ void (async () => {
         await s.settle();
         const state = await assertNothingTicked(js, until, suffix + " settings " + mode, locale === "zh" ? /请先在上方选择一个服务商/ : /Pick a provider above to continue/,
           mode === "subscription" ? () => screen("settings-models-nothing-picked-" + suffix, ".wb-settings", locale) : undefined);
+        // 0-model dead providers never appear as active radio rows in the primary picker.
+        const zeroModelRows = await js("[...document.querySelectorAll('.wb-settings .wb-provider small')].filter((node) => /^0\\s*(models|个模型)$/.test(node.textContent.trim())).length");
+        assert.equal(zeroModelRows, 0, suffix + " " + mode + ": primary provider picker hides 0-model dead providers");
         report.providerPick = { ...(report.providerPick ?? {}), [suffix + "-" + mode]: state };
         // A8-P1-1: the list scrolls inside its own box, so the sign-in row is never thousands of pixels below the search field.
         const bounded = await js("(() => { const list = document.querySelector('.wb-settings .wb-provider-list'); const row = document.querySelector('.wb-settings [data-setting=\"models.connection\"]'); const search = document.querySelector('.wb-settings .wb-provider-search'); if (!list || !row) return null; return { height: Math.round(list.getBoundingClientRect().height), overflow: getComputedStyle(list).overflowY, scrolls: list.scrollHeight > list.clientHeight, rowFromTop: Math.round(row.getBoundingClientRect().top - (search ?? list).getBoundingClientRect().top) }; })()");

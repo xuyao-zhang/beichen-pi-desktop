@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { RotateCcw, Search } from "lucide-react";
 import { chordKeys, type Chord } from "../../keyboard/workbenchKeymap.ts";
-import { isFixedShortcut, WORKBENCH_SHORTCUTS } from "../../keyboard/keymapTable.ts";
+import { isFixedShortcut, SHORTCUT_SEARCH_SYNONYMS, unifyZhGlossary, WORKBENCH_SHORTCUTS } from "../../keyboard/keymapTable.ts";
 import {
   composerKeyReferences, findShortcutConflicts, formatChord, groupLabel, REFERENCE_SHORTCUTS, SHORTCUT_GROUPS, shortcutLabel, shortcutWhen,
 } from "../../keyboard/keymapTools.ts";
@@ -40,7 +40,15 @@ export default function KeyboardPage(props: SettingsPageProps) {
   };
   const reset = (id: string) => { const next = { ...getPreferences()["keyboard.overrides"] }; delete next[id]; write(next); };
 
-  const text = (binding: (typeof bindings)[number]) => `${shortcutLabel(binding.id, locale)} ${shortcutWhen(binding.id, locale) ?? ""} ${binding.chords.map((chord) => formatChord(chord)).join(" ")}`;
+  const displayLabel = (id: (typeof bindings)[number]["id"]) => {
+    const label = shortcutLabel(id, locale);
+    return zh ? unifyZhGlossary(label) : label;
+  };
+  const displayWhen = (id: (typeof bindings)[number]["id"]) => {
+    const when = shortcutWhen(id, locale);
+    return when && zh ? unifyZhGlossary(when) : when;
+  };
+  const text = (binding: (typeof bindings)[number]) => `${displayLabel(binding.id)} ${displayWhen(binding.id) ?? ""} ${SHORTCUT_SEARCH_SYNONYMS[binding.id] ?? ""} ${binding.chords.map((chord) => formatChord(chord)).join(" ")}`;
   const shown = bindings.filter((binding) => matchesWorkbenchQuery(query, text(binding)));
   const references = REFERENCE_SHORTCUTS.filter((reference) => matchesWorkbenchQuery(query, reference.label[locale], reference.when?.[locale] ?? ""));
   const composerKeys = composerKeyReferences(sendKey);
@@ -65,7 +73,7 @@ export default function KeyboardPage(props: SettingsPageProps) {
         return (
           <SettingSection key={group} title={groupLabel(group, locale)} id={`keyboard-${group}`}>
             {rows.map((binding) => (
-              <SettingRow key={binding.id} id={`shortcut.${binding.id}`} locale={locale} label={shortcutLabel(binding.id, locale)} description={shortcutWhen(binding.id, locale) ?? ""}>
+              <SettingRow key={binding.id} id={`shortcut.${binding.id}`} locale={locale} label={displayLabel(binding.id)} description={displayWhen(binding.id) ?? ""}>
                 <ShortcutRecorder id={binding.id} bindings={bindings} overridden={Object.hasOwn(overrides, binding.id)} fixed={isFixedShortcut(binding.id)}
                   mac={mac} locale={locale} conflictWith={clashes(binding.id)} onSet={(chord, unbind) => set(binding.id, chord, unbind)}
                   onReset={() => reset(binding.id)} />

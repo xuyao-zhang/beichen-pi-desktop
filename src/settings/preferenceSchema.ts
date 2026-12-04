@@ -45,6 +45,7 @@ const VALIDATORS: { [K in PreferenceKey]: (value: unknown) => value is Preferenc
   "general.sendKey": enumOf("enter", "mod-enter"),
   "general.followUp": enumOf("steer", "queue"),
   "general.preventSleep": isBool,
+  "general.restoreLastSession": isBool,
   "appearance.theme": isTheme,
   "appearance.followSystem": isBool,
   "appearance.lightTheme": isTheme,

@@ -25,6 +25,8 @@ export type Timestamps = "hover" | "always" | "never";
 export type SendKey = "enter" | "mod-enter";
 export type FollowUp = "steer" | "queue";
 export type InspectorSide = "start" | "end";
+export type LayoutPresetId = "focus" | "standard" | "pro" | "knowledge";
+export const LAYOUT_PRESET_IDS: readonly LayoutPresetId[] = ["focus", "standard", "pro", "knowledge"];
 
 /** A recorded chord as stored in keyboard.overrides (`code` names the physical key, so it works on any layout). */
 export interface StoredChord { key?: string; code?: string; mod?: boolean; shift?: boolean; alt?: boolean }
@@ -49,6 +51,8 @@ export interface Preferences {
   "general.followUp": FollowUp;
   /** Keep the computer awake while a turn runs. */
   "general.preventSleep": boolean;
+  /** Restore the last active session for this workspace when launching the app. */
+  "general.restoreLastSession": boolean;
 
   /** The theme in use when the app does not follow the system. */
   "appearance.theme": ThemeId;
@@ -106,6 +110,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   "general.sendKey": "enter",
   "general.followUp": "steer",
   "general.preventSleep": false,
+  "general.restoreLastSession": true,
   "appearance.theme": "codex",
   "appearance.followSystem": false,
   "appearance.lightTheme": "paper",

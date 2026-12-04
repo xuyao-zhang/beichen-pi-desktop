@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { usePreference } from "../settings/usePreferences.ts";
-import { pluginApi, usePluginSnapshot } from "./usePlugins.ts";
+import { pluginApi, publishPluginSnapshot, usePluginSnapshotState } from "./usePlugins.ts";
 import { resolvePluginKeybindings } from "./pluginCommands.ts";
 import { localizeSnapshot } from "./localize.ts";
 import { capabilitySentence, inventoryKindLabel, pluginCopy, pluginErrorText, type PluginCopy } from "./pluginCopy.ts";
@@ -31,11 +31,11 @@ const EXECUTABLE_BADGES = new Set<keyof PluginContributionCounts>(["extensions",
 export default function PluginManager(props: { locale: Locale; /** Customize page header slot for the install / more actions. */ actionsSlot?: HTMLElement | null }) {
   const copy = pluginCopy(props.locale);
   const api = pluginApi();
-  const live = usePluginSnapshot();
+  const { snapshot: live, loaded: liveLoaded } = usePluginSnapshotState();
   const [current, setSnapshot] = useState<PluginSnapshot>(live);
   // Host replies carry { en, zh } text maps; resolving is idempotent, so live and direct replies render the same.
   const snapshot = useMemo(() => localizeSnapshot(current, props.locale), [current, props.locale]);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(liveLoaded);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -60,13 +60,13 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   const [downgrade, setDowngrade] = useState<PluginDowngrade | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => { setSnapshot(live); }, [live]);
+  useEffect(() => { setSnapshot(live); if (liveLoaded) setLoaded(true); }, [live, liveLoaded]);
   useEffect(() => {
-    if (!api) return;
-    let current = true;
-    void api.list().then((next) => { if (current) { setSnapshot(next); setLoaded(true); } }).catch(() => { if (current) setLoaded(true); });
-    return () => { current = false; };
-  }, [api]);
+    if (!api || liveLoaded) return;
+    let mounted = true;
+    void api.list().then((next) => { if (mounted) { setSnapshot(next); publishPluginSnapshot(next); setLoaded(true); } }).catch(() => { if (mounted) setLoaded(true); });
+    return () => { mounted = false; };
+  }, [api, liveLoaded]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -86,7 +86,7 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
       setNotice({ tone: "fail", text: copy.failed + pluginErrorText(error, props.locale) });
     } finally { setBusy(false); }
   }
-  const apply = (next: PluginSnapshot) => setSnapshot(next);
+  const apply = (next: PluginSnapshot) => { setSnapshot(next); publishPluginSnapshot(next); };
   // Names are shown in the window's language, so the toast and dialogs look the name up when they render.
   const nameOf = (id: string) => snapshot.plugins.find((plugin) => plugin.id === id)?.name ?? id;
 

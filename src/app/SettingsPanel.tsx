@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, use
 import { ArrowUpRight, Bot, Cpu, Info, Keyboard, LayoutPanelLeft, Palette, Puzzle, Search, SlidersHorizontal, X } from "lucide-react";
 import { withDeferredCopy } from "./deferredCopy";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
-import { WORKBENCH_SHORTCUTS } from "../keyboard/keymapTable.ts";
+import { SHORTCUT_SEARCH_SYNONYMS, unifyZhGlossary, WORKBENCH_SHORTCUTS } from "../keyboard/keymapTable.ts";
 import { SHORTCUT_COPY } from "../keyboard/keymapTools.ts";
 import {
   copyOf, PAGE_COPY, resolveSettingsTab, searchSettings, SETTINGS_CATALOG, SETTINGS_PAGES, type SearchableEntry, type SettingsPageId,
@@ -36,8 +36,16 @@ const NAV_PAGES = SETTINGS_PAGES.filter((page) => page !== "plugins");
 /** Search covers every setting and every shortcut (by name and by its keys). */
 const SEARCH_ENTRIES: SearchableEntry[] = [
   ...SETTINGS_CATALOG,
-  ...WORKBENCH_SHORTCUTS.map((binding) => ({ id: `shortcut.${binding.id}`, page: "keyboard" as const, label: SHORTCUT_COPY[binding.id].label,
-    keywords: "shortcut 快捷键", extra: binding.chords.map((chord) => [chord.mod ? "ctrl" : "", chord.alt ? "alt" : "", chord.shift ? "shift" : "", chord.key ?? ""].join(" ")).join(" ") })),
+  ...WORKBENCH_SHORTCUTS.map((binding) => {
+    const raw = SHORTCUT_COPY[binding.id].label;
+    return {
+      id: `shortcut.${binding.id}`,
+      page: "keyboard" as const,
+      label: { zh: unifyZhGlossary(raw.zh), en: raw.en },
+      keywords: `shortcut 快捷键 ${SHORTCUT_SEARCH_SYNONYMS[binding.id] ?? ""}`.trim(),
+      extra: binding.chords.map((chord) => [chord.mod ? "ctrl" : "", chord.alt ? "alt" : "", chord.shift ? "shift" : "", chord.key ?? ""].join(" ")).join(" "),
+    };
+  }),
 ];
 
 const COPY = {
@@ -193,9 +201,11 @@ export default function SettingsPanel(props: SettingsPanelProps) {
           )}
         </nav>
         <div className="wb-settings-content" ref={content}>
-          <button type="button" className="wb-icon-btn wb-settings-close" aria-label={text.close} title={text.close} onClick={props.onClose}>
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          <div className="wb-settings-topbar">
+            <button type="button" className="wb-icon-btn wb-settings-close" aria-label={text.close} title={text.close} onClick={props.onClose}>
+              <X size={16} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
           <div className="wb-settings-column" key={page}>
             <header className="wb-settings-header">
               <h2 id={titleId}>{pageTitle}</h2>

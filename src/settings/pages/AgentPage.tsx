@@ -100,7 +100,7 @@ export default function AgentPage(props: SettingsPageProps) {
         </SettingRow>
       </SettingSection>
 
-      <SettingSection title={zh ? "Web 工具" : "Web tools"}>
+      <SettingSection title={zh ? "联网工具" : "Web tools"}>
         {props.webSettings ? (
           <SettingBlock id="agent.web">
             <Suspense fallback={<p className="wb-setting-empty" role="status">{zh ? "正在读取…" : "Loading…"}</p>}>

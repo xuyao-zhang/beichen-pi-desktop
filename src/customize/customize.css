@@ -22,7 +22,16 @@
   display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 30px; padding: 0 10px; box-sizing: border-box;
   background: var(--wb-hover); border-radius: var(--wb-radius-sm, 6px); color: var(--wb-meta);
 }
-.cz-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--wb-text); font: inherit; outline: none; }
+.cz-search input,
+.cz-page .cz-section-head .cz-search input,
+.cz-page .cz-section-head .cz-search input:focus,
+.cz-page .cz-section-head .cz-search input:focus-visible,
+.cz-page .cz-search input[type="search"],
+.cz-page .cz-search input[type="search"]:focus,
+.cz-page .cz-search input[type="search"]:focus-visible {
+  flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--wb-text); font: inherit; outline: none; box-shadow: none;
+}
 .cz-search input::placeholder { color: var(--wb-meta); }
 .cz-search:focus-within { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
 

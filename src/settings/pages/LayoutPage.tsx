@@ -1,53 +1,17 @@
 import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
-import { DEFAULT_PREFERENCES, type Preferences } from "../preferences.ts";
+import { DEFAULT_PREFERENCES, LAYOUT_PRESET_IDS, type Preferences } from "../preferences.ts";
+import { INTERFACE_KEYS, LAYOUT_PRESETS, matchingPreset, PRESET_COPY, type PresetId } from "../layoutPresets.ts";
 import { setPreferences, usePreference, usePreferences } from "../usePreferences.ts";
 import { Segmented, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
 
-type PresetId = "focus" | "standard" | "pro";
-
-const INTERFACE_KEYS = [
-  "interface.inspectorAutoOpen", "interface.composer.permission", "interface.composer.model", "interface.composer.context",
-  "interface.composer.tokenRate", "interface.breadcrumb", "interface.runContext", "interface.toolDetail", "interface.timestamps",
-  "interface.welcomeSuggestions", "interface.inspectorSide",
-] as const satisfies readonly (keyof Preferences)[];
-
-/** What each preset sets. Panes: Focus hides the sidebar and the inspector; Standard and Pro show the sidebar. */
-export const LAYOUT_PRESETS: Record<PresetId, { prefs: Partial<Preferences>; navigation: boolean; inspector: boolean }> = {
-  focus: {
-    navigation: false, inspector: false,
-    prefs: { "interface.inspectorAutoOpen": false, "interface.composer.permission": true, "interface.composer.model": true,
-      "interface.composer.context": false, "interface.composer.tokenRate": false, "interface.breadcrumb": false, "interface.runContext": false,
-      "interface.toolDetail": "collapsed", "interface.welcomeSuggestions": false },
-  },
-  standard: {
-    navigation: true, inspector: false,
-    prefs: Object.fromEntries(INTERFACE_KEYS.filter((key) => key !== "interface.inspectorSide").map((key) => [key, DEFAULT_PREFERENCES[key]])) as Partial<Preferences>,
-  },
-  pro: {
-    navigation: true, inspector: true,
-    prefs: { "interface.inspectorAutoOpen": true, "interface.composer.permission": true, "interface.composer.model": true,
-      "interface.composer.context": true, "interface.composer.tokenRate": true, "interface.breadcrumb": true, "interface.runContext": true,
-      "interface.toolDetail": "detailed", "interface.welcomeSuggestions": true },
-  },
-};
-
-function matchingPreset(prefs: Preferences): PresetId | undefined {
-  return (Object.keys(LAYOUT_PRESETS) as PresetId[]).find((id) =>
-    Object.entries(LAYOUT_PRESETS[id].prefs).every(([key, value]) => prefs[key as keyof Preferences] === value));
-}
-
-const PRESET_COPY: Record<PresetId, { zh: [string, string]; en: [string, string] }> = {
-  focus: { zh: ["专注", "只留对话和输入框。"], en: ["Focus", "Only the conversation and the composer."] },
-  standard: { zh: ["标准", "侧边栏、对话和常用控件。"], en: ["Standard", "Sidebar, conversation and the usual controls."] },
-  pro: { zh: ["专业", "检查器、运行环境条、生成速度和完整工具详情。"], en: ["Pro", "Inspector, run context, generation speed and full tool detail."] },
-};
+export { LAYOUT_PRESETS, matchingPreset, PRESET_COPY, type PresetId };
 
 /** A schematic of the shell that follows the options on this page, so a change is visible behind the overlay. */
 function LayoutPreview({ prefs, navigation, inspector, side }: { prefs: Preferences; navigation: boolean; inspector: boolean; side: "start" | "end" }) {
   return (
-    <div className="wb-layout-preview" aria-hidden="true" data-side={side}>
+    <div className="wb-layout-preview" aria-hidden="true" data-side={side} data-width={prefs["appearance.transcriptWidth"]}>
       <span className={`wb-layout-preview-sidebar${navigation ? "" : " is-hidden"}`} data-shown={navigation}>
         {navigation ? <><i /><i /><i className="is-short" /></> : null}
       </span>
@@ -96,7 +60,7 @@ export default function LayoutPage(props: SettingsPageProps) {
       <SettingSection title={zh ? "预设" : "Presets"}>
         <SettingRow id="layout.preset" locale={locale} stack hideLabel>
           <div className="wb-preset-list" role="radiogroup" aria-label={zh ? "布局预设" : "Layout preset"}>
-            {(Object.keys(LAYOUT_PRESETS) as PresetId[]).map((id) => (
+            {LAYOUT_PRESET_IDS.map((id) => (
               <button key={id} type="button" role="radio" aria-checked={preset === id} className={`wb-preset${preset === id ? " is-checked" : ""}`}
                 tabIndex={preset === id || (!preset && id === "standard") ? 0 : -1} data-preset={id} onClick={() => applyPreset(id)}
                 onPointerEnter={() => setPeek(id)} onPointerLeave={() => setPeek(null)} onFocus={() => setPeek(id)} onBlur={() => setPeek(null)}>

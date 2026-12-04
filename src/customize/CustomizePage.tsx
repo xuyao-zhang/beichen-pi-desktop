@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode
 import { ChevronRight, FileText, Puzzle, Search, Slash, Sparkles } from "lucide-react";
 import type { Locale, PiCommandInfo } from "../types.ts";
 import PluginManager from "../plugins/PluginManager.tsx";
-import { usePluginSnapshot } from "../plugins/usePlugins.ts";
+import { usePluginSnapshotState } from "../plugins/usePlugins.ts";
 import { expandPluginCommand } from "../plugins/pluginCommands.ts";
 import { EmptyState } from "../design/EmptyState.tsx";
 import "./customize.css";
@@ -56,7 +56,7 @@ export default function CustomizePage(props: {
   const copy = COPY[props.locale];
   const active: CanonicalTab = props.tab === "rules" ? "instructions" : props.tab;
   const id = useId().replace(/:/g, "");
-  const snapshot = usePluginSnapshot();
+  const { snapshot, loaded: pluginsLoaded } = usePluginSnapshotState();
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const panelFor = (tab: CanonicalTab): ReactNode => tab === "instructions" ? props.panels.instructions ?? props.panels.rules : props.panels[tab as PanelKey];
   const rows = useMemo<CommandRow[]>(() => [
@@ -70,8 +70,8 @@ export default function CustomizePage(props: {
   const counts: Partial<Record<CanonicalTab, number>> = {
     ...props.counts,
     ...counted,
-    plugins: snapshot.plugins.length || undefined,
-    commands: rows.filter((row) => !row.diagnostic).length || undefined,
+    plugins: pluginsLoaded ? (snapshot.plugins.length || undefined) : undefined,
+    commands: pluginsLoaded ? (rows.filter((row) => !row.diagnostic).length || undefined) : undefined,
   };
 
   function onTabKey(event: KeyboardEvent<HTMLButtonElement>) {

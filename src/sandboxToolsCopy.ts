@@ -4,7 +4,7 @@ import type { SandboxInherit } from "./safetyTypes";
 export const sandboxToolsCopy = {
   zh: {
     title: "沙箱中的工具与环境",
-    intro: "Agent 的命令在 Windows 沙箱中运行。这里列出本机 Path 上的开发工具；只有你允许的文件夹才会加入沙箱的 Path。",
+    intro: "智能体的命令在 Windows 沙箱中运行。这里列出本机 Path 上的开发工具；只有你允许的文件夹才会加入沙箱的 Path。",
     legend: "可用：沙箱已经能读取这个文件夹。需要读取权限：允许后，命令可以读取并运行其中的程序，但不能写入，并且会加入 Path；可以随时撤回。",
     loading: "正在检查沙箱能读取哪些文件夹…", failed: "无法检查沙箱工具。", retry: "重试", empty: "本机 Path 上没有找到 git、node、python 等工具。",
     unavailable: "本机没有可用的 Windows 沙箱组件。",
