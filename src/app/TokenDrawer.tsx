@@ -1,23 +1,25 @@
-import { memo } from "react";
+import { memo, useEffect, useState } from "react";
 import { Bot, Check, MessageSquare, SquareTerminal, User } from "lucide-react";
 import type { Translate } from "../App";
 import { withDeferredCopy, type DeferredTranslate } from "./deferredCopy";
 import { formatPercent, formatTokenCount } from "./appFormat";
 import { tokenSegmentWidth } from "../uiUtils";
-import type { ContextReport, Locale, MessageUsage, ModelInfo, SessionStats } from "../types";
+import type { ContextReport, CustomApiInfo, Locale, MessageUsage, ModelInfo, SessionStats } from "../types";
 import { useTurnTelemetry } from "../sessionDetails/turnTelemetryStore";
 import {
   estimateLocalCost,
   estimateTokenCategoryBreakdown,
-  formatLocalCost,
+  formatLocalCostDisplay,
   formatTtft,
+  resolveCustomApiBaseUrl,
   summarizeTurnTelemetry,
 } from "../sessionDetails/turnTelemetryMetrics";
 
 const TURN_COPY = {
   zh: {
-    heading: "单回合性能遥测",
+    heading: "响应速度与缓存",
     turns: (n: number) => `${n} 个回合`,
+    messages: (n: number) => `${n} 条消息`,
     ttft: "首字延迟",
     speed: "输出速率",
     cacheHit: "缓存命中率",
@@ -31,10 +33,13 @@ const TURN_COPY = {
     transcript: "对话",
     output: "输出",
     reasoning: "思考强度",
+    openXray: "上下文透视",
+    localFree: "本地免费 · $0",
   },
   en: {
-    heading: "Per-turn telemetry",
+    heading: "Speed & cache",
     turns: (n: number) => `${n} ${n === 1 ? "turn" : "turns"}`,
+    messages: (n: number) => `${n} ${n === 1 ? "message" : "messages"}`,
     ttft: "TTFT",
     speed: "Throughput",
     cacheHit: "Cache hit",
@@ -48,8 +53,37 @@ const TURN_COPY = {
     transcript: "Transcript",
     output: "Output",
     reasoning: "Reasoning",
+    openXray: "Context X-Ray",
+    localFree: "Free local · $0",
   },
 } as const;
+
+const THINKING_LABELS: Record<Locale, Record<string, string>> = {
+  zh: {
+    off: "关闭",
+    minimal: "极简",
+    low: "低",
+    medium: "中",
+    high: "高",
+    xhigh: "极高",
+  },
+  en: {
+    off: "Off",
+    minimal: "Minimal",
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "Extra high",
+  },
+};
+
+function formatThinkingLabel(level: string, locale: Locale): string {
+  const key = String(level || "").trim().toLowerCase();
+  if (!key) return "—";
+  const mapped = THINKING_LABELS[locale][key];
+  if (mapped) return mapped;
+  return `${key.slice(0, 1).toUpperCase()}${key.slice(1)}`;
+}
 
 // The token dashboard drawer opens on demand, so its body is not part of the entry bundle (P0 entry budget).
 function formatUsd(value: number | null | undefined) {
@@ -146,12 +180,12 @@ function TokenDrawerBody({
   isCompacting,
   autoCompactionEnabled,
   t: base,
-  open: _open,
+  open,
 }: {
   stats: SessionStats | null;
   contextReport: ContextReport | null;
   latestUsage?: MessageUsage;
-  model?: ModelInfo;
+  model?: ModelInfo & { baseUrl?: string };
   locale: Locale;
   tokenRate: number;
   runTokens: number;
@@ -171,6 +205,21 @@ function TokenDrawerBody({
   const turnSnap = useTurnTelemetry();
   const turnSummary = summarizeTurnTelemetry(turnSnap);
   const currentTurn = turnSnap.active ?? turnSnap.last;
+  const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
+
+  useEffect(() => {
+    if (!open || !window.beichen?.listCustomApis) return;
+    let active = true;
+    void window.beichen.listCustomApis().then((list) => {
+      if (active && Array.isArray(list)) setCustomApis(list);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [open, model?.provider, model?.id]);
+
+  const effectiveBaseUrl = model?.baseUrl
+    ?? currentTurn?.baseUrl
+    ?? resolveCustomApiBaseUrl(customApis, { provider: model?.provider, modelId: model?.id });
+
   const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? contextReport?.contextWindow ?? null;
   const contextUsed = stats?.contextUsage?.tokens ?? null;
   const contextPercent = stats?.contextUsage?.percent ?? (contextUsed != null && contextWindow ? (contextUsed / contextWindow) * 100 : null);
@@ -185,6 +234,7 @@ function TokenDrawerBody({
   const localCostEstimate = estimateLocalCost({
     provider: model?.provider,
     modelId: model?.id,
+    baseUrl: effectiveBaseUrl,
     usage: latestUsage
       ? {
           input: latestUsage.input,
@@ -203,6 +253,7 @@ function TokenDrawerBody({
           costUsd: stats?.cost,
         },
   });
+  const isLocalModel = localCostEstimate.isLocal;
   const categoryBreakdown = estimateTokenCategoryBreakdown({
     input: currentTurn?.usage?.input ?? latestUsage?.input ?? sessionTokens.input,
     output: currentTurn?.usage?.output ?? latestUsage?.output ?? sessionTokens.output,
@@ -213,22 +264,21 @@ function TokenDrawerBody({
     explicit: currentTurn?.usage?.categories,
   });
   const categorySegments = [
-    { value: categoryBreakdown.system, color: "#7da7ff", label: turnCopy.system },
-    { value: categoryBreakdown.memory, color: "#59c8a5", label: turnCopy.memory },
-    { value: categoryBreakdown.tools, color: "#e7a65a", label: turnCopy.tools },
-    { value: categoryBreakdown.transcript, color: "#93a0b8", label: turnCopy.transcript },
-    { value: categoryBreakdown.output, color: "#b17cff", label: turnCopy.output },
+    { value: categoryBreakdown.system, color: "var(--wb-accent)", label: turnCopy.system },
+    { value: categoryBreakdown.memory, color: "var(--wb-good)", label: turnCopy.memory },
+    { value: categoryBreakdown.tools, color: "var(--wb-wait)", label: turnCopy.tools },
+    { value: categoryBreakdown.transcript, color: "var(--wb-meta)", label: turnCopy.transcript },
+    { value: categoryBreakdown.output, color: "var(--wb-text)", label: turnCopy.output },
   ];
   const liveTtft = currentTurn?.ttftMs ?? turnSummary.avgTtftMs;
   const liveSpeed = currentTurn?.tokensPerSecond ?? (tokenRate > 0 ? tokenRate : turnSummary.avgTokensPerSecond);
   const liveCacheHit = currentTurn?.cacheHitRate ?? latestCacheHitRate ?? cacheHitRate;
   const sessionSegments = [
-    { value: sessionTokens.input, color: "#7da7ff", label: t("inputTokens") },
-    { value: sessionTokens.output, color: "#b17cff", label: t("outputTokens") },
-    { value: sessionTokens.cacheRead, color: "#59c8a5", label: t("cacheReadTokens") },
-    { value: sessionTokens.cacheWrite, color: "#e7a65a", label: t("cacheWriteTokens") },
+    { value: sessionTokens.input, color: "var(--wb-accent)", label: t("inputTokens") },
+    { value: sessionTokens.output, color: "var(--wb-text)", label: t("outputTokens") },
+    { value: sessionTokens.cacheRead, color: "var(--wb-good)", label: t("cacheReadTokens") },
+    { value: sessionTokens.cacheWrite, color: "var(--wb-wait)", label: t("cacheWriteTokens") },
   ];
-
 
   return (
     <section className="token-popover" role="region" aria-label={t("tokenDashboard")}>
@@ -237,7 +287,18 @@ function TokenDrawerBody({
           <h3>{t("tokenDashboard")}</h3>
           <small className="token-model-meta">{model ? `${model.provider}/${model.id}` : "—"}</small>
         </div>
-        <div className={`token-run-status ${isStreaming ? "active" : ""}`}><i />{isStreaming ? t("active") : t("idle")}</div>
+        <div className="token-header-actions" style={{ display: "flex", alignItems: "center", gap: "var(--wb-space-3, 6px)" }}>
+          {window.beichen?.contextXray ? (
+            <button
+              type="button"
+              className="wb-btn wb-btn--ghost wb-btn--sm"
+              onClick={() => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "context-xray", open: true } }))}
+            >
+              {turnCopy.openXray}
+            </button>
+          ) : null}
+          <div className={`token-run-status ${isStreaming ? "active" : ""}`}><i />{isStreaming ? t("active") : t("idle")}</div>
+        </div>
       </header>
 
       <div className="token-dashboard-grid">
@@ -268,7 +329,10 @@ function TokenDrawerBody({
           <div className="token-legend-grid">
             {sessionSegments.map((entry) => <div key={entry.label}><i style={{ background: entry.color }} /><span>{entry.label}</span><strong>{formatTokenCount(entry.value)}</strong></div>)}
           </div>
-          <div className="token-summary-row"><span>{t("cacheHitRate")}<strong>{cacheHitRate == null ? "—" : `${cacheHitRate.toFixed(1)}%`}</strong></span><span>{t("tokenCost")}<strong>{formatUsd(stats?.cost)}</strong></span></div>
+          <div className="token-summary-row">
+            <span>{t("cacheHitRate")}<strong>{cacheHitRate == null ? "—" : `${cacheHitRate.toFixed(1)}%`}</strong></span>
+            <span>{t("tokenCost")}<strong>{isLocalModel ? turnCopy.localFree : formatUsd(stats?.cost)}</strong></span>
+          </div>
         </div>
 
         <div className="token-panel-section latest-usage-section">
@@ -282,17 +346,20 @@ function TokenDrawerBody({
             <div><span>{t("cacheHitRate")}</span><strong>{latestCacheHitRate == null ? "—" : `${latestCacheHitRate.toFixed(1)}%`}</strong></div>
           </div>
           <TokenStack values={[
-            { value: latestUsage?.input || 0, color: "#7da7ff", label: t("inputTokens") },
-            { value: latestUsage?.output || 0, color: "#b17cff", label: t("outputTokens") },
-            { value: latestUsage?.cacheRead || 0, color: "#59c8a5", label: t("cacheReadTokens") },
-            { value: latestUsage?.cacheWrite || 0, color: "#e7a65a", label: t("cacheWriteTokens") },
+            { value: latestUsage?.input || 0, color: "var(--wb-accent)", label: t("inputTokens") },
+            { value: latestUsage?.output || 0, color: "var(--wb-text)", label: t("outputTokens") },
+            { value: latestUsage?.cacheRead || 0, color: "var(--wb-good)", label: t("cacheReadTokens") },
+            { value: latestUsage?.cacheWrite || 0, color: "var(--wb-wait)", label: t("cacheWriteTokens") },
           ]} />
-          <div className="token-summary-row latest-cost-row"><span>{t("latestCost")}<strong>{formatUsd(latestUsage?.cost?.total)}</strong></span><span>{t("cacheWrite1hTokens")}<strong>{formatTokenCount(latestUsage?.cacheWrite1h)}</strong></span></div>
+          <div className="token-summary-row latest-cost-row">
+            <span>{t("latestCost")}<strong>{isLocalModel ? turnCopy.localFree : formatUsd(latestUsage?.cost?.total)}</strong></span>
+            <span>{t("cacheWrite1hTokens")}<strong>{formatTokenCount(latestUsage?.cacheWrite1h)}</strong></span>
+          </div>
           <div className="cost-breakdown-grid">
-            <span>{t("inputTokens")}<strong>{formatUsd(latestUsage?.cost?.input)}</strong></span>
-            <span>{t("outputTokens")}<strong>{formatUsd(latestUsage?.cost?.output)}</strong></span>
-            <span>{t("cacheReadTokens")}<strong>{formatUsd(latestUsage?.cost?.cacheRead)}</strong></span>
-            <span>{t("cacheWriteTokens")}<strong>{formatUsd(latestUsage?.cost?.cacheWrite)}</strong></span>
+            <span>{t("inputTokens")}<strong>{isLocalModel ? "$0" : formatUsd(latestUsage?.cost?.input)}</strong></span>
+            <span>{t("outputTokens")}<strong>{isLocalModel ? "$0" : formatUsd(latestUsage?.cost?.output)}</strong></span>
+            <span>{t("cacheReadTokens")}<strong>{isLocalModel ? "$0" : formatUsd(latestUsage?.cost?.cacheRead)}</strong></span>
+            <span>{t("cacheWriteTokens")}<strong>{isLocalModel ? "$0" : formatUsd(latestUsage?.cost?.cacheWrite)}</strong></span>
           </div>
         </div>
 
@@ -302,11 +369,11 @@ function TokenDrawerBody({
           <div className="run-meta-row">
             <span>{t("dataSource")}<strong>{usageSource === "reported" ? t("providerReported") : t("locallyEstimated")}</strong></span>
             <span>{t("compactionStatus")}<strong>{isCompacting ? t("active") : autoCompactionEnabled ? t("autoEnabled") : t("idle")}</strong></span>
-            <span>{turnCopy.reasoning}<strong>{thinkingLevel.toUpperCase()}</strong></span>
+            <span>{turnCopy.reasoning}<strong>{formatThinkingLabel(thinkingLevel, locale)}</strong></span>
           </div>
         </div>
 
-        <div className="token-panel-section turn-telemetry-section" data-telemetry-turns={turnSummary.totalTurns}>
+        <div className="token-panel-section turn-performance-section" data-performance-turns={turnSummary.totalTurns}>
           <div className="token-section-heading">
             <strong>{turnCopy.heading}</strong>
             <span>{turnSummary.totalTurns > 0 ? turnCopy.turns(turnSummary.totalTurns) : "—"}</span>
@@ -315,7 +382,7 @@ function TokenDrawerBody({
             <div><span>{turnCopy.ttft}</span><strong>{formatTtft(liveTtft)}</strong></div>
             <div><span>{turnCopy.speed}</span><strong>{liveSpeed != null && liveSpeed > 0 ? `${liveSpeed.toFixed(1)} tok/s` : "—"}</strong></div>
             <div><span>{turnCopy.cacheHit}</span><strong>{liveCacheHit == null ? "—" : `${liveCacheHit.toFixed(1)}%`}</strong></div>
-            <div><span>{turnCopy.localCost}</span><strong>{formatLocalCost(localCostEstimate, locale)}</strong></div>
+            <div><span>{turnCopy.localCost}</span><strong>{formatLocalCostDisplay(localCostEstimate, locale)}</strong></div>
             {turnSummary.totalTurns > 1 ? <div><span>{turnCopy.avgTtft}</span><strong>{formatTtft(turnSummary.avgTtftMs)}</strong></div> : null}
             {turnSummary.totalTurns > 1 ? <div><span>{turnCopy.avgSpeed}</span><strong>{turnSummary.avgTokensPerSecond != null ? `${turnSummary.avgTokensPerSecond.toFixed(1)} tok/s` : "—"}</strong></div> : null}
           </div>
@@ -332,7 +399,7 @@ function TokenDrawerBody({
         </div>
 
         <div className="token-panel-section activity-section">
-          <div className="token-section-heading"><strong>{t("activity")}</strong><span>{stats?.sessionId ? `${stats.sessionId.slice(0, 8)}…` : "—"}</span></div>
+          <div className="token-section-heading"><strong>{t("activity")}</strong><span>{turnCopy.messages(stats?.totalMessages ?? 0)}</span></div>
           <div className="activity-grid">
             <div><User size={13} /><span>{t("userMessages")}</span><strong>{stats?.userMessages ?? 0}</strong></div>
             <div><Bot size={13} /><span>{t("assistantMessages")}</span><strong>{stats?.assistantMessages ?? 0}</strong></div>

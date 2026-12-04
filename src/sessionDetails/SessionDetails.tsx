@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, ChevronRight, Copy } from "lucide-react";
-import type { Locale } from "../types.ts";
+import type { CustomApiInfo, Locale } from "../types.ts";
 import { toolKindLabel } from "../toolActivitySummary.ts";
 import { permissionModeCopy } from "../permissionModeCopy.ts";
 import type { WorkbenchPermissionMode } from "../permissionTypes.ts";
@@ -11,8 +11,9 @@ import { useTurnTelemetry } from "./turnTelemetryStore.ts";
 import {
   estimateLocalCost,
   estimateTokenCategoryBreakdown,
-  formatLocalCost,
+  formatLocalCostDisplay,
   formatTtft,
+  resolveCustomApiBaseUrl,
   summarizeTurnTelemetry,
 } from "./turnTelemetryMetrics.ts";
 import "./sessionDetails.css";
@@ -43,12 +44,24 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
   const turnSnap = useTurnTelemetry();
   const turnSummary = summarizeTurnTelemetry(turnSnap);
   const currentTurn = turnSnap.active ?? turnSnap.last;
+  const [customApis, setCustomApis] = useState<CustomApiInfo[]>([]);
+  useEffect(() => {
+    if (!window.beichen?.listCustomApis) return;
+    let active = true;
+    void window.beichen.listCustomApis().then((list) => {
+      if (active && Array.isArray(list)) setCustomApis(list);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [model]);
   const [modelProvider, modelId] = model && model.includes("/")
     ? [model.slice(0, model.indexOf("/")), model.slice(model.indexOf("/") + 1)]
-    : [undefined, model];
+    : [currentTurn?.provider, model ?? currentTurn?.modelId];
+  const effectiveBaseUrl = currentTurn?.baseUrl
+    ?? resolveCustomApiBaseUrl(customApis, { provider: modelProvider, modelId });
   const sessionCostEstimate = estimateLocalCost({
     provider: modelProvider,
     modelId,
+    baseUrl: effectiveBaseUrl,
     usage: tokens
       ? {
           input: tokens.input,
@@ -152,8 +165,8 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
         <div><dt>{text.cacheWrite}</dt><dd>{numbers.format(tokens.cacheWrite)}</dd></div>
         <div><dt>{text.total}</dt><dd>{numbers.format(tokens.total)}</dd></div>
       </> : null}
-      {telemetry.cost ? <div><dt>{text.cost}</dt><dd>{money.format(telemetry.cost)}</dd></div> : null}
-      <div><dt>{text.localCost}</dt><dd>{formatLocalCost(sessionCostEstimate, locale)}</dd></div>
+      {telemetry.cost && !sessionCostEstimate.isLocal ? <div><dt>{text.cost}</dt><dd>{money.format(telemetry.cost)}</dd></div> : null}
+      <div><dt>{text.localCost}</dt><dd>{formatLocalCostDisplay(sessionCostEstimate, locale)}</dd></div>
     </dl> : <p className="wb-empty">{text.noTelemetry}</p>}
 
     <h4 className="wb-details-heading">{text.performance}</h4>
