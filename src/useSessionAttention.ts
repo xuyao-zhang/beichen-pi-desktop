@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  attentionItems, markSeen, nextAttention, parseSeen, readSeen, sessionAttention, SESSION_SEEN_STORAGE_KEY, tasksBySession, writeSeen,
+  ATTENTION_VISIBLE_ROWS, attentionItems, markSeen, nextAttention, parseSeen, readSeen, sessionAttention, SESSION_SEEN_STORAGE_KEY, tasksBySession, writeSeen,
   type SeenMap,
 } from "./sessionAttention";
 import type { WorkbenchTask } from "./types";
 
 function lookingAtWindow() {
-  return document.visibilityState === "visible" && document.hasFocus();
+  return document.visibilityState === "visible";
 }
 
 /**
@@ -15,11 +15,13 @@ function lookingAtWindow() {
  * finishes behind another window or application stays unread. The seen map is
  * shared by every window through localStorage and survives restarts.
  */
-export function useSessionAttention({ tasks, loaded, currentSessionId }: {
+export function useSessionAttention({ tasks, loaded, currentSessionId, titlesBySession }: {
   tasks: readonly WorkbenchTask[];
   /** True once the first task list arrived, so a fresh profile can take a baseline. */
   loaded: boolean;
   currentSessionId?: string;
+  /** Canonical session titles so "Needs you" matches the timeline and title bar. */
+  titlesBySession?: ReadonlyMap<string, string>;
 }) {
   const stored = useRef(readSeen());
   const [seen, setSeen] = useState<SeenMap>(() => stored.current ?? {});
@@ -72,12 +74,25 @@ export function useSessionAttention({ tasks, loaded, currentSessionId }: {
     update((current) => markSeen(current, [currentTask]));
   }, [currentTask, looking, update]);
 
-  const items = useMemo(() => attentionItems(tasks, seen), [seen, tasks]);
-  const statusFor = useCallback((sessionId: string) => sessionAttention(latest.get(sessionId), seen[sessionId]), [latest, seen]);
+  const activeSessionId = looking ? currentSessionId : undefined;
+  const items = useMemo(
+    () => attentionItems(tasks, seen, { activeSessionId, titlesBySession }),
+    [activeSessionId, seen, tasks, titlesBySession],
+  );
+  const displayedIds = useMemo(
+    () => new Set(items.slice(0, ATTENTION_VISIBLE_ROWS).map((item) => item.sessionId)),
+    [items],
+  );
+  const statusFor = useCallback(
+    (sessionId: string) => sessionAttention(latest.get(sessionId), seen[sessionId], {
+      isActive: Boolean(activeSessionId && sessionId === activeSessionId),
+    }),
+    [activeSessionId, latest, seen],
+  );
   const markAllRead = useCallback(() => update((current) => markSeen(current, [...latest.values()]
     .filter((task) => task.state === "completed" || task.state === "failed"))), [latest, update]);
   const next = useCallback(() => nextAttention(items, currentSessionId), [currentSessionId, items]);
-  return { items, statusFor, markAllRead, next };
+  return { items, displayedIds, statusFor, markAllRead, next };
 }
 
 export type SessionAttentionState = ReturnType<typeof useSessionAttention>;

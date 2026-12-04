@@ -11,7 +11,7 @@ const WorkbenchHistoryHits = lazy(() => import("./WorkbenchHistoryHits").then((m
 import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTypes";
 import { workspaceLabel } from "./uiUtils";
 import { SessionStatusGlyph } from "./WorkbenchAttention";
-import type { SessionAttention } from "./sessionAttention";
+import { dedupeSidebarSessions, type SessionAttention } from "./sessionAttention";
 import type { Locale, WorkbenchSession, WorkbenchSessionPatch } from "./types";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
@@ -60,7 +60,7 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
 export function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy,
   onQuery, onArchive, onNew, onNewManaged, onNewWindow, onWorkspace, onOpen, onOptions, onPatch, revision = 0, onOpenHit, onRestoreHit,
-  statusFor, attention, views, newShortcut, onSettings, settingsShortcut, onCustomize, customizeActive, connection, page,
+  statusFor, attention, excludeSessionIds, views, newShortcut, onSettings, onSettingsWarm, settingsShortcut, onCustomize, customizeActive, connection, page,
 }: {
   text: WorkbenchText;
   locale: Locale;
@@ -93,9 +93,12 @@ export function WorkbenchNavigation({
   statusFor?: (sessionId: string) => SessionAttention | undefined;
   /** The pinned "Needs you" list, shown above the session list. */
   attention?: ReactNode;
+  /** Session IDs already rendered in "Needs you" so no session ID renders twice in the sidebar. */
+  excludeSessionIds?: ReadonlySet<string>;
   views?: NavigationView[];
   newShortcut?: string;
   onSettings?: () => void;
+  onSettingsWarm?: () => void;
   settingsShortcut?: string;
   onCustomize?: () => void;
   customizeActive?: boolean;
@@ -104,9 +107,10 @@ export function WorkbenchNavigation({
   page?: "settings" | "customize" | "agents";
 }) {
   const copy = shellCopy(locale);
-  const ordered = arrangeWorkbenchSessions(sessions);
+  const visibleSessions = dedupeSidebarSessions(sessions, attention ? excludeSessionIds : undefined);
+  const ordered = arrangeWorkbenchSessions(visibleSessions);
   const controls = sessionControlsCopy(locale);
-  const lineage = sessionLineage(sessions, sessionId);
+  const lineage = sessionLineage(visibleSessions, sessionId);
   const titles = new Map(sessions.map((session) => [session.id, session.title]));
   const list = useRef<HTMLDivElement>(null);
   const located = useRef<string | undefined>(undefined);
@@ -273,6 +277,7 @@ export function WorkbenchNavigation({
       </> : null}
       <footer className="shell-sidebar-footer">
         {onSettings ? <button type="button" className="shell-row wb-selectable" aria-pressed={page === "settings"} onClick={onSettings}
+          onPointerEnter={onSettingsWarm} onFocus={onSettingsWarm}
           title={settingsShortcut ? `${copy.settings} (${settingsShortcut})` : copy.settings}>
           <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span>{copy.settings}</span>
           {connection ? <span className="shell-connection" data-state={connection.state} role="img"

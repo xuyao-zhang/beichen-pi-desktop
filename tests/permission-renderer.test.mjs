@@ -56,7 +56,14 @@ test("the approval card separates the network token, preview notes and the exact
   }
   const shell = parseApprovalRequest("工作台权限 · PowerShell", "允许这一次操作？\n\nGet-ChildItem -Name src\n\n网络 · Network: 已阻止 / Blocked", "en");
   assert.equal(shell.summary, "Get-ChildItem -Name src");
-  assert.equal(shell.network, "已阻止 / Blocked");
+  assert.equal(shell.network, "Network: Blocked");
+  const blocked = "允许这一次操作？\n\nls\n\n网络 · Network: 已阻止 / Blocked";
+  assert.equal(parseApprovalRequest("工作台权限 · PowerShell", blocked, "zh").network, "网络: 已阻止");
+  const online = "允许这一次操作？\n\nls\n\n网络 · Network: Internet 客户端 / Internet client (S-1-15-3-1)";
+  assert.equal(parseApprovalRequest("工作台权限 · PowerShell", online, "en").network, "Network: Internet client");
+  assert.equal(parseApprovalRequest("工作台权限 · PowerShell", online, "zh").network, "网络: Internet 客户端");
+  assert.doesNotMatch(parseApprovalRequest("工作台权限 · PowerShell", online, "zh").network, /S-1-15-3-1|Internet client/);
+  assert.doesNotMatch(parseApprovalRequest("工作台权限 · PowerShell", online, "en").network, /S-1-15-3-1|客户端/);
   // A diff marker in a request that is not from the permission extension stays plain text.
   assert.equal(parseApprovalRequest("Other", "差异 · Diff:\n+x", "en").diff, undefined);
   assert.deepEqual(Object.keys(permissionCopy.en.previewNotes).sort(), Object.keys(permissionCopy.zh.previewNotes).sort());

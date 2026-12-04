@@ -12,6 +12,7 @@ import { WorkbenchProjectTrust } from "./WorkbenchProjectTrust";
 import { friendlyIssue, permissionModeLabel, thinkingLevelLabel } from "./projectEnvironmentCopy";
 import { projectEnvironmentText, type ProjectEnvironmentText } from "./projectEnvironmentDictionary.ts";
 import { shellReasonText } from "./shellReasons";
+import { profileDisplayName } from "./settings/profileNames.ts";
 import "./workbenchRunContext.css";
 
 type Scoped<T> = { scope: string; value: T };
@@ -62,7 +63,7 @@ function EffectiveFacts({ context, locale, text }: { context: WorkbenchRunContex
     context.network.policy === "internet-client" ? "wait" : undefined)}
     {fact(text.model, context.model ? modelLine(context.model) : text.noModel)}
     {fact(text.thinking, thinkingLevelLabel(locale, context.thinking))}
-    {context.role ? fact(text.role, `${text[context.role.id]}${context.role.profile ? ` · ${context.role.profile}` : ""}`) : null}
+    {context.role ? fact(text.role, `${text[context.role.id]}${context.role.profile ? ` · ${profileDisplayName(context.role.profile, locale)}` : ""}`) : null}
   </dl>{bare ? <small className="wb-project-env-note">{text.worktreeNote}</small> : null}</>;
 }
 

@@ -1,7 +1,8 @@
 /* Composer header: the effective run context read back from the host. */
 .wb-run-context {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow: hidden;
   align-items: center;
   gap: 4px;
   min-width: 0;
@@ -11,7 +12,7 @@
   font-size: 12px;
   color: var(--wb-meta);
 }
-.wb-run-chip { min-width: 0; max-width: 100%; }
+.wb-run-chip { min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .wb-run-chip > :is(button, span) {
   display: inline-flex;
   align-items: center;

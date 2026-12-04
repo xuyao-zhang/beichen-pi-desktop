@@ -27,10 +27,15 @@ export interface AttentionItem {
 const SEEN_KEY = "beichen-session-seen-v1";
 const MAX_SEEN = 500;
 
-export function sessionAttention(task: Pick<WorkbenchTask, "state" | "updatedAt"> | undefined, seenAt: number | undefined): SessionAttention | undefined {
+export function sessionAttention(
+  task: Pick<WorkbenchTask, "state" | "updatedAt"> | undefined,
+  seenAt: number | undefined,
+  options?: { isActive?: boolean },
+): SessionAttention | undefined {
   if (!task) return undefined;
   if (task.state === "queued" || task.state === "running") return "running";
   if (task.state === "awaiting_input") return "waiting";
+  if (options?.isActive) return undefined;
   const unseen = !Number.isFinite(seenAt) || (seenAt as number) < task.updatedAt;
   if (task.state === "failed") return unseen ? "failed" : undefined;
   if (task.state === "completed") return unseen ? "unread" : undefined;
@@ -50,20 +55,64 @@ export function tasksBySession(tasks: readonly WorkbenchTask[]) {
 
 const PRIORITY: Record<SessionAttention, number> = { waiting: 0, failed: 1, unread: 2, running: 3 };
 
+/** Max rows rendered inline in the pinned "Needs you" section (matches WorkbenchAttention). */
+export const ATTENTION_VISIBLE_ROWS = 5;
+
+export interface AttentionOptions {
+  /** Currently viewed/focused session: never marked unread/failed unless genuinely waiting for input. */
+  activeSessionId?: string;
+  /** Canonical titles keyed by session ID so "Needs you" and the timeline never disagree. */
+  titlesBySession?: ReadonlyMap<string, string>;
+}
+
 /**
  * Sessions that need the user, most urgent first: waiting for input, then
  * failed, then finished-but-unread; within each, the longest wait first.
  * Running sessions are listed for status but never need attention.
  */
-export function attentionItems(tasks: readonly WorkbenchTask[], seen: SeenMap): AttentionItem[] {
+export function attentionItems(tasks: readonly WorkbenchTask[], seen: SeenMap, options?: AttentionOptions): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const task of tasksBySession(tasks).values()) {
-    const status = sessionAttention(task, seen[task.sessionId as string]);
+    const id = task.sessionId as string;
+    const isActive = Boolean(options?.activeSessionId && id === options.activeSessionId);
+    const status = sessionAttention(task, seen[id], { isActive });
     if (!status || status === "running") continue;
-    items.push({ sessionId: task.sessionId as string, title: task.title, cwd: task.cwd, status, since: task.updatedAt });
+    const title = options?.titlesBySession?.get(id)?.trim() || task.title;
+    items.push({ sessionId: id, title, cwd: task.cwd, status, since: task.updatedAt });
   }
   return items.sort((left, right) => PRIORITY[left.status] - PRIORITY[right.status] || left.since - right.since ||
     left.sessionId.localeCompare(right.sessionId));
+}
+
+/** Guarantees each session ID appears at most once across "Needs you" and timeline buckets. */
+export function dedupeSidebarSessions<T extends { id: string }>(
+  sessions: readonly T[],
+  excludedIds?: ReadonlySet<string>,
+): T[] {
+  const seen = new Set<string>(excludedIds);
+  const unique: T[] = [];
+  for (const session of sessions) {
+    if (!session.id || seen.has(session.id)) continue;
+    seen.add(session.id);
+    unique.push(session);
+  }
+  return unique;
+}
+
+/** Single canonical title lookup for a session ID across title bar, sidebar, and "Needs you". */
+export function resolveSessionTitle(
+  sessionId: string | undefined,
+  sources: readonly (readonly { id: string; title?: string }[])[],
+  fallback: string,
+): string {
+  if (sessionId) {
+    for (const list of sources) {
+      const match = list.find((item) => item.id === sessionId);
+      const title = match?.title?.trim();
+      if (title) return title;
+    }
+  }
+  return fallback;
 }
 
 /** The next session after the current one in attention order, wrapping; never the current session itself. */

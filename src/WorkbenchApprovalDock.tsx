@@ -130,13 +130,20 @@ export function WorkbenchApprovalDock({ dialog, locale, mode, onRespond, onDenyW
         {failed ? <p className="wb-approval-error" role="alert">{failed}</p> : null}
       </div>
       <footer className="wb-approval-foot">
-        <span className="wb-approval-keys" aria-label={text.keys}><Keycaps chord="Enter" />{text.keyAllow}<Keycaps chord="Esc" />{text.keyDeny}</span>
+        <span className="wb-approval-keys" aria-label={text.keys}><Keycaps chord="Enter" /><span aria-hidden="true">·</span><Keycaps chord="Esc" /></span>
         <div className="wb-review-actions">
-        {onDenyWithNote ? (noting
-          ? <button type="button" className="wb-btn wb-btn--ghost" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
-          : <button type="button" className="wb-btn wb-btn--ghost" disabled={pending}
-            onClick={() => { setNoting(true); window.requestAnimationFrame(() => noteField.current?.focus()); }}>{text.denyNote}</button>) : null}
-        <button type="button" className="wb-btn" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
+        {onDenyWithNote && noting ? (
+          <>
+            <button type="button" className="wb-btn wb-btn--ghost" disabled={pending} onClick={() => setNoting(false)}>{text.denyNoteCancel}</button>
+            <button type="button" className="wb-btn" disabled={pending} onClick={() => void denyWithNote()}>{text.denyNoteSend}</button>
+          </>
+        ) : (
+          <>
+            {onDenyWithNote ? <button type="button" className="wb-btn wb-btn--ghost" disabled={pending}
+              onClick={() => { setNoting(true); window.requestAnimationFrame(() => noteField.current?.focus()); }}>{text.denyNote}</button> : null}
+            <button type="button" className="wb-btn" disabled={pending} title={text.shortcut} onClick={() => void respond(false)}>{text.deny}</button>
+          </>
+        )}
         <button type="button" className="wb-btn wb-btn--primary" disabled={pending} onClick={() => void respond(true)}>{text.approve}</button>
         </div>
       </footer>

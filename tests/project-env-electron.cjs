@@ -192,11 +192,24 @@ void (async () => {
   let stripOn = false;
   // Round 4: the chips moved to the title-bar environment popover; the strip above the composer is the interface.runContext preference.
   const chips = async () => { if (!stripOn) stripOn = await js(shellUi.setPreference("interface.runContext", true)); return chipRows(); };
-  const chipRows = () => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) => {
-    const label = item.querySelector(".wb-run-chip-label")?.textContent ?? "";
-    return [label, { value: item.querySelector(".wb-run-chip-value")?.textContent ?? "", title: item.querySelector("[data-wb-tip]")?.getAttribute("title") ?? "",
-      tone: item.dataset.tone ?? "" }];
-  })));
+  // Round 10: the strip no longer repeats Permission, Model and Thinking; they are read from the composer footer, and the strip must not carry them.
+  const chipRows = () => evaluate(() => {
+    const rows = Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) => {
+      const label = item.querySelector(".wb-run-chip-label")?.textContent ?? "";
+      return [label, { value: item.querySelector(".wb-run-chip-value")?.textContent ?? "", title: item.querySelector("[data-wb-tip]")?.getAttribute("title") ?? "",
+        tone: item.dataset.tone ?? "" }];
+    }));
+    const strip = document.querySelector(".wb-run-context");
+    if (strip) {
+      for (const label of ["Permission", "Model", "Thinking", "权限", "模型", "思考"]) if (rows[label]) throw new Error("the strip repeats " + label);
+      const mode = document.querySelector(".wb-permission-trigger");
+      const pill = document.querySelector(".model-summary-pill");
+      if (mode) rows.Permission = { value: mode.textContent.trim(), title: "", tone: "" };
+      if (pill) { rows.Model = { value: pill.querySelector("strong")?.textContent ?? "", title: "", tone: "" };
+        rows.Thinking = { value: pill.querySelector("span")?.textContent ?? "", title: "", tone: "" }; }
+    }
+    return rows;
+  });
   const capture = async (selector, name) => {
     const box = await evaluate(async (query) => {
       for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
@@ -559,11 +572,13 @@ void (async () => {
   await js(shellUi.setLocale("zh"));
   const zh = await until(() => evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-run-context .wb-run-chip")].map((item) =>
     [item.querySelector(".wb-run-chip-label")?.textContent ?? "", item.querySelector(".wb-run-chip-value")?.textContent ?? ""]))),
-  (value) => value["环境"] && value["网络"] && value["角色"] && value["思考"], "Chinese run context");
+  (value) => value["环境"] && value["网络"] && value["角色"], "Chinese run context");
   assert.equal(zh["网络"], "已阻止");
   assert.equal(zh["角色"], "执行");
-  assert.equal(zh["权限"], "自动");
+  assert.ok(!zh["权限"] && !zh["模型"] && !zh["思考"], "the strip leaves permission, model and thinking to the composer footer");
   report.headerZh = zh;
+  const zhFacts = await evaluate(() => document.querySelector(".wb-project-env-facts")?.textContent ?? "");
+  assert.doesNotMatch(zhFacts, /Balanced|Thorough|Fast |Quiet/, "the Project pane names the response profile in Chinese: " + zhFacts);
   await capture(".composer", "composer-header-zh.png");
   await js(shellUi.setLocale("en"));
 

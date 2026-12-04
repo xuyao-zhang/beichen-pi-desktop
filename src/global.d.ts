@@ -26,7 +26,7 @@ import type { WebToolsSettingsApi } from "./webToolsSettingsTypes";
 import type { WorkbenchOperatorApi } from "./operatorTypes";
 import type { GitPublishPanelApi } from "./workbenchGitPublishTypes";
 import type { MissionApproval, MissionApprovalReply, MissionControlApi, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
-import type { LifecycleCheckout, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
+import type { LifecycleCheckout, LifecycleCheckoutStatus, SnapshotSelection, WorkspaceLifecycleApi } from "./workspaceLifecycleTypes";
 import type { AutomationPanelActions } from "./AutomationPanel";
 import type { EcosystemPanelActions } from "./EcosystemPanel";
 import type { WorkbenchDocumentActions } from "./WorkbenchDocumentPreview";
@@ -34,7 +34,7 @@ import type { WorkflowPanelActions } from "./workbenchWorkflowTypes";
 import type { WorkflowCommand } from "../electron/workflows/contracts";
 import type { WorkbenchDevDiscoveryApi } from "../electron/browser-discovery/contracts";
 import type { SideChatApi } from "./SideChatPane";
-import type { TerminalApi } from "./terminalTypes";
+import type { TerminalApi, TerminalCapability } from "./terminalTypes";
 import type { WorkspaceIndexApi } from "./workspaceIndexApi";
 import type { WorkbenchRulesApi } from "./workbenchRulesTypes";
 import type { WorktreeArchiveApi } from "./worktreeArchiveTypes";
@@ -84,7 +84,10 @@ declare global {
       documents?: WorkbenchDocumentActions & { available(): Promise<boolean> };
       workflows?: WorkflowPanelActions & { command(text: string): Promise<WorkflowCommand | undefined> };
       sideChat?: SideChatApi;
-      terminal?: TerminalApi;
+      terminal?: TerminalApi & {
+        capabilities(): Promise<TerminalCapability & { reasonCode?: "worktree_required" | "sandbox_unavailable" | "unsupported" }>;
+        bindWorktree?: () => Promise<{ ok: boolean; workspaceId?: string; sessionId?: string; error?: string }>;
+      };
       workspaceIndex?: WorkspaceIndexApi;
       rules?: WorkbenchRulesApi;
       skills?: SkillLibraryApi;
@@ -122,7 +125,9 @@ declare global {
       getWorkbenchWorktreeStatus?(id: string): Promise<WorkbenchWorktreeStatus>;
       removeWorkbenchWorktree?(id: string): Promise<{ workspaceId: string; removed: boolean; branchRemoved: boolean }>;
       workspaceLifecycle?: WorkspaceLifecycleApi & {
-        listWorktrees(): Promise<LifecycleCheckout[]>;
+        listWorktrees(): Promise<Array<LifecycleCheckout & { frozen?: boolean; frozenReason?: string }>>;
+        worktreeStatus(workspaceId: string): Promise<LifecycleCheckoutStatus & { frozen?: boolean; frozenReason?: string }>;
+        repairWorktree?: (workspaceId: string) => Promise<{ ok: boolean; error?: string }>;
         openReview?(input: { mergeId: string; path?: string }): Promise<boolean>;
         openRecovery?(workspaceId: string): Promise<boolean>;
       };
@@ -197,6 +202,13 @@ declare global {
       newWindow(): Promise<number>;
       /** Tells the main process the interface language, for native menus. */
       setUiLocale?(locale: "zh" | "en"): Promise<boolean>;
+      /** Persists whether launching the app should restore the last active session. */
+      setRestoreLastSession?(enabled: boolean): Promise<boolean>;
+      getRestoreLastSession?(): Promise<boolean>;
+      app?: {
+        setRestoreLastSession?(enabled: boolean): Promise<boolean>;
+        restoreLastSession?: boolean;
+      };
       minimize(): Promise<void>;
       setZoomLevel?(level: number): void;
       firstRun?: { scratchFolder(): Promise<string>; complete(): Promise<boolean> };

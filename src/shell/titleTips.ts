@@ -18,6 +18,7 @@ const GAP = 8;
 const MARGIN = 8;
 
 const isTitle = (name: unknown) => typeof name === "string" && name.length === 5 && name.toLowerCase() === "title";
+const isAriaLabel = (name: unknown) => typeof name === "string" && name.length === 10 && name.toLowerCase() === "aria-label";
 
 export function installTitleTips(doc: Document = document): () => void {
   const win = doc.defaultView ?? window;
@@ -30,7 +31,12 @@ export function installTitleTips(doc: Document = document): () => void {
 
   const forget = (el: Element) => {
     original.remove.call(el, TIP);
-    if (original.has.call(el, STAND_IN)) { original.remove.call(el, STAND_IN); original.remove.call(el, "aria-label"); }
+    if (original.has.call(el, STAND_IN)) {
+      const standInText = original.get.call(el, STAND_IN);
+      original.remove.call(el, STAND_IN);
+      // Only clear aria-label when it is still the stand-in we added; never wipe an app-set aria-label.
+      if (original.get.call(el, "aria-label") === standInText) original.remove.call(el, "aria-label");
+    }
   };
   const adopt = (el: Element, value: string) => {
     const text = value.trim();
@@ -38,7 +44,7 @@ export function installTitleTips(doc: Document = document): () => void {
     if (!text) return;
     original.set.call(el, TIP, text);
     const named = original.has.call(el, "aria-label") || original.has.call(el, "aria-labelledby") || Boolean(el.textContent?.trim());
-    if (!named) { original.set.call(el, "aria-label", text); original.set.call(el, STAND_IN, ""); }
+    if (!named) { original.set.call(el, "aria-label", text); original.set.call(el, STAND_IN, text); }
   };
   // A title written through markup or a parser: take it over, wherever it appears.
   const sweep = (root: Element) => {
@@ -53,10 +59,12 @@ export function installTitleTips(doc: Document = document): () => void {
 
   proto.setAttribute = function setAttribute(this: Element, name: string, value: string) {
     if (isTitle(name) && this instanceof win.HTMLElement) { adopt(this, String(value)); return; }
+    if (isAriaLabel(name)) original.remove.call(this, STAND_IN);
     original.set.call(this, name, value);
   };
   proto.removeAttribute = function removeAttribute(this: Element, name: string) {
     if (isTitle(name)) forget(this);
+    else if (isAriaLabel(name)) original.remove.call(this, STAND_IN);
     original.remove.call(this, name);
   };
   proto.getAttribute = function getAttribute(this: Element, name: string) {
@@ -109,9 +117,30 @@ export function installTitleTips(doc: Document = document): () => void {
     bubble.style.left = `${Math.round(left)}px`;
     bubble.style.top = `${Math.round(below ? rect.bottom + GAP : Math.max(MARGIN, rect.top - GAP - size.height))}px`;
   };
-  const enter = (event: Event) => {
+  const findAnchor = (event: Event): HTMLElement | null => {
     const target = event.target instanceof win.Element ? event.target : null;
-    const next = target?.closest<HTMLElement>(`[${TIP}]`) ?? null;
+    const direct = target?.closest<HTMLElement>(`[${TIP}]`) ?? null;
+    if (direct) return direct;
+    if (event instanceof win.MouseEvent) {
+      const { clientX: x, clientY: y } = event;
+      // Disabled controls in Chromium suppress pointerover/pointerout; inspect hit elements and disabled descendants.
+      if (typeof doc.elementsFromPoint === "function") {
+        for (const el of doc.elementsFromPoint(x, y)) {
+          const hit = el.closest<HTMLElement>(`[${TIP}]`);
+          if (hit) return hit;
+        }
+      }
+      if (target && target !== doc.documentElement && target !== doc.body) {
+        for (const disabled of target.querySelectorAll<HTMLElement>(`:disabled[${TIP}]`)) {
+          const rect = disabled.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return disabled;
+        }
+      }
+    }
+    return null;
+  };
+  const enter = (event: Event) => {
+    const next = findAnchor(event);
     if (next === anchor) return;
     hide();
     anchor = next;
@@ -125,7 +154,7 @@ export function installTitleTips(doc: Document = document): () => void {
   };
   const dismiss = () => hide();
   const events: Array<[string, EventListener]> = [
-    ["pointerover", enter], ["pointerout", leave], ["pointerdown", dismiss], ["keydown", dismiss],
+    ["pointerover", enter], ["pointermove", enter], ["pointerout", leave], ["pointerdown", dismiss], ["keydown", dismiss],
     ["wheel", dismiss], ["contextmenu", dismiss], ["dragstart", dismiss], ["scroll", dismiss],
   ];
   for (const [name, handler] of events) doc.addEventListener(name, handler, { capture: true, passive: true });

@@ -1,14 +1,17 @@
 import { memo } from "react";
-import { BrainCircuit, Cpu, FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, Shield, ShieldAlert, ShieldQuestion, WifiOff } from "lucide-react";
+import { FolderTree, GitBranch, Globe, Layers, Monitor, RefreshCw, ShieldQuestion, WifiOff } from "lucide-react";
 import type { Locale } from "./types";
 import type { WorkbenchRunContext } from "./runContextTypes";
-import { friendlyIssue, permissionModeLabel, thinkingLevelLabel } from "./projectEnvironmentCopy";
+import { friendlyIssue } from "./projectEnvironmentCopy";
 import { projectEnvironmentText } from "./projectEnvironmentDictionary.ts";
 import { projectTrustChipCopy } from "./projectTrustChipCopy";
 import { profileDisplayName } from "./settings/profileNames.ts";
 import "./workbenchRunContext.css";
 
-/** The run-context chips: in the title-bar environment popover, or as the optional strip above the composer. */
+/**
+ * The optional run-context strip above the composer: environment, project, worktree, network, role and trust.
+ * Permission, model and thinking are not repeated here: the composer footer already shows them.
+ */
 function Chip({ icon, label, value, detail, tone, onClick }: {
   icon: import("react").ReactNode; label: string; value: string; detail?: string; tone?: "good" | "wait" | "fail"; onClick?: () => void;
 }) {
@@ -39,7 +42,6 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
   const env = context.environment;
   const envName = text[env.kind] ?? env.kind;
   const internet = context.network.policy === "internet-client";
-  const model = context.model ? context.model.name || context.model.id : text.noModel;
   return <ul className="wb-run-context" aria-label={text.runContext}>
     <Chip icon={<Monitor size={12} aria-hidden="true" />} label={text.environment}
       value={`${envName}${env.backend === "windows-appcontainer" ? (locale === "zh" ? " · 沙箱" : " · sandboxed") : ""}`}
@@ -50,17 +52,12 @@ export const WorkbenchRunContextBar = memo(function WorkbenchRunContextBar({ con
     <Chip icon={<GitBranch size={12} aria-hidden="true" />} label={text.worktree}
       value={context.worktree?.branch || (context.worktree ? context.worktree.id.slice(0, 8) : text.noWorktree)}
       detail={context.worktree?.root} onClick={onOpen} />
-    <Chip icon={context.permission.shell ? <Shield size={12} aria-hidden="true" /> : <ShieldAlert size={12} aria-hidden="true" />}
-      label={text.permission} value={permissionModeLabel(locale, context.permission.mode)}
-      detail={`${text.nativeShell}: ${context.permission.shell ? text.available : text.notAvailable}`} tone={context.permission.nativePolicy || !context.worktree ? undefined : "wait"} />
     <Chip icon={internet ? <Globe size={12} aria-hidden="true" /> : <WifiOff size={12} aria-hidden="true" />} label={text.network}
       value={internet ? text.internetClient : text.blocked}
       detail={internet ? context.network.capabilitySid : context.network.reason ? friendlyIssue(locale, context.network.reason, text.unavailable).message : undefined}
       tone={internet ? "wait" : undefined} onClick={onOpen} />
-    <Chip icon={<Cpu size={12} aria-hidden="true" />} label={text.model} value={model} detail={context.model?.provider} />
     {context.role ? <Chip icon={<Layers size={12} aria-hidden="true" />} label={text.role} value={text[context.role.id]}
       detail={context.role.profile ? `${text.performance}: ${profileDisplayName(context.role.profile, locale)}` : undefined} /> : null}
-    <Chip icon={<BrainCircuit size={12} aria-hidden="true" />} label={text.thinking} value={thinkingLevelLabel(locale, context.thinking)} />
     {context.trust && context.trust.state !== "none" ? <Chip icon={<ShieldQuestion size={12} aria-hidden="true" />}
       label={projectTrustChipCopy[locale].chip} value={projectTrustChipCopy[locale].states[context.trust.state]}
       tone={context.trust.state === "undecided" ? "wait" : context.trust.state === "trusted" ? "good" : undefined} onClick={onOpen} /> : null}
