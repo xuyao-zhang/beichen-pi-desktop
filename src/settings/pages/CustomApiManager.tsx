@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { PaneSelect } from "../../design/MenuSelect";
-import { Check, ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Server, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, KeyRound, Lock, Pencil, Plus, RefreshCw, Server, Trash2, X } from "lucide-react";
 import type { DeferredTranslate } from "../../app/deferredCopy";
 import { CUSTOM_API_PRESETS, remainingCustomApiPresets, type CustomApiPreset } from "../../uiUtils";
+import { isLocalModelEndpoint } from "../../computeHud/localEndpoint";
 import type { CustomApiInfo, CustomApiInput, Locale } from "../../types";
 
 // Moved from src/app/SettingsPanel.tsx (Settings › Models › Custom APIs); behaviour unchanged.
@@ -46,10 +47,37 @@ export function CustomApiManager({
   const [form, setForm] = useState<CustomApiInput>(DEFAULT_CUSTOM_API);
   const [saving, setSaving] = useState(false);
   const [activePreset, setActivePreset] = useState<CustomApiPreset | null>(null);
-  const pendingPresets = remainingCustomApiPresets(CUSTOM_API_PRESETS, entries);
+  const [airGapped, setAirGapped] = useState(false);
+
+  useEffect(() => {
+    const api = window.beichen?.localCompute;
+    if (!api) return;
+    let active = true;
+    void api.getPrivacyMode().then(
+      (mode) => { if (active) setAirGapped(mode === "air-gapped"); },
+      () => undefined,
+    );
+    const stop = api.onPrivacyChanged((payload) => {
+      if (active) setAirGapped(payload?.mode === "air-gapped");
+    });
+    return () => { active = false; stop?.(); };
+  }, []);
+
+  // VETO-4 Air-Gapped Lock #5: Hide cloud/relay community presets completely while Air-Gapped.
+  const pendingPresets = airGapped
+    ? []
+    : remainingCustomApiPresets(CUSTOM_API_PRESETS, entries);
 
   const beginNew = () => {
-    setForm({ ...DEFAULT_CUSTOM_API });
+    setForm(airGapped
+      ? {
+          ...DEFAULT_CUSTOM_API,
+          baseUrl: "http://127.0.0.1:11434/v1",
+          contextWindow: 16384,
+          maxTokens: 4096,
+          useApiKey: false,
+        }
+      : { ...DEFAULT_CUSTOM_API });
     setActivePreset(null);
     setFormOpen(true);
   };
@@ -115,8 +143,15 @@ export function CustomApiManager({
         <button type="button" className="wb-btn" onClick={beginNew}><Plus size={14} />{t("addCustomApi")}</button>
       </div>
 
-      {/* Community presets are third-party relays: collapsed, out of the primary path, with a disclosure. */}
-      {pendingPresets.length ? (
+      {/* Community presets are third-party relays: hidden in Air-Gapped mode (VETO-4 Lock #5). */}
+      {airGapped ? (
+        <p className="wb-setting-description" data-airgap-preset-shield="true">
+          <Lock size={12} aria-hidden="true" />{" "}
+          {locale === "zh"
+            ? "纯本地离线模式已隐藏云端与中转预设，仅允许接入本机回环地址（127.0.0.1 / localhost）。"
+            : "Air-Gapped mode hides cloud and relay presets. Only loopback (127.0.0.1 / localhost) endpoints are allowed."}
+        </p>
+      ) : pendingPresets.length ? (
         <details className="custom-api-presets wb-community-presets">
           <summary>{locale === "zh" ? "社区预设" : "Community presets"}<ChevronDown size={13} aria-hidden="true" /></summary>
           {pendingPresets.map((preset) => {
@@ -179,7 +214,21 @@ export function CustomApiManager({
               <option value="anthropic-messages">Anthropic Messages</option>
               <option value="google-generative-ai">Google Generative AI</option>
             </PaneSelect></label>
-            <label className="wide"><span>{t("apiBaseUrl")}</span><input required value={form.baseUrl} onChange={(event) => setForm((value) => ({ ...value, baseUrl: event.target.value }))} placeholder="https://api.example.com/v1" /></label>
+            <label className="wide"><span>{t("apiBaseUrl")}</span><input required value={form.baseUrl} onChange={(event) => {
+              const nextUrl = event.target.value;
+              setForm((value) => {
+                const becameLocal = !isLocalModelEndpoint(value.baseUrl) && isLocalModelEndpoint(nextUrl);
+                return {
+                  ...value,
+                  baseUrl: nextUrl,
+                  ...(becameLocal && !value.providerId ? {
+                    useApiKey: false,
+                    contextWindow: value.contextWindow === 128000 ? 16384 : value.contextWindow,
+                    maxTokens: value.maxTokens === 16384 ? 4096 : value.maxTokens,
+                  } : {}),
+                };
+              });
+            }} placeholder={airGapped ? "http://127.0.0.1:11434/v1" : "https://api.example.com/v1"} /></label>
             <label><span>{t("modelId")}</span><input required value={form.modelId} onChange={(event) => setForm((value) => ({ ...value, modelId: event.target.value }))} placeholder="model-id" /></label>
             <label><span>{t("modelName")}</span><input value={form.modelName} onChange={(event) => setForm((value) => ({ ...value, modelName: event.target.value }))} placeholder={form.modelId || "Model"} /></label>
             <label className="wide"><span>{t("apiKey")}</span><input type="password" autoComplete="new-password" disabled={!form.useApiKey} value={form.apiKey || ""} onChange={(event) => setForm((value) => ({ ...value, apiKey: event.target.value }))} placeholder={form.providerId ? (locale === "zh" ? "留空则保留已加密密钥" : "Leave blank to keep encrypted key") : "sk-…"} /></label>

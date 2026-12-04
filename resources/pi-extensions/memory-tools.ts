@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { clearZone2Session, isZone2TailActive, setZone2Segment } from "./kv-prefix-probe.ts";
 
 const MEMORY_TOOL_NAMES = ["memory_recall", "memory_save", "memory_forget"] as const;
 const STATUS_COMMAND = "beichen-memory-status";
@@ -309,6 +310,7 @@ export default function memoryTools(pi: ExtensionAPI) {
     if (ctx.mode !== "rpc") return;
     try {
       const { buildMemoryInjection, appendMemoryBlock } = getInjector();
+      const zone2Active = isZone2TailActive();
       const injection = buildMemoryInjection({
         store: getStore(),
         cwd: ctx.cwd,
@@ -317,7 +319,14 @@ export default function memoryTools(pi: ExtensionAPI) {
         scope: "all",
         includeRelated: true,
         trackRecall: true,
+        deterministic: zone2Active,
       });
+      if (zone2Active) {
+        // VETO-2: Per-turn FTS5 memory MUST NEVER mutate systemPrompt or persist into JSONL;
+        // store strictly in-memory so kv-prefix-probe appends it at the outgoing Zone 2 tail only.
+        setZone2Segment(ctx.sessionManager.getSessionId(), "memory", injection.text || null);
+        return;
+      }
       if (!injection.text) return;
       return {
         systemPrompt: appendMemoryBlock(event.systemPrompt, injection.text),
@@ -335,7 +344,8 @@ export default function memoryTools(pi: ExtensionAPI) {
     }
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", (_event, ctx) => {
+    clearZone2Session(ctx?.sessionManager?.getSessionId?.());
     const active = store;
     store = undefined;
     try {

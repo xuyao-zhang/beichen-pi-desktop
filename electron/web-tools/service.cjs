@@ -5,6 +5,7 @@ const { WebIssue, fail, normalizePolicy, fetchGrant, fetchInput, searchInput, ac
 const { retrieve, withAbort } = require("./http.cjs");
 const { fetchEvidence } = require("./evidence.cjs");
 const { searxRequest, searchEvidence } = require("./search.cjs");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 
 const FETCH_MEDIA = ["text/html", "application/xhtml+xml", "text/plain", "text/markdown"];
 const SEARCH_MEDIA = ["application/json"];
@@ -28,7 +29,7 @@ function failure(error) {
 }
 
 class WebToolsService {
-  constructor({ assertScope, readPolicy, readCredential = () => undefined, lookup, deadlineMs = STANDARD_MS }) {
+  constructor({ assertScope, readPolicy, readCredential = () => undefined, lookup, deadlineMs = STANDARD_MS, privacyGate }) {
     if (typeof assertScope !== "function" || typeof readPolicy !== "function" || typeof readCredential !== "function" ||
       !Number.isInteger(deadlineMs) || deadlineMs < 200 || deadlineMs > 15_000 || (lookup !== undefined && typeof lookup !== "function")) {
       throw new Error("Web tools need authoritative scope, policy and credential readers.");
@@ -38,7 +39,16 @@ class WebToolsService {
     this.readCredential = readCredential;
     this.lookup = lookup;
     this.deadlineMs = deadlineMs;
+    this.privacyGate = privacyGate;
     this.active = new Set();
+  }
+
+  assertNotAirGapped(action) {
+    const gate = this.privacyGate || getActivePrivacyGate();
+    if (gate && typeof gate.assertWebToolAllowed === "function") {
+      const verdict = gate.assertWebToolAllowed(action);
+      if (!verdict.allowed) fail("airgap_blocked");
+    }
   }
 
   async authorize(raw, signal) {
@@ -91,6 +101,10 @@ class WebToolsService {
 
   getCapabilities(scope, options) {
     return this.budget(scope, options, async (_bound, _signal, loadPolicy) => {
+      const gate = this.privacyGate || getActivePrivacyGate();
+      if (gate && typeof gate.isAirGapped === "function" && gate.isAirGapped()) {
+        return { fetch: [] };
+      }
       const { fetch, search } = await loadPolicy();
       return { fetch: fetch.map(({ origin, pathPrefix }) => ({ origin, pathPrefix })),
         ...(search ? { search: { provider: search.provider, origin: search.origin } } : {}) };
@@ -99,11 +113,13 @@ class WebToolsService {
 
   fetch(rawScope, input, options) {
     return this.budget(rawScope, options, async (_scope, signal, loadPolicy) => {
+      this.assertNotAirGapped("web_fetch");
       const { url, maxCharacters } = fetchInput(input);
       const policy = await loadPolicy();
       const grant = fetchGrant(url, policy.fetch);
       const response = await retrieve(url, { grant, maximum: FETCH_BODY, accepts: FETCH_MEDIA, allowRedirect: true,
         signal, resolve: this.lookup, verify: async () => {
+          this.assertNotAirGapped("web_fetch");
           const live = await loadPolicy();
           if (!live.fetch.some((item) => sameGrant(item, grant))) fail("scope_changed");
         } });
@@ -113,6 +129,7 @@ class WebToolsService {
 
   search(rawScope, input, options) {
     return this.budget(rawScope, options, async (scope, signal, loadPolicy) => {
+      this.assertNotAirGapped("web_search");
       const query = searchInput(input);
       const provider = (await loadPolicy()).search;
       if (!provider) fail("not_configured");
@@ -131,6 +148,7 @@ class WebToolsService {
       const response = await retrieve(url, { grant: { origin: provider.origin, loopback: provider.loopback }, authorization,
         maximum: SEARCH_BODY, accepts: SEARCH_MEDIA, allowRedirect: false, signal, resolve: this.lookup,
         verify: async () => {
+          this.assertNotAirGapped("web_search");
           const live = await loadPolicy();
           if (!sameSearch(live.search, provider)) fail("scope_changed");
         } });

@@ -55,6 +55,7 @@ function installModelRouterDomain(ctx) {
     filePath,
     onChanged: broadcastChanged,
     resolveMetadata: createModelsFileMetadataResolver(),
+    ...(typeof ctx.getPrivacyGate === "function" ? { getPrivacyGate: ctx.getPrivacyGate } : {}),
   });
 
   const channels = {

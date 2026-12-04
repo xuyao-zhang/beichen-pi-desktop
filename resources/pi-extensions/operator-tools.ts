@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isZone2TailActive, setZone2Segment } from "./kv-prefix-probe.ts";
 
 type Scope = { sessionId: string; cwd: string };
 type OperatorReply = {
@@ -104,8 +105,16 @@ export default function operatorTools(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => {
     if (ctx.mode !== "rpc") return;
     const mode = await client.request("grill-status", scope(ctx), undefined, ctx.signal);
-    if (!mode.enabled || !mode.topic) return;
-    return { systemPrompt: `${event.systemPrompt}\n\nDecision interview for ${JSON.stringify(mode.topic)}. Use AskUserQuestion for one consequential choice at a time. Continue only after the operator answers. Record accepted decisions and follow-up steps with TodoWrite.` };
+    const instruction = mode.enabled && mode.topic
+      ? `Decision interview for ${JSON.stringify(mode.topic)}. Use AskUserQuestion for one consequential choice at a time. Continue only after the operator answers. Record accepted decisions and follow-up steps with TodoWrite.`
+      : null;
+    if (isZone2TailActive()) {
+      // VETO-2: Never mutate systemPrompt for /grill-me; inject strictly in ephemeral Zone 2 tail.
+      setZone2Segment(ctx.sessionManager.getSessionId(), "grill-me", instruction);
+      return;
+    }
+    if (!instruction) return;
+    return { systemPrompt: `${event.systemPrompt}\n\n${instruction}` };
   });
 
   pi.registerTool({

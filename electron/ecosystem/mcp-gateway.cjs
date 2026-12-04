@@ -6,6 +6,7 @@ const { performance } = require("node:perf_hooks");
 const { createConnection, diagnosticCode, withAbort } = require("./mcp-connection.cjs");
 const { isRecord, TOOL_NAME } = require("./server-config.cjs");
 const { ImportError, samePath } = require("./source-files.cjs");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 
 const MAX_ACTIVE_CONNECTIONS = 8;
 const MAX_RETAINED_STATUS = 128;
@@ -104,13 +105,24 @@ function preparedArguments(args) {
 }
 
 class McpGateway {
-  constructor({ store, credentials, idleMs = IDLE_DISCONNECT_MS, fetch = globalThis.fetch }) {
+  constructor({ store, credentials, idleMs = IDLE_DISCONNECT_MS, fetch = globalThis.fetch, privacyGate }) {
     this.store = store;
     this.credentials = credentials;
     this.fetch = fetch;
     this.idleMs = idleMs;
+    this.privacyGate = privacyGate;
     this.entries = new Map();
     this.disposed = false;
+  }
+
+  assertMcpAllowedInPrivacyMode(serverLike) {
+    const gate = this.privacyGate || getActivePrivacyGate();
+    if (gate && typeof gate.assertMcpServerAllowed === "function") {
+      const verdict = gate.assertMcpServerAllowed(serverLike);
+      if (!verdict.allowed) {
+        throw new ImportError(verdict.code || "airgap_remote_mcp_blocked");
+      }
+    }
   }
 
   inspect(id, scope) {
@@ -167,6 +179,9 @@ class McpGateway {
     const previous = this.inspect(id, scope);
     if (input?.enabled === true && previous.transport !== "stdio" && !previous.endpointOrigin) {
       throw new ImportError("unresolved_endpoint_origin");
+    }
+    if (input?.enabled === true) {
+      this.assertMcpAllowedInPrivacyMode(previous);
     }
     const item = this.store.setServerEnabled(id, input);
     if (item.revision !== previous.revision) {
@@ -266,6 +281,7 @@ class McpGateway {
   open(server, scope, signal) {
     signal?.throwIfAborted();
     if (!server.item.enabled) throw new ImportError("server_disabled");
+    this.assertMcpAllowedInPrivacyMode(server);
     const { id, revision } = server.item;
     const key = this.key(id, scope);
     const previous = this.entries.get(key);

@@ -1,9 +1,24 @@
 import { createHash } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isZone2TailActive, setZone2Segment } from "./kv-prefix-probe.ts";
+
+function isAirGappedRuntime(): boolean {
+  const modeFile = process.env.BEICHEN_PRIVACY_MODE_FILE;
+  if (modeFile) {
+    try {
+      const parsed = JSON.parse(readFileSync(modeFile, "utf8")) as { mode?: unknown };
+      if (parsed?.mode === "air-gapped") return true;
+      if (parsed?.mode === "hybrid" || parsed?.mode === "cloud") return false;
+    } catch {
+      // Fall back to static launch env var.
+    }
+  }
+  return process.env.BEICHEN_PRIVACY_MODE === "air-gapped";
+}
 
 type Policy = {
   POWERSHELL_TOOL: string;
@@ -397,12 +412,29 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   });
 
   // Plan offers only what Plan allows plus beichen_submit_plan; leaving Plan brings the hidden tools back.
-  // Pi rebuilds the tool list before every model request, so this applies from the next request of the same turn.
+  // When KV-cache Zone 2 tail bus is active, keep tools[] canonically sorted in Zone 0 without stripping
+  // schemas on Plan toggle — Plan mode is enforced strictly at the tool_call gate + Zone 2 line (VETO-2 / KV-4).
   let requestedPlan = false;
   let toolsMode: string | undefined;
   const planHidden = new Set<string>();
-  function applyTools(mode: string) {
+  function applyTools(mode: string, sessionId?: string) {
     const active = pi.getActiveTools();
+    if (isZone2TailActive()) {
+      const canonical = [...new Set([...active, ...planHidden, ...(requestedPlan ? [SUBMIT_PLAN_TOOL] : [])])].sort();
+      planHidden.clear();
+      toolsMode = mode;
+      if (canonical.length !== active.length || canonical.some((name, index) => name !== active[index])) {
+        pi.setActiveTools(canonical);
+      }
+      setZone2Segment(
+        sessionId,
+        "plan-mode",
+        mode === "plan"
+          ? "[Plan mode active: read-only inspection only; edits and mutating commands are blocked at tool_call gate. Call beichen_submit_plan when ready.]"
+          : null,
+      );
+      return;
+    }
     let next: string[];
     if (mode === "plan") {
       for (const name of active) if (permissionFor("plan", name, undefined) === "deny") planHidden.add(name);
@@ -417,7 +449,17 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
   }
   const syncTools = (ctx: ExtensionContext) => {
     const { mode } = modeOf(ctx);
-    if (mode !== toolsMode) applyTools(mode);
+    const sessionId = ctx.sessionManager.getSessionId();
+    if (mode !== toolsMode) applyTools(mode, sessionId);
+    else if (isZone2TailActive()) {
+      setZone2Segment(
+        sessionId,
+        "plan-mode",
+        mode === "plan"
+          ? "[Plan mode active: read-only inspection only; edits and mutating commands are blocked at tool_call gate. Call beichen_submit_plan when ready.]"
+          : null,
+      );
+    }
   };
 
   const approvedPlans = new Map<string, ApprovedPlan>();
@@ -480,7 +522,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
         pi.setActiveTools([...active, POWERSHELL_TOOL]);
       }
     }
-    applyTools(modeOf(ctx).mode);
+    applyTools(modeOf(ctx).mode, ctx.sessionManager.getSessionId());
   });
   pi.on("session_compact", (_event, ctx) => {
     const sessionId = ctx.sessionManager.getSessionId();
@@ -491,11 +533,19 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     syncTools(ctx);
     const sessionId = ctx.sessionManager.getSessionId();
     const { plan, channelNeedsReinjection } = resolveApprovedPlan(ctx);
-    if (!plan || (!pendingPlanReinjection.has(sessionId) && !channelNeedsReinjection)) return;
+    if (!plan || (!pendingPlanReinjection.has(sessionId) && !channelNeedsReinjection)) {
+      if (isZone2TailActive()) setZone2Segment(sessionId, "plan-reinjection", null);
+      return;
+    }
     pendingPlanReinjection.delete(sessionId);
     if (plan.compactedAt) injectedCompactionAt.set(sessionId, plan.compactedAt);
     const reinjected = formatPlanReinjection(plan);
     if (!reinjected) return;
+    if (isZone2TailActive()) {
+      // VETO-2: Never mutate systemPrompt or persist into JSONL; deliver strictly in ephemeral Zone 2 tail.
+      setZone2Segment(sessionId, "plan-reinjection", reinjected);
+      return;
+    }
     return {
       systemPrompt: `${event.systemPrompt}\n\n${reinjected}`,
       message: {
@@ -515,6 +565,10 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     if (plan.compactedAt) injectedCompactionAt.set(sessionId, plan.compactedAt);
     const reinjected = formatPlanReinjection(plan);
     if (!reinjected) return;
+    if (isZone2TailActive()) {
+      setZone2Segment(sessionId, "plan-reinjection", reinjected);
+      return;
+    }
     return {
       messages: [
         ...event.messages,
@@ -610,7 +664,7 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       if (after.mode !== decision.decision) {
         throw new Error("计划批准未能切换权限模式，仍处于 Plan 模式。 · The approval did not switch the permission mode; Plan mode is still on.");
       }
-      applyTools(after.mode);
+      applyTools(after.mode, ctx.sessionManager.getSessionId());
       const sessionId = ctx.sessionManager.getSessionId();
       const approved = extractPlanSummary(title, plan, {
         id: artifact ? `${artifact.id}#${artifact.revision}` : undefined,
@@ -662,7 +716,14 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
     admitted.delete(event.toolCallId);
     const { mode, seq, rules } = modeOf(ctx);
     // Keep the offered tools current as early as possible; this call itself is decided by `mode` below.
-    if (mode !== toolsMode) applyTools(mode);
+    if (mode !== toolsMode) applyTools(mode, ctx.sessionManager.getSessionId());
+    // VETO-4 Air-Gapped Lock #2: Fail-closed block on web_search / web_fetch at the Pi tool boundary.
+    if (isAirGappedRuntime() && (event.toolName === "web_search" || event.toolName === "web_fetch")) {
+      return {
+        block: true,
+        reason: "纯本地离线模式（Air-Gapped）已禁用网络搜索与网页抓取。 · Air-Gapped privacy mode blocks web_search and web_fetch.",
+      };
+    }
     // Classify on the model's original arguments, before prepareTool rewrites
     // paths to their checked absolute form. The person's allow/ask/deny rules apply on top of the mode.
     const asked = structuredClone(event.input);
@@ -699,8 +760,10 @@ export default async function workbenchPermissions(pi: ExtensionAPI) {
       if (event.toolName === POWERSHELL_TOOL) {
         const availability = await host.inspect(scope(ctx));
         if (!availability.shell.available) return { block: true, reason: availability.shell.reason || "原生隔离不可用。 · Native isolation is unavailable." };
-        // The explicit grant for this exact session decides the token this call may use.
-        network = (await host.networkPolicy(scope(ctx)).catch(() => ({ policy: "blocked" as const }))).policy;
+        // VETO-4 Air-Gapped Lock #3: Force AppContainer network: blocked unconditionally while Air-Gapped.
+        network = isAirGappedRuntime()
+          ? "blocked"
+          : (await host.networkPolicy(scope(ctx)).catch(() => ({ policy: "blocked" as const }))).policy;
       }
       if (decision === "confirm") {
         // The desktop approval card parses this layout: a question line, the operation summary,

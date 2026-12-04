@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { getContextBudget } from "./context-budget.ts";
+import { isZone2TailActive, setZone2Segment } from "./kv-prefix-probe.ts";
 
 const COMMAND = "beichen-workbench-rules";
 const RULES_LIMIT = 32 * 1024;
@@ -123,13 +124,29 @@ export default function workbenchRules(pi: ExtensionAPI) {
   const modeOf = (ctx: ExtensionContext) => launchMode || channelFile
     ? effectiveMode(channelFile, ctx.sessionManager.getSessionId(), launchMode).mode : undefined;
   let ending: { stopped: boolean; outcome: "completed" | "error" } | undefined;
+  const frozenSessionRules = new Map<string, { digest: string; context: string; systemPrompt: string }>();
+
+  function computeRulesDelta(baseContext: string, nextContext: string): string {
+    if (!nextContext || nextContext === baseContext) return "";
+    if (!baseContext) return nextContext.trim();
+    const baseLines = new Set(baseContext.split(/\r?\n/).map((line) => line.trim()).filter(Boolean));
+    const added = nextContext.split(/\r?\n/).filter((line) => {
+      const trimmed = line.trim();
+      return trimmed.length > 0 && !baseLines.has(trimmed);
+    });
+    return added.join("\n").trim();
+  }
 
   pi.registerCommand(COMMAND, {
     description: "Verify the built-in project rules and lifecycle hooks extension.",
     handler: async () => {},
   });
 
-  pi.on("session_start", () => { ending = undefined; });
+  pi.on("session_start", (_event, ctx) => {
+    ending = undefined;
+    const sid = ctx?.sessionManager?.getSessionId?.();
+    if (sid) frozenSessionRules.delete(sid);
+  });
 
   pi.on("before_agent_start", async (event, ctx) => {
     if (ctx.mode !== "rpc") return;
@@ -138,6 +155,24 @@ export default function workbenchRules(pi: ExtensionAPI) {
       // Allocate at most a quarter of the same UTF-8-based request estimate to project rules.
       const maxContextBytes = getWorkbenchRuleBytes(process.env.BEICHEN_CONTEXT_POLICY, process.env.BEICHEN_CONTEXT_TARGET_TOKENS, ctx.model);
       const result = await rules.discover({ cwd: scope.cwd, targetPaths: sessions.current(scope).targets, maxContextBytes, tolerateUnsafeTargets: true });
+      if (isZone2TailActive()) {
+        const frozen = frozenSessionRules.get(scope.sessionId);
+        if (!frozen) {
+          const receipt = withResolvedRules(event.systemPrompt, event.systemPromptOptions.contextFiles ?? [], result);
+          sessions.recordRules(scope, result, receipt);
+          frozenSessionRules.set(scope.sessionId, {
+            digest: result.digest,
+            context: result.context,
+            systemPrompt: receipt.systemPrompt,
+          });
+          setZone2Segment(scope.sessionId, "rules-delta", null);
+          return { systemPrompt: receipt.systemPrompt };
+        }
+        // VETO-2 / KV-5: Keep Zone 0 systemPrompt frozen after Turn 1; route dynamic target-path rules delta to Zone 2 tail.
+        const delta = result.digest !== frozen.digest ? computeRulesDelta(frozen.context, result.context) : "";
+        setZone2Segment(scope.sessionId, "rules-delta", delta ? `<beichen_rules_delta>\n${delta}\n</beichen_rules_delta>` : null);
+        return { systemPrompt: frozen.systemPrompt };
+      }
       const receipt = withResolvedRules(event.systemPrompt, event.systemPromptOptions.contextFiles ?? [], result);
       sessions.recordRules(scope, result, receipt);
       return { systemPrompt: receipt.systemPrompt };

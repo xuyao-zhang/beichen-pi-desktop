@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import type { Locale, ModelInfo, ProviderInfo } from "../types.ts";
+import { isLocalModelEndpoint } from "../computeHud/localEndpoint";
 import { Select, SettingBlock, SettingRow, SettingSection, Switch } from "./controls/index.ts";
 
 export interface ModelRouterSectionProps {
@@ -14,7 +15,7 @@ export interface ModelRouterSectionProps {
 type RoutedPurpose = Exclude<ModelRoutePurpose, "main">;
 
 const ROUTED_PURPOSES: readonly RoutedPurpose[] = ["side_chat", "title", "compaction", "fast_query"];
-const TIMEOUT_OPTIONS = [5_000, 8_000, 12_000, 20_000, 30_000] as const;
+const TIMEOUT_OPTIONS = [5_000, 8_000, 12_000, 20_000, 30_000, 60_000] as const;
 
 const COPY = {
   zh: {
@@ -102,9 +103,17 @@ function decodeTarget(value: string): ModelRouteTarget | null {
 
 function isLikelyLocal(provider: string, baseUrl?: string): boolean {
   const lower = provider.toLowerCase();
-  if (lower.includes("ollama") || lower.includes("local") || lower.includes("lmstudio") || lower.includes("vllm")) return true;
-  if (!baseUrl) return false;
-  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(baseUrl);
+  if (
+    lower.includes("ollama")
+    || lower.includes("local")
+    || lower.includes("lmstudio")
+    || lower.includes("vllm")
+    || lower.includes("llamacpp")
+    || lower.includes("sglang")
+  ) {
+    return true;
+  }
+  return isLocalModelEndpoint(baseUrl);
 }
 
 export default function ModelRouterSection({ locale, providers, models }: ModelRouterSectionProps) {
@@ -131,22 +140,42 @@ export default function ModelRouterSection({ locale, providers, models }: ModelR
     return () => { active = false; off?.(); };
   }, [api]);
 
+  const [customBaseUrls, setCustomBaseUrls] = useState<Map<string, string>>(() => new Map());
+
+  useEffect(() => {
+    let active = true;
+    void window.beichen?.listCustomApis?.().then(
+      (entries) => {
+        if (!active || !Array.isArray(entries)) return;
+        const map = new Map<string, string>();
+        for (const entry of entries) {
+          if (entry?.providerId && entry?.baseUrl) map.set(entry.providerId, entry.baseUrl);
+        }
+        setCustomBaseUrls(map);
+      },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, [providers]);
+
   const modelOptions = useMemo(() => {
     const readyProviders = new Set(providers.filter((p) => p.ready).map((p) => p.id));
     const list = models.filter((m) => readyProviders.size === 0 || readyProviders.has(m.provider));
+    const resolveBaseUrl = (model: ModelInfo) =>
+      (model as ModelInfo & { baseUrl?: string }).baseUrl || customBaseUrls.get(model.provider);
     const sorted = [...list].sort((a, b) => {
-      const aLocal = isLikelyLocal(a.provider) ? 0 : 1;
-      const bLocal = isLikelyLocal(b.provider) ? 0 : 1;
+      const aLocal = isLikelyLocal(a.provider, resolveBaseUrl(a)) ? 0 : 1;
+      const bLocal = isLikelyLocal(b.provider, resolveBaseUrl(b)) ? 0 : 1;
       return aLocal - bLocal || a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name);
     });
     return sorted.map((model) => {
-      const localBadge = isLikelyLocal(model.provider) ? ` · ${copy.localTag}` : "";
+      const localBadge = isLikelyLocal(model.provider, resolveBaseUrl(model)) ? ` · ${copy.localTag}` : "";
       return {
         value: encodeTarget({ provider: model.provider, modelId: model.id }),
         label: `${model.name} (${model.provider}${localBadge})`,
       };
     });
-  }, [models, providers, copy.localTag]);
+  }, [models, providers, customBaseUrls, copy.localTag]);
 
   if (!api) return null;
 
@@ -199,7 +228,8 @@ export default function ModelRouterSection({ locale, providers, models }: ModelR
 
   const labelForTarget = (target: ModelRouteTarget) => {
     const match = models.find((m) => m.provider === target.provider && m.id === target.modelId);
-    const localBadge = isLikelyLocal(target.provider) ? ` · ${copy.localTag}` : "";
+    const baseUrl = (match as (ModelInfo & { baseUrl?: string }) | undefined)?.baseUrl || customBaseUrls.get(target.provider);
+    const localBadge = isLikelyLocal(target.provider, baseUrl) ? ` · ${copy.localTag}` : "";
     return `${match?.name ?? target.modelId} (${target.provider}${localBadge})`;
   };
 
