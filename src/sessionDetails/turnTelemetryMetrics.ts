@@ -1,4 +1,5 @@
 import type { Locale } from "../types.ts";
+import { isLocalModelEndpoint } from "../computeHud/localEndpoint.ts";
 import type {
   LocalCostEstimate,
   ModelPriceRate,
@@ -23,7 +24,18 @@ const KNOWN_RATES: ReadonlyArray<[RegExp, ModelPriceRate]> = [
   [/qwen/i, { input: 0.4, output: 1.2, cacheRead: 0.1, cacheWrite: 0.4 }],
 ];
 
-const LOCAL_PROVIDERS = new Set(["ollama", "lmstudio", "lm-studio", "vllm", "llamacpp", "llama.cpp", "local"]);
+const LOCAL_PROVIDERS = new Set([
+  "ollama",
+  "lmstudio",
+  "lm-studio",
+  "vllm",
+  "llamacpp",
+  "llama.cpp",
+  "llama-cpp",
+  "llama-server",
+  "sglang",
+  "local",
+]);
 
 export function isLocalModelHost(input?: { provider?: string; modelId?: string; baseUrl?: string }): boolean {
   if (!input) return false;
@@ -31,18 +43,29 @@ export function isLocalModelHost(input?: { provider?: string; modelId?: string; 
   if (provider && (LOCAL_PROVIDERS.has(provider) || provider.startsWith("ollama") || provider.includes("local"))) {
     return true;
   }
-  const baseUrl = (input.baseUrl ?? "").trim().toLowerCase();
-  if (!baseUrl) return false;
-  try {
-    const host = new URL(baseUrl).hostname.replace(/\.$/, "");
-    return host === "localhost" || host === "[::1]" || host === "::1"
-      || /^127\.\d+\.\d+\.\d+$/.test(host)
-      || /^10\.\d+\.\d+\.\d+$/.test(host)
-      || /^192\.168\.\d+\.\d+$/.test(host)
-      || /^172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host);
-  } catch {
-    return false;
+  return isLocalModelEndpoint(input.baseUrl);
+}
+
+export function resolveCustomApiBaseUrl(
+  customApis: ReadonlyArray<{ providerId?: string; modelId?: string; modelName?: string; name?: string; baseUrl?: string }> | null | undefined,
+  input?: { provider?: string; modelId?: string },
+): string | undefined {
+  if (!Array.isArray(customApis) || !customApis.length || !input) return undefined;
+  const provider = (input.provider ?? "").trim();
+  const modelId = (input.modelId ?? "").trim();
+  if (provider) {
+    const byProvider = customApis.find((api) => api?.providerId === provider && typeof api.baseUrl === "string" && api.baseUrl.trim());
+    if (byProvider?.baseUrl) return byProvider.baseUrl.trim();
   }
+  if (modelId) {
+    const byModel = customApis.find(
+      (api) => (api?.modelId === modelId || api?.modelName === modelId || api?.name === modelId)
+        && typeof api.baseUrl === "string"
+        && api.baseUrl.trim(),
+    );
+    if (byModel?.baseUrl) return byModel.baseUrl.trim();
+  }
+  return undefined;
 }
 
 export function lookupModelRate(
@@ -151,6 +174,12 @@ export function formatLocalCost(estimate: LocalCostEstimate | null | undefined, 
   return `$${estimate.usd < 0.01 ? estimate.usd.toFixed(5) : estimate.usd.toFixed(4)}`;
 }
 
+export function formatLocalCostDisplay(estimate: LocalCostEstimate | null | undefined, locale: Locale): string {
+  if (!estimate) return "—";
+  if (estimate.isLocal) return locale === "zh" ? "本地免费 · $0" : "Free local · $0";
+  return formatLocalCost(estimate, locale);
+}
+
 export function summarizeTurnTelemetry(snap: TurnTelemetrySnapshot): TurnTelemetrySummary {
   const entries = snap.history;
   const totalTurns = entries.length;
@@ -168,7 +197,11 @@ export function summarizeTurnTelemetry(snap: TurnTelemetrySnapshot): TurnTelemet
   const speeds = entries.map((e) => e.tokensPerSecond).filter((v): v is number => typeof v === "number" && v > 0);
   const caches = entries.map((e) => e.cacheHitRate).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   const costs = entries
-    .map((e) => e.usage?.costUsd ?? estimateLocalCost({ usage: e.usage, provider: e.provider, modelId: e.modelId, baseUrl: e.baseUrl }).usd)
+    .map((e) => (
+      isLocalModelHost({ provider: e.provider, modelId: e.modelId, baseUrl: e.baseUrl })
+        ? 0
+        : (e.usage?.costUsd ?? estimateLocalCost({ usage: e.usage, provider: e.provider, modelId: e.modelId, baseUrl: e.baseUrl }).usd)
+    ))
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   const avg = (list: number[]) => (list.length ? Number((list.reduce((a, b) => a + b, 0) / list.length).toFixed(1)) : null);
   return {
