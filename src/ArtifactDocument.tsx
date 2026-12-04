@@ -5,8 +5,16 @@ import type {
 } from "../electron/artifacts/contracts";
 import { artifactLineAnchor } from "./artifactState";
 import { ArtifactArchitecture } from "./ArtifactArchitecture";
+import {
+  InteractiveLineAreaChart,
+  InteractiveScatterChart,
+  SortableDataGrid,
+} from "./artifacts/InteractiveCharts";
+import { SandboxedCanvas } from "./artifacts/SandboxedCanvas";
+import { VerificationReplay } from "./artifacts/VerificationReplay";
 import type { ArtifactText } from "./artifactCopy";
 import type { Locale } from "./types";
+import "./artifacts/genuiStudio.css";
 
 interface DocumentActions {
   text: ArtifactText;
@@ -95,6 +103,10 @@ function InteractiveControl({ control, value, onChange }: { control: Control; va
       {control.options.map((option) => <option key={option}>{option}</option>)}
     </PaneSelect></label>;
   }
+  if (control.kind === "search") {
+    return <label className="wb-artifact-search-control">{control.label}<input type="search" value={String(value)}
+      placeholder={control.placeholder ?? ""} onChange={(event) => onChange(event.currentTarget.value)} /></label>;
+  }
   return <label>{control.label}<input type="range" min={control.min} max={control.max} step={control.step}
     value={Number(value)} onChange={(event) => onChange(event.currentTarget.valueAsNumber)} /><output>{Number(value)}</output></label>;
 }
@@ -105,16 +117,13 @@ function EvaluationView({ view, text, locale }: { view: EvaluatedArtifact["views
     return <p className="wb-artifact-metric">{view.value === null ? text.noValue : number.format(view.value)}</p>;
   }
   if (view.kind === "table") {
-    return (
-      <div className="wb-artifact-table" tabIndex={0} aria-label={view.title}>
-        <table>
-          <thead><tr>{view.columns.map((column) => <th scope="col" key={column.id}>{column.label}</th>)}</tr></thead>
-          <tbody>{view.rows.map((row, index) => <tr key={index}>{row.map((value, cell) =>
-            <td key={cell}>{typeof value === "number" ? number.format(value) : String(value)}</td>)}</tr>)}</tbody>
-        </table>
-        {!view.rows.length ? <p className="wb-artifact-muted">{text.emptyData}</p> : null}
-      </div>
-    );
+    return <SortableDataGrid view={view} text={text} locale={locale} />;
+  }
+  if (view.kind === "line" || view.kind === "area") {
+    return <InteractiveLineAreaChart view={view} text={text} locale={locale} />;
+  }
+  if (view.kind === "scatter") {
+    return <InteractiveScatterChart view={view} text={text} locale={locale} />;
   }
   if (!view.points.length) return <p className="wb-artifact-muted">{text.emptyData}</p>;
   const scale = Math.max(1, ...view.points.map(({ value }) => Math.abs(value)));
@@ -195,7 +204,7 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
         </section>
       )) : null}
       {artifact.kind === "architecture" ? <>
-        <ArtifactArchitecture content={artifact.content} text={text} selection={nodeInView?.id ?? ""} select={setSelectedNode} />
+        <ArtifactArchitecture content={artifact.content} text={text} selection={nodeInView?.id ?? ""} select={setSelectedNode} onSource={onSource} />
         {nodeInView ? (
           <section className="wb-artifact-section" key={nodeInView.id}>
             <SectionTitle id={nodeInView.id} label={nodeInView.label} {...actions} />
@@ -215,19 +224,17 @@ export function ArtifactDocument({ artifact, text, locale, onAnchor, onSource, o
       </> : null}
       {artifact.kind === "interactive" ? <InteractiveDocument key={artifact.revision} artifact={artifact} {...actions}
         current={current} locale={locale} evaluates={evaluates} /> : null}
-      {artifact.kind === "verification" ? <>
-        {artifact.content.checks.map((check) => <section className="wb-artifact-section" key={check.id}>
-          <SectionTitle id={check.id} label={check.label} {...actions} />
-          <span className="wb-artifact-check-state" data-state={check.state}>{text[check.state]}</span>
-          {check.evidence ? <ArtifactLines body={check.evidence} sectionId={check.id} {...actions} /> : null}
-          {check.source ? <SourceFiles files={[check.source]} {...actions} /> : null}
-        </section>)}
-        {onRecording ? <ul className="wb-artifact-sources">{artifact.content.recordingIds.map((id, index, recordings) => (
-          <li key={id}><button className="wb-btn" type="button" onClick={() => onRecording(id)}>
-            {text.inspect}{recordings.length > 1 ? ` ${index + 1}` : ""}
-          </button></li>
-        ))}</ul> : null}
-      </> : null}
+      {artifact.kind === "canvas" ? <SandboxedCanvas key={artifact.id + ":" + artifact.revision} artifact={artifact} text={text} current={current} /> : null}
+      {artifact.kind === "verification" ? (
+        <VerificationReplay
+          artifact={artifact}
+          text={text}
+          locale={locale}
+          onAnchor={onAnchor}
+          onSource={onSource}
+          onRecording={onRecording}
+        />
+      ) : null}
     </article>
   );
 }
