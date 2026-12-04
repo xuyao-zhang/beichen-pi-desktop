@@ -460,6 +460,66 @@ class AutomationStore {
     });
   }
 
+  // P1-8: Re-plan an Inbox report by queueing a refined follow-up run with feedback notes.
+  replan(reportId, projectRoot, feedback, now = Date.now()) {
+    checkTimestamp(now);
+    automationId(reportId);
+    if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 16_000) {
+      throw new Error("invalid_replan_feedback");
+    }
+    const cleanFeedback = feedback.trim();
+    return this.transaction(() => {
+      const receipt = this.requireReceipt(reportId, projectRoot);
+      const triageRow = this.db.prepare("SELECT * FROM automation_triage WHERE receipt_id=?").get(reportId);
+      if (!triageRow) throw new Error("automation_receipt_not_found");
+      const jobRowRecord = this.rawJob(receipt.jobId);
+      if (!jobRowRecord || !pathsEqual(jobRowRecord.project_root, projectRoot)) throw new Error("automation_not_found");
+      if (!jobRowRecord.enabled) throw new Error("automation_paused");
+      if (this.pendingCount(jobRowRecord.id) >= MAX_WAITING) throw new Error("automation_queue_full");
+      const baseDef = JSON.parse(jobRowRecord.definition);
+      const parsedDiff = triageRow.diff ? JSON.parse(triageRow.diff) : undefined;
+      const prevSummary = parsedDiff?.changes
+        ? `Previous run (${reportId}) changed ${parsedDiff.changes} file(s).`
+        : `Previous run (${reportId}) finished with state: ${receipt.state}.`;
+      const refinedInstructions = [
+        baseDef.instructions,
+        "",
+        "--- Follow-up Re-plan Feedback ---",
+        prevSummary,
+        cleanFeedback,
+      ].join("\n").slice(0, 32_000);
+      const refinedDef = { ...baseDef, instructions: refinedInstructions };
+      const runId = crypto.randomUUID();
+      const eventKey = `replan:${reportId}:${runId}`;
+      const trigger = { kind: "manual", replanOf: reportId, feedback: cleanFeedback.slice(0, 500) };
+      this.db.prepare("INSERT INTO automation_receipts(id,job_id,project_root,job_title,event_key,trigger,definition,state,received_at,updated_at,activation_revision) " +
+        "VALUES(?,?,?,?,?,?,?,'queued',?,?,?)")
+        .run(runId, jobRowRecord.id, jobRowRecord.project_root, baseDef.title, eventKey, JSON.stringify(trigger),
+          JSON.stringify(refinedDef), now, now, jobRowRecord.activation_revision);
+      const report = JSON.parse(triageRow.report);
+      const replans = Array.isArray(report.replans) ? [...report.replans] : [];
+      replans.push({ runId, feedback: cleanFeedback.slice(0, 500), at: now });
+      this.db.prepare("UPDATE automation_triage SET updated_at=?,report=? WHERE receipt_id=?")
+        .run(now, JSON.stringify({ ...report, replans }), reportId);
+      return { ok: true, runId, receipt: this.receipt(runId) };
+    });
+  }
+
+  // P1-8: Record escalation provenance on a triage report.
+  recordEscalation(reportId, projectRoot, now = Date.now()) {
+    checkTimestamp(now);
+    automationId(reportId);
+    return this.transaction(() => {
+      this.requireReceipt(reportId, projectRoot);
+      const triageRow = this.db.prepare("SELECT * FROM automation_triage WHERE receipt_id=?").get(reportId);
+      if (!triageRow) throw new Error("automation_receipt_not_found");
+      const report = { ...JSON.parse(triageRow.report), escalatedAt: now };
+      this.db.prepare("UPDATE automation_triage SET updated_at=?,report=? WHERE receipt_id=?")
+        .run(now, JSON.stringify(report), reportId);
+      return this.triage(reportId);
+    });
+  }
+
 }
 
 module.exports = { AutomationStore, receiptRow, TERMINAL, PAUSE_FENCE };

@@ -20,6 +20,8 @@ export interface SessionTelemetry {
   tokens?: SessionStats["tokens"];
   cost?: number;
   context?: { tokens: number; window: number; percent: number };
+  observedMemoryTokens?: number;
+  observedToolTokens?: number;
   stopped: number;
   errors: number;
 }
@@ -43,6 +45,16 @@ function editedPaths(name: string, args: unknown): string[] {
 
 const blocks = (message: AgentMessage): ContentBlock[] => Array.isArray(message.content) ? message.content : [];
 
+function estimateCharsTokens(text: string): number {
+  return text ? Math.ceil(text.length / 4) : 0;
+}
+
+function messageTextChars(content: AgentMessage["content"]): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((block) => block.text ?? block.thinking ?? "").join("\n");
+}
+
 export function sessionTelemetry(messages: readonly AgentMessage[], stats: SessionStats | null): SessionTelemetry {
   const kinds = new Map<ToolKind, number>();
   const edited = new Map<string, string>();
@@ -54,12 +66,21 @@ export function sessionTelemetry(messages: readonly AgentMessage[], stats: Sessi
   let errors = 0;
   let startedAt: number | undefined;
   let lastActivityAt: number | undefined;
+  let observedToolTokens = 0;
+  let observedMemoryTokens = 0;
   for (const message of messages) {
     if (typeof message.timestamp === "number" && Number.isFinite(message.timestamp) && message.timestamp > 0) {
       startedAt = startedAt === undefined ? message.timestamp : Math.min(startedAt, message.timestamp);
       lastActivityAt = lastActivityAt === undefined ? message.timestamp : Math.max(lastActivityAt, message.timestamp);
     }
-    if (message.role === "user") prompts++;
+    if (message.role === "user") {
+      prompts++;
+      const text = messageTextChars(message.content);
+      const memoryMatch = text.match(/<beichen[_-]memory>[\s\S]*?<\/beichen[_-]memory>/g);
+      if (memoryMatch) {
+        for (const chunk of memoryMatch) observedMemoryTokens += estimateCharsTokens(chunk);
+      }
+    }
     if (message.role === "assistant") {
       replies++;
       if (message.stopReason === "aborted") stopped++;
@@ -67,6 +88,7 @@ export function sessionTelemetry(messages: readonly AgentMessage[], stats: Sessi
       for (const block of blocks(message)) {
         if (block.type !== "toolCall") continue;
         toolCalls++;
+        observedToolTokens += estimateCharsTokens(String(block.name ?? "")) + estimateCharsTokens(JSON.stringify(block.arguments ?? {}));
         const name = String(block.name ?? "tool");
         const kind = classifyToolRun({ name, args: block.arguments });
         kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
@@ -78,13 +100,17 @@ export function sessionTelemetry(messages: readonly AgentMessage[], stats: Sessi
         }
       }
     }
-    if (message.role === "toolResult" && message.isError) toolFailures++;
+    if (message.role === "toolResult") {
+      if (message.isError) toolFailures++;
+      observedToolTokens += estimateCharsTokens(messageTextChars(message.content));
+    }
   }
   const usage = stats?.contextUsage;
+  const totalToolCalls = Math.max(toolCalls, stats?.toolCalls ?? 0);
   return {
     prompts: Math.max(prompts, stats?.userMessages ?? 0),
     replies: Math.max(replies, stats?.assistantMessages ?? 0),
-    toolCalls: Math.max(toolCalls, stats?.toolCalls ?? 0),
+    toolCalls: totalToolCalls,
     toolFailures,
     toolKinds: TOOL_KIND_ORDER.filter((kind) => kinds.has(kind)).map((kind) => ({ kind, count: kinds.get(kind) ?? 0 })),
     editedFiles: [...edited.values()],
@@ -94,6 +120,8 @@ export function sessionTelemetry(messages: readonly AgentMessage[], stats: Sessi
     cost: typeof stats?.cost === "number" && Number.isFinite(stats.cost) ? stats.cost : undefined,
     context: usage && typeof usage.tokens === "number" && usage.contextWindow > 0
       ? { tokens: usage.tokens, window: usage.contextWindow, percent: usage.percent ?? (usage.tokens / usage.contextWindow) * 100 } : undefined,
+    ...(observedMemoryTokens > 0 ? { observedMemoryTokens } : {}),
+    ...(observedToolTokens > 0 ? { observedToolTokens } : {}),
     stopped,
     errors,
   };

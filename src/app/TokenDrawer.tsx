@@ -5,6 +5,51 @@ import { withDeferredCopy, type DeferredTranslate } from "./deferredCopy";
 import { formatPercent, formatTokenCount } from "./appFormat";
 import { tokenSegmentWidth } from "../uiUtils";
 import type { ContextReport, Locale, MessageUsage, ModelInfo, SessionStats } from "../types";
+import { useTurnTelemetry } from "../sessionDetails/turnTelemetryStore";
+import {
+  estimateLocalCost,
+  estimateTokenCategoryBreakdown,
+  formatLocalCost,
+  formatTtft,
+  summarizeTurnTelemetry,
+} from "../sessionDetails/turnTelemetryMetrics";
+
+const TURN_COPY = {
+  zh: {
+    heading: "单回合性能遥测",
+    turns: (n: number) => `${n} 个回合`,
+    ttft: "首字延迟",
+    speed: "输出速率",
+    cacheHit: "缓存命中率",
+    localCost: "费用估算",
+    avgTtft: "平均首字延迟",
+    avgSpeed: "平均速率",
+    breakdown: "Token 分类构成",
+    system: "系统",
+    memory: "记忆",
+    tools: "工具",
+    transcript: "对话",
+    output: "输出",
+    reasoning: "思考强度",
+  },
+  en: {
+    heading: "Per-turn telemetry",
+    turns: (n: number) => `${n} ${n === 1 ? "turn" : "turns"}`,
+    ttft: "TTFT",
+    speed: "Throughput",
+    cacheHit: "Cache hit",
+    localCost: "Est. cost",
+    avgTtft: "Avg TTFT",
+    avgSpeed: "Avg speed",
+    breakdown: "Token breakdown",
+    system: "System",
+    memory: "Memory",
+    tools: "Tools",
+    transcript: "Transcript",
+    output: "Output",
+    reasoning: "Reasoning",
+  },
+} as const;
 
 // The token dashboard drawer opens on demand, so its body is not part of the entry bundle (P0 entry budget).
 function formatUsd(value: number | null | undefined) {
@@ -122,6 +167,10 @@ function TokenDrawerBody({
   open: boolean;
 }) {
   const t = withDeferredCopy(locale, base);
+  const turnCopy = TURN_COPY[locale];
+  const turnSnap = useTurnTelemetry();
+  const turnSummary = summarizeTurnTelemetry(turnSnap);
+  const currentTurn = turnSnap.active ?? turnSnap.last;
   const contextWindow = stats?.contextUsage?.contextWindow ?? model?.contextWindow ?? contextReport?.contextWindow ?? null;
   const contextUsed = stats?.contextUsage?.tokens ?? null;
   const contextPercent = stats?.contextUsage?.percent ?? (contextUsed != null && contextWindow ? (contextUsed / contextWindow) * 100 : null);
@@ -133,6 +182,46 @@ function TokenDrawerBody({
   const cacheHitRate = cacheBase > 0 ? (sessionTokens.cacheRead / cacheBase) * 100 : null;
   const latestCacheBase = (latestUsage?.input || 0) + (latestUsage?.cacheRead || 0);
   const latestCacheHitRate = latestCacheBase > 0 ? ((latestUsage?.cacheRead || 0) / latestCacheBase) * 100 : null;
+  const localCostEstimate = estimateLocalCost({
+    provider: model?.provider,
+    modelId: model?.id,
+    usage: latestUsage
+      ? {
+          input: latestUsage.input,
+          output: latestUsage.output,
+          cacheRead: latestUsage.cacheRead,
+          cacheWrite: latestUsage.cacheWrite,
+          totalTokens: latestUsage.totalTokens,
+          cost: latestUsage.cost,
+        }
+      : {
+          input: sessionTokens.input,
+          output: sessionTokens.output,
+          cacheRead: sessionTokens.cacheRead,
+          cacheWrite: sessionTokens.cacheWrite,
+          totalTokens: sessionTokens.total,
+          costUsd: stats?.cost,
+        },
+  });
+  const categoryBreakdown = estimateTokenCategoryBreakdown({
+    input: currentTurn?.usage?.input ?? latestUsage?.input ?? sessionTokens.input,
+    output: currentTurn?.usage?.output ?? latestUsage?.output ?? sessionTokens.output,
+    cacheRead: currentTurn?.usage?.cacheRead ?? latestUsage?.cacheRead ?? sessionTokens.cacheRead,
+    cacheWrite: currentTurn?.usage?.cacheWrite ?? latestUsage?.cacheWrite ?? sessionTokens.cacheWrite,
+    toolCalls: stats?.toolCalls,
+    toolResults: stats?.toolResults,
+    explicit: currentTurn?.usage?.categories,
+  });
+  const categorySegments = [
+    { value: categoryBreakdown.system, color: "#7da7ff", label: turnCopy.system },
+    { value: categoryBreakdown.memory, color: "#59c8a5", label: turnCopy.memory },
+    { value: categoryBreakdown.tools, color: "#e7a65a", label: turnCopy.tools },
+    { value: categoryBreakdown.transcript, color: "#93a0b8", label: turnCopy.transcript },
+    { value: categoryBreakdown.output, color: "#b17cff", label: turnCopy.output },
+  ];
+  const liveTtft = currentTurn?.ttftMs ?? turnSummary.avgTtftMs;
+  const liveSpeed = currentTurn?.tokensPerSecond ?? (tokenRate > 0 ? tokenRate : turnSummary.avgTokensPerSecond);
+  const liveCacheHit = currentTurn?.cacheHitRate ?? latestCacheHitRate ?? cacheHitRate;
   const sessionSegments = [
     { value: sessionTokens.input, color: "#7da7ff", label: t("inputTokens") },
     { value: sessionTokens.output, color: "#b17cff", label: t("outputTokens") },
@@ -213,7 +302,32 @@ function TokenDrawerBody({
           <div className="run-meta-row">
             <span>{t("dataSource")}<strong>{usageSource === "reported" ? t("providerReported") : t("locallyEstimated")}</strong></span>
             <span>{t("compactionStatus")}<strong>{isCompacting ? t("active") : autoCompactionEnabled ? t("autoEnabled") : t("idle")}</strong></span>
-            <span>Reasoning<strong>{thinkingLevel.toUpperCase()}</strong></span>
+            <span>{turnCopy.reasoning}<strong>{thinkingLevel.toUpperCase()}</strong></span>
+          </div>
+        </div>
+
+        <div className="token-panel-section turn-telemetry-section" data-telemetry-turns={turnSummary.totalTurns}>
+          <div className="token-section-heading">
+            <strong>{turnCopy.heading}</strong>
+            <span>{turnSummary.totalTurns > 0 ? turnCopy.turns(turnSummary.totalTurns) : "—"}</span>
+          </div>
+          <div className="latest-usage-grid">
+            <div><span>{turnCopy.ttft}</span><strong>{formatTtft(liveTtft)}</strong></div>
+            <div><span>{turnCopy.speed}</span><strong>{liveSpeed != null && liveSpeed > 0 ? `${liveSpeed.toFixed(1)} tok/s` : "—"}</strong></div>
+            <div><span>{turnCopy.cacheHit}</span><strong>{liveCacheHit == null ? "—" : `${liveCacheHit.toFixed(1)}%`}</strong></div>
+            <div><span>{turnCopy.localCost}</span><strong>{formatLocalCost(localCostEstimate, locale)}</strong></div>
+            {turnSummary.totalTurns > 1 ? <div><span>{turnCopy.avgTtft}</span><strong>{formatTtft(turnSummary.avgTtftMs)}</strong></div> : null}
+            {turnSummary.totalTurns > 1 ? <div><span>{turnCopy.avgSpeed}</span><strong>{turnSummary.avgTokensPerSecond != null ? `${turnSummary.avgTokensPerSecond.toFixed(1)} tok/s` : "—"}</strong></div> : null}
+          </div>
+          <div className="token-section-heading">
+            <strong>{turnCopy.breakdown}</strong>
+            <span>{formatTokenCount(categoryBreakdown.total)}</span>
+          </div>
+          <TokenStack values={categorySegments} />
+          <div className="token-legend-grid">
+            {categorySegments.map((entry) => (
+              <div key={entry.label}><i style={{ background: entry.color }} /><span>{entry.label}</span><strong>{formatTokenCount(entry.value)}</strong></div>
+            ))}
           </div>
         </div>
 

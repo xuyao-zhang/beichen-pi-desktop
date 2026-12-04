@@ -83,4 +83,41 @@ async function captureWorkspaceDiff({ cwd, baseCommit }, signal) {
   };
 }
 
-module.exports = { captureWorkspaceDiff };
+const MAX_ESCALATION_DIFF_CHARS = 12_000;
+
+function buildEscalationPrompt({ receipt, item, projectRoot }) {
+  const lines = [
+    `Continue investigating and resolving the automation run "${receipt.jobTitle}".`,
+    "",
+    "### Automation Provenance",
+    `- Report / Receipt ID: ${receipt.id}`,
+    `- Job ID: ${receipt.jobId}`,
+    `- Run state: ${receipt.state}`,
+    `- Triage state: ${item.state}`,
+    `- Project root: ${projectRoot}`,
+  ];
+  if (receipt.binding?.cwd) lines.push(`- Worktree directory: ${receipt.binding.cwd}`);
+  if (receipt.binding?.branch) lines.push(`- Worktree branch: ${receipt.binding.branch}`);
+  if (receipt.binding?.baseCommit) lines.push(`- Base commit: ${receipt.binding.baseCommit}`);
+  if (receipt.finishedAt) lines.push(`- Finished at: ${new Date(receipt.finishedAt).toISOString()}`);
+  if (receipt.issue) lines.push(`- Issue: ${receipt.issue}`);
+  if (item.report?.result?.exitCode !== undefined) lines.push(`- Exit code: ${item.report.result.exitCode}`);
+  if (item.report?.merge?.applied === false && Array.isArray(item.report.merge.blocked) && item.report.merge.blocked.length) {
+    lines.push(`- Merge conflicts on: ${item.report.merge.blocked.join(", ")}`);
+  }
+  if (item.diff) {
+    lines.push("", `### Captured Worktree Diff (${item.diff.changes} changed file(s))`);
+    if (item.diff.preview) {
+      const excerpt = item.diff.preview.length > MAX_ESCALATION_DIFF_CHARS
+        ? item.diff.preview.slice(0, MAX_ESCALATION_DIFF_CHARS) + "\n… (diff truncated for handoff)"
+        : item.diff.preview;
+      lines.push("```diff", excerpt, "```");
+    } else {
+      lines.push("No visible file changes were recorded in the worktree.");
+    }
+  }
+  lines.push("", "Please inspect the context above, verify the current repository state, and propose or apply the next steps.");
+  return lines.join("\n");
+}
+
+module.exports = { captureWorkspaceDiff, buildEscalationPrompt };

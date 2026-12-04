@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarClock, ChevronRight, FolderOpen, GitBranch, Play, Plus, RefreshCw, Square, Webhook, X } from "lucide-react";
+import { ArrowUpRight, CalendarClock, ChevronRight, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCcw, Square, Webhook, X } from "lucide-react";
 import { MenuSelect } from "./design/MenuSelect";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { automationCopy, type AutomationCopy } from "./automationPanelCopy";
@@ -23,6 +23,10 @@ export interface AutomationPanelActions {
   review(input: AutomationReview): Promise<AutomationTriage>;
   /** r3-missions: apply an approved report's unchanged diff to the project. */
   merge?(input: AutomationMerge): Promise<AutomationTriage>;
+  /** P1-8: re-queue a refined follow-up run with feedback notes. */
+  replan?(input: { reportId: string; feedback: string }): Promise<{ ok: boolean; runId?: string }>;
+  /** P1-8: promote an Inbox item's diff/context into an interactive Code session. */
+  escalate?(input: { reportId: string }): Promise<{ ok: boolean; prompt: string; cwd?: string }>;
   onChange?(callback: () => void): () => void;
 }
 
@@ -248,18 +252,26 @@ function AutomationWebhookDialog({ copy, job, origin, busy, issue, rotate, close
   </WorkbenchDialog>;
 }
 
-function AutomationReportView({ copy, locale, item, busy, issue, close, review, merge }: {
+function AutomationReportView({ copy, locale, item, busy, issue, close, review, merge, replan, escalate }: {
   copy: AutomationCopy; locale: Locale; item: AutomationTriage; busy: boolean; issue?: string; close: () => void;
   review: (decision: AutomationReview["decision"]) => Promise<boolean>;
   merge?: () => Promise<boolean>;
+  replan?: (feedback: string) => Promise<{ ok: boolean; runId?: string } | undefined>;
+  escalate?: () => Promise<{ ok: boolean; prompt: string; cwd?: string } | undefined>;
 }) {
   const merged = item.report.merge;
+  const [replanOpen, setReplanOpen] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [replanNotice, setReplanNotice] = useState("");
+  const [escalated, setEscalated] = useState<{ prompt: string; cwd?: string } | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   return <WorkbenchDialog label={copy.details} close={close} className="wb-automation-dialog wb-automation-report">
     <div className="wb-form">
       <DialogHeader title={<>{item.receipt.jobTitle} <ReceiptState receipt={item.receipt} copy={copy} /></>} copy={copy} close={close} />
       <div className="wb-form-body">
       <p className="wb-automation-meta">{copy[item.state]}</p>
       {issue ? <p className="wb-error" role="alert">{issue}</p> : null}
+      {replanNotice ? <p className="wb-automation-meta" role="status">{replanNotice}</p> : null}
       <dl className="wb-automation-evidence">
         {item.receipt.finishedAt ? <div><dt>{copy.terminated}</dt><dd>{dateText(locale, item.receipt.finishedAt)}</dd></div> : null}
         {item.receipt.binding?.branch ? <div><dt>{copy.git}</dt><dd>{refLabel(item.receipt.binding.branch, copy)}</dd></div> : null}
@@ -280,9 +292,54 @@ function AutomationReportView({ copy, locale, item, busy, issue, close, review, 
             <ul>{merged.blocked.map((file) => <li key={file}><code>{file}</code></li>)}</ul></>}
         {merged.applied ? <ul>{merged.files.map((file) => <li key={file.path}><code>{file.path}</code> <span>+{file.added} −{file.removed}</span></li>)}</ul> : null}
       </section> : null}
+      {replanOpen && replan ? <section className="wb-automation-followup" aria-label={copy.replanTitle}>
+        <h3>{copy.replanTitle}</h3>
+        <label className="wb-field">{copy.replanLabel}
+          <textarea className="wb-textarea" data-field="replan-feedback" rows={3} maxLength={16_000}
+            placeholder={copy.replanPlaceholder} value={feedback} onChange={(event) => setFeedback(event.currentTarget.value)} />
+        </label>
+        <div className="wb-automation-followup-actions">
+          <button className="wb-btn wb-btn--ghost" type="button" disabled={busy} onClick={() => setReplanOpen(false)}>{copy.cancel}</button>
+          <button className="wb-btn wb-btn--primary" type="button" disabled={busy || !feedback.trim()} onClick={async () => {
+            const reply = await replan(feedback.trim());
+            if (reply?.ok) {
+              setFeedback("");
+              setReplanOpen(false);
+              setReplanNotice(copy.replanQueued);
+            }
+          }}>{copy.replanSubmit}</button>
+        </div>
+      </section> : null}
+      {escalated ? <section className="wb-automation-followup" aria-label={copy.escalateTitle}>
+        <h3>{copy.escalateTitle}</h3>
+        <p className="wb-automation-meta" role="status">{copy.escalateDone}</p>
+        {escalated.cwd ? <p className="wb-automation-meta">{copy.escalateCwd}: <code>{escalated.cwd}</code></p> : null}
+        <pre tabIndex={0}>{escalated.prompt}</pre>
+        <div className="wb-automation-followup-actions">
+          <button className="wb-btn" type="button" onClick={async () => {
+            try { await navigator.clipboard.writeText(escalated.prompt); setCopiedPrompt(true); } catch { /* clipboard optional */ }
+          }}>{copiedPrompt ? copy.copied : copy.copyPrompt}</button>
+        </div>
+      </section> : null}
       </div>
       <footer className="wb-form-footer">
         <button className="wb-btn" type="button" onClick={close}>{copy.close}</button>
+        {replan ? <button className="wb-btn wb-btn--ghost" type="button" data-action="replan" disabled={busy}
+          onClick={() => { setReplanNotice(""); setReplanOpen((open) => !open); }}>
+          <RotateCcw size={14} aria-hidden="true" />{copy.replan}
+        </button> : null}
+        {escalate ? <button className="wb-btn wb-btn--ghost" type="button" data-action="escalate" disabled={busy}
+          onClick={async () => {
+            const result = await escalate();
+            if (result?.ok) {
+              setEscalated({ prompt: result.prompt, cwd: result.cwd });
+              setCopiedPrompt(false);
+              try { await navigator.clipboard.writeText(result.prompt); setCopiedPrompt(true); } catch { /* clipboard optional */ }
+              window.dispatchEvent(new CustomEvent("beichen:escalate-automation", { detail: result }));
+            }
+          }}>
+          <ArrowUpRight size={14} aria-hidden="true" />{copy.escalate}
+        </button> : null}
         {item.state === "pending" ? <button className="wb-btn wb-btn--ghost" type="button" disabled={busy} onClick={() => void review("dismissed")}>{copy.dismiss}</button> : null}
         {canApproveAutomation(item) ? <button className="wb-btn wb-btn--primary" type="button" disabled={busy} onClick={() => void review("approved")}>{copy.approve}</button> : null}
         {merge && item.state === "approved" && item.diff && !item.diff.truncated && item.diff.changes > 0
@@ -467,6 +524,8 @@ function AutomationProjectPanel({ api, locale, projectRoot, models, currentModel
         const reply = await action(() => api.review({ receiptId: inspected.receipt.id, revision: inspected.revision, decision }));
         return Boolean(reply);
       }}
-      merge={api.merge ? async () => Boolean(await action(() => api.merge!({ receiptId: inspected.receipt.id, revision: inspected.revision }))) : undefined} /> : null}
+      merge={api.merge ? async () => Boolean(await action(() => api.merge!({ receiptId: inspected.receipt.id, revision: inspected.revision }))) : undefined}
+      replan={api.replan ? (notes) => action(() => api.replan!({ reportId: inspected.receipt.id, feedback: notes })) : undefined}
+      escalate={api.escalate ? () => action(() => api.escalate!({ reportId: inspected.receipt.id })) : undefined} /> : null}
   </section>;
 }

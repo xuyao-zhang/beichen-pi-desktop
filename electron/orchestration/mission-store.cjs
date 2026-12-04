@@ -112,6 +112,15 @@ class MissionStore {
         tool_calls INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
         output_tokens INTEGER NOT NULL DEFAULT 0, last_tool TEXT, updated_at INTEGER NOT NULL
       )`);
+      // Additive durable mission checkpoints for restart auto-resume.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS mission_checkpoints (
+        mission_id TEXT PRIMARY KEY REFERENCES missions(id),
+        status TEXT NOT NULL,
+        completed_keys_json TEXT NOT NULL,
+        interrupted_keys_json TEXT NOT NULL,
+        pending_keys_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
     } catch (error) {
       this.db.close();
       throw error;
@@ -158,6 +167,7 @@ class MissionStore {
       }
       for (const task of tasks) for (const dependency of task.dependsOn) link.run(task.id, ids.get(dependency));
       if (plan) this.db.prepare("UPDATE mission_plans SET state='active',owner_pid=NULL WHERE id=?").run(mission.id);
+      this.syncCheckpoint(mission.id, now);
       return { missionId: mission.id, tasks: tasks.map(({ id, key }) => ({ id, key })) };
     });
   }
@@ -206,18 +216,23 @@ class MissionStore {
       const tasks = this.db.prepare("SELECT * FROM tasks WHERE mission_id=? AND state IN ('queued','starting','running','awaiting_input','cancelling')")
         .all(id);
       for (const task of tasks) this.cancelTask(task, now, "requested");
+      if (this.db.prepare("SELECT id FROM missions WHERE id=?").get(id)) this.syncCheckpoint(id, now);
       return tasks.map((task) => task.id);
     });
   }
 
   recover(now, leaseMs, isAlive = processExists) {
     const active = this.db.prepare("SELECT * FROM tasks WHERE state IN ('starting','running','awaiting_input','cancelling') OR (state = 'interrupted' AND worker_pid IS NOT NULL)").all();
+    const touchedMissions = new Set();
+    let recovered = 0;
     for (const task of active) {
       const liveWorker = task.worker_pid && isAlive(task.worker_pid);
       if (task.state === "interrupted") {
         if (!liveWorker) {
           this.db.prepare("UPDATE tasks SET worker_pid = NULL WHERE id = ?").run(task.id);
           this.event(task.id, now, "resources_released", "interrupted");
+          touchedMissions.add(task.mission_id);
+          recovered++;
         }
         continue;
       }
@@ -226,22 +241,170 @@ class MissionStore {
         worker_pid=?,active_tool=NULL WHERE id=?`).run(now, now, liveWorker ? task.worker_pid : null, task.id);
       this.event(task.id, now, "interrupted", "interrupted", { resourcesHeld: Boolean(liveWorker) });
       this.closeApprovals(task.id, now, "interrupted");
+      touchedMissions.add(task.mission_id);
+      recovered++;
     }
+    for (const missionId of touchedMissions) this.syncCheckpoint(missionId, now);
+    return recovered;
   }
 
   blockDependents(now) {
-    const deps = this.db.prepare(`SELECT t.id AS task_id, MIN(p.id) AS prerequisite_id FROM tasks t
+    const deps = this.db.prepare(`SELECT t.id AS task_id, t.mission_id AS mission_id, MIN(p.id) AS prerequisite_id FROM tasks t
       INNER JOIN dependencies d ON d.task_id=t.id INNER JOIN tasks p ON p.id=d.prerequisite_id
       WHERE t.state='queued' AND p.state IN ('failed','cancelled','interrupted','blocked') GROUP BY t.id`);
     const update = this.db.prepare("UPDATE tasks SET state='blocked',reason='dependency',updated_at=?,finished_at=? WHERE id=? AND state='queued'");
+    const touchedMissions = new Set();
     for (;;) {
       const edges = deps.all();
       if (!edges.length) break;
-      for (const { task_id, prerequisite_id } of edges) {
+      for (const { task_id, mission_id, prerequisite_id } of edges) {
         update.run(now, now, task_id);
         this.event(task_id, now, "blocked", "blocked", { prerequisiteId: prerequisite_id });
+        touchedMissions.add(mission_id);
       }
     }
+    for (const missionId of touchedMissions) this.syncCheckpoint(missionId, now);
+  }
+
+  syncCheckpoint(missionId, now = Date.now()) {
+    const tasks = this.db.prepare("SELECT task_key, state, reason, updated_at FROM tasks WHERE mission_id=? ORDER BY seq").all(missionId);
+    if (!tasks.length) return undefined;
+    const completed = [];
+    const interrupted = [];
+    const pending = [];
+    let hasActive = false;
+    let hasFailed = false;
+    let updatedAt = now;
+    for (const task of tasks) {
+      if (task.updated_at > updatedAt) updatedAt = task.updated_at;
+      if (task.state === "completed") completed.push(task.task_key);
+      else if (task.state === "interrupted" || (task.state === "cancelled" && task.reason === "shutdown")) interrupted.push(task.task_key);
+      else if (task.state === "queued" || (task.state === "blocked" && task.reason === "dependency")) pending.push(task.task_key);
+      else if (ACTIVE.has(task.state)) { hasActive = true; pending.push(task.task_key); }
+      else if (task.state === "failed" || task.state === "blocked") hasFailed = true;
+    }
+    const status = hasActive ? "running"
+      : interrupted.length > 0 ? "interrupted"
+        : completed.length === tasks.length ? "completed"
+          : hasFailed ? "failed"
+            : pending.length > 0 ? "queued" : "cancelled";
+    this.db.prepare(`INSERT INTO mission_checkpoints (mission_id, status, completed_keys_json, interrupted_keys_json, pending_keys_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(mission_id) DO UPDATE SET status=excluded.status, completed_keys_json=excluded.completed_keys_json,
+      interrupted_keys_json=excluded.interrupted_keys_json, pending_keys_json=excluded.pending_keys_json, updated_at=excluded.updated_at`)
+      .run(missionId, status, JSON.stringify(completed), JSON.stringify(interrupted), JSON.stringify(pending), updatedAt);
+    return { missionId, status, completedKeys: completed, interruptedKeys: interrupted, pendingKeys: pending, updatedAt };
+  }
+
+  checkpoint(missionId) {
+    const row = this.db.prepare("SELECT * FROM mission_checkpoints WHERE mission_id=?").get(missionId);
+    if (!row) return undefined;
+    return {
+      missionId: row.mission_id,
+      status: row.status,
+      completedKeys: JSON.parse(row.completed_keys_json),
+      interruptedKeys: JSON.parse(row.interrupted_keys_json),
+      pendingKeys: JSON.parse(row.pending_keys_json),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  recoverAll(now = Date.now(), leaseMs = 15_000, isAlive = processExists) {
+    return this.transaction(() => {
+      const recovered = this.recover(now, leaseMs, isAlive);
+      this.blockDependents(now);
+      return recovered;
+    });
+  }
+
+  resumablePlan(missionId) {
+    const tasks = this.db.prepare("SELECT * FROM tasks WHERE mission_id=? ORDER BY seq").all(missionId);
+    if (!tasks.length) return null;
+    if (tasks.some((task) => ACTIVE.has(task.state) || (task.state === "interrupted" && task.worker_pid))) return null;
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const prereqsByTask = new Map(tasks.map((task) => [task.id, []]));
+    const edges = this.db.prepare(`SELECT d.task_id, d.prerequisite_id FROM dependencies d
+      INNER JOIN tasks t ON t.id=d.task_id WHERE t.mission_id=?`).all(missionId);
+    for (const edge of edges) {
+      if (prereqsByTask.has(edge.task_id)) prereqsByTask.get(edge.task_id).push(edge.prerequisite_id);
+    }
+    const resetIds = new Set();
+    for (const task of tasks) {
+      if ((task.state === "interrupted" && !task.worker_pid) || (task.state === "cancelled" && task.reason === "shutdown")) {
+        resetIds.add(task.id);
+      }
+    }
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      for (const task of tasks) {
+        if (resetIds.has(task.id) || task.state !== "blocked" || task.reason !== "dependency") continue;
+        const prereqs = (prereqsByTask.get(task.id) ?? []).map((id) => byId.get(id)).filter(Boolean);
+        if (prereqs.length > 0 && prereqs.some((p) => resetIds.has(p.id)) && prereqs.every((p) => p.state === "completed" || resetIds.has(p.id))) {
+          resetIds.add(task.id);
+          expanded = true;
+        }
+      }
+    }
+    const resetTasks = tasks.filter((task) => resetIds.has(task.id));
+    const queuedTasks = tasks.filter((task) => task.state === "queued");
+    const completedTasks = tasks.filter((task) => task.state === "completed").length;
+    const updatedAt = tasks.reduce((max, task) => Math.max(max, task.updated_at), 0);
+    return { tasks, resetTasks, queuedTasks, completedTasks, totalTasks: tasks.length, updatedAt };
+  }
+
+  resumable(now = Date.now(), leaseMs = 15_000, isAlive = processExists) {
+    return this.transaction(() => {
+      this.recover(now, leaseMs, isAlive);
+      this.blockDependents(now);
+      const missions = this.db.prepare(`SELECT m.id, m.title, m.created_at FROM missions m
+        LEFT JOIN mission_plans p ON p.id=m.id WHERE p.state IS NULL OR p.state <> 'cancelled' ORDER BY m.created_at DESC`).all();
+      const results = [];
+      for (const mission of missions) {
+        const info = this.resumablePlan(mission.id);
+        if (!info) continue;
+        const checkpoint = this.checkpoint(mission.id);
+        if (info.resetTasks.length === 0 && !(checkpoint?.status === "interrupted" && info.queuedTasks.length > 0)) continue;
+        results.push({
+          missionId: mission.id,
+          title: mission.title,
+          updatedAt: info.updatedAt || mission.created_at,
+          totalTasks: info.totalTasks,
+          completedTasks: info.completedTasks,
+          pendingTasks: info.resetTasks.length + info.queuedTasks.length,
+          status: "interrupted",
+        });
+      }
+      return results.sort((left, right) => right.updatedAt - left.updatedAt);
+    });
+  }
+
+  resumeMission(missionId, now = Date.now(), leaseMs = 15_000, isAlive = processExists) {
+    return this.transaction(() => {
+      this.recover(now, leaseMs, isAlive);
+      this.blockDependents(now);
+      const mission = this.db.prepare("SELECT id FROM missions WHERE id=?").get(missionId);
+      if (!mission) throw new Error("Mission does not exist");
+      const plan = this.db.prepare("SELECT state FROM mission_plans WHERE id=?").get(missionId);
+      if (plan?.state === "cancelled") throw new Error("Mission plan is cancelled");
+      const info = this.resumablePlan(missionId);
+      if (!info || (info.resetTasks.length === 0 && info.queuedTasks.length === 0)) {
+        return { ok: false, resumedTasks: 0, taskIds: [] };
+      }
+      const reset = this.db.prepare(`UPDATE tasks SET state='queued',reason=NULL,updated_at=?,finished_at=NULL,
+        active_tool=NULL,owner_id=NULL,owner_pid=NULL,worker_pid=NULL,heartbeat=NULL WHERE id=?`);
+      for (const task of info.resetTasks) {
+        reset.run(now, task.id);
+        this.event(task.id, now, "resumed", "queued", { previousState: task.state, ...(task.reason ? { previousReason: task.reason } : {}) });
+      }
+      if (plan) this.db.prepare("UPDATE mission_plans SET state='active',owner_pid=NULL WHERE id=?").run(missionId);
+      this.syncCheckpoint(missionId, now);
+      return {
+        ok: true,
+        resumedTasks: info.resetTasks.length + info.queuedTasks.length,
+        taskIds: info.resetTasks.map((task) => task.id),
+      };
+    });
   }
 
   claim({ owner, now, leaseMs, concurrency, localModelConcurrency, freeBytes, reserveBytes, budgetBytes, adapters }) {
@@ -351,6 +514,7 @@ class MissionStore {
       const task = this.taskRow(id);
       if (!task) throw new Error("Mission task does not exist");
       this.cancelTask(task, now, reason);
+      this.syncCheckpoint(task.mission_id, now);
       return publicTask(this.taskRow(id));
     });
   }
@@ -413,6 +577,7 @@ class MissionStore {
       // The event carries a compact summary; the full result stays on the task.
       this.event(id, now, state, state, outcome.event ?? outcome.result);
       this.closeApprovals(id, now, "closed");
+      this.syncCheckpoint(task.mission_id, now);
       return true;
     });
   }
@@ -425,6 +590,7 @@ class MissionStore {
         active_tool=NULL,heartbeat=NULL WHERE id=?`).run(now, now, id);
       this.event(id, now, "interrupted", "interrupted", { resourcesHeld: Boolean(task.worker_pid) });
       this.closeApprovals(id, now, "interrupted");
+      this.syncCheckpoint(task.mission_id, now);
     });
   }
 
