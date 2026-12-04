@@ -67,11 +67,17 @@ export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) =>
 export const DeferredConnectionCard = lazy(() => import("../shell/ConnectionCard"));
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));
 
-const PREFETCH: Array<() => Promise<unknown>> = [loadCommandCenter, loadShortcutSheet, loadSettings, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals, loadPlanApproval];
+const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [loadSettings, loadCommandCenter];
+const PREFETCH: Array<() => Promise<unknown>> = [loadShortcutSheet, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals, loadPlanApproval];
+
+/** Warm Settings Center chunk immediately on hover/focus or shortcut intent. */
+export function prefetchSettings() {
+  void loadSettings().catch(() => undefined);
+}
 
 /** Register more deferred chunks to warm after first paint (each loader is called at most once). */
 export function prefetchWhenIdle(...loaders: Array<() => Promise<unknown>>) {
-  for (const loader of loaders) if (!PREFETCH.includes(loader)) PREFETCH.push(loader);
+  for (const loader of loaders) if (!PREFETCH.includes(loader) && !PRIORITY_PREFETCH.includes(loader)) PREFETCH.push(loader);
 }
 
 type IdleWindow = Window & {
@@ -79,7 +85,7 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
 };
 
-/** Warms the deferred chunks one at a time while the window is idle, after the shell has painted. */
+/** Warms Settings & Command Center right after first paint (~150 ms) for instant <120 ms open, then warms remaining chunks while idle. */
 export function useDeferredUiPrefetch(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -89,14 +95,21 @@ export function useDeferredUiPrefetch(enabled: boolean) {
     let index = 0;
     const schedule = () => {
       if (cancelled || index >= PREFETCH.length) return;
-      handle = host.requestIdleCallback ? host.requestIdleCallback(run, { timeout: 5_000 }) : window.setTimeout(run, 400);
+      handle = host.requestIdleCallback ? host.requestIdleCallback(run, { timeout: 2_500 }) : window.setTimeout(run, 250);
     };
     const run = () => {
       if (cancelled) return;
       const loader = PREFETCH[index++];
       void loader().catch(() => undefined).finally(schedule);
     };
-    const start = window.setTimeout(schedule, 1_500);
+    const warmPriority = () => {
+      if (cancelled) return;
+      void Promise.allSettled(PRIORITY_PREFETCH.map((loader) => loader())).finally(schedule);
+    };
+    const start = window.setTimeout(() => {
+      if (cancelled) return;
+      handle = host.requestIdleCallback ? host.requestIdleCallback(warmPriority, { timeout: 250 }) : window.setTimeout(warmPriority, 0);
+    }, 150);
     return () => {
       cancelled = true;
       window.clearTimeout(start);

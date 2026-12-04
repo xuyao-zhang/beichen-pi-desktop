@@ -1,23 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { Suspense, useCallback, useRef, useState } from "react";
 import type { Locale } from "../types.ts";
+import { eagerLazy } from "../app/eagerLazy.ts";
+import { UNDO_NOTICE_MS, undoNoticeCopy, type UndoOffer } from "./undoNoticeCopy.ts";
 import "./composer.css";
+
+export { UNDO_NOTICE_MS, undoNoticeCopy };
 
 /**
  * "Undo" after a removal in the workbench (a composer attachment, a queued message). The notice stays
  * for six seconds, pauses while the pointer or focus is on it, and Ctrl/Cmd+Z outside text fields runs
  * the same undo (see the "undo" entry of src/keyboard/workbenchKeymap.ts). A newer removal replaces it.
  */
-const COPY = {
-  zh: { undo: "撤销", hint: (shortcut: string) => `按 ${shortcut} 撤销` },
-  en: { undo: "Undo", hint: (shortcut: string) => `${shortcut} to undo` },
-} as const;
-
-export const UNDO_NOTICE_MS = 6_000;
-
-export const undoNoticeCopy = (locale: Locale) => COPY[locale];
-
-interface Offer { id: number; message: string; undo: () => void | Promise<void> }
+const UndoNoticeCard = eagerLazy(() => import("./UndoNoticeCard.tsx").then((module) => module.default));
+type Offer = UndoOffer;
 
 export function useUndoNotice() {
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -51,28 +46,9 @@ export function UndoNotice({ offer, locale, shortcut, onUndo, onDismiss }: {
   onUndo: () => void;
   onDismiss: () => void;
 }) {
-  const text = COPY[locale];
-  const [held, setHeld] = useState(false);
-  const dismiss = useRef(onDismiss);
-  dismiss.current = onDismiss;
-  useEffect(() => {
-    if (!offer || held) return;
-    const timer = window.setTimeout(() => dismiss.current(), UNDO_NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [offer, held]);
-  useEffect(() => setHeld(false), [offer?.id]);
   return (
     <div className="wb-undo-region" role="status" aria-live="polite" aria-atomic="true">
-      {offer ? (
-        <div className="wb-undo-notice" data-undo-id={offer.id} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
-          onFocusCapture={() => setHeld(true)} onBlurCapture={() => setHeld(false)}>
-          <span>{offer.message}</span>
-          <button type="button" className="wb-btn wb-btn--ghost" onClick={onUndo}>
-            <RotateCcw size={13} aria-hidden="true" />{text.undo}
-          </button>
-          <small>{text.hint(shortcut)}</small>
-        </div>
-      ) : null}
+      {offer ? <Suspense fallback={null}><UndoNoticeCard offer={offer} locale={locale} shortcut={shortcut} onUndo={onUndo} onDismiss={onDismiss} /></Suspense> : null}
     </div>
   );
 }

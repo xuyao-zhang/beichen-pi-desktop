@@ -84,7 +84,7 @@ export function TitleBar({
             {editable && onRename ? <button type="button" className="shell-title-text" title={text.renameHint}
               onClick={() => setRenaming(true)}>{title}</button> : <span className="shell-title-text">{title}</span>}
           </h1>}
-        {sessionMenu && !renaming ? <ShellMenuButton label={text.sessionMenu} className="wb-icon-btn shell-title-menu"
+        {sessionMenu && !renaming && title ? <ShellMenuButton label={text.sessionMenu} className="wb-icon-btn shell-title-menu"
           items={() => sessionMenu().map((item) => item.id === "rename" ? { ...item, onSelect: () => setRenaming(true) } : item)}>
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
         </ShellMenuButton> : null}

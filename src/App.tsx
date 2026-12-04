@@ -119,12 +119,13 @@ import { withSendKeyHint } from "./settings/sendKey.ts";
 // r3-ux composer: prompt history, per-message queue edits and undo notices.
 import { usePromptHistory } from "./composer/usePromptHistory.ts";
 import { UndoNotice, useUndoNotice } from "./composer/UndoNotice";
+import { useComposerClearance } from "./composer/useComposerClearance";
 import { composerCopy } from "./composer/composerCopy.ts";
 import { planQueueEdit, requeueCommand } from "./composer/steeringQueueEdit.ts";
 import { sessionTelemetry } from "./sessionDetails/sessionTelemetry.ts";
 import { WorkbenchAttention } from "./WorkbenchAttention";
 import { attentionCopy } from "./sessionAttentionCopy";
-import type { AttentionItem } from "./sessionAttention";
+import { resolveSessionTitle, type AttentionItem } from "./sessionAttention";
 // Session, conversation and checkpoint controls (S06 S07 S09 S10 S14 S16 S27).
 import type { MessageMenuRequest } from "./WorkbenchMessageMenu";
 const WorkbenchMessageMenu = lazy(() => import("./WorkbenchMessageMenu").then((module) => ({ default: module.WorkbenchMessageMenu })));
@@ -207,7 +208,7 @@ const DeferredSkillLibraryPanel = lazyExport(() => import("./WorkbenchSkillLibra
 const DeferredProjectEnvironment = lazyExport(() => import("./WorkbenchProjectEnvironment"), "WorkbenchProjectEnvironmentPanel");
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
 import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
-  DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+  DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, prefetchSettings, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
 import { formatPercent } from "./app/appFormat";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 // ---- end r3-ux entry budget ----
@@ -290,10 +291,9 @@ function estimateTokenCount(text: string) {
 }
 
 function friendlyModelError(raw: unknown, locale: Locale) {
-  const value = String(raw || (locale === "zh" ? "模型请求失败" : "The model request failed"));
-  // Round 4 (P1-6): only an HTTP status code decides the explanation; anything else is shown as reported.
-  const status = /(?:status(?: code)?|HTTP|error)[^0-9]{0,12}(401|403|404|429)\b|\b(401|403|404|429)\b(?=[^0-9]{0,24}(?:unauthori[sz]ed|forbidden|not found|too many|rate|quota))/i.exec(value);
-  const code = status?.[1] ?? status?.[2];
+  const value = String(raw || (locale === "zh" ? "模型请求失败" : "The model request failed")).trim();
+  const status = /^\s*(?:HTTP(?:\/\d(?:\.\d)?)?\s+)?(4\d\d|5\d\d)\b|(?:status(?: code)?|HTTP|error)[^0-9]{0,16}(4\d\d|5\d\d)\b|\b(400|401|403|404|408|422|429|500|502|503|504|529)\b/i.exec(value);
+  const code = status?.[1] ?? status?.[2] ?? status?.[3];
   const zh = locale === "zh";
   if (code === "429") return /quota|RESOURCE_EXHAUSTED/i.test(value)
     ? (zh ? "模型配额已用尽，错误码 429。请在“设置 → 模型”中切换 API、订阅或模型后重试。" : "The model quota is used up (429). Switch the API, subscription or model in Settings > Models, then retry.")
@@ -301,6 +301,16 @@ function friendlyModelError(raw: unknown, locale: Locale) {
   if (code === "401") return zh ? "模型认证失败，错误码 401。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
   if (code === "403") return zh ? "服务商拒绝了这次请求，错误码 403。请换用有权限的项目或服务商。" : "The provider denied the request (403). Use an authorized project or provider.";
   if (code === "404") return zh ? "所选模型已不可用，错误码 404。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
+  if (code === "408") return zh ? "模型服务响应超时（HTTP 408），请重试或切换其他模型。" : "Model provider timed out (HTTP 408). Retry or switch to another model.";
+  if (code && code.startsWith("5")) return zh
+    ? `模型服务返回 ${code} 错误，请稍后重试或切换其他模型。`
+    : `Model provider returned HTTP ${code}. Retry in a moment or switch to another model.`;
+  if (code && code.startsWith("4")) return zh
+    ? `模型服务拒绝了请求（HTTP ${code}），请检查输入或切换其他模型。`
+    : `Model provider rejected the request (HTTP ${code}). Check your input or switch to another model.`;
+  if (/^\s*[\[{<]/.test(value) || /"(?:error|message|type|status)"\s*:/.test(value)) {
+    return zh ? "模型服务返回错误，请展开详情查看原始响应。" : "The model provider returned an error. Open Details to view the raw response.";
+  }
   return value.length > 500 ? `${value.slice(0, 500)}…` : value;
 }
 
@@ -566,7 +576,11 @@ const MessageBody = memo(function MessageBody({
   const projected = projectedMessageText(message, projectionTag, live);
   const sentQuotes = message.role === "user" ? splitQuotedPrompt(projected) : undefined;
   const failedActions = useContext(FailedTurnActions);
-  const text = (sentQuotes ? sentQuotes.body : projected) || (isError ? friendlyModelError(message.errorMessage, locale) : "");
+  const rawBody = sentQuotes ? sentQuotes.body : projected;
+  const rawError = message.errorMessage ? String(message.errorMessage) : "";
+  const text = isError
+    ? (!rawBody.trim() || rawBody.trim() === rawError.trim() ? friendlyModelError(rawError || rawBody, locale) : rawBody)
+    : rawBody;
   const quoteable = Boolean(!live && !isError && (message.role === "user" || message.role === "assistant") &&
     quoteApi && quoteEntryId && quoteScope && onQuote);
   const thinking = thinkingFromContent(message.content);
@@ -788,6 +802,7 @@ export default function App() {
   const lastRewindEscape = useRef<number | null>(null);
   const configRef = useRef<WindowConfig | null>(null);
   const settleRef = useRef<() => void>(() => undefined);
+  const runSettledRef = useRef(false);
   const restoreFullAfterLightRef = useRef(false);
   const restoreRouteRef = useRef<() => Promise<boolean>>(async () => false);
   const routeRestorePromiseRef = useRef<Promise<boolean> | null>(null);
@@ -909,9 +924,35 @@ export default function App() {
   const projectEnvLabel = paneTitles[locale].projectEnvironment;
   // --- end project-env ---
   const sideScope = JSON.stringify([config?.cwd, sessionStats?.sessionId, config?.provider, config?.modelId, config?.thinkingLevel]);
+  const sideScopeRef = useRef(sideScope);
+  sideScopeRef.current = sideScope;
+  const pendingSideAskRef = useRef<{ scope: string; question: string } | undefined>(undefined);
   const sideChatOpen = Boolean(sideChatApi && sideChatContext?.scope === sideScope);
   const side = { title: paneTitles[locale].sideChat, open: paneTitles[locale].sideChatOpen };
-  useEffect(() => setSideChatContext((current) => current?.scope === sideScope ? current : undefined), [sideScope]);
+  useEffect(() => {
+    setSideChatContext((current) => current?.scope === sideScope ? current : undefined);
+    if (pendingSideAskRef.current?.scope !== sideScope) pendingSideAskRef.current = undefined;
+  }, [sideScope]);
+  const sideChatPaneApi = useMemo(() => {
+    if (!sideChatApi) return undefined;
+    return {
+      ...sideChatApi,
+      open: async () => {
+        const opened = await sideChatApi.open();
+        const pending = pendingSideAskRef.current;
+        if (pending && pending.scope === sideScopeRef.current && opened.state === "ready") {
+          pendingSideAskRef.current = undefined;
+          try {
+            return await sideChatApi.ask({ id: opened.id, text: pending.question });
+          } catch {
+            setSideChatContext((current) => current?.scope === pending.scope ? { scope: current.scope, question: pending.question } : current);
+            return opened;
+          }
+        }
+        return opened;
+      },
+    };
+  }, [sideChatApi]);
   // ---- Skill library and composer assist (E22/E23/W16/W19) ----
   const skillLibraryApi = fullCode && sessionStats?.sessionId ? window.beichen.skills : undefined;
   const skillsTitle = locale === "zh" ? "技能" : "Skills";
@@ -978,14 +1019,36 @@ export default function App() {
     setMaxPane(null);
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "rewind"));
   }, [updateWorkbenchLayout]);
-  const showSideChat = useCallback((question?: string) => {
+  const showSideChat = useCallback((question?: string, autoSubmit = false) => {
     if (!sideChatApi) return;
-    setSideChatContext((previous) => previous?.scope === sideScope && !question ? previous : { scope: sideScope, question });
+    const trimmed = question?.trim();
+    if (trimmed && autoSubmit) {
+      if (sideChatOpen) {
+        void sideChatApi.status().then((status) => {
+          if (status?.state === "ready") {
+            return sideChatApi.ask({ id: status.id, text: trimmed }).catch(() => {
+              setSideChatContext((current) => current?.scope === sideScope ? { scope: sideScope, question: trimmed } : current);
+            });
+          }
+          setSideChatContext({ scope: sideScope, question: trimmed });
+          return undefined;
+        }, () => {
+          setSideChatContext({ scope: sideScope, question: trimmed });
+        });
+      } else {
+        pendingSideAskRef.current = { scope: sideScope, question: trimmed };
+        setSideChatContext({ scope: sideScope });
+      }
+    } else {
+      pendingSideAskRef.current = undefined;
+      setSideChatContext((previous) => previous?.scope === sideScope && !trimmed ? previous : { scope: sideScope, question: trimmed });
+    }
     setWorkbenchView("code");
     setMaxPane(null);
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, "side-chat"));
-  }, [sideChatApi, sideScope, updateWorkbenchLayout]);
+  }, [sideChatApi, sideChatOpen, sideScope, updateWorkbenchLayout]);
   const dismissSideChat = () => {
+    pendingSideAskRef.current = undefined;
     setSideChatContext(undefined);
     updateWorkbenchLayout((layout) => layout.inspector === "side-chat" ? setWorkbenchInspector(layout, "details") : layout);
   };
@@ -995,19 +1058,31 @@ export default function App() {
   const customizeVisible = workbenchView === "customize";
   const [customizeTab, setCustomizeTab] = useState<CustomizeTab>("plugins");
   const lastAgentsTab = useRef<"mission" | "workflow" | "automation">("mission");
+  const lastNonCustomizeView = useRef<WorkbenchView>("code");
   const secondaryViewVisible = missionVisible || automationVisible || workflowVisible || customizeVisible;
   // Settings, Agents and Customize are pages, not sessions: the title bar shows the page name and no session chrome.
   const pageChrome = secondaryViewVisible || settingsOpen;
   // Tasks feed Mission Control and the sidebar's per-session status, so they load whenever the workbench shows.
   const taskData = useWorkbenchTasks(workbench);
-  // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
-  const sessionAttention = useSessionAttention({ tasks: taskData.tasks, loaded: taskData.loaded, currentSessionId: sessionStats?.sessionId });
-  const attentionText = attentionCopy(locale);
-  // ---- end session attention ----
   // A session started in any window joins every sidebar as soon as its first task is listed.
   const taskSessions = useMemo(() => [...new Set(taskData.tasks.flatMap((task) => task.sessionId ? [task.sessionId] : []))].sort().join(","),
     [taskData.tasks]);
   const navigationData = useWorkbenchSessions(workbench, sessions, sessionSearch, workbenchArchived, `${workbenchRevision}:${taskSessions}`);
+  const sessionTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const session of sessions) if (session.id && session.title?.trim()) map.set(session.id, session.title.trim());
+    for (const session of navigationData.sessions) if (session.id && session.title?.trim()) map.set(session.id, session.title.trim());
+    return map;
+  }, [navigationData.sessions, sessions]);
+  // ---- Session attention (O05/O06): status glyphs, needs-attention list, Ctrl+Alt+A and Shift+Esc ----
+  const sessionAttention = useSessionAttention({
+    tasks: taskData.tasks,
+    loaded: taskData.loaded,
+    currentSessionId: sessionStats?.sessionId,
+    titlesBySession: sessionTitleMap,
+  });
+  const attentionText = attentionCopy(locale);
+  // ---- end session attention ----
   const commandSessions = useWorkbenchSessions(workbench && commandCenterOpen, sessions, commandQuery, false, workbenchRevision);
   const primaryKey = bootstrap?.platform === "darwin" ? "⌘" : "Ctrl";
 
@@ -1176,10 +1251,28 @@ export default function App() {
   }, [command, readWorkbenchTree, resetLiveOutput]);
 
   useEffect(() => {
+    const settleRunMetrics = () => {
+      if (runMetricsRef.current.startedAt > 0) {
+        const elapsed = Math.max(0.25, (performance.now() - runMetricsRef.current.startedAt) / 1000);
+        const count = runMetricsRef.current.actualTokens || runMetricsRef.current.estimatedTokens;
+        const rate = count / elapsed;
+        setTokenRate(rate);
+        setRunTokens(count);
+        setRunElapsed(elapsed);
+        setRateHistory((history) => [...history.slice(-39), rate]);
+      }
+      setIsStreaming(false);
+      setSteeringQueue(EMPTY_STEERING_QUEUE);
+      liveStore.clear();
+      toolUpdates.cancel();
+    };
+    const isErrorAssistant = (message: any) =>
+      message?.role === "assistant" && (message.stopReason === "error" || Boolean(message.errorMessage));
     const offPi = window.beichen.onPiEvent((payload) => {
       const event = payload as any;
       switch (event.type) {
         case "agent_start":
+          runSettledRef.current = false;
           runMetricsRef.current = { startedAt: performance.now(), estimatedTokens: 0, actualTokens: 0 };
           setTokenRate(0);
           setRunTokens(0);
@@ -1224,6 +1317,9 @@ export default function App() {
             });
             // Batched with the message append: the live row and the final message swap in one render.
             liveStore.clear();
+            if (isErrorAssistant(event.message)) {
+              settleRunMetrics();
+            }
           }
           if (typeof event.message?.usage?.output === "number") {
             runMetricsRef.current.actualTokens = accumulateReportedTokens(
@@ -1231,6 +1327,11 @@ export default function App() {
               event.message.usage.output,
             );
             setUsageSource("reported");
+          }
+          break;
+        case "turn_end":
+          if (isErrorAssistant(event.message)) {
+            settleRunMetrics();
           }
           break;
         case "tool_execution_start":
@@ -1252,19 +1353,42 @@ export default function App() {
             ),
           );
           break;
-        case "agent_settled":
+        case "agent_end":
           {
-            const elapsed = Math.max(0.25, (performance.now() - runMetricsRef.current.startedAt) / 1000);
-            const count = runMetricsRef.current.actualTokens || runMetricsRef.current.estimatedTokens;
-            const rate = count / elapsed;
-            setTokenRate(rate);
-            setRunTokens(count);
-            setRunElapsed(elapsed);
-            setRateHistory((history) => [...history.slice(-39), rate]);
+            const lastAssistant = Array.isArray(event.messages)
+              ? [...event.messages].reverse().find((message: any) => message?.role === "assistant")
+              : undefined;
+            if (isErrorAssistant(lastAssistant)) {
+              setMessages((current) => {
+                const responseId = lastAssistant.responseId;
+                if (responseId && current.some((message) => message.responseId === responseId)) return current;
+                const tail = current[current.length - 1];
+                if (tail?.role === "assistant" && tail.stopReason === lastAssistant.stopReason && tail.errorMessage === lastAssistant.errorMessage) return current;
+                return [...current, lastAssistant];
+              });
+            }
+            settleRunMetrics();
+            if (isErrorAssistant(lastAssistant) && !runSettledRef.current) {
+              runSettledRef.current = true;
+              settleRef.current();
+            }
           }
-          setIsStreaming(false);
-          setSteeringQueue(EMPTY_STEERING_QUEUE);
-          settleRef.current();
+          break;
+        case "auto_retry_end":
+          if (event.success === false) {
+            settleRunMetrics();
+            if (!runSettledRef.current) {
+              runSettledRef.current = true;
+              settleRef.current();
+            }
+          }
+          break;
+        case "agent_settled":
+          settleRunMetrics();
+          if (!runSettledRef.current) {
+            runSettledRef.current = true;
+            settleRef.current();
+          }
           break;
         case "queue_update":
           setSteeringQueue(steeringQueueFromEvent(event));
@@ -1485,7 +1609,11 @@ export default function App() {
     void restartWith({ profile, routeTier: "full" });
   }, [restartWith]);
 
-  const switchSurface = useCallback((surface: SurfaceMode) => {
+  const switchSurface = useCallback((surface: SurfaceMode, nextView: WorkbenchView = "code") => {
+    if (nextView === "mission" || nextView === "workflow" || nextView === "automation") lastAgentsTab.current = nextView;
+    if (nextView !== "customize") lastNonCustomizeView.current = nextView;
+    setWorkbenchView(nextView);
+    setMaxPane(null);
     if (switching || isStreaming || routeRestoring || configRef.current?.surface === surface) return;
     void restartWith(surfaceSwitchRestartPatch(surface));
   }, [isStreaming, restartWith, routeRestoring, switching]);
@@ -1655,7 +1783,7 @@ export default function App() {
     const sideQuestion = sideChatApi && !attachments.length ? /^\/btw(?:\s+([\s\S]+))?$/i.exec(message) : null;
     if (sideQuestion) {
       setInput("");
-      showSideChat(sideQuestion[1]);
+      showSideChat(sideQuestion[1], Boolean(sideQuestion[1]?.trim()));
       return;
     }
     if (rewindAvailable && message.toLowerCase() === "/rewind" && !attachments.length) {
@@ -1893,6 +2021,8 @@ export default function App() {
       }
       const result = await command<any>({ type: "new_session" });
       if (!result?.cancelled) {
+        setWorkbenchView("code");
+        setMaxPane(null);
         await loadEngineState();
         liveStore.clear();
         setIsStreaming(false);
@@ -2278,6 +2408,8 @@ export default function App() {
   const inspectorOpen = (tab: InspectorTab) => inspectorVisible && inspectorDock.isOpen(tab);
   // ---- end inspector dock ----
   const conversationVisible = !secondaryViewVisible && (!maxPane || maxPane === "conversation");
+  // Toasts sit above the composer and above a pending approval or plan card, never over their buttons.
+  useComposerClearance(workbench && conversationVisible && !settingsOpen);
   const browserVerificationVisible = Boolean(browserVerification && inspectorShows("browser-verification"));
   const browserVisible = browserAvailable && inspectorShows("browser");
   const artifactsVisible = artifactsAvailable && inspectorShows("artifacts");
@@ -2296,9 +2428,11 @@ export default function App() {
   useEffect(() => {
     if (terminalVisible) setTerminalFocusRequest((current) => current || 1);
   }, [terminalVisible]);
-  const sessionTitle = navigationData.sessions.find((session) => session.id === sessionStats?.sessionId)?.title
-    ?? sessions.find((session) => session.id === sessionStats?.sessionId)?.title
-    ?? workbenchTurns[0]?.label ?? wb.newSession;
+  const sessionTitle = resolveSessionTitle(
+    sessionStats?.sessionId,
+    [navigationData.sessions, sessions],
+    workbenchTurns[0]?.label ?? wb.newSession,
+  );
   // A new session is listed in the sidebar as soon as it exists, before Pi has saved it (R5-P1-11).
   const liveSessionRow = workbench && !workbenchArchived && !sessionSearch.trim() && sessionStats?.sessionId
     && !navigationData.sessions.some((session) => session.id === sessionStats.sessionId)
@@ -2353,9 +2487,11 @@ export default function App() {
   };
   const setView = (view: WorkbenchView) => {
     if (view === "mission" || view === "workflow" || view === "automation") lastAgentsTab.current = view;
+    if (view !== "customize") lastNonCustomizeView.current = view;
     setWorkbenchView(view);
     setMaxPane(null);
   };
+  const exitCustomize = () => setView(workbench ? lastNonCustomizeView.current : "code");
   const openMissionTask = async (taskId: string) => {
     const open = window.beichen.openWorkbenchTask;
     if (!open) return;
@@ -2697,6 +2833,13 @@ export default function App() {
       showRewind();
       return;
     }
+    // Esc exits Customize cleanly back to the previous surface/view (even when Customize was opened from Chat).
+    if (customizeVisible && securityNoticeAccepted && !modal && !event.defaultPrevented && !event.isComposing && !event.repeat
+      && event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      exitCustomize();
+      return;
+    }
     // Chat has no window shortcuts, except the one its title bar shows: Ctrl+K goes to the sidebar search.
     if (!workbench && securityNoticeAccepted && !modal && !event.defaultPrevented && !event.isComposing && !event.repeat
       && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
@@ -2902,7 +3045,11 @@ export default function App() {
       setInput(text);
       setRetryPending(true);
     },
-    changeModel: () => document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)")?.click(),
+    changeModel: () => {
+      const pill = document.querySelector<HTMLButtonElement>(".model-summary-pill:not(:disabled)");
+      if (pill) pill.click();
+      else openSettingsTab("models");
+    },
   }), [messages]);
   // A turn that ends in an error pins the transcript to its end, so the recovery row is in view (R5-P0-3).
   const lastMessage = messages[messages.length - 1];
@@ -3122,9 +3269,9 @@ export default function App() {
           } : undefined} />
       </Suspense> : null,
     }] : []),
-    ...(sideChatApi ? [{
+    ...(sideChatPaneApi ? [{
       tab: "side-chat" as const, label: side.title, offered: sideChatOpen,
-      panel: <Suspense fallback={null}><DeferredSideChat api={sideChatApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
+      panel: <Suspense fallback={null}><DeferredSideChat api={sideChatPaneApi} open={sideChatOpen} visible={inspectorShows("side-chat")}
         scope={sideScope} locale={locale} initialQuestion={sideChatContext?.question} dismiss={dismissSideChat} /></Suspense>,
     }] : []),
     ...(runContextApi ? [{
@@ -3229,16 +3376,21 @@ export default function App() {
         }}>{tab.label}</button>)}
     </div>
   </header>;
+  const agentsCapable = missionAvailable || Boolean(window.beichen.workflows) || Boolean(window.beichen.automations);
   const navigationViews: NavigationView[] = [
     { id: "code", label: wb.code, icon: <SquareTerminal size={16} strokeWidth={1.75} aria-hidden="true" />,
       active: workbench && workbenchView === "code", disabled: chatSurface && busy,
-      onSelect: () => { if (workbench) setView("code"); else switchSurface("codex"); } },
-    ...(agentTabs.length ? [{ id: "agents", label: shell.agents, icon: <Radar size={16} strokeWidth={1.75} aria-hidden="true" />,
-      active: missionVisible || workflowVisible || automationVisible, badge: waitingCount || undefined,
-      onSelect: () => setView(agentTabs.some((tab) => tab.id === lastAgentsTab.current) ? lastAgentsTab.current : agentTabs[0].id) }] : []),
+      onSelect: () => { if (workbench) setView("code"); else switchSurface("codex", "code"); } },
+    ...(agentsCapable ? [{ id: "agents", label: shell.agents, icon: <Radar size={16} strokeWidth={1.75} aria-hidden="true" />,
+      active: missionVisible || workflowVisible || automationVisible, badge: waitingCount || undefined, disabled: chatSurface && busy,
+      onSelect: () => {
+        const target = agentTabs.some((tab) => tab.id === lastAgentsTab.current) ? lastAgentsTab.current : (agentTabs[0]?.id ?? "mission");
+        if (workbench) setView(target);
+        else switchSurface("codex", target);
+      } }] : []),
     { id: "chat", label: wb.chat, icon: <MessageSquare size={16} strokeWidth={1.75} aria-hidden="true" />,
       active: chatSurface && !customizeVisible, disabled: workbench && busy,
-      onSelect: () => { if (workbench) switchSurface("chatgpt"); else setView("code"); } },
+      onSelect: () => { if (workbench) switchSurface("chatgpt", "code"); else setView("code"); } },
   ];
   const chatSessions: WorkbenchSession[] = chatSurface ? filteredSessions.map((session) => ({ ...session, pinned: false, archived: false })) : [];
   const launcher: LauncherEntry[] = workbench ? [
@@ -3320,7 +3472,7 @@ export default function App() {
           onProject={runContextApi ? () => openInspectorTab("project") : undefined}
           onAgentSettings={() => openSettingsTab("agent")} /></Suspense>}
         onCommands={openCommandCenter} commandShortcut={`${primaryKey} K`}
-        changes={workbench && reviewChangesAvailable && !pageChrome && !empty ? changes : null} onChanges={() => openInspectorTab("changes")}
+        changes={workbench && reviewChangesAvailable && !pageChrome ? changes : null} onChanges={() => openInspectorTab("changes")}
         inspector={workbench && !pageChrome ? inspectorVisible : undefined} onToggleInspector={toggleInspector}
         overflow={overflow} />
       <div className="app-body wb-body"
@@ -3359,9 +3511,10 @@ export default function App() {
           onOpenHit={workbench && window.beichen.searchWorkbenchHistory ? openHistoryHit : undefined}
           onRestoreHit={workbench && updateSession ? (target) => void restoreHistorySession(target) : undefined}
           statusFor={workbench ? sessionAttention.statusFor : undefined}
+          excludeSessionIds={workbench ? sessionAttention.displayedIds : undefined}
           views={navigationViews} newShortcut={shortcutText("new-session", macKeys, shortcuts)}
-          onSettings={() => openSettingsTab("general")} settingsShortcut={`${primaryKey} ,`}
-          onCustomize={() => setView(customizeVisible ? "code" : "customize")} customizeActive={customizeVisible}
+          onSettings={() => openSettingsTab("general")} onSettingsWarm={prefetchSettings} settingsShortcut={`${primaryKey} ,`}
+          onCustomize={() => customizeVisible ? exitCustomize() : setView("customize")} customizeActive={customizeVisible}
           page={settingsOpen ? "settings" : customizeVisible ? "customize" : missionVisible || workflowVisible || automationVisible ? "agents" : undefined}
           connection={connectionDot}
           attention={workbench ? <WorkbenchAttention items={sessionAttention.items} locale={locale} nextShortcut={shortcutText("attention-next", macKeys, shortcuts)}
@@ -3741,6 +3894,7 @@ export default function App() {
       {!securityNoticeAccepted ? (
         <Suspense fallback={<DialogLoading locale={locale} />}><DeferredSecurityNoticeModal
           locale={locale}
+          onLocale={setLocale}
           onAccept={() => {
             void window.beichen.acceptSecurityNotice().then(() => setSecurityNoticeAccepted(true));
           }}

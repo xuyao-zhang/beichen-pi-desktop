@@ -71,8 +71,10 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
     { id: "system", label: text.system, preview: systemDark ? darkLook : lightLook },
   ];
   return (
-    <div className="settings-layer wb-settings-layer wb-first-run-layer" onKeyDown={(event) => { trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".wb-first-run")); }}>
-      <section className="wb-first-run" role="dialog" aria-modal="true" aria-labelledby="wb-first-run-title" tabIndex={-1} ref={holdDialogFocus} data-step={step}>
+    <div className="settings-layer wb-settings-layer wb-first-run-layer"
+      style={{ alignItems: "flex-start", paddingTop: "max(32px, 14vh)" }}
+      onKeyDown={(event) => { trapTabKey(event, event.currentTarget.querySelector<HTMLElement>(".wb-first-run")); }}>
+      <section className="wb-first-run" style={{ outline: "none" }} role="dialog" aria-modal="true" aria-labelledby="wb-first-run-title" tabIndex={-1} ref={holdDialogFocus} data-step={step}>
         <header className="wb-first-run-head">
           <span className="wb-first-run-step">{text.step(step)}</span>
           <h2 id="wb-first-run-title">{step === 1 ? text.lookTitle : step === 2 ? text.modelTitle : text.folderTitle}</h2>
@@ -86,18 +88,21 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
               <Segmented value={prefs["general.locale"]} label={text.language} onChange={(locale) => setPreferences({ "general.locale": locale })}
                 options={[{ value: "zh", label: "中文" }, { value: "en", label: "English" }]} />
             </div>
-            <div className="wb-theme-grid wb-first-run-looks" role="radiogroup" aria-label={text.theme}>
-              {looks.map((look) => (
-                <button key={look.id} type="button" role="radio" aria-checked={lookChoice === look.id} data-theme-id={look.id}
-                  className={`wb-theme-tile${lookChoice === look.id ? " is-checked" : ""}`} onClick={() => pickLook(look.id)}>
-                  <span className="wb-theme-preview-frame">{look.id === "system"
-                    ? <span className="wb-theme-preview-split"><ThemeMiniature preview={darkLook} />
-                      <span className="wb-theme-preview-split-light"><ThemeMiniature preview={lightLook} /></span></span>
-                    : <ThemeMiniature preview={look.preview} />}
-                    {lookChoice === look.id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}</span>
-                  <span className="wb-theme-name"><span>{look.label}</span></span>
-                </button>
-              ))}
+            <div className="wb-first-run-group" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <span id="wb-first-run-look" className="wb-first-run-field">{text.theme}</span>
+              <div className="wb-theme-grid wb-first-run-looks" role="radiogroup" aria-labelledby="wb-first-run-look">
+                {looks.map((look) => (
+                  <button key={look.id} type="button" role="radio" aria-checked={lookChoice === look.id} data-theme-id={look.id}
+                    className={`wb-theme-tile${lookChoice === look.id ? " is-checked" : ""}`} onClick={() => pickLook(look.id)}>
+                    <span className="wb-theme-preview-frame">{look.id === "system"
+                      ? <span className="wb-theme-preview-split"><ThemeMiniature preview={darkLook} />
+                        <span className="wb-theme-preview-split-light"><ThemeMiniature preview={lightLook} /></span></span>
+                      : <ThemeMiniature preview={look.preview} />}
+                      {lookChoice === look.id ? <span className="wb-theme-check" aria-hidden="true"><Check size={12} strokeWidth={2.25} /></span> : null}</span>
+                    <span className="wb-theme-name"><span>{look.label}</span></span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : choosing ? (

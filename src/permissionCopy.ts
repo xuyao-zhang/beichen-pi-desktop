@@ -44,9 +44,10 @@ export const permissionCardCopy = {
       approval_comment_invalid: "The note could not be read.", approval_comment_unknown: "This approval card is no longer open.",
       approval_comment_stopping: "The run is stopping; the card is answered as not approved.",
     } as Record<string, string>,
+    networkLabel: "Network",
     planFailed: "The decision did not reach the agent. Try again.",
     askedByRule: (rule: string) => `Your rule asks for this: ${rule}`,
-    denyNote: "Deny with a note", denyNoteLabel: "What should the agent do instead?", denyNoteSend: "Deny and send",
+    denyNote: "Deny with a note", denyNoteLabel: "What should the agent do instead?", denyNoteSend: "Deny and send", denyNoteCancel: "Cancel",
     denyNoteHint: "Enter sends · Esc closes the note", denyNotePlaceholder: "For example: edit the test instead of the snapshot",
   },
   zh: {
@@ -85,9 +86,10 @@ export const permissionCardCopy = {
       approval_comment_invalid: "无法读取说明。", approval_comment_unknown: "这张审批卡片已关闭。",
       approval_comment_stopping: "正在停止当前运行，卡片将按未批准处理。",
     } as Record<string, string>,
+    networkLabel: "网络",
     planFailed: "决定未送达 Agent，请重试。",
     askedByRule: (rule: string) => `你的规则要求询问：${rule}`,
-    denyNote: "拒绝并说明", denyNoteLabel: "Agent 应该改做什么？", denyNoteSend: "拒绝并发送",
+    denyNote: "拒绝并说明", denyNoteLabel: "Agent 应该改做什么？", denyNoteSend: "拒绝并发送", denyNoteCancel: "取消",
     denyNoteHint: "Enter 发送 · Esc 收起说明", denyNotePlaceholder: "例如：改测试，不要改快照",
   },
 };
@@ -162,7 +164,10 @@ export function parseApprovalRequest(title: string | undefined, message: string 
     } else if (ruled) {
       rule = ruled[1];
     } else if (tool && line.startsWith(NETWORK)) {
-      network = line.slice(NETWORK.length).trim();
+      // The extension writes "<zh> / <en> (SID)": keep the part in the person's language, never the raw SID.
+      const parts = line.slice(NETWORK.length).replace(/\s*\(?S-\d(?:-\d+)+\)?/g, "").split(" / ").map((part) => part.trim()).filter(Boolean);
+      const token = (locale === "zh" ? parts[0] : parts[1] ?? parts[0]) ?? "";
+      if (token) network = `${text.networkLabel}: ${token}`;
     } else if (preview) {
       notes.push({ note: preview[1], label: (text.previewNotes as Record<string, string>)[preview[1]] ?? preview[1] });
     } else if (match) {
