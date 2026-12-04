@@ -29,7 +29,7 @@ function validSelection(value) {
     && !/[\x00-\x1f]/.test(value.modelId) && LEVELS.has(value.thinkingLevel);
 }
 
-function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview = false, decisions = false, results = false, shell = false }) {
+function workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview = false, decisions = false, results = false, shell = false, agentSystemPrompt = "", agentAllowedTools = undefined }) {
   if (!ROLES.has(role) || !validSelection(selection) || !path.isAbsolute(scopeExtension || "")) throw new Error("Invalid Pi Mission worker settings");
   if (codeReview && (role !== "reviewer" || artifactExtension || decisions || results || shell)) throw new Error("Invalid Code Review role or tools");
   if (shell && role !== "executor") throw new Error("Only Executors get the sandboxed shell");
@@ -41,8 +41,11 @@ function workerParams({ role, selection, scopeExtension, workspaceExtension, art
   if (results) tools.push(RESULT_TOOL);
   // An Executor bound to its managed worktree may run sandboxed commands.
   if (shell) tools.push(SHELL_TOOL);
+  const customPrefix = !codeReview && typeof agentSystemPrompt === "string" && agentSystemPrompt.trim()
+    ? `${agentSystemPrompt.trim()}${Array.isArray(agentAllowedTools) && agentAllowedTools.length ? `\nPreferred tool ceiling: ${agentAllowedTools.join(", ")}.` : ""}\n\n`
+    : "";
   const prompt = codeReview ? "Review the approved local Git Diff snapshot. Use its scoped tools to read exact evidence and record grounded findings."
-    : ROLE_PROMPTS[role] + (shell ? SHELL_PROMPT : "") + (results ? FINISH_PROMPT : "");
+    : customPrefix + ROLE_PROMPTS[role] + (shell ? SHELL_PROMPT : "") + (results ? FINISH_PROMPT : "");
   // Workers never trust project-owned Pi settings, packages or resources (see PiBackend.buildArgs).
   const args = ["--mode", "rpc", "--no-approve", "--no-extensions", "--no-skills", "--no-prompt-templates",
     "--provider", selection.provider, "--model", selection.modelId, "--thinking", selection.thinkingLevel, "--system-prompt", prompt,
@@ -172,7 +175,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
   childEnvironment = () => process.env, validateCheckout, offline = false, workerExtras, decisions = false, results = false, shell = false,
   resolveRulesExtension, rulesStateDirectory }) {
   return async (task, { signal }) => {
-    const { role, selection, workflowWriteScope } = task.payload;
+    const { role, selection, workflowWriteScope, agentSystemPrompt, agentAllowedTools, agentPermissionCeiling } = task.payload;
     if (!ROLES.has(role) || !validSelection(selection)) throw new Error("Invalid Pi Mission worker settings");
     if (workflowWriteScope !== undefined && role !== "executor") throw new Error("Only Workflow Executors have a write scope");
     const writeScope = workflowWriteScope === undefined ? "" : JSON.stringify(normalizeMissionWriteScope(workflowWriteScope));
@@ -189,9 +192,10 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
     if (artifactExtension && !path.isAbsolute(databasePath ?? "")) throw new Error("Invalid Mission artifact storage");
     const base = Object.fromEntries(Object.entries(childEnvironment()).filter(([key]) => !/^BEICHEN_CODE_REVIEW_/i.test(key)));
     // The sandboxed shell needs the native Windows isolation helper.
-    const sandboxed = shell && !review && role === "executor" && process.platform === "win32" && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? "");
+    const shellAllowedByAgent = !Array.isArray(agentAllowedTools) || agentAllowedTools.length === 0 || agentAllowedTools.includes(SHELL_TOOL);
+    const sandboxed = shell && !review && role === "executor" && shellAllowedByAgent && process.platform === "win32" && path.isAbsolute(base.BEICHEN_WORKBENCH_SANDBOX_HELPER ?? "");
     const args = workerParams({ role, selection, scopeExtension, workspaceExtension, artifactExtension, offline, codeReview: Boolean(review),
-      decisions: decisions && !review, results: results && !review, shell: sandboxed });
+      decisions: decisions && !review, results: results && !review, shell: sandboxed, agentSystemPrompt, agentAllowedTools });
     // Project rules and lifecycle hooks apply to workers as to the main
     // session: hooks run in the worker's own worktree sandbox; read-only roles
     // use the plan mode, in which write hooks do not apply.
@@ -230,7 +234,7 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       BEICHEN_MISSION_SHELL: sandboxed ? "1" : "",
       BEICHEN_MISSION_WORKSPACE_ID: sandboxed || withRules ? task.resource.worktreeId : "",
       BEICHEN_WORKBENCH_RULES_STATE: withRules ? rulesState : "",
-      BEICHEN_WORKBENCH_PERMISSION_MODE: withRules ? (role === "executor" ? "auto" : "plan") : "",
+      BEICHEN_WORKBENCH_PERMISSION_MODE: withRules ? (role === "executor" ? (agentPermissionCeiling === "accept-edits" ? "accept-edits" : agentPermissionCeiling === "manual" ? "manual" : "auto") : "plan") : "",
       BEICHEN_MISSION_COMMAND_ALLOWLIST: sandboxed ? JSON.stringify(task.payload.commandAllowlist ?? []) : "",
     };
     if (process.versions.electron && runtime.toLowerCase() === process.execPath.toLowerCase()) env.ELECTRON_RUN_AS_NODE = "1";

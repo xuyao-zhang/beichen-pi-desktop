@@ -21,9 +21,9 @@ const copy = {
 
 const POLL_MS = 600;
 
-export function MissionLiveOutput({ taskId, title, locale }: { taskId: string; title: string; locale: Locale }) {
+export function MissionLiveOutput({ taskId, title, locale, defaultOpen = false }: { taskId: string; title: string; locale: Locale; defaultOpen?: boolean }) {
   const text = copy[locale];
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [live, setLive] = useState<LiveOutput | null>(null);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,7 +61,7 @@ export function MissionLiveOutput({ taskId, title, locale }: { taskId: string; t
       setSending(false);
     }
   };
-  return <details className="wb-disclosure wb-mission-live" onToggle={(event) => setOpen(event.currentTarget.open)}>
+  return <details className="wb-disclosure wb-mission-live" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary>{text.output}</summary>
     <pre ref={tail} className="wb-mission-live-tail" tabIndex={0} aria-label={`${text.output} · ${title}`} aria-live="polite">
       {live?.text ? live.text : text.empty}</pre>

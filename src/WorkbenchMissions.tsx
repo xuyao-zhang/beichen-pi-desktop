@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, FileText, Plus, Radar, Trash2, X } from "lucide-react";
+import { ExternalLink, FileDiff, FileText, Plus, Radar, Sparkles, Trash2, X } from "lucide-react";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { MenuSelect } from "./design/MenuSelect";
 import { missionText, type MissionText } from "./missionCopy";
@@ -8,10 +8,12 @@ import {
   recallMissionView, rememberMissionView,
 } from "./missionState";
 import { missionLevelText, missionReasonText, missionUsageText } from "./missionRowText";
-import { useDialogAutofocus, MissionAnswerButton, MissionArtifactsDialog, MissionRunLog, useMissionClock, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
+import { useDialogAutofocus, MissionAnswerButton, MissionArtifactsDialog, MissionRunLog, MissionTaskDiffDialog, useMissionClock, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
 import { formatMissionTokens } from "./missionState";
 import { MissionTaskResultView } from "./MissionTaskResult";
 import { MissionLiveOutput } from "./MissionLiveOutput";
+import { MissionDagView } from "./MissionDagView";
+import { buildSwarmDraftFromGoal } from "./agents/agentMentionCommand";
 import type { MissionModel, MissionRole, MissionTaskDraft, WorkbenchMission } from "./missionTypes";
 import type { Locale, ModelInfo } from "./types";
 
@@ -24,8 +26,17 @@ const newTask = (index: number): MissionTaskDraft => ({
   key: `task-${index}`, title: "", text: "", role: "executor", dependsOn: [], workspaceKey: "main",
 });
 
-function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, save }: {
+function roleForProfile(profile: AgentProfile): MissionRole {
+  const ceiling = profile.permissionCeiling ?? "manual";
+  if (ceiling === "plan") return "planner";
+  const tools = profile.allowedTools;
+  const canWrite = !Array.isArray(tools) || tools.includes("apply_patch");
+  return (ceiling === "accept-edits" || ceiling === "auto") && canWrite ? "executor" : "reviewer";
+}
+
+function MissionDraftForm({ text, locale, models, currentModel, allowedLevels, cancel, save }: {
   text: MissionText;
+  locale: Locale;
   models: ModelInfo[];
   currentModel?: MissionModel;
   allowedLevels: string[];
@@ -35,16 +46,38 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
   useDialogAutofocus();
   const [title, setTitle] = useState("");
   const [tasks, setTasks] = useState<MissionTaskDraft[]>(() => [newTask(1)]);
+  const [profiles, setProfiles] = useState<AgentProfile[]>([]);
+  const [swarmGoal, setSwarmGoal] = useState("");
+  const [swarmAgentIds, setSwarmAgentIds] = useState<string[]>([]);
   // Executor command prefixes, edited as text and saved as a list.
   const [commands, setCommands] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const nextKey = useRef(2);
+  useEffect(() => {
+    const api = window.beichen.agentStudio;
+    if (!api) return;
+    let active = true;
+    void api.list().then((list) => {
+      if (!active || !Array.isArray(list)) return;
+      setProfiles(list);
+      setSwarmAgentIds((prev) => prev.length ? prev : list.slice(0, 3).map((item) => item.id));
+    }, () => undefined);
+    return () => { active = false; };
+  }, []);
   const change = (key: string, patch: Partial<MissionTaskDraft>) =>
     setTasks((current) => current.map((task) => task.key === key ? { ...task, ...patch } : task));
   const remove = (key: string) => setTasks((current) => current.filter((task) => task.key !== key)
     .map((task) => ({ ...task, dependsOn: task.dependsOn.filter((parent) => parent !== key) })));
   const roleHint: Record<MissionRole, string> = { planner: text.plannerHint, executor: text.executorHint, reviewer: text.reviewerHint };
+  const roleOptions = [
+    ...ROLES.map((role) => ({ value: role, label: text[role], detail: roleHint[role] })),
+    ...profiles.map((profile) => ({
+      value: `agent:${profile.id}`,
+      label: `${locale === "zh" && profile.nameZh ? profile.nameZh : profile.name} (@agent:${profile.id})`,
+      detail: locale === "zh" && profile.descriptionZh ? profile.descriptionZh : profile.description,
+    })),
+  ];
   return (
     <WorkbenchDialog label={text.newMissionTitle} className="wb-mission-draft" close={() => { if (!busy) cancel(); }}>
       <form className="wb-form" aria-busy={busy || undefined} onSubmit={async (event) => {
@@ -72,6 +105,57 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
           <button type="button" className="wb-icon-btn" aria-label={text.close} title={text.close} disabled={busy} onClick={cancel}><X size={16} aria-hidden="true" /></button>
         </header>
         <div className="wb-form-body">
+          {profiles.length > 0 ? (
+            <details className="wb-disclosure wb-swarm-compose">
+              <summary><Sparkles size={13} aria-hidden="true" />{text.swarmComposeTitle}</summary>
+              <div className="wb-swarm-compose-body">
+                <input
+                  className="wb-input"
+                  data-field="swarm-goal"
+                  value={swarmGoal}
+                  placeholder={text.swarmGoalPlaceholder}
+                  onChange={(event) => setSwarmGoal(event.currentTarget.value)}
+                />
+                <div className="wb-swarm-persona-picks">
+                  {profiles.map((profile) => {
+                    const picked = swarmAgentIds.includes(profile.id);
+                    const label = locale === "zh" && profile.nameZh ? profile.nameZh : profile.name;
+                    return (
+                      <label key={profile.id} className="wb-check-row">
+                        <input
+                          type="checkbox"
+                          checked={picked}
+                          onChange={(event) => {
+                            const checked = event.currentTarget.checked;
+                            setSwarmAgentIds((current) => checked
+                              ? [...new Set([...current, profile.id])]
+                              : current.filter((item) => item !== profile.id));
+                          }}
+                        />
+                        <span>{label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="wb-btn"
+                  data-action="generate-swarm"
+                  disabled={!swarmGoal.trim()}
+                  onClick={() => {
+                    const generated = buildSwarmDraftFromGoal(swarmGoal, profiles, locale, swarmAgentIds);
+                    setTitle(generated.title);
+                    setTasks(generated.tasks);
+                    nextKey.current = generated.tasks.length + 1;
+                    setError("");
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  {text.swarmGenerate}
+                </button>
+              </div>
+            </details>
+          ) : null}
           <label className="wb-field">{text.missionName}
             <input className="wb-input" data-field="mission-title" data-autofocus required maxLength={120} placeholder={text.missionNameHint} value={title}
               onChange={(event) => setTitle(event.currentTarget.value)} />
@@ -80,6 +164,7 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
             const configured = task.model;
             const id = configured ? modelKey(configured.provider, configured.modelId) : "";
             const levels = configured ? missionThinkingLevels(configured, models, currentModel, allowedLevels) : [];
+            const roleValue = task.agentId ? `agent:${task.agentId}` : task.role;
             return (
               <fieldset className="wb-card wb-mission-task-draft" key={task.key} data-task-key={task.key}>
                 <legend>{task.title.trim() || fill(text.taskHeading, { n: index + 1 })}</legend>
@@ -88,9 +173,26 @@ function MissionDraftForm({ text, models, currentModel, allowedLevels, cancel, s
                     <input className="wb-input" data-field="title" required maxLength={120} value={task.title} onChange={(event) => change(task.key, { title: event.currentTarget.value })} />
                   </label>
                   <div className="wb-field wb-mission-role-field">
-                    <span>{text.role}</span>
-                    <MenuSelect label={text.role} field="role" value={task.role} onChange={(value) => change(task.key, { role: value as MissionRole })}
-                      options={ROLES.map((role) => ({ value: role, label: text[role], detail: roleHint[role] }))} />
+                    <span>{text.persona}</span>
+                    <MenuSelect label={text.role} field="role" value={roleValue} onChange={(value) => {
+                      if (value.startsWith("agent:")) {
+                        const agentId = value.slice("agent:".length);
+                        const profile = profiles.find((item) => item.id === agentId);
+                        if (profile) {
+                          change(task.key, {
+                            role: roleForProfile(profile),
+                            agentId: profile.id,
+                            agentName: profile.name,
+                            agentNameZh: profile.nameZh,
+                            ...(profile.model?.provider && profile.model?.modelId
+                              ? { model: { provider: profile.model.provider, modelId: profile.model.modelId, thinkingLevel: profile.model.thinkingLevel ?? "off" } }
+                              : {}),
+                          });
+                        }
+                      } else {
+                        change(task.key, { role: value as MissionRole, agentId: undefined, agentName: undefined, agentNameZh: undefined });
+                      }
+                    }} options={roleOptions} />
                   </div>
                   {tasks.length > 1 ? <button type="button" className="wb-icon-btn" aria-label={text.remove} title={text.remove}
                     onClick={() => remove(task.key)}><Trash2 size={16} aria-hidden="true" /></button> : null}
@@ -175,6 +277,8 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
   const [filter, setFilterState] = useState<MissionFilter>(() => { const saved = recallMissionView(cwd).filter; return isMissionFilter(saved) ? saved : "all"; });
   const [draftOpen, setDraftOpen] = useState(false);
   const [artifacts, setArtifacts] = useState<{ taskId: string; title: string } | null>(null);
+  const [diffTask, setDiffTask] = useState<{ taskId: string; title: string } | null>(null);
+  const [dagExpanded, setDagExpanded] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -274,7 +378,11 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
             data-failed={progress.failed} data-active={progress.active}>
             <progress aria-label={`${text.progress} · ${plan.title}`} value={progress.completed} max={progress.total} />
             <span>{progress.completed}/{progress.total} {text.done}{progress.failed ? ` · ${progress.failed}${locale === "zh" ? "" : " "}${text.notFinished}` : ""}</span>
+            <button type="button" className="wb-btn wb-btn--ghost" onClick={() => setDagExpanded((value) => !value)}>
+              {dagExpanded ? text.viewList : text.viewDag}
+            </button>
           </div> : null}
+          {dagExpanded ? <MissionDagView mission={plan} locale={locale} revision={revision} now={now} /> : null}
           {plan.state !== "draft" ? <MissionFilters text={text} value={filter} onChange={setFilter} states={plan.tasks.map(rowState)} /> : null}
           <ol className="wb-mission-plan-tasks wb-mission-rows">
             {visibleRows.map((row) => {
@@ -282,6 +390,9 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
               const assigned = observed?.run?.model ?? row.model;
               const state = observed?.state ?? "draft";
               const actions: MissionRowAction[] = [];
+              if (observed && window.beichen.missionControl?.taskDiff) {
+                actions.push({ id: "diff", label: text.openDiff, icon: <FileDiff size={14} />, onSelect: () => setDiffTask({ taskId: observed.id, title: row.title }) });
+              }
               if (observed?.sessionId && window.beichen.missionControl) {
                 actions.push({ id: "documents", label: text.openArtifacts, icon: <FileText size={14} />, onSelect: () => setArtifacts({ taskId: observed.id, title: row.title }) });
               }
@@ -294,8 +405,11 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
               const tokens = observed?.run ? `${formatMissionTokens(observed.run.tokens.input + observed.run.tokens.output, locale)} ${text.tokens}` : "";
               const usage = missionUsageText(text, observed?.run, tokens);
               const reason = observed?.state === "failed" || observed?.state === "blocked" || observed?.state === "interrupted" ? missionReasonText(text, observed.reason) : "";
+              const roleLabel = row.agentName
+                ? `${locale === "zh" && row.agentNameZh ? row.agentNameZh : row.agentName} (@agent:${row.agentId})`
+                : text[row.role];
               const details: Array<[string, ReactNode]> = [
-                [text.role, text[row.role]],
+                [text.role, roleLabel],
                 [text.model, assigned ? `${assigned.modelId} · ${missionLevelText(text, assigned.thinkingLevel)}` : text.inherited],
                 [text.worktree, row.workspaceKey],
               ];
@@ -327,7 +441,7 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
             <Plus size={16} aria-hidden="true" />{text.newPlan}</button> : null}
         </div>
       ) : !error ? <p className="wb-empty" role="status">{text.loading}</p> : null}
-      {draftOpen ? <MissionDraftForm text={text} models={models} currentModel={currentModel} allowedLevels={allowedLevels}
+      {draftOpen ? <MissionDraftForm text={text} locale={locale} models={models} currentModel={currentModel} allowedLevels={allowedLevels}
         cancel={() => setDraftOpen(false)} save={async (input) => {
           const created = await window.beichen.createWorkbenchMission?.(input);
           if (!created) throw new Error(text.fields);
@@ -338,6 +452,8 @@ export function WorkbenchMissions({ cwd, locale, models, currentModel, allowedLe
         }} /> : null}
       {artifacts ? <MissionArtifactsDialog taskId={artifacts.taskId} title={artifacts.title} locale={locale}
         close={() => setArtifacts(null)} /> : null}
+      {diffTask ? <MissionTaskDiffDialog taskId={diffTask.taskId} title={diffTask.title} locale={locale}
+        close={() => setDiffTask(null)} /> : null}
     </section>
   );
 }

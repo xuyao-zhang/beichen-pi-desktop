@@ -14,6 +14,10 @@ export interface MissionTaskDraft {
   title: string;
   text: string;
   role: MissionRole;
+  /** Optional custom Agent Studio persona bound to this task. */
+  agentId?: string;
+  agentName?: string;
+  agentNameZh?: string;
   dependsOn: string[];
   workspaceKey: string;
   model?: MissionModel;

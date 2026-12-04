@@ -183,3 +183,141 @@ export function missionSchedulerIssue(limits: { concurrency: number; localModelC
 /** The Agents page header owns New mission and Refresh; the plans panel (src/WorkbenchMissions.tsx) hears them as window events. */
 export const NEW_MISSION_EVENT = "beichen:new-mission";
 export const REFRESH_MISSIONS_EVENT = "beichen:refresh-missions";
+
+export interface MissionDagNodeInput {
+  id: string;
+  key: string;
+  title: string;
+  role: string;
+  state: string;
+  dependsOn: string[];
+}
+
+export interface MissionDagNodeLayout extends MissionDagNodeInput {
+  layer: number;
+  row: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MissionDagEdgeLayout {
+  id: string;
+  fromId: string;
+  toId: string;
+  fromState: string;
+  toState: string;
+  path: string;
+}
+
+export interface MissionDagLayout {
+  nodes: MissionDagNodeLayout[];
+  edges: MissionDagEdgeLayout[];
+  width: number;
+  height: number;
+  layers: number;
+}
+
+const DAG_NODE_WIDTH = 228;
+const DAG_NODE_HEIGHT = 104;
+const DAG_COL_GAP = 64;
+const DAG_ROW_GAP = 20;
+const DAG_PAD = 18;
+
+/**
+ * Computes a deterministic layered left-to-right DAG layout with SVG Bezier
+ * dependency edges for Mission Control's Live Swarm DAG view.
+ */
+export function computeMissionDagLayout(tasks: readonly MissionDagNodeInput[]): MissionDagLayout {
+  if (!tasks.length) {
+    return { nodes: [], edges: [], width: 0, height: 0, layers: 0 };
+  }
+  const byId = new Map<string, MissionDagNodeInput>();
+  const byKey = new Map<string, MissionDagNodeInput>();
+  for (const task of tasks) {
+    byId.set(task.id, task);
+    byKey.set(task.key, task);
+  }
+  const resolveDep = (ref: string) => byId.get(ref) ?? byKey.get(ref);
+
+  const layerMemo = new Map<string, number>();
+  const visiting = new Set<string>();
+  function layerOf(task: MissionDagNodeInput): number {
+    if (layerMemo.has(task.id)) return layerMemo.get(task.id)!;
+    if (visiting.has(task.id)) return 0;
+    visiting.add(task.id);
+    let maxParent = -1;
+    for (const depRef of task.dependsOn) {
+      const parent = resolveDep(depRef);
+      if (parent && parent.id !== task.id) {
+        maxParent = Math.max(maxParent, layerOf(parent));
+      }
+    }
+    visiting.delete(task.id);
+    const layer = maxParent + 1;
+    layerMemo.set(task.id, layer);
+    return layer;
+  }
+
+  const columns = new Map<number, MissionDagNodeInput[]>();
+  let maxLayer = 0;
+  for (const task of tasks) {
+    const layer = layerOf(task);
+    maxLayer = Math.max(maxLayer, layer);
+    const col = columns.get(layer) ?? [];
+    col.push(task);
+    columns.set(layer, col);
+  }
+
+  let maxRows = 1;
+  const nodeMap = new Map<string, MissionDagNodeLayout>();
+  const nodes: MissionDagNodeLayout[] = [];
+  for (let layer = 0; layer <= maxLayer; layer++) {
+    const col = columns.get(layer) ?? [];
+    maxRows = Math.max(maxRows, col.length);
+    col.forEach((task, row) => {
+      const x = DAG_PAD + layer * (DAG_NODE_WIDTH + DAG_COL_GAP);
+      const y = DAG_PAD + row * (DAG_NODE_HEIGHT + DAG_ROW_GAP);
+      const layout: MissionDagNodeLayout = {
+        ...task,
+        layer,
+        row,
+        x,
+        y,
+        width: DAG_NODE_WIDTH,
+        height: DAG_NODE_HEIGHT,
+      };
+      nodeMap.set(task.id, layout);
+      nodes.push(layout);
+    });
+  }
+
+  const edges: MissionDagEdgeLayout[] = [];
+  for (const target of nodes) {
+    for (const depRef of target.dependsOn) {
+      const source = resolveDep(depRef);
+      if (!source || source.id === target.id) continue;
+      const fromNode = nodeMap.get(source.id);
+      if (!fromNode) continue;
+      const x1 = fromNode.x + fromNode.width;
+      const y1 = fromNode.y + fromNode.height / 2;
+      const x2 = target.x;
+      const y2 = target.y + target.height / 2;
+      const dx = Math.max(24, (x2 - x1) * 0.5);
+      const path = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      edges.push({
+        id: `${fromNode.id}->${target.id}`,
+        fromId: fromNode.id,
+        toId: target.id,
+        fromState: fromNode.state,
+        toState: target.state,
+        path,
+      });
+    }
+  }
+
+  const width = DAG_PAD * 2 + (maxLayer + 1) * DAG_NODE_WIDTH + maxLayer * DAG_COL_GAP;
+  const height = DAG_PAD * 2 + maxRows * DAG_NODE_HEIGHT + Math.max(0, maxRows - 1) * DAG_ROW_GAP;
+  return { nodes, edges, width, height, layers: maxLayer + 1 };
+}
