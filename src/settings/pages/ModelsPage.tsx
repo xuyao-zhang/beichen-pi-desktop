@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, ExternalLink, LogOut, RefreshCw } from "lucide-react";
 import { thinkingLevelLabel } from "../../projectEnvironmentCopy";
 import { formatContextWindow } from "../../app/appFormat";
+import type { ProviderInfo } from "../../types.ts";
 import { Segmented, Select, SettingBlock, SettingRow, SettingSection } from "../controls/index.ts";
 import { PROFILE_ORDER, profileCopy } from "../profileCopy.ts";
+import { isUsableProvider, partitionProviders } from "../providerFilter.ts";
 import { ProviderMark, providerDisplayName, providerLetters } from "../providerMark.tsx";
 import type { SettingsPageProps } from "../pageTypes.ts";
 import { CustomApiManager } from "./CustomApiManager.tsx";
+
+export { isUsableProvider, partitionProviders };
 
 const POPULAR = ["anthropic", "openai", "google", "deepseek"];
 
@@ -16,13 +20,17 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
   const zh = locale === "zh";
   // A connected provider is always a row with its tick, whichever tab is open; the other providers follow the tab.
   const [query, setQuery] = useState("");
-  const available = props.providers.filter((provider) => provider.ready
+  const tabProviders = props.providers.filter((provider) => provider.ready
     || (props.authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey)));
+  const { active: available, empty: emptyProviders } = partitionProviders(tabProviders);
   // Connected providers first, then the well-known ones, then the rest in their given order.
   const rank = (provider: (typeof available)[number]) => provider.ready ? 0 : POPULAR.indexOf(provider.id) >= 0 ? 1 : 2;
   const needle = query.trim().toLowerCase();
+  const matchesQuery = (provider: Pick<ProviderInfo, "id" | "name">) =>
+    !needle || provider.id.toLowerCase().includes(needle) || providerDisplayName(provider.name, locale).toLowerCase().includes(needle);
   const providers = [...available].sort((one, two) => rank(one) - rank(two) || (rank(one) === 1 ? POPULAR.indexOf(one.id) - POPULAR.indexOf(two.id) : 0))
-    .filter((provider) => !needle || provider.id.toLowerCase().includes(needle) || providerDisplayName(provider.name, locale).toLowerCase().includes(needle));
+    .filter(matchesQuery);
+  const hiddenEmpty = emptyProviders.filter(matchesQuery);
   // The connection block always describes a row the person can see: the first visible provider is selected when the current one is not listed.
   // With nothing connected, no row is ticked until the person picks one: the app's own default would tick whichever row
   // sorts first, which can sit below the fold, and "Add an API key" would then act on a provider nobody chose.
@@ -78,6 +86,22 @@ export function ModelAccess(props: SettingsPageProps & { firstRun?: boolean }) {
               })}
             </div>
           ) : <p className="wb-setting-empty">{available.length ? (zh ? "没有匹配的服务商。" : "No matching providers.") : t("noProvider")}</p>}
+          {!props.firstRun && hiddenEmpty.length > 0 ? (
+            <details className="wb-empty-providers">
+              <summary>
+                <span>{zh ? `无可用模型的服务商 · ${hiddenEmpty.length}` : `Providers with no models · ${hiddenEmpty.length}`}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </summary>
+              <ul className="wb-empty-provider-list">
+                {hiddenEmpty.map((provider) => (
+                  <li key={provider.id}>
+                    <span>{providerDisplayName(provider.name, locale)}</span>
+                    <small>{zh ? "0 个模型" : "0 models"}</small>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
         </SettingBlock>
         {/* Pi names its key sources in English only ("AWS credentials or bearer token"); Chinese shows the provider name. */}
         {active ? (

@@ -27,8 +27,15 @@ export default function GeneralPage(props: SettingsPageProps) {
   const [sendKey, setSendKey] = usePreference("general.sendKey");
   const [followUp, setFollowUp] = usePreference("general.followUp");
   const [preventSleep, setPreventSleep] = usePreference("general.preventSleep");
+  const [restoreLastSession, setRestoreLastSession] = usePreference("general.restoreLastSession");
   const [backupNote, setBackupNote] = useState<{ ok: boolean; text: string }>();
   const file = useRef<HTMLInputElement>(null);
+
+  const onRestoreLastSession = (enabled: boolean) => {
+    setRestoreLastSession(enabled);
+    const appApi = (window as unknown as { beichen?: { app?: { setRestoreLastSession?: (value: boolean) => Promise<unknown> | void } } }).beichen?.app;
+    void appApi?.setRestoreLastSession?.(enabled);
+  };
 
   const exportFile = () => {
     const body = JSON.stringify({ app: "beichen-pi", version: 1, preferences: JSON.parse(serializePreferences(getPreferences())) }, null, 2);
@@ -71,6 +78,9 @@ export default function GeneralPage(props: SettingsPageProps) {
         </SettingRow>
         <SettingRow id="general.newWindow" locale={locale}>
           <button type="button" className="wb-btn" onClick={props.onNewWindow}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />{zh ? "打开新窗口" : "Open a new window"}</button>
+        </SettingRow>
+        <SettingRow id="general.restoreLastSession" locale={locale}>
+          <Switch checked={restoreLastSession} onChange={onRestoreLastSession} />
         </SettingRow>
         {window.beichen?.setPreventSleep ? (
           <SettingRow id="general.preventSleep" locale={locale}><Switch checked={preventSleep} onChange={setPreventSleep} /></SettingRow>

@@ -1,8 +1,29 @@
 import {
-  type Chord, type ShortcutBinding, type ShortcutKey,
+  type Chord, type ShortcutBinding, type ShortcutId, type ShortcutKey,
 } from "./workbenchKeymap.ts";
 
 export { runContextShortcut } from "./shortcutActions.ts";
+
+/**
+ * Bilingual search synonyms for window shortcuts so Settings search and Settings › Keyboard match
+ * both unified terms (`检视器`, `侧边问答`) and common aliases (`检查器`, `侧聊`, `btw`, `inspector`).
+ */
+export const SHORTCUT_SEARCH_SYNONYMS: Readonly<Partial<Record<ShortcutId, string>>> = {
+  "command-center": "command palette 命令中心 命令面板",
+  "shortcuts": "keyboard shortcuts keybindings hotkeys 键盘 快捷键 热键",
+  "settings": "settings preferences 设置 偏好",
+  "side-chat": "side chat btw 侧边问答 侧聊 旁聊",
+  "toggle-inspector": "inspector panel 检视器 检查器 面板",
+  "close-pane": "inspector panel close 检视器 检查器 关闭面板",
+  "changes": "diff changes review 改动 差异 审查",
+  "terminal": "terminal shell powershell 终端 命令行",
+  "find": "find search conversation 查找 搜索 对话",
+};
+
+/** Normalizes zh UI copy to the unified workbench glossary (`检视器`, `侧边问答`). */
+export function unifyZhGlossary(text: string): string {
+  return text.replaceAll("检查器", "检视器").replaceAll("侧聊", "侧边问答");
+}
 
 /**
  * The window shortcut table and the override layer (keyboard.overrides). Loaded lazily by useEffectiveShortcuts and

@@ -14,7 +14,7 @@
 .pl-description { margin: var(--wb-space-2, 4px) 0 0; color: var(--wb-meta); font-size: var(--wb-font-size-ui, 13px); }
 .pl-header-actions { display: flex; align-items: center; gap: var(--wb-space-4, 8px); }
 
-.pl-manager :is(button, input, select, summary, a):focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
+.pl-manager :is(button, input:not(.pl-search input), select, summary, a):focus-visible { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
 
 .pl-menu-anchor { position: relative; }
 .pl-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; }
@@ -27,8 +27,18 @@
   display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 30px; padding: 0 10px;
   background: var(--wb-hover); border-radius: var(--wb-radius-sm, 6px); color: var(--wb-meta);
 }
-.pl-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--wb-text); font: inherit; outline: none; }
+.pl-search input,
+.pl-manager .pl-toolbar .pl-search input,
+.pl-manager .pl-toolbar .pl-search input:focus,
+.pl-manager .pl-toolbar .pl-search input:focus-visible,
+.pl-manager .pl-search input[type="search"],
+.pl-manager .pl-search input[type="search"]:focus,
+.pl-manager .pl-search input[type="search"]:focus-visible {
+  flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--wb-text); font: inherit; outline: none; box-shadow: none;
+}
 .pl-search input::placeholder { color: var(--wb-meta); }
+.pl-search:focus-within { outline: 2px solid var(--wb-focus); outline-offset: 2px; }
 
 .pl-notice { margin: 0; color: var(--wb-muted); font-size: var(--wb-text-sm, 12px); }
 .pl-notice.is-fail { color: var(--wb-fail); }

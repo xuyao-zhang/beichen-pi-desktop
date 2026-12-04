@@ -90,3 +90,23 @@ test("each theme has one name in the gallery, the user guides and the tests", ()
   const readme = read("README.md");
   for (const stale of ["Wuxia Swordsman", "Minimal Codex", "Cream Comfort"]) assert.ok(!readme.includes(stale), `README still says ${stale}`);
 });
+
+test("owned settings, customize and plugin zh UI copy uses unified 检视器 / 侧边问答 glossary and preserves Author: 北辰", () => {
+  const about = read("src/settings/pages/AboutPage.tsx");
+  assert.match(about, /id="about\.author"[^>]*关注 B 站的北辰捡垃圾。[^>]*Follow 北辰捡垃圾 on Bilibili\./);
+  const ownedFiles = [
+    ...walk("src/settings", [".ts", ".tsx"]).filter((file) => !file.endsWith("FirstRun.tsx") && !file.endsWith("catalog.ts")),
+    ...walk("src/customize", [".ts", ".tsx"]),
+    ...walk("src/plugins", [".ts", ".tsx"]),
+    "src/sandboxToolsCopy.ts",
+  ];
+  for (const file of ownedFiles) {
+    const text = read(file);
+    assert.doesNotMatch(text, /检查器/, `${file} uses unified 检视器 instead of 检查器`);
+    assert.doesNotMatch(text, /侧聊/, `${file} uses unified 侧边问答 instead of 侧聊`);
+  }
+  const catalog = read("src/settings/catalog.ts");
+  for (const match of catalog.matchAll(/(?:label|description):\s*c\("([^"]*)"/g)) {
+    assert.doesNotMatch(match[1], /检查器|侧聊|Agent|Web 工具/, `catalog zh copy "${match[1]}" uses unified zh glossary`);
+  }
+});
