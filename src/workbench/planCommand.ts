@@ -45,30 +45,37 @@ export function parsePlanSlashCommand(message: string): ParsedPlanCommand {
   return { matched: true, task: (match[1] ?? "").trim() };
 }
 
+/** Formats an ultra-concise user-facing label for a `/plan <task>` turn without leaking internal instructions. */
+export function formatPlanUserBubble(task: string, locale: Locale): string {
+  const goal = task.replace(/\s+/g, " ").trim();
+  if (!goal) return locale === "zh" ? "规划模式" : "Plan mode";
+  return locale === "zh" ? `计划：${goal}` : `Plan: ${goal}`;
+}
+
 /** Builds the structured Plan Mode prompt forwarded to the active session so the agent explores read-only and calls `beichen_submit_plan`. */
 export function buildPlanPrompt(task: string, locale: Locale): string {
   const goal = task.trim();
   if (locale === "zh") {
     return [
-      "当前会话已进入只读规划模式（Plan Mode）。请先完成以下任务的只读调研，不要修改任何文件或运行写入命令：",
+      "当前会话已进入只读规划模式（Plan Mode）。请只读调研以下任务，勿修改文件或执行写入命令：",
       "",
       `任务目标：\n${goal}`,
       "",
       "执行要求：",
-      "1. 使用只读工具（read、grep、find、ls，以及允许的只读 PowerShell 巡检命令）核实相关代码与约束。",
-      "2. 整理完整且可执行的 Markdown 方案，包含目标、涉及文件与改动方式、按顺序排列的实施步骤、风险与验证方式。",
-      "3. 完成后调用 `beichen_submit_plan` 提交计划并等待用户批准；获批前不要修改文件。",
+      "1. 仅用只读工具核实相关代码与约束。",
+      "2. 输出包含目标、改动文件、有序步骤、风险与验证方式的可执行 Markdown 方案。",
+      "3. 调用 `beichen_submit_plan` 提交计划并等待批准。",
     ].join("\n");
   }
   return [
-    "This session is now in live read-only Plan Mode. Explore the codebase read-only for the task below without editing files or running mutating commands:",
+    "This session is now in live read-only Plan Mode. Explore read-only for the task below without editing files or running mutating commands:",
     "",
     `Task:\n${goal}`,
     "",
     "Requirements:",
-    "1. Use read-only tools (read, grep, find, ls, and verified read-only PowerShell inspection commands) to inspect the relevant code and constraints.",
-    "2. Draft a concrete Markdown execution plan covering the goal, files to change and how, ordered implementation steps, risks, and verification steps.",
-    "3. Call `beichen_submit_plan` with the complete plan and wait for approval before making any edits.",
+    "1. Use read-only tools to inspect the relevant code and constraints.",
+    "2. Draft a concise Markdown plan covering goal, files, ordered steps, risks, and verification.",
+    "3. Call `beichen_submit_plan` and wait for approval before making any edits.",
   ].join("\n");
 }
 

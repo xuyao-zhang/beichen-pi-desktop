@@ -14,6 +14,7 @@ import {
   toSideBySideRows,
 } from "./ambient/fileConflictDiff";
 import "./ambient/ambient.css";
+import "./welcome/surfaceCraft.css";
 
 interface OpenDocument { base: WorkspaceTextFile; draft: string; sourceRequest?: WorkspaceSourceRequest }
 interface FileConflictState { key: string; disk: WorkspaceTextFile; openDialog: boolean }
@@ -286,7 +287,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
             <strong title={selected}>{selected}</strong>
             <small>{document.base.readOnly ? text.readOnly : dirty ? text.unsaved : text.saved}</small>
           </div>
-          <textarea ref={editor} className="wb-file-editor" aria-label={text.editor} data-dock-scroll="file-editor" data-dock-focus="file-editor"
+          <textarea ref={editor} className="wb-file-editor" aria-label={text.editor} data-dock-scroll="file-editor" data-dock-focus="file-editor" data-calm-focus="true"
             value={document.draft} spellCheck={false} wrap="off" readOnly={document.base.readOnly || saving}
             onSelect={(event) => setSelection(event.currentTarget.selectionStart !== event.currentTarget.selectionEnd)}
             onChange={(event) => {

@@ -64,6 +64,8 @@ export const ATTENTION_VISIBLE_ROWS = 5;
 export interface AttentionOptions {
   /** Currently viewed/focused session: never marked unread/failed unless genuinely waiting for input. */
   activeSessionId?: string;
+  /** True when the active session's turn is settled (prevents stale running/error attention flashes). */
+  activeIdle?: boolean;
   /** Canonical titles keyed by session ID so "Needs you" and the timeline never disagree. */
   titlesBySession?: ReadonlyMap<string, string>;
 }
@@ -78,7 +80,7 @@ export function attentionItems(tasks: readonly WorkbenchTask[], seen: SeenMap, o
   for (const task of tasksBySession(tasks).values()) {
     const id = task.sessionId as string;
     const isActive = Boolean(options?.activeSessionId && id === options.activeSessionId);
-    const status = sessionAttention(task, seen[id], { isActive });
+    const status = sessionAttention(task, seen[id], { isActive, activeIdle: isActive && options?.activeIdle });
     if (!status || status === "running") continue;
     const title = options?.titlesBySession?.get(id)?.trim() || task.title;
     items.push({ sessionId: id, title, cwd: task.cwd, status, since: task.updatedAt });
