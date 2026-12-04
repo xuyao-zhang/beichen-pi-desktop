@@ -3,12 +3,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { readState, writeJsonAtomic } = require("../config/atomic-json.cjs");
+const { LOCAL_COLD_LOAD_TIMEOUT_MS, isLocalTarget, isLoopbackTarget } = require("../local-compute/local-compat.cjs");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 
 const PURPOSES = Object.freeze(["main", "side_chat", "title", "compaction", "fast_query"]);
 const PURPOSE_SET = new Set(PURPOSES);
 const PURPOSE_ALIASES = Object.freeze({ title_gen: "title" });
 const THINKING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const DEFAULT_TIMEOUT_MS = 12_000;
+const DEFAULT_LOCAL_TIMEOUT_MS = LOCAL_COLD_LOAD_TIMEOUT_MS;
 const MIN_TIMEOUT_MS = 1_000;
 const MAX_TIMEOUT_MS = 120_000;
 const MAX_FALLBACKS = 8;
@@ -143,7 +146,8 @@ function cloneConfig(config) {
   };
 }
 
-function createModelRouter({ filePath, onChanged, resolveMetadata } = {}) {
+function createModelRouter({ filePath, onChanged, resolveMetadata, getPrivacyGate } = {}) {
+  const resolveGate = () => (typeof getPrivacyGate === "function" ? getPrivacyGate() : getActivePrivacyGate());
   let config = normalizeConfig({});
   if (filePath) {
     try {
@@ -192,6 +196,9 @@ function createModelRouter({ filePath, onChanged, resolveMetadata } = {}) {
       : { purpose: purposeOrInput, primary: fallback };
     const purpose = normalizePurpose(input.purpose);
     const primary = normalizeTarget(input.primary, { preserveEndpoint: true });
+    const gate = resolveGate();
+    const airGapped = Boolean(gate && typeof gate.isAirGapped === "function" && gate.isAirGapped());
+    const allowedByPrivacy = (candidate) => !airGapped || (candidate && isLoopbackTarget(candidate));
 
     const buildChain = (chosen, includePrimaryAtEnd) => {
       const seen = new Set();
@@ -201,13 +208,18 @@ function createModelRouter({ filePath, onChanged, resolveMetadata } = {}) {
         for (const item of config.fallbacks) {
           const key = targetKey(item);
           if (seen.has(key)) continue;
+          const enriched = enrich(item);
+          if (!allowedByPrivacy(enriched)) continue;
           seen.add(key);
-          chain.push(enrich(item));
+          chain.push(enriched);
         }
       }
       if (includePrimaryAtEnd && primary && !seen.has(targetKey(primary))) {
-        seen.add(targetKey(primary));
-        chain.push(enrich(primary));
+        const enrichedPrimary = enrich(primary);
+        if (allowedByPrivacy(enrichedPrimary)) {
+          seen.add(targetKey(primary));
+          chain.push(enrichedPrimary);
+        }
       }
       return chain;
     };
@@ -216,49 +228,70 @@ function createModelRouter({ filePath, onChanged, resolveMetadata } = {}) {
       const ruleTarget = config.routes[purpose];
       if (ruleTarget) {
         const target = enrich(ruleTarget);
-        return {
-          purpose,
-          target,
-          fallbacks: buildChain(target, true),
-          source: "rule",
-        };
+        if (allowedByPrivacy(target)) {
+          return {
+            purpose,
+            target,
+            fallbacks: buildChain(target, true),
+            source: "rule",
+          };
+        }
       }
     }
 
     if (primary) {
       const target = enrich(primary);
-      return {
-        purpose,
-        target,
-        fallbacks: buildChain(target, false),
-        source: "primary",
-      };
+      if (allowedByPrivacy(target)) {
+        return {
+          purpose,
+          target,
+          fallbacks: buildChain(target, false),
+          source: "primary",
+        };
+      }
     }
 
     if (config.enabled && config.fallbacks.length > 0) {
-      const [first, ...rest] = config.fallbacks.map((item) => enrich(item));
-      return {
-        purpose,
-        target: first,
-        fallbacks: rest,
-        source: "fallback",
-      };
+      const allowedFallbacks = config.fallbacks.map((item) => enrich(item)).filter(allowedByPrivacy);
+      if (allowedFallbacks.length > 0) {
+        const [first, ...rest] = allowedFallbacks;
+        return {
+          purpose,
+          target: first,
+          fallbacks: rest,
+          source: "fallback",
+        };
+      }
     }
 
-    return { purpose, target: null, fallbacks: [], source: "primary" };
+    return { purpose, target: null, fallbacks: [], source: "primary", ...(airGapped ? { blockedByAirGap: true } : {}) };
+  }
+
+  function effectiveAttemptTimeout(candidate, explicitTimeoutMs) {
+    if (explicitTimeoutMs !== undefined) return clampTimeout(explicitTimeoutMs);
+    // Local loopback models (32B/70B cold-load / long prefill) need at least 60s instead of 12s.
+    if (isLocalTarget(candidate)) return Math.max(config.timeoutMs, DEFAULT_LOCAL_TIMEOUT_MS);
+    return config.timeoutMs;
   }
 
   async function executeWithFallback({ purpose, primary, timeoutMs, isRetryable = isRetryableRouteError }, runner) {
     if (typeof runner !== "function") throw new Error("executeWithFallback requires a runner function");
     const route = resolveRoute({ purpose, primary });
     const candidates = [route.target, ...route.fallbacks].filter(Boolean);
-    if (!candidates.length) throw new Error("No model route candidate available");
-    const effectiveTimeout = timeoutMs === undefined ? config.timeoutMs : clampTimeout(timeoutMs);
+    if (!candidates.length) {
+      if (route.blockedByAirGap) {
+        const err = new Error("Air-Gapped privacy mode blocks non-loopback model requests and cloud fallback.");
+        err.code = "airgap_cloud_model_blocked";
+        throw err;
+      }
+      throw new Error("No model route candidate available");
+    }
     const attempts = [];
 
     for (let index = 0; index < candidates.length; index++) {
       const candidate = candidates[index];
       const source = index === 0 ? route.source : "fallback";
+      const effectiveTimeout = effectiveAttemptTimeout(candidate, timeoutMs);
       const controller = new AbortController();
       let timer;
       try {
@@ -307,6 +340,7 @@ function createModelRouter({ filePath, onChanged, resolveMetadata } = {}) {
 module.exports = {
   PURPOSES,
   DEFAULT_TIMEOUT_MS,
+  DEFAULT_LOCAL_TIMEOUT_MS,
   normalizePurpose,
   normalizeTarget,
   normalizeConfig,

@@ -2,11 +2,12 @@
 
 const REPORT_TAG = "BEICHEN_CONTEXT_REPORT";
 const REPORT_PREFIX = `${REPORT_TAG} `;
-const MAX_REPORT_LENGTH = 1024;
-const MAX_LINE_LENGTH = 2048;
+const MAX_REPORT_LENGTH = 2048;
+const MAX_LINE_LENGTH = 4096;
 const MAX_REPORT_COUNT = 1_000_000_000;
 const MAX_TARGET_TOKENS = 10_000_000;
 const MIN_TARGET_TOKENS = 1024;
+const PREFIX_BROKEN_VALUES = new Set(["none", "system", "tools", "history", "compaction"]);
 
 function normalizeContextPolicy(value) {
   return value === "on" || value === "off" ? value : "auto";
@@ -28,13 +29,45 @@ function parseContextReport(line) {
   } catch {
     return null;
   }
-  if (data?.v !== 1 || Object.keys(data).length !== 9) return null;
+  const version = data?.v;
+  if (version !== 1 && version !== 2) return null;
+  const expectedKeys = version === 1 ? 9 : 16;
+  if (Object.keys(data).length !== expectedKeys) return null;
+
   const { run, estimatedBefore, estimatedAfter, targetTokens, contextWindow, compactedResults, omittedThinkingBlocks, overBudget } = data;
   const counts = [run, estimatedBefore, estimatedAfter, targetTokens, contextWindow, compactedResults, omittedThinkingBlocks];
   if (!counts.every((value) => Number.isInteger(value) && value >= 0 && value <= MAX_REPORT_COUNT)) return null;
   if (!run || !targetTokens || targetTokens > contextWindow || estimatedAfter > estimatedBefore) return null;
   if (overBudget !== (estimatedAfter > targetTokens)) return null;
-  return { v: 1, run, estimatedBefore, estimatedAfter, targetTokens, contextWindow, compactedResults, omittedThinkingBlocks, overBudget };
+
+  if (version === 1) {
+    return { v: 1, run, estimatedBefore, estimatedAfter, targetTokens, contextWindow, compactedResults, omittedThinkingBlocks, overBudget };
+  }
+
+  const { zone0Tokens, zone1Tokens, zone2Tokens, prefixStableTokens, prefixStabilityPct, prefixBrokenAt, uncachedDeltaTokens } = data;
+  const v2Counts = [zone0Tokens, zone1Tokens, zone2Tokens, prefixStableTokens, uncachedDeltaTokens];
+  if (!v2Counts.every((value) => Number.isInteger(value) && value >= 0 && value <= MAX_REPORT_COUNT)) return null;
+  if (!Number.isInteger(prefixStabilityPct) || prefixStabilityPct < 0 || prefixStabilityPct > 100) return null;
+  if (typeof prefixBrokenAt !== "string" || !PREFIX_BROKEN_VALUES.has(prefixBrokenAt)) return null;
+
+  return {
+    v: 2,
+    run,
+    estimatedBefore,
+    estimatedAfter,
+    targetTokens,
+    contextWindow,
+    compactedResults,
+    omittedThinkingBlocks,
+    overBudget,
+    zone0Tokens,
+    zone1Tokens,
+    zone2Tokens,
+    prefixStableTokens,
+    prefixStabilityPct,
+    prefixBrokenAt,
+    uncachedDeltaTokens,
+  };
 }
 
 class PiStderrReader {
@@ -76,4 +109,4 @@ class PiStderrReader {
   }
 }
 
-module.exports = { PiStderrReader, allowsContextReports, normalizeContextPolicy, normalizeContextTarget };
+module.exports = { PiStderrReader, parseContextReport, allowsContextReports, normalizeContextPolicy, normalizeContextTarget };

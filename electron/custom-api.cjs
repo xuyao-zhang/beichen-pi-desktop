@@ -1,5 +1,13 @@
 "use strict";
 
+const {
+  DEFAULT_CLOUD_CONTEXT_WINDOW,
+  DEFAULT_LOCAL_CONTEXT_WINDOW,
+  buildLocalCompatDefaults,
+  isLocalModelUrl,
+} = require("./local-compute/local-compat.cjs");
+const { getActivePrivacyGate } = require("./local-compute/privacy-gate.cjs");
+
 const CUSTOM_PROVIDER_PREFIX = "beichen-custom-";
 const API_TYPES = new Set([
   "openai-completions",
@@ -32,7 +40,7 @@ function normalizeBaseUrl(value) {
   } catch {
     throw new Error("API 地址必须是完整的 http:// 或 https:// URL");
   }
-  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error("API 地址只支持 HTTP 或 HTTPS");
+  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("API 地址只支持 HTTP 或 HTTPS");
   if (parsed.username || parsed.password) throw new Error("请勿把账号或密钥写进 API 地址");
   return parsed.toString().replace(/\/+$/, "");
 }
@@ -44,8 +52,24 @@ function normalizeCustomApiInput(input, options = {}) {
   const thinkingFormat = String(input.thinkingFormat || "auto");
   if (!THINKING_FORMATS.has(thinkingFormat)) throw new Error("不支持的思考协议");
 
-  const contextWindow = boundedInteger(input.contextWindow, 128000, 1024, 10_000_000, "上下文上限");
-  const maxTokens = boundedInteger(input.maxTokens, 16384, 256, 2_000_000, "最大输出 Token");
+  const baseUrl = normalizeBaseUrl(input.baseUrl);
+  const localEndpoint = isLocalModelUrl(baseUrl);
+
+  // VETO-4 Air-Gapped Lock #5: Refuse saving non-loopback custom APIs when Air-Gapped mode is active.
+  const privacyGate = options.privacyGate || getActivePrivacyGate();
+  if (privacyGate && typeof privacyGate.assertCustomApiAllowed === "function") {
+    const verdict = privacyGate.assertCustomApiAllowed({ baseUrl });
+    if (!verdict.allowed) {
+      throw new Error(verdict.reason || "Air-Gapped 模式仅允许本机回环地址（127.0.0.1 / localhost）");
+    }
+  }
+
+  // Realistic contextWindow default for local endpoints instead of blindly 128000 (prevents Ollama silent truncation).
+  const defaultContextWindow = localEndpoint ? DEFAULT_LOCAL_CONTEXT_WINDOW : DEFAULT_CLOUD_CONTEXT_WINDOW;
+  const defaultMaxTokens = localEndpoint ? Math.min(4096, Math.floor(defaultContextWindow / 4)) : 16384;
+
+  const contextWindow = boundedInteger(input.contextWindow, defaultContextWindow, 1024, 10_000_000, "上下文上限");
+  const maxTokens = boundedInteger(input.maxTokens, defaultMaxTokens, 256, 2_000_000, "最大输出 Token");
   if (maxTokens > contextWindow) throw new Error("最大输出 Token 不能超过上下文上限");
 
   const providerId = input.providerId || options.providerId;
@@ -53,11 +77,14 @@ function normalizeCustomApiInput(input, options = {}) {
     throw new Error("自定义服务商标识无效");
   }
   const reasoning = Boolean(input.reasoning);
+  const chatTemplateKwargs = input.chatTemplateKwargs && typeof input.chatTemplateKwargs === "object" && !Array.isArray(input.chatTemplateKwargs)
+    ? { ...input.chatTemplateKwargs }
+    : undefined;
 
   return {
     providerId,
     name: requiredText(input.name, "接入名称", 80),
-    baseUrl: normalizeBaseUrl(input.baseUrl),
+    baseUrl,
     api,
     modelId: requiredText(input.modelId, "模型 ID", 240),
     modelName: String(input.modelName || input.modelId || "").trim().slice(0, 120) || requiredText(input.modelId, "模型 ID", 240),
@@ -71,8 +98,9 @@ function normalizeCustomApiInput(input, options = {}) {
       ? Boolean(input.supportsDeveloperRole)
       : false,
     authHeader: Boolean(input.authHeader),
-    useApiKey: input.useApiKey !== false,
+    useApiKey: input.useApiKey !== undefined ? Boolean(input.useApiKey) : !localEndpoint,
     apiKey: typeof input.apiKey === "string" ? input.apiKey.trim() : "",
+    ...(chatTemplateKwargs ? { chatTemplateKwargs } : {}),
   };
 }
 
@@ -83,6 +111,8 @@ function envNameForProvider(providerId) {
 function buildProviderConfig(entry) {
   const compat = {};
   if (["openai-completions", "openai-responses"].includes(entry.api)) {
+    // Apply optimal local inference compat defaults when baseUrl is a local/loopback server.
+    Object.assign(compat, buildLocalCompatDefaults(entry));
     compat.supportsDeveloperRole = Boolean(entry.supportsDeveloperRole);
     if (entry.reasoning && entry.thinkingFormat !== "auto") {
       compat.thinkingFormat = entry.thinkingFormat;

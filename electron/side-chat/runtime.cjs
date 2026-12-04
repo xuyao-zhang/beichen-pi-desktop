@@ -4,12 +4,16 @@ const crypto = require("node:crypto");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { captureParent, matchesSelection, modelSelection } = require("./snapshot.cjs");
 const { isRetryableRouteError } = require("../workbench/model-router.cjs");
+const { LOCAL_COLD_LOAD_TIMEOUT_MS, isLocalTarget, isLoopbackTarget } = require("../local-compute/local-compat.cjs");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 
 const ID = /^[a-f0-9-]{36}$/;
 const TOOLS = new Set(["read", "grep", "find", "ls", "beichen_recall_tool_result"]);
 const MAX_QUESTION_BYTES = 32_000;
 const MAX_RESPONSE_CHARS = 256_000;
 const MAX_TURNS = 24;
+const CLOUD_START_TIMEOUT_MS = 5_000;
+const CLOUD_PROMPT_TIMEOUT_MS = 30_000;
 
 function allowedRecord(record) {
   return record && !record.closed && !record.window?.isDestroyed?.() &&
@@ -69,7 +73,19 @@ function buildRouteCandidates(primarySelection, modelRouter) {
   }
 
   pushCandidate(primarySelection, candidates.length ? "fallback" : "primary");
+  const gate = getActivePrivacyGate();
+  if (gate && typeof gate.isAirGapped === "function" && gate.isAirGapped()) {
+    return candidates.filter((entry) => isLoopbackTarget(entry.selection));
+  }
   return candidates;
+}
+
+function startTimeoutForSelection(selection) {
+  return isLocalTarget(selection) ? LOCAL_COLD_LOAD_TIMEOUT_MS : CLOUD_START_TIMEOUT_MS;
+}
+
+function promptTimeoutForSelection(selection) {
+  return isLocalTarget(selection) ? LOCAL_COLD_LOAD_TIMEOUT_MS : CLOUD_PROMPT_TIMEOUT_MS;
 }
 
 function delayLimit(promise, timeout) {
@@ -151,6 +167,7 @@ class SideChatService {
         slot.parent = parent;
         const seeded = await captureParent({ ...parent, signal });
         const candidates = buildRouteCandidates(seeded.selection, this.modelRouter);
+        if (!candidates.length) throw new Error("side_chat_airgap_blocked");
         slot.candidates = candidates;
         slot.candidateIndex = 0;
         let lastError;
@@ -296,10 +313,11 @@ class SideChatService {
       for (;;) {
         try {
           turn.sent = true;
-          await slot.transport.command({ type: "prompt", message: turn.question }, 30_000);
+          const activeSelection = slot.snapshot?.selection;
+          await slot.transport.command({ type: "prompt", message: turn.question }, promptTimeoutForSelection(activeSelection));
           if (slot.turn === turn && !turn.entered && !turn.stopRequested) {
             const entered = Promise.race([turn.started.promise, turn.done.promise]);
-            await delayLimit(entered, 5000).catch(() => { throw new Error("side_chat_no_observed_start"); });
+            await delayLimit(entered, startTimeoutForSelection(activeSelection)).catch(() => { throw new Error("side_chat_no_observed_start"); });
           }
           break;
         } catch (error) {

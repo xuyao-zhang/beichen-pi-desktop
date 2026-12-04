@@ -111,6 +111,7 @@ function buildMemoryInjection({
   maxNodes = MAX_INJECTED_NODES,
   includeRelated = true,
   trackRecall = false,
+  deterministic = false,
 } = {}) {
   const budget = Math.max(
     MIN_MAX_TOKENS,
@@ -136,8 +137,9 @@ function buildMemoryInjection({
     const scopeBonus = node.scope === "project" ? 18 : 0;
     const pinnedBonus = node.pinned ? 100 : 0;
     const confidenceBonus = Number(node.confidence || 0.8) * 15;
-    const recencyDays = Math.max(0, (Date.now() - Number(node.updatedAt || Date.now())) / 86_400_000);
-    const recencyBonus = Math.max(0, 5 - recencyDays * 0.15);
+    // In deterministic mode, avoid Date.now() wall-clock decay jitter so KV-cache prefixes/envelopes stay stable.
+    const recencyDays = deterministic ? 0 : Math.max(0, (Date.now() - Number(node.updatedAt || Date.now())) / 86_400_000);
+    const recencyBonus = deterministic ? 0 : Math.max(0, 5 - recencyDays * 0.15);
     candidateMap.set(node.id, {
       node,
       score: pinnedBonus + scopeBonus + tierBonus + kindBonus + confidenceBonus + recencyBonus + scoreDelta,

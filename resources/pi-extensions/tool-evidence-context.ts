@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { activeTurnStart, estimateMessageTokens, estimateTextTokens, isRecord, latestUserIndex, type MessageLike } from "./context-budget.ts";
 
 export const RECALL_TOOL = "beichen_recall_tool_result";
@@ -7,16 +8,51 @@ const INSTRUCTION_DIR = /(?:^|\/)(?:\.agents|\.claude|\.codex|\.cursor\/rules|\.
 const DIAGNOSTIC = /\b(?:err(?:or)?|exception|traceback|panic|fatal|failed|failure|assertion|warning|not found)\b|错误|异常|失败|警告/i;
 const VERIFICATION = /\b(?:PASS(?:ED)?|tests?|verified|exit(?:ed)? (?:with )?code|npm|pnpm|npx|pytest|vitest|cargo|git|powershell|node)\b|测试|通过|验证|退出码/i;
 const FILE_REFERENCE = /(?:\b[\w.-]{1,180}[/\\][\w./\\-]{1,180}|\b[\w.-]{1,180}\.(?:[cm]?[jt]sx?|py|rs|go|java|cpp|json|toml|yaml|md|log))(?::\d+)?\b/i;
-const QUERY_STOP_WORDS = new Set(["the", "and", "for", "with", "that", "this", "please", "from", "then", "into", "about", "what", "when", "can", "you", "want", "need"]);
 const MIN_SAVING_TOKENS = 48;
 const SCAN_WINDOW_CHARS = 12_288;
 const SCAN_WINDOW_COUNT = 6;
 const MAX_SIGNAL_LINES = 20;
+const MAX_FROZEN_ENTRIES = 512;
 
 type TextBlock = { type: "text"; text: string };
 type FindOriginal = (message: MessageLike, blockIndex: number, text: string) => string | undefined;
 type Span = { start: number; end: number };
 type Signal = Span & { score: number };
+
+interface FrozenExcerpt {
+  sourceHash: string;
+  limit: number;
+  excerpt: string;
+  tokens: number;
+}
+
+/**
+ * Frozen per-EntryID excerpt ledger.
+ * Once a completed toolResult block is compacted, subsequent turns reuse the EXACT
+ * same excerpt byte-for-byte regardless of new user queries, guaranteeing 0 KV-prefix
+ * drift on already-compacted history.
+ */
+const frozenExcerpts = new Map<string, FrozenExcerpt>();
+
+export function clearFrozenToolExcerpts(): void {
+  frozenExcerpts.clear();
+}
+
+function hashText(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function frozenKey(entryId: string, blockIndex: number): string {
+  return `${entryId}\0${blockIndex}`;
+}
+
+function rememberFrozen(key: string, value: FrozenExcerpt): void {
+  if (frozenExcerpts.size >= MAX_FROZEN_ENTRIES && !frozenExcerpts.has(key)) {
+    const oldest = frozenExcerpts.keys().next().value;
+    if (oldest !== undefined) frozenExcerpts.delete(oldest);
+  }
+  frozenExcerpts.set(key, value);
+}
 
 export function isPlainToolText(block: unknown): block is TextBlock {
   return isRecord(block) && block.type === "text" && typeof block.text === "string" && Object.keys(block).length === 2;
@@ -35,34 +71,6 @@ function preserveReadPath(args: Record<string, unknown>) {
   if (typeof path !== "string" || !path || path.length > 4_096) return true;
   const normalized = path.replaceAll("\\", "/");
   return INSTRUCTION_FILE.test(normalized) || INSTRUCTION_DIR.test(normalized);
-}
-
-function buildQuery(message: MessageLike | undefined) {
-  const terms = new Set<string>();
-  const extractTerms = (text: unknown) => {
-    if (typeof text !== "string" || terms.size >= 32) return;
-    const bounded = text.length > 8_192 ? `${text.slice(0, 4_096)} ${text.slice(-4_096)}` : text;
-    for (const item of bounded.toLowerCase().matchAll(/[a-z0-9_$][a-z0-9_.$/\\-]{2,}|[\u3400-\u9fff]{2,6}/g)) {
-      const term = item[0].replace(/[./\\-]+$/, "");
-      if (term.length < 2 || term.length > 96 || QUERY_STOP_WORDS.has(term)) continue;
-      terms.add(term);
-      if (terms.size >= 32) return;
-      const basename = term.split(/[/\\]/).at(-1);
-      if (basename && basename.length >= 3) terms.add(basename);
-      if (terms.size >= 32) return;
-    }
-  };
-
-  if (Array.isArray(message?.content)) {
-    for (const block of message.content) {
-      if (block?.type === "text") extractTerms(block.text);
-    }
-  } else {
-    extractTerms(message?.content);
-  }
-  if (terms.size === 0) return undefined;
-  const escaped = [...terms].map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(escaped.join("|"), "i");
 }
 
 function isLowSurrogate(text: string, index: number) {
@@ -89,7 +97,12 @@ function fitSpan(text: string, span: Span, maxTokens: number, fromEnd = false) {
   return undefined;
 }
 
-function selectSignals(text: string, query: RegExp | undefined) {
+/**
+ * Deterministic, query-independent structural signal extractor.
+ * Never depends on the latest user message so compacted toolResult text stays
+ * 100% byte-identical across turns (preserves KV cache prefix stability).
+ */
+function selectSignals(text: string) {
   const signals: Signal[] = [];
   const whole = text.length <= SCAN_WINDOW_CHARS * SCAN_WINDOW_COUNT;
   const windowCount = whole ? 1 : SCAN_WINDOW_COUNT;
@@ -105,22 +118,19 @@ function selectSignals(text: string, query: RegExp | undefined) {
       if (end - lineStart < 3) continue;
 
       const line = sample.slice(lineStart, end);
-      const relevant = query?.exec(line);
       const diagnostic = DIAGNOSTIC.exec(line);
       const verification = VERIFICATION.exec(line);
       const file = FILE_REFERENCE.exec(line);
-      const score = (relevant ? 12 : 0) + (diagnostic ? 9 : 0) + (verification ? 5 : 0) + (file ? 3 : 0);
+      const score = (diagnostic ? 9 : 0) + (verification ? 5 : 0) + (file ? 3 : 0);
       if (score === 0) continue;
 
-      const focus = (relevant ?? diagnostic ?? verification ?? file)?.index ?? 0;
+      const focus = (diagnostic ?? verification ?? file)?.index ?? 0;
       const excerptStart = Math.max(0, focus - 80);
       const signal = {
         start: start + lineStart + excerptStart,
         end: start + lineStart + Math.min(line.length, excerptStart + 432),
         score,
       };
-      // A bounded set keeps repeated test logs and long single-line output
-      // from creating a list proportional to the source text.
       const insertAt = signals.findIndex((other) => other.score < score || (other.score === score && other.start < signal.start));
       if (insertAt >= 0) signals.splice(insertAt, 0, signal);
       else if (signals.length < MAX_SIGNAL_LINES) signals.push(signal);
@@ -172,7 +182,7 @@ type Candidate = {
   signals?: Signal[];
 };
 
-function candidatesFrom(messages: readonly MessageLike[], activeStart: number, query: RegExp | undefined) {
+function candidatesFrom(messages: readonly MessageLike[], activeStart: number) {
   const calls = new Map<string, { name: string; args: Record<string, unknown> }>();
   const candidates: Candidate[] = [];
   for (const [messageIndex, message] of messages.entries()) {
@@ -190,9 +200,8 @@ function candidatesFrom(messages: readonly MessageLike[], activeStart: number, q
     calls.delete(message.toolCallId);
     if (!call || call.name !== message.toolName || (call.name === "read" && preserveReadPath(call.args))) continue;
 
-    const related = [call.args.path, call.args.file_path, call.args.command, call.args.pattern, call.args.glob]
-      .some((value) => typeof value === "string" && query?.test(value.slice(0, 2_048)));
-    const rank = (message.isError ? 2 : 0) + (related ? 1 : 0);
+    // Strictly query-independent deterministic ranking: error outputs preserved longer, then chronological order.
+    const rank = message.isError ? 2 : 0;
     for (const [blockIndex, block] of message.content.entries()) {
       if (!isPlainToolText(block)) continue;
       const tokens = estimateTextTokens(block.text);
@@ -204,8 +213,8 @@ function candidatesFrom(messages: readonly MessageLike[], activeStart: number, q
   return candidates.sort((a, b) => a.rank - b.rank || a.messageIndex - b.messageIndex || a.blockIndex - b.blockIndex);
 }
 
-// Produce a request-only view. Stage changes at fixed preview sizes to avoid
-// perturbing an already-compressed prefix for every small subsequent result.
+// Produce a request-only view. Deterministic, query-independent, and frozen per EntryID
+// so already-compacted prefixes never drift across subsequent turns.
 export function compactToolEvidence(messages: MessageLike[], fixedTokens: number, targetTokens: number, findOriginal?: FindOriginal) {
   const estimatedBefore = messages.reduce((total, message) => total + estimateMessageTokens(message), fixedTokens);
   let estimatedAfter = estimatedBefore;
@@ -213,41 +222,84 @@ export function compactToolEvidence(messages: MessageLike[], fixedTokens: number
   const compacted = new Set<number>();
   const userIndex = latestUserIndex(messages);
 
-  if (estimatedBefore > targetTokens && findOriginal && userIndex >= 0) {
-    const query = buildQuery(messages[userIndex]);
-    const candidates = candidatesFrom(messages, activeTurnStart(messages, userIndex), query);
-    const stages = [
-      { active: false, limit: 1_536 },
-      { active: false, limit: 384 },
-      { active: true, limit: 2_048 },
-      { active: true, limit: 768 },
-    ];
-    for (const stage of stages) {
-      if (estimatedAfter <= targetTokens) break;
-      for (const candidate of candidates) {
+  if (findOriginal && userIndex >= 0) {
+    const activeStart = activeTurnStart(messages, userIndex);
+    const candidates = candidatesFrom(messages, activeStart);
+
+    // Pass 0: Re-apply any previously frozen excerpts for completed history first so earlier
+    // turns stay 100% byte-identical even if target pressure changes slightly between turns.
+    for (const candidate of candidates) {
+      if (candidate.active) continue;
+      const message = messages[candidate.messageIndex];
+      const source = findOriginal(message, candidate.blockIndex, candidate.text) ?? null;
+      candidate.source = source;
+      if (!source) continue;
+      const key = frozenKey(source, candidate.blockIndex);
+      const frozen = frozenExcerpts.get(key);
+      if (!frozen) continue;
+      if (frozen.sourceHash !== hashText(candidate.text)) {
+        frozenExcerpts.delete(key);
+        continue;
+      }
+      if (result === messages) result = messages.slice();
+      if (!compacted.has(candidate.messageIndex)) {
+        result[candidate.messageIndex] = { ...message, content: (message.content as unknown[]).slice() };
+        compacted.add(candidate.messageIndex);
+      }
+      const content = result[candidate.messageIndex].content as unknown[];
+      content[candidate.blockIndex] = { type: "text", text: frozen.excerpt };
+      estimatedAfter -= candidate.tokens - frozen.tokens;
+      candidate.tokens = frozen.tokens;
+    }
+
+    if (estimatedAfter > targetTokens) {
+      const stages = [
+        { active: false, limit: 1_536 },
+        { active: false, limit: 384 },
+        { active: true, limit: 2_048 },
+        { active: true, limit: 768 },
+      ];
+      for (const stage of stages) {
         if (estimatedAfter <= targetTokens) break;
-        if (candidate.active !== stage.active || candidate.tokens < stage.limit + MIN_SAVING_TOKENS) continue;
-        const message = messages[candidate.messageIndex];
-        if (candidate.source === undefined) {
-          candidate.source = findOriginal(message, candidate.blockIndex, candidate.text) ?? null;
-        }
-        if (!candidate.source) continue;
+        for (const candidate of candidates) {
+          if (estimatedAfter <= targetTokens) break;
+          if (candidate.active !== stage.active || candidate.tokens < stage.limit + MIN_SAVING_TOKENS) continue;
+          const message = messages[candidate.messageIndex];
+          if (candidate.source === undefined) {
+            candidate.source = findOriginal(message, candidate.blockIndex, candidate.text) ?? null;
+          }
+          if (!candidate.source) continue;
 
-        candidate.signals ??= selectSignals(candidate.text, query);
-        const excerpt = preview(candidate.text, candidate.source, candidate.blockIndex, stage.limit, candidate.signals, candidate.active);
-        if (!excerpt) continue;
-        const tokens = estimateTextTokens(excerpt);
-        if (tokens > stage.limit || candidate.tokens - tokens < MIN_SAVING_TOKENS) continue;
+          // Completed results already frozen at an equal-or-smaller limit stay untouched for 0 drift.
+          const key = frozenKey(candidate.source, candidate.blockIndex);
+          const existingFrozen = !candidate.active ? frozenExcerpts.get(key) : undefined;
+          if (existingFrozen && existingFrozen.limit <= stage.limit) continue;
 
-        if (result === messages) result = messages.slice();
-        if (!compacted.has(candidate.messageIndex)) {
-          result[candidate.messageIndex] = { ...message, content: (message.content as unknown[]).slice() };
-          compacted.add(candidate.messageIndex);
+          candidate.signals ??= selectSignals(candidate.text);
+          const excerpt = preview(candidate.text, candidate.source, candidate.blockIndex, stage.limit, candidate.signals, candidate.active);
+          if (!excerpt) continue;
+          const tokens = estimateTextTokens(excerpt);
+          if (tokens > stage.limit || candidate.tokens - tokens < MIN_SAVING_TOKENS) continue;
+
+          if (result === messages) result = messages.slice();
+          if (!compacted.has(candidate.messageIndex)) {
+            result[candidate.messageIndex] = { ...message, content: (message.content as unknown[]).slice() };
+            compacted.add(candidate.messageIndex);
+          }
+          const content = result[candidate.messageIndex].content as unknown[];
+          content[candidate.blockIndex] = { type: "text", text: excerpt };
+          estimatedAfter -= candidate.tokens - tokens;
+          candidate.tokens = tokens;
+
+          if (!candidate.active) {
+            rememberFrozen(key, {
+              sourceHash: hashText(candidate.text),
+              limit: stage.limit,
+              excerpt,
+              tokens,
+            });
+          }
         }
-        const content = result[candidate.messageIndex].content as unknown[];
-        content[candidate.blockIndex] = { type: "text", text: excerpt };
-        estimatedAfter -= candidate.tokens - tokens;
-        candidate.tokens = tokens;
       }
     }
   }
