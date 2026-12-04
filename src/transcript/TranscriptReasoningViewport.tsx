@@ -23,7 +23,7 @@ export function TranscriptReasoningViewport({ children, label, className, live =
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(live);
   const interactiveUntil = useRef(0);
-  const [expanded, setExpanded] = useState(!live);
+  const [expanded, setExpanded] = useState(true);
   const userToggledRef = useRef(false);
 
   // When a live stream settles and the user didn't explicitly collapse it, keep full view available.

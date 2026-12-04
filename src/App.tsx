@@ -440,7 +440,19 @@ export default function App() {
         window.beichen.listSessions(),
         readWorkbenchTree(),
       ]);
-      setMessages(messageData?.messages || []);
+      const serverMessages: AgentMessage[] = messageData?.messages || [];
+      setMessages((current) => {
+        const lastCurrent = current[current.length - 1];
+        const lastServer = serverMessages[serverMessages.length - 1];
+        if (
+          lastCurrent?.role === "assistant" &&
+          (lastCurrent.stopReason === "error" || Boolean(lastCurrent.errorMessage)) &&
+          lastServer?.role === "user"
+        ) {
+          return [...serverMessages, lastCurrent];
+        }
+        return serverMessages;
+      });
       setContextPercent(statsData?.contextUsage?.percent ?? null);
       setContextTokens(statsData?.contextUsage?.tokens ?? null);
       setContextWindow(statsData?.contextUsage?.contextWindow ?? null);
