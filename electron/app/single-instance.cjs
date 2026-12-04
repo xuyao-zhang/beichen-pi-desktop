@@ -11,6 +11,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { parseBeichenDeepLink } = require("../ambient/deep-links.cjs");
 
 const MAX_ARGS = 64;
 const MAX_ARG = 4096;
@@ -21,6 +22,19 @@ function issue(code) { return Object.assign(new Error(code), { code }); }
 function cleanArgs(value) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, MAX_ARGS).filter((item) => typeof item === "string" && item.length <= MAX_ARG && !/[\u0000-\u001f]/.test(item));
+}
+
+/**
+ * Extracts and strictly validates the first `beichen://` deep link in a launch's argv.
+ * Returns the parsed `BeichenDeepLink` or undefined if none (or if invalid).
+ */
+function deepLinkArgument(argv) {
+  for (const arg of cleanArgs(argv)) {
+    if (!/^beichen:\/\//i.test(arg)) continue;
+    const parsed = parseBeichenDeepLink(arg);
+    if (parsed) return parsed;
+  }
+  return undefined;
 }
 
 /**
@@ -37,6 +51,7 @@ function folderArgument(argv, cwd, { platform = process.platform, exclude = [] }
       if (VALUE_OPTIONS.has(arg)) index++;
       continue;
     }
+    if (/^beichen:\/\//i.test(arg)) continue;
     positional.push(arg);
   }
   for (const candidate of positional.reverse()) {
@@ -96,4 +111,4 @@ function focusWindow(window) {
   return true;
 }
 
-module.exports = { acquireSingleInstance, folderArgument, checkedFolder, focusWindow, issue };
+module.exports = { acquireSingleInstance, deepLinkArgument, folderArgument, checkedFolder, focusWindow, issue };

@@ -1,19 +1,28 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowUp, FileText, Folder, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, FileText, Folder, RefreshCw, TriangleAlert } from "lucide-react";
 import { WorkbenchDialog, WorkbenchIconButton } from "./WorkbenchControls";
 import { workbenchLayoutKey } from "./workbenchState";
 import type { ReviewCopy } from "./reviewCopy";
 import type { WorkspaceFileList, WorkspaceTextFile } from "./reviewTypes";
 import type { SourceLink } from "../electron/artifacts/contracts";
+import { ambientCopy } from "./ambient/ambientCopy";
+import {
+  computeLineDiff,
+  hasExternalFileConflict,
+  isFileConflictError,
+  normalizeLineEndings,
+  toSideBySideRows,
+} from "./ambient/fileConflictDiff";
+import "./ambient/ambient.css";
 
 interface OpenDocument { base: WorkspaceTextFile; draft: string; sourceRequest?: WorkspaceSourceRequest }
+interface FileConflictState { key: string; disk: WorkspaceTextFile; openDialog: boolean }
 export type WorkspaceSourceRequest = {
   cwd: string; source: SourceLink; directory?: boolean; column?: number; length?: number; expectedText?: string;
 };
 
-const normalize = (text: string) => text.replace(/\r\n|\r/g, "\n");
 const failureText = (error: unknown) => error instanceof Error ? error.message : String(error);
-const isDirty = (document: OpenDocument) => document.draft !== normalize(document.base.text);
+const isDirty = (document: OpenDocument) => document.draft !== normalizeLineEndings(document.base.text);
 
 export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved, onQuote, sourceRequest, onDocument }: {
   cwd: string;
@@ -26,6 +35,8 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   sourceRequest?: WorkspaceSourceRequest;
   onDocument?: (path: string) => void;
 }) {
+  const locale = text.save === "保存" ? "zh" : "en";
+  const conflictCopy = ambientCopy(locale).fileConflict;
   const root = workbenchLayoutKey(cwd);
   const [folders, setFolders] = useState<Record<string, string>>({});
   const [paths, setPaths] = useState<Record<string, string>>({});
@@ -36,6 +47,8 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(false);
   const [selection, setSelection] = useState(false);
+  const [conflict, setConflict] = useState<FileConflictState | null>(null);
+  const [diffMode, setDiffMode] = useState<"unified" | "split">("unified");
   const editor = useRef<HTMLTextAreaElement>(null);
   const openedSource = useRef<WorkspaceSourceRequest>(undefined);
   const directory = folders[root] ?? "";
@@ -44,6 +57,7 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
   const directoryKey = JSON.stringify([root, directory]);
   const document = documents[documentKey];
   const dirty = document ? isDirty(document) : false;
+  const activeConflict = conflict?.key === documentKey ? conflict : null;
 
   useEffect(() => {
     if (!active || saving || sourceRequest?.cwd !== cwd || openedSource.current === sourceRequest) return;
@@ -109,14 +123,52 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
     const linked = sourceRequest?.cwd === cwd && sourceRequest.source.path === selected ? sourceRequest : undefined;
     void read({ path: selected }).then((base) => {
       if (live) setDocuments((current) => current[documentKey] && isDirty(current[documentKey])
-        ? current : { ...current, [documentKey]: { base, draft: normalize(base.text), sourceRequest: linked } });
+        ? current : { ...current, [documentKey]: { base, draft: normalizeLineEndings(base.text), sourceRequest: linked } });
     }, (error) => { if (live) setErrors({ key: documentKey, message: failureText(error) }); });
     return () => { live = false; };
   }, [active, cwd, dirty, documentKey, revision, selected, sourceRequest, tick]);
 
+  // Detect external on-disk modifications while the editor holds unsaved changes.
+  useEffect(() => {
+    const read = window.beichen.readWorkbenchFile;
+    if (!active || !selected || !read || !dirty || !document) return;
+    let live = true;
+    const checkDisk = () => {
+      void read({ path: selected }).then((disk) => {
+        if (!live) return;
+        if (hasExternalFileConflict(document.base, disk)) {
+          setConflict((current) => ({
+            key: documentKey,
+            disk,
+            openDialog: current?.key === documentKey ? current.openDialog : false,
+          }));
+        } else {
+          setConflict((current) => (current?.key === documentKey ? null : current));
+        }
+      }).catch(() => undefined);
+    };
+    checkDisk();
+    window.addEventListener("focus", checkDisk);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", checkDisk);
+    };
+  }, [active, dirty, document, documentKey, revision, selected, tick]);
+
+  const conflictDiff = useMemo(() => {
+    if (!activeConflict || !document) return null;
+    return computeLineDiff(activeConflict.disk.text, document.draft);
+  }, [activeConflict, document]);
+
+  const conflictSplitRows = useMemo(() => {
+    if (!conflictDiff || diffMode !== "split") return [];
+    return toSideBySideRows(conflictDiff.rows);
+  }, [conflictDiff, diffMode]);
+
   const refreshDocument = () => {
     setErrors(null);
     setReload(false);
+    setConflict((current) => (current?.key === documentKey ? null : current));
     setDocuments((current) => {
       const next = { ...current };
       delete next[documentKey];
@@ -124,21 +176,53 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
     });
     setTick((value) => value + 1);
   };
-  const save = async () => {
+
+  const applyDiskReload = (disk: WorkspaceTextFile) => {
+    setErrors(null);
+    setReload(false);
+    setConflict(null);
+    setDocuments((current) => ({
+      ...current,
+      [documentKey]: { base: disk, draft: normalizeLineEndings(disk.text) },
+    }));
+  };
+
+  const save = async (overrideRevision?: string) => {
     const write = window.beichen.saveWorkbenchFile;
+    const read = window.beichen.readWorkbenchFile;
     if (!write || busy || saving || !document || !dirty || document.base.readOnly) return;
+
+    // If an external modification is already known and the user didn't explicitly confirm overwrite,
+    // open the conflict diff dialog instead of silently overwriting disk.
+    if (!overrideRevision && activeConflict) {
+      setConflict({ ...activeConflict, openDialog: true });
+      return;
+    }
+
     setSaving(true);
     setErrors(null);
     try {
-      const base = await write({ path: selected, revision: document.base.revision, text: document.draft });
-      setDocuments((current) => ({ ...current, [documentKey]: { base, draft: normalize(base.text) } }));
+      const targetRevision = overrideRevision ?? document.base.revision;
+      const base = await write({ path: selected, revision: targetRevision, text: document.draft });
+      setDocuments((current) => ({ ...current, [documentKey]: { base, draft: normalizeLineEndings(base.text) } }));
+      setConflict((current) => (current?.key === documentKey ? null : current));
       onSaved();
     } catch (error) {
+      if (isFileConflictError(error) && read) {
+        try {
+          const disk = await read({ path: selected });
+          setConflict({ key: documentKey, disk, openDialog: true });
+          return;
+        } catch {
+          // Fall through to standard error message if re-reading disk also fails.
+        }
+      }
       setErrors({ key: documentKey, message: failureText(error) });
     } finally {
       setSaving(false);
     }
   };
+
   const quote = () => {
     const field = editor.current;
     if (!document || !field || field.selectionStart === field.selectionEnd) return;
@@ -180,6 +264,22 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
         {fileList?.truncated ? <p className="wb-empty">{text.truncated}</p> : null}
       </div>
       {error ? <p className="wb-error" role="alert">{error}</p> : null}
+      {activeConflict ? (
+        <div className="amb-conflict-banner" role="alert" data-testid="file-conflict-banner">
+          <span className="amb-conflict-banner-text">
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{conflictCopy.banner}</span>
+          </span>
+          <button
+            type="button"
+            className="wb-btn"
+            data-testid="file-conflict-compare-btn"
+            onClick={() => setConflict({ ...activeConflict, openDialog: true })}
+          >
+            {conflictCopy.compare}
+          </button>
+        </div>
+      ) : null}
       {document ? (
         <>
           <div className="wb-review-toolbar">
@@ -217,6 +317,110 @@ export function WorkbenchFileEditor({ cwd, active, busy, revision, text, onSaved
           </div>
         </div>
       </WorkbenchDialog> : null}
+      {activeConflict?.openDialog && document && conflictDiff ? (
+        <WorkbenchDialog label={conflictCopy.title} close={() => setConflict({ ...activeConflict, openDialog: false })}>
+          <div className="amb-conflict-dialog" data-testid="file-conflict-dialog">
+            <div className="amb-conflict-header">
+              <div>
+                <strong>{conflictCopy.title}</strong>
+                <p className="amb-conflict-summary">{conflictCopy.description(selected)}</p>
+                <p className="amb-conflict-summary">
+                  {conflictDiff.identical
+                    ? conflictCopy.identical
+                    : conflictCopy.summary(conflictDiff.added, conflictDiff.removed)}
+                </p>
+              </div>
+              <div className="wb-segmented" role="radiogroup" aria-label={text.layout}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={diffMode === "unified"}
+                  className="wb-segment"
+                  onClick={() => setDiffMode("unified")}
+                >
+                  {conflictCopy.unified}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={diffMode === "split"}
+                  className="wb-segment"
+                  onClick={() => setDiffMode("split")}
+                >
+                  {conflictCopy.split}
+                </button>
+              </div>
+            </div>
+
+            <div className="amb-conflict-diff-box" data-testid="file-conflict-diff">
+              {diffMode === "split" ? (
+                <>
+                  <div className="amb-conflict-split-header">
+                    <span>{conflictCopy.diskHeading}</span>
+                    <span>{conflictCopy.localHeading}</span>
+                  </div>
+                  {conflictSplitRows.map((pair, index) => (
+                    <div key={index} className="amb-conflict-row is-split">
+                      <span className="amb-conflict-cell-num amb-conflict-side" data-kind={pair.left?.kind}>
+                        {pair.left?.line ?? ""}
+                      </span>
+                      <span className="amb-conflict-cell-code amb-conflict-side" data-kind={pair.left?.kind}>
+                        {pair.left?.text ?? ""}
+                      </span>
+                      <span className="amb-conflict-cell-num amb-conflict-side amb-conflict-side-divider" data-kind={pair.right?.kind}>
+                        {pair.right?.line ?? ""}
+                      </span>
+                      <span className="amb-conflict-cell-code amb-conflict-side" data-kind={pair.right?.kind}>
+                        {pair.right?.text ?? ""}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : (
+                conflictDiff.rows.map((row, index) => (
+                  <div key={index} className="amb-conflict-row" data-kind={row.kind}>
+                    <span className="amb-conflict-cell-num">{row.diskLine ?? ""}</span>
+                    <span className="amb-conflict-cell-num">{row.localLine ?? ""}</span>
+                    <span className="amb-conflict-cell-sign">
+                      {row.kind === "add" ? "+" : row.kind === "remove" ? "−" : " "}
+                    </span>
+                    <span className="amb-conflict-cell-code">{row.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="wb-modal-actions">
+              <button
+                type="button"
+                className="wb-btn"
+                data-testid="file-conflict-cancel"
+                onClick={() => setConflict({ ...activeConflict, openDialog: false })}
+              >
+                {conflictCopy.cancel}
+              </button>
+              <button
+                type="button"
+                className="wb-btn"
+                disabled={saving}
+                data-testid="file-conflict-reload"
+                onClick={() => applyDiskReload(activeConflict.disk)}
+              >
+                {conflictCopy.reload}
+              </button>
+              <button
+                type="button"
+                className="wb-btn wb-btn--primary"
+                disabled={busy || saving}
+                data-testid="file-conflict-overwrite"
+                onClick={() => void save(activeConflict.disk.revision)}
+              >
+                {saving ? conflictCopy.overwriting : conflictCopy.overwrite}
+              </button>
+            </div>
+          </div>
+        </WorkbenchDialog>
+      ) : null}
     </section>
   );
 }

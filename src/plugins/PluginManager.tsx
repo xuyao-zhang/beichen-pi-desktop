@@ -61,6 +61,25 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
   const [uninstalling, setUninstalling] = useState<PluginSummary | null>(null);
   const [downgrade, setDowngrade] = useState<PluginDowngrade | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [scaffoldOpenSignal, setScaffoldOpenSignal] = useState(0);
+
+  useEffect(() => {
+    try {
+      const pending = window.sessionStorage.getItem("beichen.ambient.pendingPluginId");
+      if (pending) {
+        window.sessionStorage.removeItem("beichen.ambient.pendingPluginId");
+        setSelectedId(pending);
+      }
+    } catch {
+      // Ignore storage unavailability.
+    }
+    const onSelectPlugin = (event: Event) => {
+      const pluginId = (event as CustomEvent<{ pluginId?: string }>).detail?.pluginId;
+      if (pluginId) setSelectedId(pluginId);
+    };
+    window.addEventListener("beichen:select-plugin", onSelectPlugin);
+    return () => window.removeEventListener("beichen:select-plugin", onSelectPlugin);
+  }, []);
 
   useEffect(() => { setSnapshot(live); if (liveLoaded) setLoaded(true); }, [live, liveLoaded]);
   useEffect(() => {
@@ -113,6 +132,9 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
   const actions = (
     <div className="pl-header-actions">
+      {api.scaffold ? (
+        <button type="button" className="wb-btn" disabled={busy} onClick={() => setScaffoldOpenSignal((n) => n + 1)}>{copy.createPlugin}</button>
+      ) : null}
       <button type="button" className="wb-btn" disabled={busy} onClick={() => install()}>{copy.install}</button>
       <div className="pl-menu-anchor">
         <button type="button" className="wb-icon-btn" aria-label={copy.more} aria-haspopup="menu" aria-expanded={menuOpen}
@@ -188,8 +210,8 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
       {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
       <Suspense fallback={null}>
-        <PluginScaffolder locale={props.locale} onCreated={(pluginId) => {
-          void act((plugins) => plugins.reload(), (next) => { apply(next); setSelectedId(pluginId); });
+        <PluginScaffolder locale={props.locale} openSignal={scaffoldOpenSignal} onCreated={(pluginId) => {
+          void act((plugins) => plugins.reload(), (next) => { apply(next); setSelectedId(pluginId); setToast({ installed: pluginId }); });
         }} />
       </Suspense>
       <div className="pl-toast-region" role="status" aria-live="polite" style={toastBox ? { left: toastBox.left, right: toastBox.right } : undefined}>{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(nameOf(toast.installed))}</div> : null}</div>

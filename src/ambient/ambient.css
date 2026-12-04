@@ -1,0 +1,302 @@
+/* Ambient Desktop Ergonomics (Quick-Chat, Open-in-IDE menu, File Conflict Diff dialog).
+ * Tokens only (--wb-*); weights 400/600 only; font sizes >= 12px; no backdrop-filter or letter-spacing. */
+
+/* ---------- Open-in-External-IDE TitleBar Menu ---------- */
+.amb-editor-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+
+.amb-editor-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--wb-h-icon, 28px);
+  padding: 0 8px;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--wb-radius-sm, 6px);
+  font: 400 12px/1 var(--wb-font-ui);
+  cursor: pointer;
+}
+
+.amb-editor-trigger:hover,
+.amb-editor-trigger[aria-expanded="true"] {
+  color: var(--wb-text);
+  background: var(--wb-hover);
+  border-color: var(--wb-border);
+}
+
+.amb-editor-trigger:focus-visible {
+  outline: var(--wb-focus-width, 2px) solid var(--wb-focus);
+  outline-offset: var(--wb-focus-offset, 2px);
+}
+
+.amb-editor-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 60;
+  min-width: 224px;
+}
+
+.amb-editor-meta {
+  color: var(--wb-meta);
+  font-size: 12px;
+}
+
+.amb-editor-error {
+  margin: 4px 8px 2px;
+  color: var(--wb-fail);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* ---------- Quick-Chat Mini Window (?mode=quick-chat) ---------- */
+.amb-qc-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  box-sizing: border-box;
+  background: var(--wb-canvas);
+  color: var(--wb-text);
+  border: 1px solid var(--wb-border);
+  font-family: var(--wb-font-ui);
+  font-size: 13px;
+  overflow: hidden;
+}
+
+.amb-qc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 14px;
+  background: var(--wb-titlebar, var(--wb-sidebar));
+  border-bottom: 1px solid var(--wb-border);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.amb-qc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--wb-text);
+}
+
+.amb-qc-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.amb-qc-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.amb-qc-subtitle {
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.amb-qc-textarea {
+  flex: 1;
+  min-height: 120px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-strong-border, var(--wb-border));
+  border-radius: var(--wb-radius-md, 8px);
+  font: 400 13px/1.55 var(--wb-font-ui);
+  resize: none;
+}
+
+.amb-qc-textarea:focus {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: 1px;
+  border-color: var(--wb-focus);
+}
+
+.amb-qc-textarea::placeholder {
+  color: var(--wb-meta);
+}
+
+.amb-qc-error {
+  margin: 0;
+  color: var(--wb-fail);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.amb-qc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--wb-panel);
+  border-top: 1px solid var(--wb-border);
+}
+
+/* ---------- Quick-Chat Settings Block ---------- */
+.amb-qc-hotkey-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.amb-qc-select {
+  height: 30px;
+  min-width: 180px;
+  padding: 0 10px;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-strong-border, var(--wb-border));
+  border-radius: var(--wb-radius-sm, 6px);
+  font: 400 13px/1 var(--wb-font-ui);
+}
+
+.amb-qc-select:focus-visible {
+  outline: 2px solid var(--wb-focus);
+  outline-offset: 2px;
+}
+
+/* ---------- File Editor Conflict Diff Banner & Dialog ---------- */
+.amb-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--wb-wait) 12%, var(--wb-raised));
+  border: 1px solid var(--wb-wait);
+  border-radius: var(--wb-radius-sm, 6px);
+  color: var(--wb-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.amb-conflict-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.amb-conflict-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(760px, 88vw);
+  max-width: 92vw;
+}
+
+.amb-conflict-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.amb-conflict-summary {
+  margin: 0;
+  color: var(--wb-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.amb-conflict-diff-box {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-sm, 6px);
+  background: var(--wb-canvas);
+  font-family: var(--wb-font-mono, var(--wb-mono));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.amb-conflict-split-header {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--wb-panel);
+  border-bottom: 1px solid var(--wb-border);
+  color: var(--wb-meta);
+  font-family: var(--wb-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.amb-conflict-split-header span {
+  padding: 6px 10px;
+}
+
+.amb-conflict-split-header span + span {
+  border-left: 1px solid var(--wb-border);
+}
+
+.amb-conflict-row {
+  display: grid;
+  grid-template-columns: 44px 44px 20px minmax(0, 1fr);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.amb-conflict-row.is-split {
+  grid-template-columns: 40px minmax(0, 1fr) 40px minmax(0, 1fr);
+}
+
+.amb-conflict-cell-num {
+  padding: 1px 6px;
+  color: var(--wb-meta);
+  text-align: right;
+  user-select: none;
+  border-right: 1px solid var(--wb-border);
+}
+
+.amb-conflict-cell-sign {
+  padding: 1px 4px;
+  text-align: center;
+  user-select: none;
+  color: var(--wb-meta);
+}
+
+.amb-conflict-cell-code {
+  padding: 1px 8px;
+  color: var(--wb-text);
+  min-width: 0;
+}
+
+.amb-conflict-row[data-kind="add"],
+.amb-conflict-side[data-kind="add"] {
+  background: color-mix(in srgb, var(--wb-good) 14%, var(--wb-canvas));
+}
+
+.amb-conflict-row[data-kind="remove"],
+.amb-conflict-side[data-kind="remove"] {
+  background: color-mix(in srgb, var(--wb-fail) 14%, var(--wb-canvas));
+}
+
+.amb-conflict-side-divider {
+  border-left: 1px solid var(--wb-border);
+}
