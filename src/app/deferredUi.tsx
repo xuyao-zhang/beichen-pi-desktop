@@ -99,7 +99,7 @@ export const DeferredInspectorHost = eagerLazy(() => import("./hooks/DeferredIns
 export const DeferredSecondaryViews = lazy(() => import("./hooks/DeferredSecondaryViews").then((module) => ({ default: module.DeferredSecondaryViews })));
 export const DeferredCommandCenterHost = lazy(() => import("./hooks/DeferredCommandCenterHost").then((module) => ({ default: module.DeferredCommandCenterHost })));
 export const DeferredModalsHost = lazy(() => import("./hooks/DeferredModalsHost").then((module) => ({ default: module.DeferredModalsHost })));
-export const DeferredModelPopover = lazy(() => import("./hooks/ModelReasoningPopover").then((module) => ({ default: module.ModelReasoningPopover })));
+export const DeferredModelPopover = eagerLazy(() => import("./hooks/ModelReasoningPopover").then((module) => module.ModelReasoningPopover));
 
 const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [
   () => settingsSlot.warm(),

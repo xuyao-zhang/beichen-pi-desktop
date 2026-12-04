@@ -257,11 +257,14 @@ export function DeferredTranscriptHost({
     [messages, silentProfileActive, toolRuns, workbench],
   );
   const conversationRows = useMemo(() => createConversationRows(conversationEntries), [conversationEntries]);
-  const liveRow = showLive && liveShape ? conversationRows.live({
-    message: liveShape.message,
-    thinkingOnly: silentProfileActive,
-    contextSettled: false,
-  }) : undefined;
+  const liveRow = useMemo(
+    () => (showLive && liveShape ? conversationRows.live({
+      message: liveShape.message,
+      thinkingOnly: silentProfileActive,
+      contextSettled: false,
+    }) : undefined),
+    [conversationRows, liveShape, showLive, silentProfileActive],
+  );
   const detachedToolActivity = Boolean(workbenchTools?.detached.length);
   const silentRunning = isStreaming && silentProfileActive;
   const trailingRows = useMemo(() => {

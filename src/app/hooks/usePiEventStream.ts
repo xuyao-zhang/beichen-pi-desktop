@@ -232,11 +232,11 @@ export function usePiEventStream({
               if (tail?.role === "assistant" && tail.stopReason === lastAssistant.stopReason && tail.errorMessage === lastAssistant.errorMessage) return current;
               return [...current, lastAssistant];
             });
-          }
-          settleRunMetrics();
-          if (isErrorAssistant(lastAssistant) && !runSettledRef.current) {
-            runSettledRef.current = true;
-            settleRef.current();
+            settleRunMetrics();
+            if (!runSettledRef.current) {
+              runSettledRef.current = true;
+              settleRef.current();
+            }
           }
           break;
         }
