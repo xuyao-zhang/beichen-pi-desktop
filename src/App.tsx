@@ -771,6 +771,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"api" | "subscription">("subscription");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("");
+  const [providerPicked, setProviderPicked] = useState(false);
   const [providerModels, setProviderModels] = useState<ModelInfo[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
@@ -2966,6 +2967,8 @@ export default function App() {
     providers,
     selectedProvider,
     setSelectedProvider,
+    providerPicked,
+    onPickProvider: () => setProviderPicked(true),
     authMode,
     setAuthMode,
     models: providerModels,

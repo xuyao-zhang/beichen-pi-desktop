@@ -277,6 +277,10 @@ void (async () => {
     assert.equal(footer.scrolls, true, "the long draft scrolls under the footer " + JSON.stringify(footer));
     assert.equal(footer.hit, true, "the fade never covers the footer buttons " + JSON.stringify(footer));
     report.draftFooter = footer;
+    // C10-P2-4: a focused field near the end scrolls clear of the sticky footer, never cut against it.
+    const clear = await js("(() => { const dialog = document.querySelector('.wb-mission-draft'); const selects = [...dialog.querySelectorAll('[data-field=thinking]')]; const last = selects[selects.length - 1]; last.focus(); last.scrollIntoView({ block: 'nearest' }); const field = last.getBoundingClientRect(); const foot = dialog.querySelector('.wb-form-footer').getBoundingClientRect(); return { fieldBottom: field.bottom, footerTop: foot.top, scrollPadding: getComputedStyle(dialog).scrollPaddingBottom }; })()");
+    assert.ok(clear.fieldBottom <= clear.footerTop, "the focused field is not under the footer " + JSON.stringify(clear));
+    assert.notEqual(clear.scrollPadding, "auto", "the dialog keeps scroll padding for the footer " + JSON.stringify(clear));
     await capture("mission-draft.png");
     await click(".wb-mission-draft button[type=submit]", "Create mission");
     await until(() => js("document.querySelector('.wb-project-missions [role=status]')?.textContent"), (text) => /Mission created/.test(text ?? ""), "draft saved");

@@ -133,6 +133,12 @@ void (async () => {
         const state = await assertNothingTicked(js, until, suffix + " settings " + mode, locale === "zh" ? /请先在上方选择一个服务商/ : /Pick a provider above to continue/,
           mode === "subscription" ? () => screen("settings-models-nothing-picked-" + suffix, ".wb-settings", locale) : undefined);
         report.providerPick = { ...(report.providerPick ?? {}), [suffix + "-" + mode]: state };
+        // A8-P1-1: the list scrolls inside its own box, so the sign-in row is never thousands of pixels below the search field.
+        const bounded = await js("(() => { const list = document.querySelector('.wb-settings .wb-provider-list'); const row = document.querySelector('.wb-settings [data-setting=\"models.connection\"]'); const search = document.querySelector('.wb-settings .wb-provider-search'); if (!list || !row) return null; return { height: Math.round(list.getBoundingClientRect().height), overflow: getComputedStyle(list).overflowY, scrolls: list.scrollHeight > list.clientHeight, rowFromTop: Math.round(row.getBoundingClientRect().top - (search ?? list).getBoundingClientRect().top) }; })()");
+        if (bounded && state.rows > 6) {
+          assert.ok(bounded.height <= 340 && bounded.overflow === "auto" && bounded.scrolls, suffix + " " + mode + ": the provider list is a bounded scroll box " + JSON.stringify(bounded));
+          assert.ok(bounded.rowFromTop < 700, suffix + " " + mode + ": the sign-in row sits close under the search " + JSON.stringify(bounded));
+        }
         await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
         await js("document.querySelector('.wb-settings-nav-row[data-page=models]').click()");
         await s.settle();
@@ -147,6 +153,11 @@ void (async () => {
       assert.match(defRow.text, locale === "zh" ? /尚未连接模型/ : /No model connected/, suffix + ": the row says no model is connected");
       assert.equal(defRow.hit, true, suffix + ": the row's Connect button is hit-testable");
       await screen("settings-models-default-no-model-" + suffix, ".wb-settings", locale);
+      // B10-02: Connect a model here goes to the provider list; it never signs in to a provider nobody picked.
+      await js("document.querySelector('[data-action=connect-model]').click()");
+      await s.settle();
+      assert.equal(await js("(document.activeElement?.className ?? '').toString().includes('wb-provider')"), true, suffix + ": Connect a model moves focus to the provider list");
+      assert.equal(await js("document.querySelectorAll('.wb-settings .wb-provider.is-checked').length"), 0, suffix + ": and ticks nothing");
       await js("document.querySelector('.wb-settings-nav-row[data-page=general]').click()");
 
       // 4. First-run step 2 (Settings > General > Run setup again): two choice cards, then the path behind each.

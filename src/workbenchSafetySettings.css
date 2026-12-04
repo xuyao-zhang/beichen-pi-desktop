@@ -48,13 +48,18 @@
 .wb-safety-settings .wb-sandbox-list > li {
   display: grid;
   gap: 4px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--wb-border);
   border-radius: 6px;
 }
 .wb-safety-settings .wb-sandbox-list > li[data-state="allowed"] { border-color: var(--wb-good); }
 .wb-safety-settings .wb-sandbox-list > li[data-state="unreadable"] { border-color: var(--wb-wait); }
-.wb-safety-settings .wb-sandbox-row { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.wb-safety-settings .wb-sandbox-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; min-height: 40px; font-size: 12px; }
+.wb-safety-settings .wb-sandbox-name { display: grid; min-width: 0; gap: 2px; }
+.wb-safety-settings .wb-sandbox-name code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-safety-settings .wb-sandbox-actions { margin: 0; flex-wrap: nowrap; }
+.wb-safety-settings .wb-sandbox-note, .wb-safety-settings .wb-sandbox-legend { margin: 0; color: var(--wb-meta); font-size: 12px; }
+@media (max-width: 640px) { .wb-safety-settings .wb-sandbox-line { grid-template-columns: minmax(0, 1fr) auto; } .wb-safety-settings .wb-sandbox-actions { grid-column: 1 / -1; } }
 .wb-safety-settings .wb-sandbox-state { margin-inline-start: auto; color: var(--wb-meta); font-size: 12px; }
 .wb-safety-settings .wb-sandbox-state[data-state="allowed"] { color: var(--wb-good); }
 .wb-safety-settings .wb-sandbox-state[data-state="needs-access"],

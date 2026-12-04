@@ -13,6 +13,7 @@
   gap: 6px 8px;
 }
 .wb-workflow-header { justify-content: flex-start; gap: 8px 12px; }
+.wb-workflow-panel > .wb-workflow-header { justify-content: space-between; }
 .wb-workflow-header h2 { margin: 0 0 3px; font-size: clamp(18px, 2vw, 22px); }
 .wb-workflow-header h3, .wb-workflow-body h4 { margin: 0; }
 .wb-workflow-header small, .wb-workflow-meta {

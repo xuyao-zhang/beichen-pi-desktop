@@ -19,6 +19,9 @@ export interface SettingsPanelProps {
   providers: ProviderInfo[];
   selectedProvider: string;
   setSelectedProvider: (provider: string) => void;
+  /** Whether the person has chosen a provider in the list; the app keeps it so it survives leaving the page. */
+  providerPicked?: boolean;
+  onPickProvider?: () => void;
   authMode: "api" | "subscription";
   setAuthMode: (mode: "api" | "subscription") => void;
   models: ModelInfo[];

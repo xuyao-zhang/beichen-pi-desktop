@@ -76,19 +76,43 @@ export function WorkbenchSandboxTools({ api, locale }: { api: SafetyApi; locale:
   return <section className="wb-safety-card wb-sandbox-tools" aria-labelledby={`${id}-title`}>
     {header}
     <p>{text.intro}</p>
+    <p className="wb-sandbox-legend">{text.legend}</p>
     {actionError ? <p className="wb-safety-error" role="alert">{actionError}</p> : null}
     {status.toolchains.length ? <ul className="wb-sandbox-list" aria-labelledby={`${id}-title`}>
       {status.toolchains.map((item) => {
         const key = item.directory;
         const allowed = item.state === "allowed" || item.state === "unreadable";
         const pending = admin?.directory === item.directory ? admin : undefined;
+        // Two toolchains can list the same tools (git in two folders): the folder's own name tells them apart.
+        const label = item.tools.join(" · ");
+        const twin = status.toolchains.some((other) => other.directory !== item.directory && other.tools.join(" · ") === label);
+        const folder = item.directory.split(/[\\/]/).filter(Boolean).pop() ?? "";
+        const note = [item.state === "unreadable" ? text.consequence.unreadable : "", item.found ? "" : text.notFound].filter(Boolean).join(" · ");
         return <li key={key} data-state={item.state}>
-          <div className="wb-sandbox-row">
-            <strong>{item.tools.join(" · ")}</strong>
+          <div className="wb-sandbox-line">
+            <div className="wb-sandbox-name">
+              <strong>{twin && folder ? `${label} · ${folder}` : label}</strong>
+              <code className="wb-path" title={item.directory}>{item.directory}</code>
+            </div>
             <span className="wb-sandbox-state" data-state={item.state}>{text.states[item.state]}</span>
+            {confirming !== key && !pending ? <div className="wb-safety-actions wb-sandbox-actions">
+            {allowed ? <button type="button" className="wb-btn" disabled={Boolean(busy)} aria-label={`${text.revoke} · ${item.directory}`}
+              onClick={() => void act(key, async () => {
+                const next = await api.revokeToolchain!({ directory: item.directory });
+                const command = next.outcome?.ok ? next.outcome.removal?.command : undefined;
+                if (command) setAdmin({ directory: item.directory, command, kind: "removal" });
+                return next;
+              }, item.directory, "removal")}>{text.revoke}</button> :
+              item.state === "available" ? <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found}
+                aria-label={`${text.allow} · ${item.directory}`}
+                onClick={() => void act(key, () => api.allowToolchain!({ directory: item.directory }), item.directory)}>{text.allow}</button> :
+              <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found} aria-label={`${text.allowAccess} · ${item.directory}`}
+                onClick={() => setConfirming(key)}>{text.allowAccess}</button>}
+            {item.state === "unreadable" ? <button type="button" className="wb-btn" disabled={Boolean(busy)}
+              onClick={() => void act(key, () => api.recheckToolchain!({ directory: item.directory }), item.directory)}>{text.recheck}</button> : null}
+            </div> : null}
           </div>
-          <code className="wb-path" title={item.directory}>{item.directory}</code>
-          <p>{text.consequence[item.state]}{item.found ? "" : ` · ${text.notFound}`}</p>
+          {note ? <p className="wb-sandbox-note">{note}</p> : null}
           {pending ? <div className="wb-safety-confirm" role="group" aria-label={text.adminTitle}>
             <strong>{text.adminTitle}</strong>
             <p>{pending.kind === "grant" ? text.adminBody : text.removalBody}</p>
@@ -106,21 +130,6 @@ export function WorkbenchSandboxTools({ api, locale }: { api: SafetyApi; locale:
               <button type="button" className="wb-safety-danger" disabled={Boolean(busy)} autoFocus
                 onClick={() => void act(key, () => api.allowToolchain!({ directory: item.directory }), item.directory)}>{text.confirmAccess}</button>
             </div>
-          </div> : !pending ? <div className="wb-safety-actions">
-            {allowed ? <button type="button" className="wb-btn" disabled={Boolean(busy)} aria-label={`${text.revoke} · ${item.directory}`}
-              onClick={() => void act(key, async () => {
-                const next = await api.revokeToolchain!({ directory: item.directory });
-                const command = next.outcome?.ok ? next.outcome.removal?.command : undefined;
-                if (command) setAdmin({ directory: item.directory, command, kind: "removal" });
-                return next;
-              }, item.directory, "removal")}>{text.revoke}</button> :
-              item.state === "available" ? <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found}
-                aria-label={`${text.allow} · ${item.directory}`}
-                onClick={() => void act(key, () => api.allowToolchain!({ directory: item.directory }), item.directory)}>{text.allow}</button> :
-              <button type="button" className="wb-btn" disabled={Boolean(busy) || !item.found} aria-label={`${text.allowAccess} · ${item.directory}`}
-                onClick={() => setConfirming(key)}>{text.allowAccess}</button>}
-            {item.state === "unreadable" ? <button type="button" className="wb-btn" disabled={Boolean(busy)}
-              onClick={() => void act(key, () => api.recheckToolchain!({ directory: item.directory }), item.directory)}>{text.recheck}</button> : null}
           </div> : null}
         </li>;
       })}

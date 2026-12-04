@@ -5,6 +5,7 @@ export const sandboxToolsCopy = {
   zh: {
     title: "沙箱中的工具与环境",
     intro: "Agent 的命令在 Windows 沙箱中运行。这里列出本机 Path 上的开发工具；只有你允许的文件夹才会加入沙箱的 Path。",
+    legend: "可用：沙箱已经能读取这个文件夹。需要读取权限：允许后，命令可以读取并运行其中的程序，但不能写入，并且会加入 Path；可以随时撤回。",
     loading: "正在检查沙箱能读取哪些文件夹…", failed: "无法检查沙箱工具。", retry: "重试", empty: "本机 Path 上没有找到 git、node、python 等工具。",
     unavailable: "本机没有可用的 Windows 沙箱组件。",
     states: { allowed: "已允许", available: "可用", "needs-access": "需要读取权限", unreadable: "沙箱无法读取" },
@@ -38,6 +39,7 @@ export const sandboxToolsCopy = {
   en: {
     title: "Sandbox tools and environment",
     intro: "The agent's commands run in a Windows sandbox. These developer tools are on this computer's Path; only folders you allow are added to the sandbox Path.",
+    legend: "Available: the sandbox can already read the folder. Needs read access: allowing it gives commands read and execute access to the folder, never write access, and adds it to the Path. You can revoke it at any time.",
     loading: "Checking which folders the sandbox can read…", failed: "Sandbox tools could not be checked.", retry: "Retry",
     empty: "No git, node, python or similar tools were found on this computer's Path.",
     unavailable: "The Windows sandbox components are not available on this computer.",
