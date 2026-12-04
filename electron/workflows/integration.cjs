@@ -10,33 +10,32 @@
 //   3. The single combined diff is reviewed; applying it to the project is
 //      all-or-nothing (`git apply --check` first) and never touches the index.
 
-const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { isInside, pathKey } = require("../workspace/workspace-paths.cjs");
+const { runHardenedGit } = require("../workspace/hardened-git.cjs");
 const { joinCommits, squashOnto } = require("../orchestration/step-checkout.cjs");
 
 const OID = /^(?:[a-f\d]{40}|[a-f\d]{64})$/;
 const ID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/;
 const IDENTITY = { GIT_AUTHOR_NAME: "Beichen Workflow", GIT_AUTHOR_EMAIL: "workflow@beichen.invalid",
   GIT_COMMITTER_NAME: "Beichen Workflow", GIT_COMMITTER_EMAIL: "workflow@beichen.invalid" };
-const CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"),
-  "-c", "commit.gpgSign=false", "-c", "core.editor=true", "-c", "core.quotePath=false", "-c", "submodule.recurse=false"];
+const EXTRA_CONFIG = ["-c", "commit.gpgSign=false", "-c", "core.editor=true"];
 
-function git(cwd, args, { env = {}, accept = [], input } = {}) {
-  const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-  return new Promise((resolve, reject) => {
-    const child = execFile("git", ["--no-pager", ...CONFIG, ...args], { cwd, windowsHide: true, encoding: "buffer", timeout: 60_000,
-      maxBuffer: 64 * 1024 * 1024, env: { ...base, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env } }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
-      if (error && !accept.includes(code)) {
-        reject(Object.assign(new Error(stderr.toString("utf8").trim().slice(0, 1200) || error.message), { code }));
-      } else resolve({ code, stdout, stderr: stderr.toString("utf8") });
+async function git(cwd, args, { env = {}, accept = [], input } = {}) {
+  try {
+    const result = await runHardenedGit(cwd, args, {
+      encoding: "buffer", timeout: 60_000, maxBuffer: 64 * 1024 * 1024, env, accept, input, extraConfig: EXTRA_CONFIG,
     });
-    child.stdin?.on("error", () => {});
-    child.stdin?.end(input);
-  });
+    const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString("utf8") : String(result.stderr ?? "");
+    return { code: result.code, stdout: result.stdout, stderr };
+  } catch (error) {
+    if (error?.code === "worktree_frozen") throw error;
+    throw Object.assign(new Error(String(error?.stderr || error?.message || "Git failed").slice(0, 1200)), {
+      code: error?.exitCode ?? error?.code ?? -1,
+    });
+  }
 }
 
 const text = (result) => result.stdout.toString("utf8").trim();

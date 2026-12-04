@@ -1,9 +1,9 @@
 "use strict";
 
-const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { realDirectory, pathKey } = require("../workspace/workspace-paths.cjs");
+const { runHardenedGit } = require("../workspace/hardened-git.cjs");
 
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const SCOPE_KEY = /^[a-z\d][a-z\d._-]{0,159}$/i;
@@ -45,26 +45,30 @@ async function resolveGitExecutable(entries = process.env.PATH ?? process.env.Pa
 function createGit({ executable, environment = process.env, configGlobal, configNoSystem = false }) {
   if (!path.isAbsolute(executable ?? "")) throw issue("git_unavailable");
   const base = Object.fromEntries(Object.entries(environment).filter(([name]) => PASSTHROUGH.test(name)));
-  const fixed = {
-    ...base, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: "1", GIT_NO_REPLACE_OBJECTS: "1",
-    GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", LC_ALL: "C",
+  const fixedExtra = {
+    GIT_LITERAL_PATHSPECS: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_ALLOW_PROTOCOL: "",
     ...(configGlobal ? { GIT_CONFIG_GLOBAL: configGlobal } : {}), ...(configNoSystem ? { GIT_CONFIG_NOSYSTEM: "1" } : {}),
   };
-  return (cwd, args, { input, index, allowed = [0], timeout = 15_000, networkEnv } = {}) => new Promise((resolve, reject) => {
-    const env = { ...fixed, ...(index ? { GIT_INDEX_FILE: index } : {}), ...networkEnv };
-    const child = execFile(executable, ["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args], {
-      cwd, env, windowsHide: true, timeout, maxBuffer: 4 * 1024 * 1024, encoding: "buffer",
-    }, (error, output, stderr) => {
-      const code = error?.code ?? 0;
-      if (allowed.includes(code)) return resolve({ code, output, text: () => output.toString("utf8").replace(/\r?\n$/, "") });
-      const failure = issue(error?.killed ? "git_timeout" : "git_failed");
-      failure.gitCode = code;
-      failure.detail = stderr.toString("utf8").slice(0, 2048);
-      reject(failure);
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-  });
+  return async (cwd, args, { input, index, allowed = [0], timeout = 15_000, networkEnv } = {}) => {
+    try {
+      const readOnlyHooksQuery = args[0] === "config" || (args[0] === "rev-parse" && args.includes("--git-path"));
+      const result = await runHardenedGit(cwd, args, {
+        executable, baseEnv: base,
+        env: { ...fixedExtra, ...(index ? { GIT_INDEX_FILE: index } : {}), ...networkEnv },
+        accept: allowed, input, timeout, maxBuffer: 4 * 1024 * 1024, encoding: "buffer",
+        allowProtocols: Boolean(networkEnv),
+        skipHooksOverride: readOnlyHooksQuery,
+      });
+      const output = result.stdout ?? Buffer.alloc(0);
+      return { code: result.code, output, text: () => output.toString("utf8").replace(/\r?\n$/, "") };
+    } catch (error) {
+      if (error?.code === "worktree_frozen") throw error;
+      const failure = issue(error?.killed || error?.cause?.killed ? "git_timeout" : "git_failed");
+      failure.gitCode = error?.exitCode ?? error?.cause?.code ?? -1;
+      failure.detail = String(error?.stderr ?? error?.message ?? "").slice(0, 2048);
+      throw failure;
+    }
+  };
 }
 
 async function repositoryFor(git, scope) {

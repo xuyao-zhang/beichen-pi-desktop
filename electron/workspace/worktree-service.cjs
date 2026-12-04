@@ -113,12 +113,15 @@ function publicRecord(row) {
     createdAt: row.created_at,
     ...(row.coverage_json ? { snapshot: JSON.parse(row.coverage_json) } : {}),
     ...(row.snapshot_workspace_id && !row.coverage_json ? { snapshotPending: true } : {}),
+    ...(row.frozen_reason ? { frozen: true, frozenReason: row.frozen_reason } : {}),
   };
 }
 
-const RECORDS = `SELECT w.*, s.workspace_id AS snapshot_workspace_id, s.coverage_json, i.identity_json
+const RECORDS = `SELECT w.*, s.workspace_id AS snapshot_workspace_id, s.coverage_json, i.identity_json,
+  f.reason AS frozen_reason, f.frozen_at AS frozen_at
   FROM worktrees w LEFT JOIN worktree_snapshots s ON s.workspace_id = w.workspace_id
-  LEFT JOIN worktree_identities i ON i.workspace_id = w.workspace_id`;
+  LEFT JOIN worktree_identities i ON i.workspace_id = w.workspace_id
+  LEFT JOIN worktree_frozen f ON f.workspace_id = w.workspace_id`;
 
 function getRecord(db, workspaceId) {
   if (typeof workspaceId !== "string" || !WORKSPACE_ID.test(workspaceId)) throw new Error("Invalid workspace ID");
@@ -131,6 +134,7 @@ function deleteRecord(db, workspaceId) {
   db.prepare("DELETE FROM worktree_includes WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_snapshots WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktree_identities WHERE workspace_id = ?").run(workspaceId);
+  db.prepare("DELETE FROM worktree_frozen WHERE workspace_id = ?").run(workspaceId);
   db.prepare("DELETE FROM worktrees WHERE workspace_id = ?").run(workspaceId);
 }
 
@@ -316,7 +320,11 @@ async function actualStatus(state, record, db) {
   const registration = await linkedWorktree(record);
   const branchMatches = registration?.branch === record.branch_ref;
   if (!exists || !registration || !branchMatches) {
-    return { exists, registered: Boolean(registration), branchMatches, clean: false, merged: false };
+    const frozen = frozenRow(db, record.workspace_id);
+    return {
+      exists, registered: Boolean(registration), branchMatches, clean: false, merged: false,
+      ...(frozen ? { frozen: true, frozenReason: frozen.reason } : {}),
+    };
   }
   // r3-safety: Git in the Worktree runs only with its registered Git directory, after the pointer was checked.
   const pointer = await pointerState(record);
@@ -378,6 +386,14 @@ function createWorktreeService({ stateDir } = {}) {
           workspace_id TEXT PRIMARY KEY,
           reason TEXT NOT NULL,
           frozen_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS worktree_audit (
+          audit_id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          reason TEXT,
+          detail TEXT,
+          created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS worktree_identities (
           workspace_id TEXT PRIMARY KEY,
@@ -530,7 +546,19 @@ function createWorktreeService({ stateDir } = {}) {
     const repository = cwd ? await repositoryAt(cwd) : null;
     return withRegistry(async (db) => {
       const rows = db.prepare(`${RECORDS} ORDER BY w.created_at DESC, w.workspace_id DESC`).all();
-      return rows.filter((row) => !repository || pathKey(row.common_dir) === pathKey(repository.common)).map(publicRecord);
+      const filtered = rows.filter((row) => !repository || pathKey(row.common_dir) === pathKey(repository.common));
+      const results = [];
+      for (const row of filtered) {
+        if (!row.frozen_reason && row.phase === "active" && row.identity_json) {
+          const pointer = await pointerState(row);
+          if (pointer && !pointer.ok) {
+            await freeze(db, row, pointer.reason);
+            row.frozen_reason = pointer.reason;
+          }
+        }
+        results.push(publicRecord(row));
+      }
+      return results;
     });
   }
 
@@ -634,11 +662,80 @@ function createWorktreeService({ stateDir } = {}) {
     });
   }
 
+  // P1-4: safely verify the registered Git directory, restore the canonical `gitdir:` pointer,
+  // unfreeze the worktree, and record an audit entry.
+  async function repairWorktree({ workspaceId }) {
+    return withRegistry(async (db, state) => {
+      const record = getRecord(db, workspaceId);
+      const proof = registrationProof(record);
+      const repository = await verifyOriginal(proof);
+      const exists = await verifyManagedPath(state, record);
+      if (!exists) throw new Error("The managed Worktree directory is missing and cannot be repaired");
+      const gitDirectory = proof.identity.gitDirectory;
+      if (typeof gitDirectory !== "string" || !path.isAbsolute(gitDirectory) ||
+        !isInside(path.join(repository.common, "worktrees"), gitDirectory)) {
+        throw new Error("The registered Worktree Git directory is outside the repository");
+      }
+      if (await directoryIdentity(gitDirectory) !== proof.identity.admin) {
+        throw new Error("The registered Worktree Git directory identity changed and cannot be trusted");
+      }
+      const registration = await linkedWorktree(record);
+      if (!registration || registration.branch !== record.branch_ref) {
+        throw new Error("The Worktree is no longer registered on its managed branch");
+      }
+      const frozen = frozenRow(db, workspaceId);
+      const before = await pointerState(record);
+      const previousReason = frozen?.reason ?? (before && !before.ok ? before.reason : "healthy");
+      const pointerPath = path.join(record.cwd, ".git");
+      const canonicalGitDir = await realDirectory(gitDirectory);
+      const canonicalLine = `gitdir: ${canonicalGitDir.replaceAll("\\", "/")}\n`;
+      if (!before?.ok) {
+        const current = await statIfPresent(pointerPath);
+        if (current) {
+          if (current.isSymbolicLink() || current.isFile()) {
+            if (current.isFile()) await fs.chmod(pointerPath, 0o666).catch(() => undefined);
+            await fs.unlink(pointerPath);
+          } else if (current.isDirectory()) {
+            await fs.rm(pointerPath, { recursive: true, force: false });
+          } else {
+            throw new Error("Unsupported .git entry in managed Worktree");
+          }
+        }
+        await fs.writeFile(pointerPath, canonicalLine, { encoding: "utf8", flag: "wx", mode: 0o644 });
+      }
+      const verified = await verifyGitPointer(record.cwd, gitDirectory);
+      if (!verified.ok) throw new Error(`Restored Git pointer failed verification (${verified.reason})`);
+      if (JSON.stringify(await captureIdentity(repository, record.cwd)) !== record.identity_json) {
+        throw new Error("The managed Worktree Git identity changed");
+      }
+      const auditId = randomUUID();
+      const repairedAt = new Date().toISOString();
+      await registryTransaction(db, () => {
+        db.prepare("DELETE FROM worktree_frozen WHERE workspace_id = ?").run(workspaceId);
+        db.prepare("INSERT INTO worktree_audit (audit_id, workspace_id, action, reason, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(auditId, workspaceId, "repair_pointer", previousReason, canonicalGitDir, repairedAt);
+      });
+      return { ok: true, workspaceId, previousReason, auditId, repairedAt };
+    });
+  }
+
+  async function listAuditEntries({ workspaceId } = {}) {
+    return withRegistry(async (db) => {
+      const rows = workspaceId
+        ? db.prepare("SELECT * FROM worktree_audit WHERE workspace_id = ? ORDER BY created_at DESC").all(workspaceId)
+        : db.prepare("SELECT * FROM worktree_audit ORDER BY created_at DESC LIMIT 100").all();
+      return rows.map((row) => ({
+        auditId: row.audit_id, workspaceId: row.workspace_id, action: row.action,
+        reason: row.reason, detail: row.detail, createdAt: row.created_at,
+      }));
+    });
+  }
+
   return Object.freeze({
     ...localPreview,
     ...integration,
     ...archiveGc,
-    create, list, status, remove, checkPointer, resolveGitBinding,
+    create, list, status, remove, checkPointer, resolveGitBinding, repairWorktree, listAuditEntries,
     async inspectSnapshot({ cwd }) {
       return inspectSnapshot(git, (await repositoryAt(cwd)).root);
     },

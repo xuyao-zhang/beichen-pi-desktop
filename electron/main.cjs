@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, session, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -86,7 +86,7 @@ const { registerRulesIpc } = require("./workbench-rules/rules-ipc.cjs");
 const { registerWorkspaceIndexIpc } = require("./indexing/ipc.cjs");
 const { WorkspaceIndex } = require("./indexing/workspace-index.cjs");
 const { withWorkspaceReferences } = require("./indexing/prompt.cjs");
-const { inspectWorkspacePath } = require("./workspace/workspace-paths.cjs");
+const { inspectWorkspacePath, pathKey } = require("./workspace/workspace-paths.cjs");
 // Skill library and composer assist (E22/E23/W16/W19).
 const { bindDesktopSkillLibrary } = require("./skill-library/desktop.cjs");
 const { createNativeAssistScope } = require("./skill-library/native-scope.cjs");
@@ -99,13 +99,16 @@ const permissionPreferences = require("./workbench/permission-preferences.cjs");
 // r3-safety: live permission modes and the in-session Plan loop, without restarting Pi.
 const { createPermissionModes } = require("./workbench/permission-modes.cjs");
 const { createEffectiveRules } = require("./workbench/effective-rules.cjs");
-// r3-safety: the Changes panel and code review reach app-managed Worktrees only through their registered Git
+// r3-safety & P1-4: all host Git subsystems reach app-managed Worktrees only through their registered Git
 // directory (electron/workspace/hardened-git.cjs); a Worktree whose .git pointer changed is frozen.
 const { setManagedWorktreeResolver } = require("./workspace/review-service.cjs");
+const { setManagedGitResolver } = require("./workspace/hardened-git.cjs");
 const { createWorktreeService: createManagedGitResolver } = require("./workspace/worktree-service.cjs");
 let managedGitResolver;
-setManagedWorktreeResolver((cwd) =>
-  (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd }));
+const resolveManagedWorktreeGit = (cwd) =>
+  (managedGitResolver ??= createManagedGitResolver({ stateDir: workspaceStateDirectory() })).resolveGitBinding({ cwd });
+setManagedWorktreeResolver(resolveManagedWorktreeGit);
+setManagedGitResolver(resolveManagedWorktreeGit);
 const { watchRenderer } = require("./app/renderer-recovery.cjs");
 const { attachContextMenu } = require("./app/context-menu.cjs");
 const { initialBounds, trackWindowState } = require("./app/window-state.cjs");
@@ -161,7 +164,7 @@ let workbenchRuntime;
 let powerShellHost;
 let appShutdownStarted = false;
 require("./quiet-shutdown.cjs").installQuietShutdown(ipcMain, () => appShutdownStarted);
-const { createShutdown } = require("./app/shutdown.cjs");
+const { createShutdown, flushSessionStorage } = require("./app/shutdown.cjs");
 const { stopChild } = require("./app/child-stop.cjs");
 let indexSessionMetadata;
 let workspaceIndex;
@@ -270,7 +273,106 @@ function noteSettingsRecovery(read) {
 function readAppSettings() {
   const read = readStateFile(appSettingsPath());
   noteSettingsRecovery(read);
-  return read.value;
+  return { ...read.value, restoreLastSession: read.value?.restoreLastSession !== false };
+}
+
+function canonicalCwdKey(cwd) {
+  if (typeof cwd !== "string" || !cwd.trim() || !path.isAbsolute(cwd)) return undefined;
+  let resolved = path.resolve(cwd);
+  try {
+    resolved = fs.realpathSync.native(resolved);
+  } catch {
+    // Keep normalized path when the directory cannot be realpath'd.
+  }
+  return pathKey(resolved);
+}
+
+const MAX_REMEMBERED_SESSIONS = 64;
+function rememberLastSession(cwd, sessionPath) {
+  if (appShutdownStarted) return;
+  const key = canonicalCwdKey(cwd);
+  if (!key || typeof sessionPath !== "string" || !path.isAbsolute(sessionPath)) return;
+  try {
+    if (!fs.statSync(sessionPath).isFile()) return;
+  } catch {
+    return;
+  }
+  try {
+    const existing = readAppSettings();
+    if (existing.lastSessionByCwd && existing.lastSessionByCwd[key] === sessionPath) return;
+    writeAppSettings((current) => {
+      const previous = current?.lastSessionByCwd && typeof current.lastSessionByCwd === "object" && !Array.isArray(current.lastSessionByCwd)
+        ? current.lastSessionByCwd : {};
+      const entries = Object.entries(previous).filter(([entryKey, value]) => entryKey !== key && typeof value === "string" && path.isAbsolute(value));
+      entries.push([key, sessionPath]);
+      const trimmed = entries.slice(-MAX_REMEMBERED_SESSIONS);
+      return { ...current, lastSessionByCwd: Object.fromEntries(trimmed) };
+    });
+  } catch {
+    // Best-effort session persistence; never disrupt active turns or switches.
+  }
+}
+
+function readSessionHeaderCwd(sessionPath) {
+  let fd;
+  try {
+    fd = fs.openSync(sessionPath, "r");
+    const buf = Buffer.alloc(4096);
+    const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+    const firstLine = buf.subarray(0, bytes).toString("utf8").split(/\r?\n/, 1)[0];
+    if (!firstLine) return undefined;
+    const parsed = JSON.parse(firstLine);
+    if (parsed && parsed.type === "session" && typeof parsed.cwd === "string" && path.isAbsolute(parsed.cwd)) {
+      return parsed.cwd;
+    }
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+  }
+  return undefined;
+}
+
+function resolveSavedSession(settings, cwd) {
+  if (settings?.restoreLastSession === false) return undefined;
+  const key = canonicalCwdKey(cwd);
+  if (!key) return undefined;
+  const map = settings?.lastSessionByCwd;
+  const saved = map && typeof map === "object" && !Array.isArray(map) ? map[key] : undefined;
+  if (typeof saved !== "string" || !path.isAbsolute(saved)) return undefined;
+  try {
+    if (!fs.statSync(saved).isFile()) return undefined;
+  } catch {
+    return undefined;
+  }
+  const headerCwd = readSessionHeaderCwd(saved);
+  if (headerCwd) {
+    try {
+      if (fs.statSync(headerCwd).isDirectory()) return { sessionPath: saved, cwd: headerCwd };
+    } catch {
+      // Saved session points to a removed worktree or folder: skip restoring it.
+      return undefined;
+    }
+  }
+  return { sessionPath: saved, cwd };
+}
+
+function rememberRecordSession(record, backend = record?.backend, extraCwds = []) {
+  if (!record || record.closed || appShutdownStarted || backend !== record.backend) return;
+  const cwds = [record.config?.cwd, ...extraCwds].filter(Boolean);
+  const knownPath = workbenchRuntime?.life(record).session?.path || record.config?.sessionPath;
+  if (knownPath) {
+    for (const dir of cwds) rememberLastSession(dir, knownPath);
+    return;
+  }
+  if (!backend?.child) return;
+  void backend.command({ type: "get_state" }, 5_000).then((state) => {
+    if (backend !== record.backend || record.closed || appShutdownStarted) return;
+    if (typeof state?.sessionFile === "string" && path.isAbsolute(state.sessionFile)) {
+      record.config.sessionPath = state.sessionFile;
+      for (const dir of [record.config.cwd, ...extraCwds].filter(Boolean)) rememberLastSession(dir, state.sessionFile);
+    }
+  }).catch(() => undefined);
 }
 
 function writeAppSettings(updater) {
@@ -793,6 +895,7 @@ function getWorkbench() {
         record.backend?.mcpBinding?.invalidateScope();
         if (previous?.id) browserCheck.forget(previous.id); // r3-missions: origin approvals end with their session
         if (previous?.id) queueWorktreeSessionClose(previous.id);
+        rememberRecordSession(record);
       },
       withNativeMutation: withNativeWorkspaceMutation,
       beforeMutatingRun: (record) => withNativeWorkspaceMutation(record, () => {}),
@@ -911,6 +1014,10 @@ function makeBackend(record, config) {
     if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") void artifactIdleQueue.settled(record);
     // r4-plugins: a plugin change that needs a new Pi waits for the run to settle.
     if (backend === record.backend && channel === "pi:event" && payload.type === "agent_settled") pluginHost?.settled(record);
+    // P0-8: persist active session path per workspace after each completed turn.
+    if (backend === record.backend && channel === "pi:event" && (payload.type === "agent_end" || payload.type === "agent_settled")) {
+      rememberRecordSession(record, backend);
+    }
   }, { filterEnvironment: withoutWorkbenchBrokerEnvironment, bindMcp: (backend) => bindBackendMcp(record, backend),
     bindWeb: (backend) => bindBackendWeb(record, backend), bindOperator: (backend) => bindBackendOperator(record, backend),
     bindComposer: (backend) => bindBackendComposer(backend),
@@ -1410,8 +1517,13 @@ function createInitialConfig(overrides = {}) {
   }
   const profile = visibleProfileId(overrides.profile || stored.profile || "codex");
 
+  const restoredSession = !overrides.sessionPath && overrides.freshSession !== true
+    ? resolveSavedSession(appSettings, cwd)
+    : undefined;
+  const effectiveCwd = restoredSession?.cwd || cwd;
+
   return {
-    cwd,
+    cwd: effectiveCwd,
     surface: overrides.surface || stored.surface || "codex",
     profile,
     routeTier: overrides.routeTier || "full",
@@ -1420,11 +1532,11 @@ function createInitialConfig(overrides = {}) {
     thinkingLevel: overrides.thinkingLevel || stored.thinkingLevel || getProfile(profile).recommendedThinking,
     // r2-safety: an explicit override (a fork of this window) keeps its mode; a fresh window or restart uses the folder's remembered mode.
     permissionMode: overrides.permissionMode && (overrides.permissionMode !== "bypass" || permissionPreferences.bypassUnlocked(appSettings))
-      ? normalizePermissionMode(overrides.permissionMode) : permissionPreferences.resolveStartupMode(appSettings, cwd).mode,
+      ? normalizePermissionMode(overrides.permissionMode) : permissionPreferences.resolveStartupMode(appSettings, effectiveCwd).mode,
     contextPolicy: normalizeContextPolicy(overrides.contextPolicy ?? stored.contextPolicy),
     contextTargetTokens: normalizeContextTarget(overrides.contextTargetTokens ?? stored.contextTargetTokens),
     composerSuggestions: (overrides.composerSuggestions ?? stored.composerSuggestions) === true,
-    sessionPath: overrides.sessionPath,
+    sessionPath: overrides.sessionPath || restoredSession?.sessionPath,
     inheritSessionSelection: Boolean(overrides.inheritSessionSelection),
   };
 }
@@ -1506,31 +1618,21 @@ function createWindow(overrides = {}) {
   // r4: the native Cut/Copy/Paste/spelling menu; renderer menus prevent it where they offer their own.
   attachContextMenu(win, { Menu, clipboard, openLink: (url) => openExternalSafely(url),
     localeFor: () => record.uiLocale ?? (app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en") });
-  win.once("ready-to-show", () => win.show());
-  // r2-safety: a crashed or hung renderer reloads into the same running session (electron/app/renderer-recovery.cjs).
-  record.rendererWatch = watchRenderer(win, {
-    onGone(details) {
-      record.rendererRecovered = details;
-      settleOrphanedDialogs(record);
-    },
-    // r3-safety: a reload (Ctrl+R) also leaves the old page's approval and plan cards unanswerable: settle them as not approved.
-    onReplaced() { settleOrphanedDialogs(record); },
-    onGiveUp() {
-      const zh = app.getLocale().toLowerCase().startsWith("zh");
-      void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,
-        buttons: zh ? ["重新加载", "关闭窗口"] : ["Reload", "Close window"],
-        message: zh ? "此窗口多次意外退出。" : "This window stopped unexpectedly several times.",
-        detail: zh ? "会话仍在后台运行。可以重新加载窗口，或关闭它。" : "The session is still running. Reload the window or close it." })
-        .then(({ response }) => {
-          if (win.isDestroyed()) return;
-          if (response === 0) {
-            // Choosing Reload starts a fresh crash count, so the next crash reloads on its own again.
-            record.rendererWatch?.reset();
-            win.webContents.reload();
-          }
-          else win.close();
-        }, () => undefined);
-    },
+  let appNavigationStarted = false;
+  let readyToShow = false;
+  const onAppLoaded = (callback) => {
+    const listener = () => {
+      if (win.isDestroyed()) return;
+      const url = win.webContents.getURL();
+      if (!url || url === "about:blank") return;
+      win.webContents.removeListener("did-finish-load", listener);
+      callback();
+    };
+    win.webContents.on("did-finish-load", listener);
+  };
+  win.once("ready-to-show", () => {
+    readyToShow = true;
+    if (appNavigationStarted && !win.isDestroyed()) win.show();
   });
   win.on("closed", () => {
     record.rendererWatch?.dispose();
@@ -1547,11 +1649,47 @@ function createWindow(overrides = {}) {
     }
   });
 
-  if (process.env.VITE_DEV_SERVER_URL) {
-    win.loadURL(process.env.VITE_DEV_SERVER_URL);
-  } else {
-    win.loadFile(path.join(ROOT_DIR, "dist", "index.html"));
-  }
+  // Electron 44 pushes sandboxed renderer startupData over Mojo on navigation commit.
+  // Committing about:blank first initializes the initial frame's startupData binding
+  // before the file:// renderer swap, preventing null startupData errors on cold launch.
+  const loadApp = () => {
+    if (win.isDestroyed()) return;
+    appNavigationStarted = true;
+    // r2-safety: attach renderer recovery right before the app document loads so about:blank priming never fires onReplaced.
+    record.rendererWatch = watchRenderer(win, {
+      onGone(details) {
+        record.rendererRecovered = details;
+        settleOrphanedDialogs(record);
+      },
+      // r3-safety: a reload (Ctrl+R) also leaves the old page's approval and plan cards unanswerable: settle them as not approved.
+      onReplaced() { settleOrphanedDialogs(record); },
+      onGiveUp() {
+        const zh = app.getLocale().toLowerCase().startsWith("zh");
+        void dialog.showMessageBox(win, { type: "error", noLink: true, cancelId: 1, defaultId: 0,
+          buttons: zh ? ["重新加载", "关闭窗口"] : ["Reload", "Close window"],
+          message: zh ? "此窗口多次意外退出。" : "This window stopped unexpectedly several times.",
+          detail: zh ? "会话仍在后台运行。可以重新加载窗口，或关闭它。" : "The session is still running. Reload the window or close it." })
+          .then(({ response }) => {
+            if (win.isDestroyed()) return;
+            if (response === 0) {
+              // Choosing Reload starts a fresh crash count, so the next crash reloads on its own again.
+              record.rendererWatch?.reset();
+              win.webContents.reload();
+            }
+            else win.close();
+          }, () => undefined);
+      },
+    });
+    onAppLoaded(() => {
+      if (readyToShow && !win.isDestroyed() && !win.isVisible()) win.show();
+    });
+    if (process.env.VITE_DEV_SERVER_URL) {
+      void win.loadURL(process.env.VITE_DEV_SERVER_URL);
+    } else {
+      void win.loadFile(path.join(ROOT_DIR, "dist", "index.html"));
+    }
+  };
+  void win.loadURL("about:blank").then(loadApp, loadApp);
 
   const captureArg = process.argv.find((arg) => arg.startsWith("--capture-ui="));
   const smokeArg = process.argv.find((arg) => arg.startsWith("--smoke-output="));
@@ -1562,7 +1700,7 @@ function createWindow(overrides = {}) {
   const liveThinkingSmokeArg = process.argv.find((arg) => arg.startsWith("--smoke-live-thinking-output="));
   if (liveThinkingSmokeArg) {
     const liveThinkingOutputPath = liveThinkingSmokeArg.slice("--smoke-live-thinking-output=".length);
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         const settingsFile = appSettingsPath();
         const settingsExisted = fs.existsSync(settingsFile);
@@ -1665,7 +1803,7 @@ function createWindow(overrides = {}) {
     });
   } else if (contextBenchmarkArg) {
     const benchmarkOutputPath = contextBenchmarkArg.slice("--benchmark-context-output=".length);
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         const settingsFile = appSettingsPath();
         const settingsExisted = fs.existsSync(settingsFile);
@@ -1828,7 +1966,7 @@ function createWindow(overrides = {}) {
     });
   } else if (fixesSmokeArg) {
     const fixesOutputPath = fixesSmokeArg.slice("--smoke-fixes-output=".length);
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         const originalOpenExternal = shell.openExternal;
         const openedExternalUrls = [];
@@ -1898,7 +2036,7 @@ function createWindow(overrides = {}) {
     const customApiBaseArg = process.argv.find((arg) => arg.startsWith("--smoke-custom-api-base="));
     const customApiPromptArg = process.argv.find((arg) => arg.startsWith("--smoke-custom-api-prompt="));
     const customApiExpectedArg = process.argv.find((arg) => arg.startsWith("--smoke-custom-api-expected="));
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         const settingsFile = appSettingsPath();
         const modelsFile = path.join(PI_AGENT_DIR, "models.json");
@@ -2019,7 +2157,7 @@ function createWindow(overrides = {}) {
     });
   } else if (controlsSmokeArg) {
     const controlsOutputPath = controlsSmokeArg.slice("--smoke-controls-output=".length);
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         const original = { ...record.config, routeTier: "full" };
         const report = { success: false };
@@ -2149,7 +2287,7 @@ function createWindow(overrides = {}) {
   } else if (smokeArg) {
     const smokeOutputPath = smokeArg.slice("--smoke-output=".length);
     const autoRouteSmoke = process.argv.includes("--smoke-auto-route");
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         let backend = ensureBackend(record);
         try {
@@ -2231,7 +2369,7 @@ function createWindow(overrides = {}) {
   } else if (captureArg) {
     const capturePath = captureArg.slice("--capture-ui=".length);
     const captureLayoutReportArg = process.argv.find((arg) => arg.startsWith("--capture-layout-report="));
-    win.webContents.once("did-finish-load", () => {
+    onAppLoaded(() => {
       setTimeout(async () => {
         try {
           if (process.argv.includes("--capture-scroll-bottom")) {
@@ -2726,6 +2864,7 @@ ipcMain.handle("app:bootstrap", async (event) => {
     // r4-settings: the three-step setup shows once, for a new profile (or when a test asks for it).
     firstRunPending: process.argv.includes("--capture-first-run")
       || (!automatedUiRun && settings.firstRunCompletedVersion !== 1 && settings.securityNoticeAcceptedVersion !== SECURITY_NOTICE_VERSION),
+    restoreLastSession: settings.restoreLastSession !== false,
     platform: process.platform,
     initialWorkbenchReview: record.initialWorkbenchReview,
     visualThemeOverride: visualThemeArg?.slice("--capture-theme=".length),
@@ -2828,7 +2967,13 @@ ipcMain.handle("sessions:list", (event) => {
   recordForEvent(event);
   return getWorkbench().catalog.list();
 });
-ipcMain.handle("sessions:switch", (event, sessionPath) => getWorkbench().switchPath(recordForEvent(event), sessionPath));
+ipcMain.handle("sessions:switch", async (event, sessionPath) => {
+  const record = recordForEvent(event);
+  const previousCwd = record.config.cwd;
+  const result = await getWorkbench().switchPath(record, sessionPath);
+  if (!result?.cancelled) rememberRecordSession(record, record.backend, [previousCwd]);
+  return result;
+});
 
 ipcMain.handle("workbench:sessions", (event, options) => {
   recordForEvent(event);
@@ -2840,17 +2985,26 @@ ipcMain.handle("workbench:search-history", (event, options) => {
   return searchSessionHistory(getWorkbench().catalog, options);
 });
 ipcMain.handle("workbench:session-nodes", (event) => getWorkbench().nodes(recordForEvent(event)));
-ipcMain.handle("workbench:switch-session", (event, id) => getWorkbench().switchSession(recordForEvent(event), id));
+ipcMain.handle("workbench:switch-session", async (event, id) => {
+  const record = recordForEvent(event);
+  const previousCwd = record.config.cwd;
+  const result = await getWorkbench().switchSession(record, id);
+  if (!result?.cancelled) rememberRecordSession(record, record.backend, [previousCwd]);
+  return result;
+});
 ipcMain.handle("workbench:fork-session", (event, input) => {
   const record = recordForEvent(event);
   if (input?.useWorktree && !workspaceToolsEnabled(record.config)) throw new Error("工作树分叉仅用于完整 Agent 路由");
   const fork = () => getWorkbench().fork(record, input);
   return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "fork" }, fork) : fork();
 });
-ipcMain.handle("workbench:create-managed-session", (event, input) => {
+ipcMain.handle("workbench:create-managed-session", async (event, input) => {
   const record = recordForEvent(event);
+  const previousCwd = record.config.cwd;
   const create = () => getWorkbench().createManagedSession(record, input);
-  return input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "create" }, create) : create();
+  const result = await (input?.snapshot ? withLifecycleMutation(record, { projectCwd: record.config.cwd, action: "create" }, create) : create());
+  if (!result?.cancelled && !result?.openedInNewWindow) rememberRecordSession(record, record.backend, [previousCwd]);
+  return result;
 });
 ipcMain.handle("workbench:update-session", async (event, id, patch) => {
   const record = recordForEvent(event);
@@ -2943,6 +3097,31 @@ ipcMain.handle("workbench:lifecycle-worktree-status", async (event, workspaceId)
   if (!pathsEqual(cwd, record.config.cwd)) throw new Error("当前工作目录已变更");
   return status;
 });
+// P1-4: safely verify registered Git dir, restore canonical gitdir: pointer, unfreeze, and log audit entry.
+ipcMain.handle("workbench:lifecycle-repair-worktree", async (event, workspaceId) => {
+  try {
+    const record = recordForEvent(event);
+    const cwd = record.config.cwd;
+    const scope = await scopedLifecycleWorktrees(record);
+    if (!scope.some((item) => item.workspaceId === workspaceId)) {
+      return { ok: false, error: "工作树不属于当前项目" };
+    }
+    const workbench = getWorkbench();
+    const result = await withNativeWorktreeLeases([workspaceId], async () => {
+      if (!pathsEqual(cwd, record.config.cwd)) throw new Error("当前工作目录已变更");
+      return workbench.workspace.lifecycle.repairWorktree({ workspaceId });
+    });
+    try {
+      appendDiagnosticLog("worktree-repair.log",
+        `${new Date().toISOString()} repair workspaceId=${workspaceId} previousReason=${result.previousReason ?? "unknown"} auditId=${result.auditId ?? ""}\n`);
+    } catch {
+      // Audit entry is already persisted in worktree_audit.
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+});
 ipcMain.handle("workbench:lifecycle-open-review", async (event, input) => {
   if (!input || typeof input !== "object" || Array.isArray(input) ||
     Object.keys(input).some((key) => key !== "mergeId" && key !== "path")) throw new Error("合并审阅参数无效");
@@ -2962,7 +3141,7 @@ ipcMain.handle("workbench:lifecycle-open-review", async (event, input) => {
   }
   workbench.assertOpen(record);
   if (!pathsEqual(cwd, record.config.cwd) || workbench.hasWorkspaceMutation(receipt.cwd)) throw new Error("合并审阅目录正在改变");
-  createWindow({ ...record.config, cwd: receipt.cwd, sessionPath: undefined,
+  createWindow({ ...record.config, cwd: receipt.cwd, sessionPath: undefined, freshSession: true,
     initialWorkbenchReview: filePath ? { tab: "files", path: filePath } : { tab: receipt.phase === "ready" ? "files" : "changes" } });
   return true;
 });
@@ -2976,7 +3155,7 @@ ipcMain.handle("workbench:lifecycle-open-recovery", async (event, workspaceId) =
   workbench.assertOpen(record);
   if (!pathsEqual(cwd, record.config.cwd) || !checkout.exists || !checkout.registered || !checkout.branchMatches ||
     workbench.hasWorkspaceMutation(checkout.cwd) || missionIpc.usesWorktree(workspaceId)) throw new Error("恢复工作树正在改变或使用中");
-  createWindow({ ...record.config, cwd: checkout.cwd, sessionPath: undefined, initialWorkbenchReview: { tab: "changes" } });
+  createWindow({ ...record.config, cwd: checkout.cwd, sessionPath: undefined, freshSession: true, initialWorkbenchReview: { tab: "changes" } });
   return true;
 });
 ipcMain.handle("workbench:checkpoints", (event) => getWorkbench().listCheckpoints(recordForEvent(event)));
@@ -3334,6 +3513,45 @@ const terminalIpc = registerTerminalIpc({
       return operation();
     }));
   },
+});
+// P0-4: 1-click worktree binding for the integrated terminal (Contract A).
+ipcMain.handle("workbench:terminal-bind-worktree", async (event) => {
+  if (appShutdownStarted) return { ok: false, error: "应用正在退出" };
+  let record;
+  try {
+    record = recordForEvent(event);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!workspaceToolsEnabled(record.config)) {
+    return { ok: false, error: "集成终端需要完整 Agent 工作台" };
+  }
+  try {
+    const workbench = getWorkbench();
+    const previousCwd = record.config.cwd;
+    const backend = ensureBackend(record);
+    const state = await workbench.readState(record, backend);
+    workbench.assertOpen(record);
+    if (state?.sessionId) {
+      const existingWorkspaceId = workbench.store.session(state.sessionId)?.workspaceId;
+      if (existingWorkspaceId) {
+        const checkout = await workbench.worktreeStatus(existingWorkspaceId).catch(() => undefined);
+        if (checkout?.exists && checkout.registered && checkout.branchMatches && checkout.phase === "active" && !checkout.locked && !checkout.frozen) {
+          return { ok: true, workspaceId: existingWorkspaceId, sessionId: state.sessionId };
+        }
+      }
+    }
+    const created = await workbench.createManagedSession(record, { title: "Terminal Worktree" });
+    if (created?.cancelled) return { ok: false, error: "工作树会话切换已取消" };
+    if (created?.openedInNewWindow) return { ok: false, error: "当前任务仍在运行，请在新窗口或等待任务结束后打开终端" };
+    const sessionId = created?.session?.id;
+    const workspaceId = created?.session?.workspaceId || (sessionId ? workbench.store.session(sessionId)?.workspaceId : undefined);
+    if (!sessionId || !workspaceId) return { ok: false, error: "无法绑定受管工作树会话" };
+    rememberRecordSession(record, record.backend, [previousCwd]);
+    return { ok: true, workspaceId, sessionId };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 });
 const disposeWorkspaceIndex = registerWorkspaceIndexIpc({
   ipcMain,
@@ -3777,8 +3995,13 @@ ipcMain.handle("window:new", (event) => {
   if (appShutdownStarted) return undefined;
   const record = recordForEvent(event);
   // r2-safety: a new window starts in the folder's remembered mode, never in this window's Plan or Bypass.
-  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, permissionMode: undefined });
+  const win = createWindow({ ...record.config, routeTier: "full", sessionPath: undefined, freshSession: true, permissionMode: undefined });
   return win.webContents.id;
+});
+ipcMain.handle("app:set-restore-last-session", (_event, enabled) => {
+  const next = enabled !== false;
+  writeAppSettings((current) => ({ ...current, restoreLastSession: next }));
+  return next;
 });
 ipcMain.handle("app:ui-locale", (event, locale) => {
   const record = windows.get(event.sender.id);
@@ -3945,11 +4168,22 @@ app.whenReady().then(async () => {
     }
   }
   try {
+    const safeAppPath = (name, fallback) => {
+      try {
+        const value = app.getPath(name);
+        if (typeof value === "string" && path.isAbsolute(value)) return value;
+      } catch {
+        // Known-folder lookups can fail in isolated profiles with overridden env paths.
+      }
+      return typeof fallback === "string" && path.isAbsolute(fallback) ? fallback : undefined;
+    };
+    const homeDir = safeAppPath("home", process.env.USERPROFILE || process.env.HOME || os.homedir()) || os.homedir();
+    const appDataDir = safeAppPath("appData", process.env.APPDATA || (process.platform === "win32" ? path.join(homeDir, "AppData", "Roaming") : undefined));
     ecosystemRuntime = await startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord: assertEcosystemRecord,
-      stateDir: path.join(app.getPath("userData"), "workbench"), home: app.getPath("home"), appData: app.getPath("appData"),
+      stateDir: path.join(app.getPath("userData"), "workbench"), home: homeDir, appData: appDataDir,
       safeStorage, notify: notifyEcosystemChanged });
     pluginHost?.syncMcp(); // r4-plugins
-  } catch { process.stderr.write("Ecosystem integration unavailable.\n"); }
+  } catch (error) { process.stderr.write(`Ecosystem integration unavailable: ${error?.message ?? error}\n`); }
   let broker;
   try {
     broker = createOperatorBroker({ stateDir: path.join(app.getPath("userData"), "workbench", "operator"), notify: notifyOperatorChanged });
@@ -4105,16 +4339,15 @@ const appShutdown = createShutdown({
     { name: "code review", run: () => codeReviewRuntime.dispose() },
     { name: "review", run: () => disposeReview() },
     { name: "workbench store", run: () => workbenchRuntime?.store.close() },
+    { name: "session storage", run: () => flushSessionStorage(session.defaultSession) },
   ],
   quit: () => { allowQuitAfterBackendStop = true; app.quit(); },
 });
-// Once the bounded shutdown above has finished there is nothing left to wait for, so the process ends itself instead of
-// walking Electron's native teardown, where a late libuv completion sometimes crashed it (0x80000003). Handlers that
-// already ran for will-quit (the desktop tests' failure exit) get their turn first, in the same tick.
+// Once the bounded shutdown above has finished (including flushing Chromium session storage in `release`),
+// the process ends itself instead of walking Electron's native teardown, where a late libuv completion
+// sometimes crashed it (0x80000003). Handlers that already ran for will-quit get their turn first.
 app.on("will-quit", () => {
   if (!allowQuitAfterBackendStop) return;
-  // Preferences live in the page's localStorage: ask Chromium to write it before the process ends.
-  try { require("electron").session.defaultSession.flushStorageData(); } catch { /* best effort */ }
   setImmediate(() => app.exit(0));
 });
 app.on("before-quit", (event) => {

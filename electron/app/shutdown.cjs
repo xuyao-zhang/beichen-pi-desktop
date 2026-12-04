@@ -77,4 +77,39 @@ function createShutdown({ fence = [], settle = () => [], release = [], quit, tim
   };
 }
 
-module.exports = { createShutdown, DEFAULT_TIMEOUT_MS };
+/**
+ * Flushes Chromium's session storage (localStorage / IndexedDB / cookies) before the process exits.
+ * `flushStorageData()` schedules an asynchronous write on Chromium's storage service, so awaiting
+ * a bounded `cookies.flushStore()` (when available) plus a brief settle window prevents `app.exit(0)`
+ * from terminating before last-second preference edits reach disk without ever hanging shutdown.
+ */
+async function flushSessionStorage(targetSession, { settleMs = 150, cookieTimeoutMs = 300, timers = { setTimeout, clearTimeout } } = {}) {
+  if (!targetSession || typeof targetSession !== "object") return;
+  if (typeof targetSession.flushStorageData === "function") {
+    await Promise.resolve(targetSession.flushStorageData());
+  }
+  if (typeof targetSession.cookies?.flushStore === "function") {
+    const cookieFlush = Promise.resolve(targetSession.cookies.flushStore());
+    if (Number.isFinite(cookieTimeoutMs) && cookieTimeoutMs > 0) {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = timers.setTimeout(() => { if (!settled) { settled = true; resolve(); } }, cookieTimeoutMs);
+        timer?.unref?.();
+        cookieFlush.then(
+          () => { if (!settled) { settled = true; timers.clearTimeout(timer); resolve(); } },
+          (error) => { if (!settled) { settled = true; timers.clearTimeout(timer); reject(error); } },
+        );
+      });
+    } else {
+      await cookieFlush;
+    }
+  }
+  if (Number.isFinite(settleMs) && settleMs > 0) {
+    await new Promise((resolve) => {
+      const timer = timers.setTimeout(resolve, settleMs);
+      timer?.unref?.();
+    });
+  }
+}
+
+module.exports = { createShutdown, flushSessionStorage, DEFAULT_TIMEOUT_MS };

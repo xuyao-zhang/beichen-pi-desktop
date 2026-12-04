@@ -2,15 +2,13 @@
 
 const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
-const { execFile } = require("node:child_process");
 const { createHash, randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const path = require("node:path");
-const { promisify } = require("node:util");
 const { restoreWorkspaceImages, withWorkspaceImageLease } = require("./apply-patch.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
+const { resolveManagedGitBinding, runHardenedGit } = require("./hardened-git.cjs");
 
-const run = promisify(execFile);
 const OMITTED = new Set([".git", ".codex", ".claude", ".gemini", ".pi", ".cache", ".next", ".nuxt", ".venv", "venv", "node_modules", "vendor", "dist", "build", "coverage", "target"]);
 // turn_end seals the workspace when Pi settles after a prompt; it is the exact
 // "after" side of the "this turn" review scope and is not a Rewind target.
@@ -25,7 +23,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // the turn's baseline) on top of the latest full baseline, instead of rescanning the project.
 const TARGETED = new Set(["tool", "editor", "discard"]);
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-const GIT_CONTEXT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"];
 
 function digest(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -73,23 +70,27 @@ function changedFiles(current, target) {
 }
 
 async function gitPaths(root) {
-  let directory = root;
-  for (;;) {
-    if (await statIfPresent(path.join(directory, ".git"))) break;
-    const parent = path.dirname(directory);
-    if (parent === directory) return undefined;
-    directory = parent;
+  const binding = await resolveManagedGitBinding(root);
+  if (!binding) {
+    let directory = root;
+    for (;;) {
+      if (await statIfPresent(path.join(directory, ".git"))) break;
+      const parent = path.dirname(directory);
+      if (parent === directory) return undefined;
+      directory = parent;
+    }
   }
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" };
-  for (const key of GIT_CONTEXT) delete env[key];
   try {
-    const { stdout } = await run("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
-      env, encoding: "utf8", windowsHide: true, timeout: 20_000, maxBuffer: 16 * MiB,
+    const { stdout } = await runHardenedGit(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."], {
+      binding, encoding: "utf8", timeout: 20_000, maxBuffer: 16 * MiB,
     });
     return stdout.split("\0").filter(Boolean);
   } catch (error) {
-    if (error.code === "ENOENT" || /not a git repository/i.test(error.stderr ?? "")) return undefined;
-    if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("项目文件清单超过检查点容量 · The project file list is larger than checkpoints allow");
+    if (error?.code === "worktree_frozen") throw error;
+    if (error?.code === "ENOENT" || error?.cause?.code === "ENOENT" || /not a git repository/i.test(error?.stderr ?? error?.message ?? "")) return undefined;
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || error?.cause?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      throw new Error("项目文件清单超过检查点容量 · The project file list is larger than checkpoints allow");
+    }
     throw new Error("Git 无法枚举检查点文件 · Git could not list the files to checkpoint", { cause: error });
   }
 }

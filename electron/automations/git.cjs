@@ -1,45 +1,38 @@
 "use strict";
 
-const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
-const { promisify } = require("node:util");
 const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
+const { NULL_DEVICE, runHardenedGit } = require("../workspace/hardened-git.cjs");
 const { gitReference, rootPath } = require("./schema.cjs");
 
-const execute = promisify(execFile);
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
-function gitEnvironment(useInstalledConfiguration) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-  Object.assign(env, {
-    GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
-    GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C",
-  });
-  if (useInstalledConfiguration) {
-    for (const key of ["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_ATTR_NOSYSTEM"]) {
-      delete env[key];
-      if (process.env[key]) env[key] = process.env[key];
-    }
+function installedConfigEnv(useInstalledConfiguration) {
+  if (!useInstalledConfiguration) {
+    return { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: NULL_DEVICE };
   }
-  return env;
+  const extra = {};
+  for (const key of ["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_ATTR_NOSYSTEM"]) {
+    if (process.env[key]) extra[key] = process.env[key];
+  }
+  return extra;
 }
 
 async function git(cwd, args, { signal, exitCodes = [], maxBuffer = 1024 * 1024, input, useInstalledConfiguration = false } = {}) {
   signal?.throwIfAborted();
   try {
-    const operation = execute("git", ["--no-pager", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false",
-      "-C", cwd, ...args], { windowsHide: true, env: gitEnvironment(useInstalledConfiguration), signal, maxBuffer, timeout: 10_000, encoding: "buffer" });
-    if (input) {
-      operation.child.stdin.on("error", () => {});
-      operation.child.stdin.end(input);
-    }
-    const result = await operation;
-    return { code: 0, stdout: result.stdout };
+    const result = await runHardenedGit(cwd, args, {
+      signal, accept: exitCodes, maxBuffer, input, timeout: 10_000, encoding: "buffer",
+      env: installedConfigEnv(useInstalledConfiguration),
+    });
+    return { code: result.code, stdout: result.stdout ?? Buffer.alloc(0) };
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
-    if (exitCodes.includes(error?.code)) return { code: error.code, stdout: error.stdout ?? Buffer.alloc(0) };
-    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("git_output_limit");
-    throw new Error(error?.code === "ENOENT" ? "git_unavailable" : "git_command_failed");
+    if (error?.code === "worktree_frozen") throw error;
+    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || error?.cause?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      throw new Error("git_output_limit");
+    }
+    throw new Error(error?.code === "ENOENT" || error?.cause?.code === "ENOENT" ? "git_unavailable" : "git_command_failed");
   }
 }
 
@@ -64,6 +57,7 @@ async function gitRepositoryFor(cwd, signal) {
     return gitRoot;
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
+    if (error?.code === "worktree_frozen") throw error;
     throw new Error("automation_repository_unavailable");
   }
 }
