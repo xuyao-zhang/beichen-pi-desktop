@@ -7,6 +7,7 @@ import {
   dockNode, dockPane, dockPaneAtEdge, groupForPane, moveDockPaneToGroup, resizeDockSplit,
   type DockAxis, type DockGroup, type DockLayout, type DockPaneSnapshot,
 } from "./dockLayout.ts";
+import { dockDropSlot } from "./dockDrop.ts";
 import { dockFrame, measureDock, paneDropPlacement, type DockBounds, type DockSize } from "./dockGeometry.ts";
 import { dockViewLayout } from "./dockView.ts";
 import type { DockText } from "./dockCopy.ts";
@@ -519,13 +520,14 @@ export function DockSurface({
       });
       requestSize(target.side === "left" || target.side === "right" ? "inline" : "block");
     } else {
-      const shown = groupPanes(target.groupId).filter((item) => item !== pane);
+      // The tab index counts the tabs on screen, the dragged one included when it moves inside its own group;
+      // moveDockPaneToGroup already takes the dragged tab out of the count, so it is not subtracted here.
+      const visible = groupPanes(target.groupId);
       onLayout((current) => {
         const group = dockNode(current.tree, target.groupId);
         if (group?.kind !== "group") return current;
-        const index = target.kind === "group" ? group.panes.length
-          : target.index < shown.length ? group.panes.indexOf(shown[target.index]) : group.panes.indexOf(shown.at(-1) ?? "") + 1;
-        return moveDockPaneToGroup(current, pane, target.groupId, index < 0 ? group.panes.length : index);
+        const index = target.kind === "group" ? group.panes.length : dockDropSlot(group.panes, visible, target.index);
+        return moveDockPaneToGroup(current, pane, target.groupId, index);
       });
     }
     onActivate(pane);

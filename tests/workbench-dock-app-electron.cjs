@@ -345,7 +345,7 @@ void (async () => {
       assert.equal(closedState.stored[0].dock.closed.at(-1).paneId, "files");
       const savedSnapshot = closedState.stored[0].dock.closed.at(-1).snapshot;
       assert(savedSnapshot.scroll.some((row) => row.key === "file-editor" && Math.abs(row.top - savedTop) <= 1), JSON.stringify(savedSnapshot));
-      const closeNotice = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => /^Closed the .+ panel\./.test(text), "closing a pane offers Undo");
+      const closeNotice = await until(() => js("document.querySelector('.wb-undo-notice')?.textContent ?? ''"), (text) => /^Closed (the .+ panel|“.+”)\./.test(text), "closing a pane offers Undo");
       await key("T", ["control", "shift"]);
       const reopened = await until(dock, (state) => groupOf(state, "files")?.active === "files", "Ctrl+Shift+T reopened files");
       await until(() => js("!document.querySelector('.wb-undo-notice')"), Boolean, "reopening with Ctrl+Shift+T retires the Undo");
@@ -560,8 +560,9 @@ void (async () => {
       assert.deepEqual({ overflow: toolbar.overflow, overlaps: toolbar.overlaps }, { overflow: false, overlaps: [] }, JSON.stringify(toolbar));
       report.composerToolbar = toolbar;
 
-      // C10-P2-2: on an active tab the close mark sits clear of the label, so it never draws over a letter.
-      const closeClear = await page(() => [...document.querySelectorAll("#wb-inspector .wb-dock-tab[data-active=true]")].filter((tab) => tab.getClientRects().length).map((tab) => {
+      // C10-P2-2 / P1-6: on every visible tab (active and inactive) the close mark sits clear of the label,
+      // and the trailing "⋯" group menu button stays inside the inspector and window bounds.
+      const closeClear = await page(() => [...document.querySelectorAll("#wb-inspector .wb-dock-tab:not([data-overflow])")].filter((tab) => tab.getClientRects().length).map((tab) => {
         const label = tab.querySelector("[role=tab]");
         const close = tab.querySelector(".wb-dock-tab-close");
         const range = document.createRange();
@@ -570,10 +571,22 @@ void (async () => {
         const box = label.getBoundingClientRect();
         const style = getComputedStyle(label);
         const visibleEnd = Math.min(text.right, box.right - parseFloat(style.paddingRight));
-        return { name: label.textContent, textEnd: visibleEnd, closeStart: close.getBoundingClientRect().left };
+        return { name: label.textContent, active: tab.dataset.active === "true", textEnd: visibleEnd, closeStart: close.getBoundingClientRect().left };
       }));
-      assert(closeClear.length > 0, "an active dock tab is on screen");
+      assert(closeClear.length > 0, "visible dock tabs are on screen");
       for (const tab of closeClear) assert(tab.textEnd <= tab.closeStart + 0.5, "the close mark covers the end of the tab label: " + JSON.stringify(tab));
+      const railClip = await page(() => {
+        const inspector = document.querySelector("#wb-inspector")?.getBoundingClientRect();
+        const more = [...document.querySelectorAll("#wb-inspector .wb-dock-action")].filter((el) => el.getClientRects().length).map((el) => {
+          const r = el.getBoundingClientRect();
+          return { label: el.getAttribute("aria-label"), right: r.right, inspectorRight: inspector?.right ?? 0, innerWidth };
+        });
+        return more;
+      });
+      assert(railClip.length > 0, "dock action buttons are visible");
+      for (const btn of railClip) {
+        assert(btn.right <= btn.inspectorRight + 0.5 && btn.right <= btn.innerWidth + 0.5, "dock action button clipped: " + JSON.stringify(btn));
+      }
       const final = await dock();
       report.final = final;
       report.screenshot = await shot("dock-arranged.png");

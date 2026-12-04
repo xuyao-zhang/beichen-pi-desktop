@@ -173,8 +173,9 @@ export function WorkbenchBrowser({ active, covered, cwd, sessionId, locale }: {
     <section className="wb-browser-preview" aria-label={text.title}>
       <form className="wb-preview-address" onSubmit={(event) => { event.preventDefault(); open(); }}>
         <Globe size={15} />
-        <input ref={field} type="url" aria-label={text.address} title={text.authorize} value={address}
-          autoComplete="off" spellCheck={false} onChange={(event) => setAddress(event.currentTarget.value)} />
+        <input ref={field} type="url" aria-label={text.address} title={text.authorize}
+          placeholder={locale === "zh" ? "输入本地开发地址，例如 http://127.0.0.1:5173" : "Enter local dev URL, e.g. http://127.0.0.1:5173"}
+          value={address} autoComplete="off" spellCheck={false} onChange={(event) => setAddress(event.currentTarget.value)} />
         <button type="submit" disabled={!address.trim() || pending || Boolean(state?.replay) ||
           Boolean(state?.recording && !currentOrigin)}>{currentOrigin ? text.navigate : text.open}</button>
         {state && !state.recording && !state.replay ? (

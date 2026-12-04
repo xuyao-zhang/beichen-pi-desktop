@@ -3,6 +3,21 @@
  * the field label, the grouped card and the disclosure. Loaded with the dialogs that use them (MenuSelect.tsx), not on
  * the first-paint path. Tokens only; focus is the token ring, never a halo; no resize grip.
  */
+/* Zero-specificity search input reset (Contract D / P2-1) so composite search wrappers never show double borders. */
+:where(input[type="search"]) {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+:where(input[type="search"])::-webkit-search-cancel-button { display: none; }
+:is(.wb-search-field, .pl-search, .cz-search) input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
 .wb-field { display: grid; min-width: 0; gap: var(--wb-space-2); color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); letter-spacing: 0; }
 .wb-field > small { color: var(--wb-meta); font: 400 12px/1.5 var(--wb-font-ui); }
 .wb-input, .wb-textarea, .wb-select {
@@ -20,8 +35,7 @@
 .wb-input, .wb-select { height: 32px; padding: 0 var(--wb-space-5); }
 .wb-textarea { min-height: 72px; padding: var(--wb-space-4) var(--wb-space-5); resize: none; field-sizing: content; }
 .wb-input::placeholder, .wb-textarea::placeholder { color: var(--wb-meta); }
-.wb-input:focus-visible, .wb-textarea:focus-visible, .wb-select:focus-visible,
-.wb-input:focus, .wb-textarea:focus { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: -1px; box-shadow: none; }
+.wb-input:focus-visible, .wb-textarea:focus-visible, .wb-select:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: -1px; box-shadow: none; }
 .wb-input:disabled, .wb-textarea:disabled, .wb-select:disabled { opacity: .4; }
 .wb-select { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--wb-space-4); text-align: start; cursor: pointer; }
 .wb-select:hover:not(:disabled) { background: var(--wb-hover); }

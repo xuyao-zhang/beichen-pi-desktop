@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dockDropSlot } from "../src/workbench-dock/dockDrop.ts";
 import { activateDockPane, dockGroup, dockNode, dockPane, groupForPane, hideDockPane, initialDockLayout,
-  resizeDockSplit, restoreDockPane, toggleDockMaximized } from "../src/workbench-dock/dockLayout.ts";
+  moveDockPaneToGroup, resizeDockSplit, restoreDockPane, toggleDockMaximized } from "../src/workbench-dock/dockLayout.ts";
 import { validateDockLayout } from "../src/workbench-dock/dockPersistence.ts";
 import { dockFrame, paneDropPlacement } from "../src/workbench-dock/dockGeometry.ts";
 
@@ -101,4 +102,20 @@ test("nested split rectangles respect available length and child minimums", () =
   assert.equal(paneDropPlacement(browser.bounds, browser.bounds.left + 2, browser.bounds.top + browser.bounds.height / 2), "left");
   assert.equal(paneDropPlacement(browser.bounds, browser.bounds.left + browser.bounds.width / 2, browser.bounds.top + 2), "top");
   assert.equal(dockFrame(toggleDockMaximized(workspace(), "editor"), { width: 680, height: 480 }, sizes).groups[0].bounds.width, 680);
+});
+
+test("dragging a tab right inside its own group lands where the marker was", () => {
+  const order = (position, moving) => {
+    const layout = initialDockLayout(dockGroup("g", ["A", "B", "C"]));
+    const group = dockNode(layout.tree, "g");
+    // The tabs on screen still include the dragged one, so the position is counted over all three.
+    const moved = moveDockPaneToGroup(layout, moving, "g", dockDropSlot(group.panes, group.panes, position));
+    return dockNode(moved.tree, "g").panes.join("");
+  };
+  assert.equal(order(2, "A"), "BAC", "A dropped between B and C");
+  assert.equal(order(1, "A"), "ABC", "A dropped before B is not a move");
+  assert.equal(order(3, "A"), "BCA", "A dropped after C");
+  assert.equal(order(0, "C"), "CAB", "dragging left still works");
+  assert.equal(order(1, "C"), "ACB");
+  assert.equal(dockDropSlot(["A", "B"], ["B"], 1), 2, "past the visible tabs lands after the last one");
 });
