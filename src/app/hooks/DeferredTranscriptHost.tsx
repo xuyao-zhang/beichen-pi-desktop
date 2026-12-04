@@ -13,7 +13,8 @@ import {
 } from "react";
 import { BrainCircuit, ChevronRight, GitFork } from "lucide-react";
 import { eagerLazy } from "../eagerLazy.ts";
-import { DeferredPrefillHairline } from "../deferredUi";
+
+const DeferredPrefillHairline = lazy(() => import("../../streaming/PrefillHairline"));
 import type { LiveMessageShape, LiveMessageStore } from "../../streaming/liveMessageStore";
 import { textFromContent } from "../../messageUtils";
 import { buildConversationEntries, reasoningDispositionForMessage, thinkingBlocksFromContent } from "../../reasoningView";

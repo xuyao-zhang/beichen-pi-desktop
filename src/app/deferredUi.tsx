@@ -101,19 +101,9 @@ export const DeferredCommandCenterHost = lazy(() => import("./hooks/DeferredComm
 export const DeferredModalsHost = lazy(() => import("./hooks/DeferredModalsHost").then((module) => ({ default: module.DeferredModalsHost })));
 export const DeferredModelPopover = eagerLazy(() => import("./hooks/ModelReasoningPopover").then((module) => module.ModelReasoningPopover));
 
-// Wave 4 ("Next-Era Supremacy") 100% lazy overlays & surfaces (entry static bundle strictly < 410 KB).
+// Wave 4 ("Next-Era Supremacy") 100% lazy host (keeps overlay dynamic-import manifest off entry graph, < 410 KB).
 export const DeferredWave4Overlays = lazy(() => import("./hooks/DeferredWave4Overlays"));
-export const DeferredComputeHudPopover = lazy(() => import("../computeHud/ComputeHudPopover"));
-export const DeferredContextXRayPopover = lazy(() => import("../contextXray/ContextXRayPopover"));
-export const DeferredBranchDagScrubber = lazy(() => import("../branchDag/BranchDagScrubber"));
-export const DeferredArenaTurnView = lazy(() => import("../arena/ArenaTurnView"));
-export const DeferredArenaComposerBar = lazy(() => import("../arena/ArenaComposerBar"));
-export const DeferredLoopBreakerBar = lazy(() => import("../reliability/LoopBreakerBar"));
-export const DeferredReceiptBadge = lazy(() => import("../reliability/ReceiptBadge"));
-export const DeferredSkillDistillBanner = lazy(() => import("../skills/SkillDistillBanner"));
-export const DeferredSkillDistillDialog = lazy(() => import("../skills/SkillDistillDialog"));
 export const DeferredWelcomeStudioCanvas = lazy(() => import("../welcome/WelcomeStudioCanvas"));
-export const DeferredPrefillHairline = lazy(() => import("../streaming/PrefillHairline"));
 
 const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [
   () => settingsSlot.warm(),

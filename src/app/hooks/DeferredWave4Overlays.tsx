@@ -1,16 +1,15 @@
-import { Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { Locale } from "../../types";
-import {
-  DeferredArenaComposerBar,
-  DeferredArenaTurnView,
-  DeferredBranchDagScrubber,
-  DeferredComputeHudPopover,
-  DeferredContextXRayPopover,
-  DeferredLoopBreakerBar,
-  DeferredReceiptBadge,
-  DeferredSkillDistillBanner,
-  DeferredSkillDistillDialog,
-} from "../deferredUi";
+
+const DeferredComputeHudPopover = lazy(() => import("../../computeHud/ComputeHudPopover"));
+const DeferredContextXRayPopover = lazy(() => import("../../contextXray/ContextXRayPopover"));
+const DeferredBranchDagScrubber = lazy(() => import("../../branchDag/BranchDagScrubber"));
+const DeferredArenaTurnView = lazy(() => import("../../arena/ArenaTurnView"));
+const DeferredArenaComposerBar = lazy(() => import("../../arena/ArenaComposerBar"));
+const DeferredLoopBreakerBar = lazy(() => import("../../reliability/LoopBreakerBar"));
+const DeferredReceiptBadge = lazy(() => import("../../reliability/ReceiptBadge"));
+const DeferredSkillDistillBanner = lazy(() => import("../../skills/SkillDistillBanner"));
+const DeferredSkillDistillDialog = lazy(() => import("../../skills/SkillDistillDialog"));
 
 export interface Wave4CommandDetail {
   action:
