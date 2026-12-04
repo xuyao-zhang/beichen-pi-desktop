@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FileCode, Folder, GitBranch, MessageSquare, Regex } from "lucide-react";
 import type { IndexHit } from "../electron/indexing/contracts";
+import { KeyHints } from "./design/KeyHints.tsx";
 import type { Locale } from "./types";
 import { verifiedReferences, type WorkbenchMentionDraft, type WorkbenchReference } from "./workbenchMentionState";
 import type { WorkbenchMentionController } from "./WorkbenchMentions";
@@ -8,9 +9,11 @@ import type { WorkbenchMentionController } from "./WorkbenchMentions";
 // The @ popup and the reference chips load on first use (their icons stay out of the entry bundle).
 const labels = {
   zh: { popup: "引用项目内容", empty: "没有匹配的引用。", unavailable: "无法读取项目引用。",
-    loading: "正在查找…", files: "文件", symbols: "符号", branches: "分支", sessions: "会话", sources: "引用来源" },
+    loading: "正在查找…", files: "文件", symbols: "符号", branches: "分支", sessions: "会话", sources: "引用来源",
+    hint: "↑↓ 选择 · ↵ 插入 · Tab 补全 · Esc 关闭" },
   en: { popup: "Project references", empty: "No references found.", unavailable: "References are unavailable.",
-    loading: "Searching…", files: "Files", symbols: "Symbols", branches: "Branches", sessions: "Sessions", sources: "Referenced sources" },
+    loading: "Searching…", files: "Files", symbols: "Symbols", branches: "Branches", sessions: "Sessions", sources: "Referenced sources",
+    hint: "↑↓ Select · ↵ Insert · Tab Complete · Esc Close" },
 };
 
 function detail(target: IndexHit, locale: Locale) {
@@ -48,7 +51,8 @@ export function WorkbenchMentions({ controller, locale }: { controller: Workbenc
         </div>;
       })}
     </div>
-    {!result?.hits.length ? <p role="status">{result?.outcome === "failed" ? copy.unavailable : result ? copy.empty : copy.loading}</p> : null}
+    {result?.hits.length ? <p className="wb-mention-hint" aria-hidden="true"><KeyHints text={copy.hint} /></p>
+      : <p role="status">{result?.outcome === "failed" ? copy.unavailable : result ? copy.empty : copy.loading}</p>}
   </aside>;
 }
 

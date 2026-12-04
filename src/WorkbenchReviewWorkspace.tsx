@@ -38,6 +38,7 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
   const [reviewMounted, setReviewMounted] = useState(false);
   const [focus, setFocus] = useState<WorkspaceDiffFocus>();
   const seenIntent = useRef<string | undefined>(undefined);
+  const autoSelected = useRef<{ cwd: string; selected: boolean }>({ cwd: "", selected: false });
 
   useEffect(() => {
     if (!intent || intent.requestId === seenIntent.current || !codeReview) return;
@@ -46,11 +47,35 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
     setTab("review");
   }, [codeReview, intent]);
 
+  // P2-8: When the Changes list becomes non-empty and nothing is selected for this workspace yet,
+  // auto-select the first dirty file so the user sees its diff immediately instead of an empty placeholder.
+  useEffect(() => {
+    if (!active || tab !== "changes") return;
+    const list = window.beichen.listWorkbenchChanges;
+    if (!list) return;
+    if (autoSelected.current.cwd === cwd && autoSelected.current.selected) return;
+    let current = true;
+    void list().then((data) => {
+      if (!current) return;
+      const first = data?.entries?.[0];
+      if (!first) {
+        autoSelected.current = { cwd, selected: false };
+        return;
+      }
+      if (autoSelected.current.cwd === cwd && autoSelected.current.selected) return;
+      autoSelected.current = { cwd, selected: true };
+      const staged = Boolean(first.indexStatus.trim() && first.indexStatus !== "?" && !first.worktreeStatus.trim());
+      setFocus((existing) => existing?.path === first.path ? existing : { requestId: crypto.randomUUID(), path: first.path, staged });
+    }, () => undefined);
+    return () => { current = false; };
+  }, [active, cwd, revision, tab]);
+
   const select = (next: ReviewTab) => {
     if (next === "review") setReviewMounted(true);
     setTab(next);
   };
   const openSource = (source: CodeReviewSource) => {
+    autoSelected.current = { cwd, selected: true };
     setFocus({ requestId: crypto.randomUUID(), path: source.path, staged: source.staged, revision: source.revision,
       ...(source.line !== undefined ? { hunkId: source.hunkId, side: source.side, line: source.line, quote: source.quote } : {}) });
     select("changes");

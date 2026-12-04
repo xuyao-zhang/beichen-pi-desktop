@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PaneSelect } from "./design/MenuSelect";
-import { ChevronDown, ChevronUp, Plus, RotateCw, Square, Terminal as TerminalIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, GitBranch, Plus, RotateCw, Square, Terminal as TerminalIcon } from "lucide-react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { Locale } from "./types";
@@ -16,19 +16,59 @@ import "./workbenchTerminal.css";
 const copy = {
   en: {
     panel: "Terminal", tabs: "Terminal sessions", create: "New terminal", reopen: "Reopen",
-    hide: "Hide terminal", show: "Show terminal", stop: "Stop terminal", unavailable: "Select a managed Worktree to open PowerShell.",
+    hide: "Hide terminal", show: "Show terminal", stop: "Stop terminal", unavailable: "Select a managed worktree to open PowerShell.",
+    worktreeTitle: "Managed worktree required",
+    worktreeBody: "A managed worktree isolates shell execution in a dedicated Git branch and sandboxed directory so your current checkout stays protected.",
+    worktreeCta: "Create worktree & open terminal",
+    bindingWorktree: "Creating worktree…",
+    bindFailed: "Could not create or bind a managed worktree.",
+    bindUnavailable: "Worktree binding is unavailable in this environment.",
+    sandboxUnavailable: "Windows AppContainer sandbox is unavailable on this system, so the isolated terminal cannot start.",
+    unsupported: "The integrated ConPTY terminal is not supported in this environment.",
     starting: "Starting", running: "Running", closing: "Stopping", closed: "Closed", interrupted: "Interrupted", failed: "Failed",
-    scope: "One active terminal per Worktree", clipped: "Earlier output was clipped.",
+    scope: "One active terminal per worktree", clipped: "Earlier output was clipped.",
     inputLimit: "The terminal input queue is full. Paste a smaller block.", loading: "Reading terminal state…",
   },
   zh: {
     panel: "终端", tabs: "终端会话", create: "新建终端", reopen: "重新打开",
-    hide: "收起终端", show: "展开终端", stop: "停止终端", unavailable: "选择工作树后可打开 PowerShell。",
+    hide: "收起终端", show: "展开终端", stop: "停止终端", unavailable: "选择受控工作树后可打开 PowerShell。",
+    worktreeTitle: "需要绑定受控工作树",
+    worktreeBody: "受控工作树会在独立的 Git 分支与受限沙箱目录中隔离执行 Shell 命令，防止当前工作区文件被意外修改。",
+    worktreeCta: "创建工作树并打开终端",
+    bindingWorktree: "正在创建工作树…",
+    bindFailed: "无法创建或绑定受控工作树。",
+    bindUnavailable: "当前环境暂不支持一键绑定工作树。",
+    sandboxUnavailable: "当前系统的受限沙箱环境不可用，无法启动隔离终端。",
+    unsupported: "当前运行环境不支持内置 ConPTY 终端。",
     starting: "正在启动", running: "运行中", closing: "正在停止", closed: "已关闭", interrupted: "已中断", failed: "失败",
     scope: "每个工作树可运行一个终端", clipped: "较早的输出已截断。",
     inputLimit: "终端输入队列已满，请缩短粘贴内容。", loading: "正在读取终端状态…",
   },
 };
+
+function isWorktreeRequired(capability: TerminalCapability | null | undefined): boolean {
+  if (!capability || capability.available) return false;
+  if (capability.reasonCode === "worktree_required") return true;
+  if (capability.reasonCode) return false;
+  return /managed\s+worktree|not\s+bound\s+to\s+a\s+managed/i.test(capability.reason ?? "");
+}
+
+function localizedUnavailableReason(capability: TerminalCapability | null | undefined, text: typeof copy.en, locale: Locale): string {
+  if (!capability) return text.unavailable;
+  if (capability.reasonCode === "sandbox_unavailable") return text.sandboxUnavailable;
+  if (capability.reasonCode === "unsupported") return text.unsupported;
+  if (capability.reasonCode === "worktree_required") return text.worktreeBody;
+  if (capability.reason) {
+    // Avoid exposing untranslated English backend strings in Chinese UI.
+    if (locale === "zh" && !/[\u4e00-\u9fff]/.test(capability.reason)) {
+      if (/sandbox|appcontainer/i.test(capability.reason)) return text.sandboxUnavailable;
+      if (/unsupported|windows|conpty/i.test(capability.reason)) return text.unsupported;
+      return text.unavailable;
+    }
+    return capability.reason;
+  }
+  return text.unavailable;
+}
 
 type Tone = "charcoal" | "parchment";
 type TerminalProps = {
@@ -230,6 +270,7 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
   const [notice, setNotice] = useState<{ key: string; message: string } | null>(null);
   const [opening, setOpening] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [binding, setBinding] = useState(false);
   const key = JSON.stringify([sessionId, cwd]);
   const scope = useRef(key);
   scope.current = key;
@@ -240,9 +281,11 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
   const selected = tabs.find(({ terminalId }) => terminalId === selection) ?? tabs.find(activeTerminal) ?? tabs[0];
   const hasRunning = tabs.some(activeTerminal);
   const available = active?.capability?.available === true;
+  const needsWorktree = isWorktreeRequired(active?.capability);
   const error = notice?.key === key ? notice.message : "";
   const showError = (message: string) => { if (scope.current === key) setNotice({ key, message }); };
   const openingRef = useRef(false);
+  const pendingBindOpen = useRef<number>(0);
 
   useEffect(() => {
     if (!show || !sessionId || !cwd) return;
@@ -264,6 +307,7 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
     void client.current.capabilities().then(async (capability) => {
       const listed = capability.available ? await client.current.list() : [];
       if (!current) return;
+      const scopedTabs = listed.filter((tab) => terminalScopeMatches(tab, sessionId, cwd));
       setState((before) => {
         const known = new Map(listed.map((tab) => [tab.terminalId, tab]));
         if (before?.key === key) for (const tab of before.tabs) {
@@ -271,9 +315,75 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
         }
         return { key, capability, tabs: [...known.values()].filter((tab) => terminalScopeMatches(tab, sessionId, cwd)) };
       });
+      if (capability.available && pendingBindOpen.current > Date.now() && !scopedTabs.some(activeTerminal) && !openingRef.current) {
+        pendingBindOpen.current = 0;
+        openingRef.current = true;
+        setOpening(true);
+        try {
+          const opened = await client.current.open();
+          if (current && scope.current === key && terminalScopeMatches(opened, sessionId, cwd)) {
+            setSelection(opened.terminalId);
+            setState((before) => before?.key === key
+              ? { ...before, tabs: [opened, ...before.tabs.filter(({ terminalId }) => terminalId !== opened.terminalId)] }
+              : before);
+          }
+        } catch (failure) {
+          if (current) setNotice({ key, message: failure instanceof Error ? failure.message : String(failure) });
+        } finally {
+          openingRef.current = false;
+          if (current) setOpening(false);
+        }
+      }
     }).catch((failure: Error) => { if (current) setNotice({ key, message: failure.message }); });
     return () => { current = false; unsubscribe(); };
   }, [cwd, key, sessionId, show]);
+
+  const bindAndOpen = async () => {
+    if (binding || openingRef.current) return;
+    if (typeof api.bindWorktree !== "function") {
+      showError(text.bindUnavailable);
+      return;
+    }
+    setBinding(true);
+    setNotice(null);
+    pendingBindOpen.current = Date.now() + 10_000;
+    try {
+      const result = await api.bindWorktree();
+      if (!result?.ok) {
+        pendingBindOpen.current = 0;
+        showError(result?.error || text.bindFailed);
+        return;
+      }
+      const capability = await api.capabilities();
+      if (scope.current !== key) return;
+      if (capability.available) {
+        const listed = await api.list();
+        if (scope.current !== key) return;
+        const scoped = listed.filter((tab) => terminalScopeMatches(tab, sessionId, cwd));
+        setState({ key, capability, tabs: scoped });
+        if (!scoped.some(activeTerminal)) {
+          pendingBindOpen.current = 0;
+          openingRef.current = true;
+          setOpening(true);
+          try {
+            const tab = await api.open();
+            if (scope.current === key && terminalScopeMatches(tab, sessionId, cwd)) {
+              setSelection(tab.terminalId);
+              setState({ key, capability, tabs: [tab, ...scoped.filter(({ terminalId }) => terminalId !== tab.terminalId)] });
+            }
+          } finally {
+            openingRef.current = false;
+            setOpening(false);
+          }
+        }
+      }
+    } catch (failure) {
+      pendingBindOpen.current = 0;
+      showError(failure instanceof Error ? failure.message : text.bindFailed);
+    } finally {
+      setBinding(false);
+    }
+  };
 
   const open = async (terminalId?: string) => {
     if (!available || hasRunning || openingRef.current) return;
@@ -342,9 +452,22 @@ export function WorkbenchTerminalPanel({ api, sessionId = "", cwd = "", locale, 
       {selected ? <TerminalViewport key={key + selected.terminalId + (selected.childPid ?? "")}
         api={api} tab={selected} tone={tone} text={text} build={active?.capability?.windowsBuild} onError={showError}
         focusRequest={focusRequest} /> : null}
-      {!available && (!selected || active?.capability?.available === false) ? <p className="wb-terminal-message">
-        {active?.capability?.reason || (sessionId && cwd && !active?.capability && !error ? text.loading : text.unavailable)}
-      </p> : null}
+      {!available && (!selected || active?.capability?.available === false) ? (
+        needsWorktree ? <div className="wb-terminal-unbound">
+          <div className="wb-terminal-unbound-head">
+            <GitBranch size={16} aria-hidden="true" />
+            <strong>{text.worktreeTitle}</strong>
+          </div>
+          <p>{text.worktreeBody}</p>
+          <button type="button" className="wb-btn wb-btn--primary" disabled={binding || opening || typeof api.bindWorktree !== "function"}
+            onClick={() => void bindAndOpen()}>
+            <GitBranch size={14} aria-hidden="true" />
+            {binding ? text.bindingWorktree : text.worktreeCta}
+          </button>
+        </div> : <p className="wb-terminal-message">
+          {sessionId && cwd && !active?.capability && !error ? text.loading : localizedUnavailableReason(active?.capability, text, locale)}
+        </p>
+      ) : null}
       {error ? <p role="alert" className="wb-terminal-message wb-terminal-error">{error}</p> : null}
     </> : null}
   </section>;

@@ -124,8 +124,9 @@
   gap: var(--wb-space-5);
   padding: 0 var(--wb-space-5);
 }
-.shell-session-title { display: flex; min-width: 0; align-items: center; gap: var(--wb-space-1); }
+.shell-session-title { display: flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: var(--wb-space-1); }
 .app-shell.workbench-shell .wb-session-title {
+  display: block;
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -160,7 +161,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-sm);
   font-weight: var(--wb-weight-strong);
 }
-.shell-breadcrumb-host { position: relative; min-width: 0; }
+.shell-breadcrumb-host { position: relative; flex: 0 2 auto; min-width: 0; }
 .shell-breadcrumb {
   display: flex;
   min-width: 0;
@@ -949,7 +950,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .app-shell.workbench-shell .wb-dock-tab button[role="tab"] {
   height: var(--wb-h-tabstrip);
-  padding: 0 var(--wb-space-4);
+  padding-block: 0;
+  padding-inline: var(--wb-space-4) 24px;
   color: var(--wb-muted);
   background: transparent;
   border: 0;
@@ -1012,7 +1014,16 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 }
 .app-shell.workbench-shell .wb-command-center .wb-modal-body { background: var(--wb-raised); }
 .app-shell.workbench-shell .wb-command-input { height: 48px; padding: 0 var(--wb-space-6); border-bottom: 1px solid var(--wb-border); }
-.app-shell.workbench-shell .wb-command-input input { font-size: var(--wb-font-size-body); }
+.app-shell.workbench-shell .wb-command-input input {
+  padding: var(--wb-space-2) var(--wb-space-3);
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-font-size-body);
+}
+.app-shell.workbench-shell .wb-command-input input:focus-visible {
+  outline: var(--wb-focus-width) solid var(--wb-focus);
+  outline-offset: -1px;
+  border-radius: var(--wb-radius-sm);
+}
 .app-shell.workbench-shell .wb-command-scopes { max-width: calc(100% - var(--wb-space-8)); margin: var(--wb-space-4) var(--wb-space-5) 0; overflow-x: auto; }
 .app-shell.workbench-shell .wb-command-results { max-height: min(52vh, 440px); padding: var(--wb-space-2); }
 .app-shell.workbench-shell .wb-command-option { min-height: 40px; padding: 0 var(--wb-space-5); border-radius: var(--wb-radius-sm); }
@@ -1020,7 +1031,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-command-hint { padding: var(--wb-space-3) var(--wb-space-6); color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .toast-region {
   position: fixed;
-  bottom: 148px;
+  /* Above the composer zone, which grows with a pending approval card; 148px until it is measured. */
+  bottom: calc(var(--wb-composer-clearance, 136px) + 12px);
   left: 50%;
   z-index: 200;
   transform: translateX(-50%);
@@ -1085,21 +1097,40 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 @keyframes shell-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shell-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* ---------- Breakpoints (P1-8) ---------- */
-/* The inspector is a real column at every width where one fits; below that it overlays, stops under the
-   composer (which stays on top) and steps aside while an approval or question is docked. */
+/* ---------- Breakpoints (P1-8, P0-3) ---------- */
+/* The inspector is a real column at every width where one fits; below 1024px it overlays as a dismissible drawer
+   backed by a scrim, and steps aside while an approval or question is docked. */
 @media (max-width: 1023px) {
-  .app-shell.workbench-shell .composer-zone { position: relative; z-index: 45; }
+  .app-shell.workbench-shell .wb-separator[aria-controls="wb-inspector"] { display: none; }
+  .app-shell.workbench-shell .wb-inspector-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 38;
+    background: var(--wb-overlay);
+    animation: shell-fade-in var(--wb-motion-fast) var(--wb-ease-enter);
+  }
+  .app-shell.workbench-shell[data-docked] .wb-inspector-scrim,
   .app-shell.workbench-shell[data-docked] .wb-body .wb-inspector:not([hidden]) { display: none; }
   .app-shell.workbench-shell .wb-body .wb-inspector:not([hidden]) {
     position: absolute;
     inset-block: 0;
     inset-inline-end: 0;
     z-index: 40;
-    width: min(var(--wb-inspector-width), 70vw);
+    width: min(var(--wb-inspector-width, 360px), calc(100% - 56px), 85vw);
+    border-inline-start: 1px solid var(--wb-border);
     box-shadow: var(--wb-elevation-3);
   }
-  .app-shell.workbench-shell .wb-body[data-inspector-side="start"] .wb-inspector:not([hidden]) { inset-inline: 0 auto; }
+  .app-shell.workbench-shell .wb-body[data-inspector-side="start"] .wb-inspector:not([hidden]) {
+    inset-inline: 0 auto;
+    border-inline-start: 0;
+    border-inline-end: 1px solid var(--wb-border);
+  }
+}
+@media (max-width: 900px) {
+  .app-shell.workbench-shell .shell-titlebar-main { gap: var(--wb-space-3); padding: 0 var(--wb-space-3); }
+  /* Keep the session title legible and truncated with ellipsis rather than vanishing into an orphaned chevron (P0-3). */
+  .app-shell.workbench-shell .wb-session-title { display: block; min-width: 0; }
+  .app-shell.workbench-shell .shell-breadcrumb-host { flex: 0 3 auto; max-width: 45%; }
 }
 @media (max-width: 1100px) {
   .app-shell[data-navigation="open"] .shell-titlebar { --wb-titlebar-brand: 56px; }
@@ -1272,6 +1303,19 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   backdrop-filter: none;
   opacity: 1;
 }
+/* P2-6: give the Ctrl+/ shortcut sheet enough vertical room and a clean footer so no bottom row slices in half. */
+.app-shell.workbench-shell dialog.wb-shortcut-sheet { inset: 7vh 0 auto; }
+.app-shell.workbench-shell dialog.wb-shortcut-sheet .wb-modal-body { max-height: min(86vh, 780px); }
+.app-shell.workbench-shell dialog.wb-shortcut-sheet .wb-shortcut-groups {
+  padding: var(--wb-space-2) var(--wb-space-5) var(--wb-space-7);
+  scroll-padding-bottom: var(--wb-space-6);
+}
+.app-shell.workbench-shell .wb-shortcut-foot {
+  flex: none;
+  padding: var(--wb-space-3) var(--wb-space-5);
+  border-top: 1px solid var(--wb-border);
+  background: var(--wb-raised);
+}
 .app-shell.workbench-shell dialog.wb-command-center { width: min(640px, calc(100vw - 32px)); }
 .app-shell.workbench-shell :is(dialog.wb-command-center, dialog.wb-shortcut-sheet)::backdrop {
   position: fixed;
@@ -1376,6 +1420,12 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   margin-inline: 0;
   padding-inline: var(--wb-edge) calc(var(--wb-edge) + var(--wb-sb));
 }
+@media (max-width: 1100px) {
+  .app-shell.workbench-shell .wb-conversation .transcript-inner { padding-inline: var(--wb-space-6); }
+  .app-shell.workbench-shell .wb-conversation .composer-zone {
+    --wb-edge: max(16px, calc((100% - var(--wb-sb) - var(--wb-col)) / 2));
+  }
+}
 
 /* The composer's two popovers (model, permission) open above the whole composer card, never over the input line. */
 .app-shell.workbench-shell .wb-conversation .composer :is(.model-reasoning-control, .wb-permission-control) { position: static; }
@@ -1397,4 +1447,125 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   pointer-events: none;
   overflow-wrap: anywhere;
   animation: shell-fade-in var(--wb-motion-base) var(--wb-ease-enter);
+}
+
+/* ---------- P2-5: Slash menu & @ mention popup (zero bottom clipping + crisp hint footer) ---------- */
+.app-shell.workbench-shell .wb-slash-menu {
+  max-height: min(380px, 52vh);
+  padding: var(--wb-space-2) var(--wb-space-2) 0;
+  overflow: hidden;
+}
+.app-shell.workbench-shell .wb-slash-options {
+  padding-bottom: var(--wb-space-2);
+  scroll-padding-block: var(--wb-space-2);
+}
+.app-shell.workbench-shell .wb-slash-option {
+  padding: var(--wb-space-2) var(--wb-space-4);
+  line-height: 1.45;
+}
+.app-shell.workbench-shell .wb-slash-hint {
+  margin: 0 calc(-1 * var(--wb-space-2));
+  padding: var(--wb-space-3) var(--wb-space-5);
+  border-top: 1px solid var(--wb-border);
+  background: var(--wb-raised);
+  line-height: 1.4;
+}
+.app-shell.workbench-shell .wb-mention-popup {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: min(320px, 46vh);
+  padding: var(--wb-space-2) var(--wb-space-2) 0;
+  overflow: hidden;
+}
+.app-shell.workbench-shell .wb-mention-options {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--wb-space-2);
+  scroll-padding-block: var(--wb-space-2);
+}
+.app-shell.workbench-shell .wb-mention-options > [role="option"] {
+  line-height: 1.4;
+}
+.app-shell.workbench-shell .wb-mention-options strong,
+.app-shell.workbench-shell .wb-mention-options small { line-height: 1.4; }
+.app-shell.workbench-shell .wb-mention-hint {
+  margin: 0 calc(-1 * var(--wb-space-2));
+  padding: var(--wb-space-3) var(--wb-space-5);
+  border-top: 1px solid var(--wb-border);
+  background: var(--wb-raised);
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+}
+
+/* ---------- P0-4: Terminal unbound worktree CTA card ---------- */
+.app-shell.workbench-shell .wb-terminal-unbound {
+  display: grid;
+  gap: var(--wb-space-4);
+  margin: var(--wb-space-5);
+  padding: var(--wb-space-6);
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+.app-shell.workbench-shell .wb-terminal-unbound-head {
+  display: flex;
+  align-items: center;
+  gap: var(--wb-space-3);
+  color: var(--wb-text);
+  font-size: var(--wb-font-size-ui);
+  font-weight: var(--wb-weight-strong);
+}
+.app-shell.workbench-shell .wb-terminal-unbound-head > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
+.app-shell.workbench-shell .wb-terminal-unbound > p {
+  margin: 0;
+  color: var(--wb-muted);
+  font-size: var(--wb-font-size-ui);
+  line-height: 1.55;
+}
+
+/* ---------- P1-4: Frozen worktree badge & 1-click repair card ---------- */
+.app-shell.workbench-shell .wb-worktree-frozen-list {
+  display: grid;
+  gap: var(--wb-space-4);
+  margin-bottom: var(--wb-space-5);
+}
+.app-shell.workbench-shell .wb-worktree-frozen-card,
+.app-shell.workbench-shell .wb-worktree-frozen-bar {
+  display: grid;
+  gap: var(--wb-space-3);
+  padding: var(--wb-space-4) var(--wb-space-5);
+  background: var(--wb-raised);
+  border: 1px solid color-mix(in srgb, var(--wb-fail) 40%, var(--wb-border));
+  border-radius: var(--wb-radius-md);
+}
+.app-shell.workbench-shell .wb-worktree-frozen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--wb-space-3);
+  min-width: 0;
+}
+.app-shell.workbench-shell .wb-worktree-frozen-head strong {
+  overflow: hidden;
+  color: var(--wb-text);
+  font-size: var(--wb-font-size-ui);
+  font-weight: var(--wb-weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-worktree-frozen-head code {
+  overflow: hidden;
+  color: var(--wb-meta);
+  font: var(--wb-text-xs) var(--wb-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.workbench-shell .wb-worktree-frozen-reason {
+  margin: 0;
+  color: var(--wb-muted);
+  font-size: var(--wb-text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }

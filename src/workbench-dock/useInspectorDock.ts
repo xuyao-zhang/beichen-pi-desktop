@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   clampPaneWidth, setWorkbenchInspector, workbenchInspectorDock,
   type InspectorTab, type WorkbenchLayout, type WorkbenchPane,
@@ -10,6 +10,20 @@ import type { DockSize } from "./dockGeometry.ts";
 
 /** Conversation keeps at least this much width when a split asks the inspector to grow. */
 const CONVERSATION_ROOM = 380;
+/** Below this width the inspector overlays the conversation as a dismissible drawer with a scrim (P0-3). */
+const NARROW_VIEWPORT_QUERY = "(max-width: 1023px)";
+const NESTED_OVERLAY_SELECTOR = [
+  "dialog[open]",
+  ".wb-settings-layer",
+  ".wb-first-run-layer",
+  ".wb-rules-backdrop",
+  ".pl-scrim",
+  '[role="menu"]',
+  ".wb-slash-menu",
+  ".wb-mention-popup",
+  ".shell-environment",
+  ".wb-context-popover",
+].join(", ");
 
 export interface InspectorDockControls {
   layout: DockLayout;
@@ -43,6 +57,92 @@ export function useInspectorDock({ layout, update, available, current, maxPane, 
   activate: (pane: InspectorTab) => void;
 }) {
   const focused = useRef<InspectorTab | undefined>(undefined);
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const maxPaneRef = useRef(maxPane);
+  maxPaneRef.current = maxPane;
+  const setMaxPaneRef = useRef(setMaxPane);
+  setMaxPaneRef.current = setMaxPane;
+  const [narrowViewport, setNarrowViewport] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(NARROW_VIEWPORT_QUERY).matches : false,
+  );
+  const dismissNarrowDrawer = useCallback((refocusToggle = false) => {
+    if (maxPaneRef.current === "inspector") setMaxPaneRef.current(null);
+    updateRef.current((saved) => saved.inspector ? { ...saved, inspector: null } : saved);
+    if (refocusToggle) {
+      window.requestAnimationFrame(() => {
+        document.querySelector<HTMLButtonElement>(".shell-titlebar-actions button[aria-pressed]")?.focus({ preventScroll: true });
+      });
+    }
+  }, []);
+
+  // P0-3: Entering a narrow viewport (<= 1023px) collapses any open inspector so the composer Send button
+  // and Model picker stay unobstructed by default; the user can still open it explicitly as a scrim-backed drawer.
+  const wasNarrow = useRef(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    const sync = (matches: boolean) => {
+      setNarrowViewport(matches);
+      if (matches && !wasNarrow.current) dismissNarrowDrawer(false);
+      wasNarrow.current = matches;
+    };
+    sync(media.matches);
+    const onChange = (event: MediaQueryListEvent) => sync(event.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [dismissNarrowDrawer]);
+
+  // P0-3: While the inspector drawer is open at <= 1023px, render a scrim behind it and allow instant dismiss
+  // via clicking outside (the scrim) or pressing Escape.
+  const inspectorRequested = Boolean(layout.inspector);
+  useEffect(() => {
+    if (!narrowViewport || !inspectorRequested || typeof document === "undefined") return;
+    const inspector = document.getElementById("wb-inspector");
+    const host = inspector?.parentElement;
+    if (!inspector || !host) return;
+    let scrim: HTMLDivElement | null = null;
+    const syncScrim = () => {
+      const open = !inspector.hidden;
+      if (open && !scrim) {
+        const node = document.createElement("div");
+        node.className = "wb-inspector-scrim";
+        node.setAttribute("data-workbench-overlay", "");
+        node.setAttribute("aria-hidden", "true");
+        const dismissFromScrim = (event: Event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dismissNarrowDrawer(false);
+        };
+        node.addEventListener("pointerdown", dismissFromScrim);
+        node.addEventListener("click", dismissFromScrim);
+        host.insertBefore(node, inspector);
+        scrim = node;
+      } else if (!open && scrim) {
+        scrim.remove();
+        scrim = null;
+      }
+    };
+    syncScrim();
+    const observer = new MutationObserver(syncScrim);
+    observer.observe(inspector, { attributes: true, attributeFilter: ["hidden"] });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (inspector.hidden || document.querySelector(".app-shell[data-docked]")) return;
+      if (document.querySelector(NESTED_OVERLAY_SELECTOR)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissNarrowDrawer(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("keydown", onKeyDown);
+      scrim?.remove();
+    };
+  }, [dismissNarrowDrawer, inspectorRequested, narrowViewport]);
+
   const dock = workbenchInspectorDock(layout);
   const isAvailable = (pane: string) => available(pane as InspectorTab);
   const maximized = maxPane === "inspector" ? current : undefined;

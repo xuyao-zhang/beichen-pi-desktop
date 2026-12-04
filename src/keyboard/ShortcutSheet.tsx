@@ -10,6 +10,7 @@ import { useEffectiveShortcuts } from "./useEffectiveShortcuts.ts";
 import { usePreference } from "../settings/usePreferences.ts";
 import "./keyboard.css";
 import { Keycaps } from "../design/Keycaps.tsx";
+import { KeyHints } from "../design/KeyHints.tsx";
 
 /**
  * The Ctrl+/ cheat sheet. Every row comes from the keymap the window handler dispatches
@@ -69,6 +70,9 @@ export function ShortcutSheet({ locale, mac, close }: { locale: Locale; mac: boo
         })}
         {shown.length ? null : <p className="wb-empty" role="status">{text.noMatches}</p>}
       </div>
+      <footer className="wb-shortcut-foot" aria-hidden="true">
+        <KeyHints text={locale === "zh" ? "Esc 关闭" : "Esc Close"} />
+      </footer>
     </WorkbenchDialog>
   );
 }

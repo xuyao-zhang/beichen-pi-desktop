@@ -55,9 +55,12 @@
   display: flex;
   align-items: stretch;
   flex: 0 0 var(--wb-dock-rail);
+  box-sizing: border-box;
+  max-width: 100%;
   min-width: 0;
+  overflow: hidden;
   gap: 2px;
-  padding-inline: 6px 4px;
+  padding-inline: 6px;
   border-bottom: 1px solid var(--wb-border);
 }
 .wb-dock-tabs {
@@ -72,11 +75,13 @@
 /* A tab that does not fit whole waits in the "More tabs" menu: never half shown, never in the tab order. */
 .wb-dock-tab[data-overflow] { visibility: hidden; }
 .wb-dock-overflow { align-self: center; }
-.wb-dock-tab {
+.wb-dock-tab,
+.app-shell.workbench-shell .wb-dock-tab {
   position: relative;
   display: flex;
   flex: none;
   align-items: center;
+  gap: 0;
   max-width: 188px;
   padding: 0;
   border-radius: var(--wb-radius-sm) var(--wb-radius-sm) 0 0;
@@ -88,7 +93,8 @@
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  padding: 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 24px;
   border: 0;
   color: var(--wb-meta);
   background: transparent;
@@ -104,11 +110,9 @@
 .wb-dock-tab[data-active="true"] > [role="tab"],
 .wb-dock-tab > [role="tab"]:hover { color: var(--wb-text); }
 .wb-dock-tab > [role="tab"]:focus-visible { outline-offset: -2px; }
-/* While the close mark shows, the label ends before it (the ellipsis moves in), so the mark never covers a letter (C10-P2-2, A8-P2-3). */
-/* The shell skin sets this button's padding with a longer selector, so this one repeats its prefix to win. */
-.app-shell.workbench-shell .wb-dock-tab:hover button[role="tab"],
-.app-shell.workbench-shell .wb-dock-tab:focus-within button[role="tab"],
-.app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"] { padding-inline-end: 24px; }
+/* Reserve trailing room for the close mark on every tab (active and inactive) so the close button never overlaps
+   label text (C10-P2-2, A8-P2-3) and hovering a tab never shifts tab-strip widths. */
+.app-shell.workbench-shell .wb-dock-tab button[role="tab"] { padding-inline: 8px 24px; }
 /* The close mark floats over the tab's end on hover, so it takes no width from the label (zh tabs never clip). */
 .wb-dock-tab-close {
   position: absolute;
@@ -313,3 +317,16 @@ body[data-dock-dragging="true"] * { cursor: grabbing !important; }
   animation: wb-dock-loading-in 1ms linear 180ms forwards;
 }
 @keyframes wb-dock-loading-in { to { opacity: 1; } }
+
+@media (forced-colors: active) {
+  .wb-dock-surface :is(input, textarea) {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background-color: Canvas;
+  }
+  .wb-dock-surface :is(input, textarea)::placeholder {
+    color: ButtonText;
+    opacity: .7;
+  }
+  .wb-dock-pane:not([hidden]):empty::before { color: CanvasText; }
+}

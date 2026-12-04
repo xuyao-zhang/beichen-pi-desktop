@@ -333,12 +333,56 @@
 /* A footer of key hints ("↑ ↓ Select  Enter Open"): keycaps, then the action, 12 px between pairs. */
 .wb-key-hints { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; color: var(--wb-meta); font: 400 12px/1.4 var(--wb-font-ui); }
 .wb-key-hint { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-@media (forced-colors: active) { :is(.wb-settings-search, .wb-session-search) input::placeholder { color: GrayText; opacity: 1; } }
 
-/* Forced colors: the Settings and session search fields use the button text color end to end. GrayText is the system's disabled green, so the placeholder is the same color, dimmed, and never green. */
+/* Contract D / P2-1: composite search wrappers own the outer border; inner search inputs stay borderless. */
+:is(.wb-search-field, .pl-search, .cz-search) input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+:is(.wb-search-field, .pl-search, .cz-search) input::-webkit-search-cancel-button { display: none; }
+
+/* Forced colors (A8-P2-4): Settings, session, Customize, plugin and dock inputs keep readable ButtonText placeholders
+   instead of falling back to system GrayText green. forced-color-adjust: none lets the author color reach the placeholder. */
 @media (forced-colors: active) {
   .wb-search-field:is(.wb-settings-search, .wb-session-search) { forced-color-adjust: none; color: ButtonText; background: Canvas; }
   .wb-search-field:is(.wb-settings-search, .wb-session-search) input { color: ButtonText; background: Canvas; }
   .wb-search-field:is(.wb-settings-search, .wb-session-search) input::placeholder { color: ButtonText; opacity: .7; }
   .wb-search-field:is(.wb-settings-search, .wb-session-search) svg { color: ButtonText; }
+  html :is(
+    .app-shell.workbench-shell .composer textarea,
+    .wb-sidechat-composer textarea,
+    .wb-find-bar input,
+    .cz-search input,
+    .pl-search input,
+    .wb-input,
+    .wb-textarea,
+    .wb-shortcut-filter,
+    .wb-command-input input,
+    .wb-preview-address input,
+    .wb-dock-surface input,
+    .wb-dock-surface textarea
+  ) {
+    forced-color-adjust: none;
+    color: ButtonText;
+    background-color: Canvas;
+  }
+  html :is(
+    .app-shell.workbench-shell .composer textarea,
+    .wb-sidechat-composer textarea,
+    .wb-find-bar input,
+    .cz-search input,
+    .pl-search input,
+    .wb-input,
+    .wb-textarea,
+    .wb-shortcut-filter,
+    .wb-command-input input,
+    .wb-preview-address input,
+    .wb-dock-surface input,
+    .wb-dock-surface textarea
+  )::placeholder {
+    color: ButtonText;
+    opacity: .7;
+  }
 }

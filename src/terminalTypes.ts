@@ -1,6 +1,7 @@
 export interface TerminalCapability {
   available: boolean;
   reason?: string;
+  reasonCode?: "worktree_required" | "sandbox_unavailable" | "unsupported";
   kind?: "windows-appcontainer";
   conpty?: true;
   jobObjects?: true;
@@ -48,6 +49,7 @@ export interface TerminalApi {
   close(input: { terminalId: string }): Promise<TerminalTab>;
   output(input: { terminalId: string }): Promise<TerminalOutput>;
   onEvent(callback: (event: TerminalEvent) => void): () => void;
+  bindWorktree?: () => Promise<{ ok: boolean; workspaceId?: string; sessionId?: string; error?: string }>;
 }
 
 export function activeTerminal(tab: Pick<TerminalTab, "state">) {
