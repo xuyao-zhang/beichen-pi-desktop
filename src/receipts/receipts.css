@@ -1,7 +1,7 @@
 .wb-receipt-strip {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: calc(var(--wb-composer-clearance, 136px) + 8px);
   z-index: 32;
   max-width: min(560px, calc(100vw - 32px));
   border: 1px solid var(--wb-border);

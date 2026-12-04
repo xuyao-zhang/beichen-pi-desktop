@@ -135,13 +135,15 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
           const list = (await window.beichen?.listModels?.(provider.id).catch(() => [])) || [];
           for (const model of list.slice(0, 6)) {
             if (!model?.id) continue;
-            const local = isLocalModelEndpoint((model as { baseUrl?: string }).baseUrl);
+            const modelBaseUrl = (model as { baseUrl?: string }).baseUrl;
+            const localProviderHint = /^(?:local[-_]|ollama|lm[-_]?studio|llama[-_.]?(?:cpp|server)|vllm|sglang)/i.test(provider.id);
+            const local = isLocalModelEndpoint(modelBaseUrl) || (!modelBaseUrl && localProviderHint);
             pushOption({
               key: `${provider.id}::${model.id}`,
               provider: provider.id,
               modelId: model.id,
               label: model.name || model.id,
-              baseUrl: (model as { baseUrl?: string }).baseUrl,
+              baseUrl: modelBaseUrl,
               runtimeKind: local ? "local" : "cloud",
             });
           }

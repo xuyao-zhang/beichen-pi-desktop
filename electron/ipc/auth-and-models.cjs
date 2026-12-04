@@ -339,6 +339,7 @@ function createAuthAndModelsService({
       input: model.input || [],
       contextWindow: model.contextWindow,
       maxTokens: model.maxTokens,
+      ...(typeof model.baseUrl === "string" && model.baseUrl ? { baseUrl: model.baseUrl } : {}),
     }));
   }
 
