@@ -5,11 +5,11 @@
 // the merge base. Read-only; the base is the upstream, the remote default
 // branch or a local main/master, or any branch the owner picks.
 
-const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { inspectWorkspacePath, pathKey, realDirectory, relativePath } = require("./workspace-paths.cjs");
+const { runHardenedGit } = require("./hardened-git.cjs");
 
 const OID = /^(?:[a-f\d]{40}|[a-f\d]{64})$/;
 const REF = /^(?:refs\/(?:heads|remotes)\/)[\w./-]{1,200}$/;
@@ -19,17 +19,17 @@ const DIFF_LINES = 12_000;
 const LINE_LENGTH = 8_000;
 const FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"];
 
-function git(cwd, args, { accept = [] } = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-  Object.assign(env, { GIT_LITERAL_PATHSPECS: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" });
-  return new Promise((resolve, reject) => {
-    execFile("git", ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", ...args], { cwd, env, windowsHide: true,
-      timeout: 15_000, maxBuffer: 16 * 1024 * 1024, encoding: "buffer" }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
-      if (error && !accept.includes(code)) reject(new Error(stderr.toString("utf8").trim().slice(0, 600) || error.message));
-      else resolve({ code, stdout });
+async function git(cwd, args, { accept = [] } = {}) {
+  try {
+    const result = await runHardenedGit(cwd, args, {
+      accept, timeout: 15_000, maxBuffer: 16 * 1024 * 1024, encoding: "buffer",
+      env: { GIT_LITERAL_PATHSPECS: "1" }, skipLocation: args.includes("--no-index"),
     });
-  });
+    return { code: result.code, stdout: result.stdout };
+  } catch (error) {
+    if (error?.code === "worktree_frozen") throw error;
+    throw new Error(String(error?.stderr || error?.message || "Git failed").slice(0, 600));
+  }
 }
 
 const text = (result) => result.stdout.toString("utf8").trim();

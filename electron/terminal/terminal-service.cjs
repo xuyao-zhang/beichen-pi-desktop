@@ -40,25 +40,31 @@ function titleFor(input, fallback) {
 
 function sameRoot(root, at) { return pathKey(root) === pathKey(at) || isInside(root, at); }
 
+function terminalError(message, reasonCode) {
+  return Object.assign(new Error(message), reasonCode ? { reasonCode } : {});
+}
+
 async function sessionBinding(registry, sessionDatabase, { sessionId, cwd } = {}) {
   if (typeof sessionId !== "string" || !SESSION_ID.test(sessionId) || typeof cwd !== "string" || !path.isAbsolute(cwd)) {
-    throw new Error("The terminal needs a verified Pi session and current checkout");
+    throw terminalError("The terminal needs a verified Pi session and current checkout", "worktree_required");
   }
   const info = await statIfPresent(sessionDatabase);
-  if (!info?.isFile() || info.isSymbolicLink() || info.nlink !== 1) throw new Error("The Pi session is not bound to a managed Worktree");
+  if (!info?.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
+    throw terminalError("The Pi session is not bound to a managed Worktree", "worktree_required");
+  }
   const database = new DatabaseSync(sessionDatabase, { readOnly: true });
   let workspaceId;
   try {
     database.exec("PRAGMA busy_timeout=3000");
     workspaceId = database.prepare("SELECT workspace_id FROM session_metadata WHERE id=?").get(sessionId)?.workspace_id;
   } finally { database.close(); }
-  if (!workspaceId) throw new Error("The Pi session is not bound to a managed Worktree");
+  if (!workspaceId) throw terminalError("The Pi session is not bound to a managed Worktree", "worktree_required");
   const checkout = await registry.status({ workspaceId });
-  if (!checkout.exists || !checkout.registered || !checkout.branchMatches || checkout.phase !== "active" || checkout.locked) {
-    throw new Error("The session Worktree is unavailable or locked");
+  if (!checkout.exists || !checkout.registered || !checkout.branchMatches || checkout.phase !== "active" || checkout.locked || checkout.frozen) {
+    throw terminalError(checkout.frozen ? "The session Worktree is frozen" : "The session Worktree is unavailable or locked", "worktree_required");
   }
   const [root, sessionCwd] = await Promise.all([realDirectory(checkout.cwd), realDirectory(cwd)]);
-  if (!sameRoot(root, sessionCwd)) throw new Error("The terminal directory is outside the session Worktree");
+  if (!sameRoot(root, sessionCwd)) throw terminalError("The terminal directory is outside the session Worktree", "worktree_required");
   return { sessionId, workspaceId, sessionCwd, root };
 }
 
@@ -162,11 +168,14 @@ function createTerminalService({ stateDir, sessionDatabase, helperPath, notify =
 
   function getNativeCapability() {
     nativeState ||= runner.getTerminalCapabilities().then(async (status) => {
-      if (!status.available) { nativeState = undefined; return status; }
+      if (!status.available) {
+        nativeState = undefined;
+        return { ...status, reasonCode: process.platform !== "win32" ? "unsupported" : "sandbox_unavailable" };
+      }
       const installed = await statIfPresent(shell);
       if (!installed?.isFile() || installed.isSymbolicLink()) {
         nativeState = undefined;
-        return { available: false, reason: "Windows PowerShell is unavailable" };
+        return { available: false, reason: "Windows PowerShell is unavailable", reasonCode: "unsupported" };
       }
       const build = Number(os.release().split(".").at(-1));
       return { ...status, ...(Number.isSafeInteger(build) && build > 0 ? { windowsBuild: build } : {}) };
@@ -189,12 +198,16 @@ function createTerminalService({ stateDir, sessionDatabase, helperPath, notify =
 
   async function getCapabilities(scope) {
     const [native, wsl] = await Promise.all([getNativeCapability(), wslCapability()]);
-    if (!native.available) return { ...native, wsl, onePerWorktree: true };
+    if (!native.available) {
+      const reasonCode = native.reasonCode ?? (process.platform !== "win32" ? "unsupported" : "sandbox_unavailable");
+      return { ...native, reasonCode, wsl, onePerWorktree: true };
+    }
     try {
       const binding = await resolve(scope);
       return { ...native, wsl, onePerWorktree: true, workspaceId: binding.workspaceId };
     } catch (error) {
-      return { ...native, available: false, reason: error.message, wsl, onePerWorktree: true };
+      const reasonCode = error?.reasonCode ?? "worktree_required";
+      return { ...native, available: false, reason: error.message, reasonCode, wsl, onePerWorktree: true };
     }
   }
 

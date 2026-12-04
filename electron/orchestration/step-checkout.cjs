@@ -16,31 +16,32 @@
 // result reachable; a resumed attempt reuses an existing seed (and the work on
 // top of it) instead of seeding again.
 
-const { execFile } = require("node:child_process");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
+const { runHardenedGit } = require("../workspace/hardened-git.cjs");
 
 const OID = /^(?:[a-f\d]{40}|[a-f\d]{64})$/;
 const WORKSPACE = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const IDENTITY = { GIT_AUTHOR_NAME: "Beichen Workflow", GIT_AUTHOR_EMAIL: "workflow@beichen.invalid",
   GIT_COMMITTER_NAME: "Beichen Workflow", GIT_COMMITTER_EMAIL: "workflow@beichen.invalid" };
-const CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + (process.platform === "win32" ? "NUL" : "/dev/null"),
-  "-c", "commit.gpgSign=false", "-c", "core.quotePath=false", "-c", "submodule.recurse=false"];
+const EXTRA_CONFIG = ["-c", "commit.gpgSign=false"];
 const MAX_CONFLICTS = 50;
 
 function issue(code, detail) { return Object.assign(new Error(code), { code, ...detail }); }
 
-function git(cwd, args, { env = {}, accept = [] } = {}) {
-  const base = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
-  return new Promise((resolve, reject) => {
-    execFile("git", ["--no-pager", ...CONFIG, ...args], { cwd, windowsHide: true, encoding: "buffer", timeout: 60_000,
-      maxBuffer: 32 * 1024 * 1024, env: { ...base, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env } }, (error, stdout, stderr) => {
-      const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
-      if (error && !accept.includes(code)) reject(Object.assign(new Error(stderr.toString("utf8").trim().slice(0, 800) || error.message), { code }));
-      else resolve({ code, stdout });
+async function git(cwd, args, { env = {}, accept = [] } = {}) {
+  try {
+    const result = await runHardenedGit(cwd, args, {
+      encoding: "buffer", timeout: 60_000, maxBuffer: 32 * 1024 * 1024, env, accept, extraConfig: EXTRA_CONFIG,
     });
-  });
+    return { code: result.code, stdout: result.stdout };
+  } catch (error) {
+    if (error?.code === "worktree_frozen") throw error;
+    throw Object.assign(new Error(String(error?.stderr || error?.message || "Git failed").slice(0, 800)), {
+      code: error?.exitCode ?? error?.code ?? -1,
+    });
+  }
 }
 
 const out = (result) => result.stdout.toString("utf8").trim();

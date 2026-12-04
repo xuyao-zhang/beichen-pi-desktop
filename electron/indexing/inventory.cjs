@@ -3,11 +3,9 @@
 const fs = require("node:fs/promises");
 const { constants } = require("node:fs");
 const path = require("node:path");
-const { execFile } = require("node:child_process");
-const { promisify } = require("node:util");
 const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
+const { runHardenedGit } = require("../workspace/hardened-git.cjs");
 
-const run = promisify(execFile);
 const PROTECTED = /^(?:\.(?:git|svn|hg|codex|claude|gemini|pi|beichen|env(?:\..*)?)|node_modules|auth\.json|credentials\.json)$/i;
 const DEVICE = /^(?:con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
 const MAX_FILES = 40_000;
@@ -38,13 +36,6 @@ async function canonicalRoot(cwd) {
   return physical;
 }
 
-function gitEnv() {
-  return {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name))),
-    GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C",
-  };
-}
-
 async function installedGit(root) {
   gitInstallations ??= Promise.all(String(process.env.PATH ?? "").split(path.delimiter).slice(0, 256).map(async (folder) => {
     const directory = folder.trim().replace(/^"|"$/g, "");
@@ -65,14 +56,20 @@ async function git(root, args, signal, exitCodes = []) {
     if (exitCodes.includes("ENOENT")) return undefined;
     throw new Error("index_git_unavailable");
   }
+  const numericAccept = exitCodes.filter((code) => typeof code === "number");
   try {
-    const value = await run(binary, ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false",
-      "-C", root, ...args], { signal, windowsHide: true, env: gitEnv(), encoding: "buffer", maxBuffer: GIT_BYTES, timeout: 12_000 });
+    const value = await runHardenedGit(root, args, {
+      executable: binary, signal, accept: numericAccept, encoding: "buffer",
+      maxBuffer: GIT_BYTES, timeout: 12_000, env: { GIT_LITERAL_PATHSPECS: "1" },
+    });
+    if (value.code !== 0) return undefined;
     return value.stdout;
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
-    if (exitCodes.includes(error?.code)) return undefined;
-    throw new Error(error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "index_inventory_limit" : "index_git_failed");
+    if (error?.code === "worktree_frozen") throw error;
+    if (exitCodes.includes(error?.code) || exitCodes.includes(error?.cause?.code)) return undefined;
+    throw new Error(error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || error?.cause?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+      ? "index_inventory_limit" : "index_git_failed");
   }
 }
 

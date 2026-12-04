@@ -6,24 +6,19 @@
 // after the task, and the difference is the task's own change set. Tasks that
 // share a checkout therefore each get exactly their own changes.
 
-const { execFile } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { runHardenedGit } = require("../workspace/hardened-git.cjs");
 
 const MAX_FILES = 2_000;
 const MAX_HASH_BYTES = 64 * 1024 * 1024;
-const GIT_CONTEXT = /^GIT_/i;
 
-function git(cwd, args) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_CONTEXT.test(name)));
-  Object.assign(env, { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" });
-  return new Promise((resolve, reject) => {
-    execFile("git", ["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", cwd, ...args],
-      { env, windowsHide: true, encoding: "buffer", timeout: 20_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-        if (error) reject(error); else resolve(stdout);
-      });
+async function git(cwd, args) {
+  const { stdout } = await runHardenedGit(cwd, args, {
+    encoding: "buffer", timeout: 20_000, maxBuffer: 16 * 1024 * 1024,
   });
+  return stdout;
 }
 
 async function hashFile(file) {

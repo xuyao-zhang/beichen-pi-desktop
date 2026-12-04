@@ -2,6 +2,7 @@
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { normalizeServer } = require("./server-config.cjs");
 const { EcosystemStore } = require("./store.cjs");
@@ -51,6 +52,8 @@ function protectedVault(safeStorage) {
 async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord, stateDir, home, appData, safeStorage, notify }) {
   const vault = protectedVault(safeStorage);
   if (!path.isAbsolute(stateDir)) throw new ImportError("invalid_database_location");
+  const resolvedHome = typeof home === "string" && path.isAbsolute(home) ? home : os.homedir();
+  const resolvedAppData = typeof appData === "string" && path.isAbsolute(appData) ? appData : undefined;
   fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const store = new EcosystemStore(path.join(stateDir, "ecosystem.sqlite"), vault);
   const gateway = new McpGateway({ store, credentials: {
@@ -73,7 +76,7 @@ async function startDesktopEcosystem({ ipcMain, recordForEvent, authorizeRecord,
   })();
   try {
     await broker.start();
-    dispose = registerEcosystemIpc({ ipcMain, recordForEvent, authorizeRecord, importer: createEcosystemImporter({ store, home, appData }),
+    dispose = registerEcosystemIpc({ ipcMain, recordForEvent, authorizeRecord, importer: createEcosystemImporter({ store, home: resolvedHome, appData: resolvedAppData }),
       store, gateway, notify });
     // Host-side consumers (the skill library adoption) read authorized snapshots only.
     const snapshots = Object.freeze({ list: () => store.list(), item: (id) => store.item(id), readItem: (id, kind) => store.readItem(id, kind) });

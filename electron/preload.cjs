@@ -149,6 +149,7 @@ contextBridge.exposeInMainWorld("beichen", {
     snapshotPreview: (input) => invoke("workbench:lifecycle-snapshot-preview", input),
     create: (input) => invoke("workbench:lifecycle-create", input),
     worktreeStatus: (workspaceId) => invoke("workbench:lifecycle-worktree-status", workspaceId),
+    repairWorktree: (workspaceId) => invoke("workbench:lifecycle-repair-worktree", workspaceId),
     previewList: (input) => invoke("workbench:lifecycle-preview-list", input),
     previewStatus: (input) => invoke("workbench:lifecycle-preview-status", input),
     previewBegin: (input) => invoke("workbench:lifecycle-preview-begin", input),
@@ -272,6 +273,7 @@ contextBridge.exposeInMainWorld("beichen", {
   },
   terminal: {
     capabilities: () => invoke("workbench:terminal-capabilities"),
+    bindWorktree: () => invoke("workbench:terminal-bind-worktree"),
     list: () => invoke("workbench:terminal-list"),
     open: (input) => invoke("workbench:terminal-open", input),
     write: (input) => invoke("workbench:terminal-write", input),
@@ -392,6 +394,10 @@ contextBridge.exposeInMainWorld("beichen", {
   }),
   newWindow: () => invoke("window:new"),
   setUiLocale: (locale) => invoke("app:ui-locale", locale),
+  setRestoreLastSession: (enabled) => invoke("app:set-restore-last-session", enabled),
+  app: Object.freeze({
+    setRestoreLastSession: (enabled) => invoke("app:set-restore-last-session", enabled),
+  }),
   minimize: () => invoke("window:minimize"),
   // r4-settings: the zoom level (Ctrl+= / Ctrl+- / Ctrl+0, persisted in appearance.zoom) and keep-awake while running.
   setZoomLevel: (level) => { if (Number.isFinite(level) && level >= -3 && level <= 4 && webFrame.getZoomLevel() !== level) webFrame.setZoomLevel(level); },
