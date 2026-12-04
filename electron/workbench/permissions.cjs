@@ -55,9 +55,345 @@ const LOCKFILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-loc
 const AUTOMATION_NAMES = new Set([".gitlab-ci.yml", "azure-pipelines.yml", "jenkinsfile", ".travis.yml", "bitbucket-pipelines.yml",
   "appveyor.yml", ".drone.yml"]);
 const AUTOMATION_DIRECTORIES = new Set([".circleci", ".buildkite"]);
-const PLAN_BLOCK = "Plan 模式只允许读取、检索与提交计划；用 beichen_submit_plan 提交计划并获批准后才能修改文件或运行命令。 · " +
-  "Plan mode is read-only: read, search and plan, then present the plan with beichen_submit_plan and wait for approval before editing files or running commands.";
+const PLAN_BLOCK = "Plan 模式只允许读取、检索、只读 PowerShell 巡检与提交计划；用 beichen_submit_plan 提交计划并获批准后才能修改文件或运行其他命令。 · " +
+  "Plan mode is read-only: read, search, run verified read-only PowerShell inspection commands, and present the plan with beichen_submit_plan before editing files or running mutating commands.";
 const MODE_BLOCK = "当前权限模式不允许此工具操作。 · The current permission mode does not allow this tool.";
+
+const READ_ONLY_PS_MAX_LENGTH = 4_000;
+const READ_ONLY_PS_FORBIDDEN_UNQUOTED = new Set([";", "|", "&", ">", "<", "(", ")", "{", "}", "$", "`", "@", "#"]);
+const SAFE_ERROR_ACTIONS = new Set(["stop", "continue", "silentlycontinue", "ignore"]);
+const READ_ONLY_PS_CMDLETS = Object.freeze({
+  "get-childitem": new Set([
+    "-path", "-literalpath", "-filter", "-include", "-exclude", "-recurse", "-depth",
+    "-force", "-name", "-file", "-directory", "-hidden", "-readonly", "-attributes", "-erroraction", "-ea",
+  ]),
+  "get-content": new Set([
+    "-path", "-literalpath", "-totalcount", "-head", "-first", "-tail", "-last",
+    "-readcount", "-raw", "-encoding", "-filter", "-include", "-exclude", "-force", "-delimiter", "-erroraction", "-ea",
+  ]),
+  "select-string": new Set([
+    "-pattern", "-path", "-literalpath", "-simplematch", "-casesensitive", "-notmatch",
+    "-list", "-quiet", "-allmatches", "-context", "-encoding", "-include", "-exclude", "-raw", "-erroraction", "-ea",
+  ]),
+  "test-path": new Set([
+    "-path", "-literalpath", "-pathtype", "-isvalid", "-include", "-exclude", "-filter",
+    "-olderthan", "-newerthan", "-erroraction", "-ea",
+  ]),
+  "get-item": new Set([
+    "-path", "-literalpath", "-filter", "-include", "-exclude", "-force", "-erroraction", "-ea",
+  ]),
+  "measure-object": new Set([
+    "-line", "-word", "-character", "-ignorewhitespace", "-property", "-sum", "-average",
+    "-maximum", "-minimum", "-allstats", "-inputobject", "-erroraction", "-ea",
+  ]),
+  "get-location": new Set(["-psdrive", "-psprovider", "-stack", "-stackname", "-erroraction", "-ea"]),
+  "resolve-path": new Set(["-path", "-literalpath", "-relative", "-erroraction", "-ea"]),
+});
+
+function tokenizePowerShellReadOnly(command) {
+  if (typeof command !== "string") return { ok: false, reason: "invalid_command" };
+  const trimmed = command.trim();
+  if (!trimmed || trimmed.length > READ_ONLY_PS_MAX_LENGTH) return { ok: false, reason: "invalid_length" };
+  if (/[\x00-\x08\x0a-\x1f\x7f\u0085\u2028\u2029]/.test(trimmed)) return { ok: false, reason: "control_or_multiline" };
+  const tokens = [];
+  let index = 0;
+  while (index < trimmed.length) {
+    while (index < trimmed.length && (trimmed[index] === " " || trimmed[index] === "\t")) index++;
+    if (index >= trimmed.length) break;
+    const ch = trimmed[index];
+    if (ch === "'") {
+      index++;
+      let value = "";
+      let closed = false;
+      while (index < trimmed.length) {
+        if (trimmed[index] === "'") {
+          if (trimmed[index + 1] === "'") { value += "'"; index += 2; continue; }
+          index++;
+          closed = true;
+          break;
+        }
+        value += trimmed[index++];
+      }
+      if (!closed) return { ok: false, reason: "unclosed_single_quote" };
+      if (index < trimmed.length && trimmed[index] !== " " && trimmed[index] !== "\t") return { ok: false, reason: "adjacent_token" };
+      tokens.push({ value, quote: "single" });
+      continue;
+    }
+    if (ch === '"') {
+      index++;
+      let value = "";
+      let closed = false;
+      while (index < trimmed.length) {
+        const current = trimmed[index];
+        if (current === "$" || current === "`") return { ok: false, reason: "double_quote_expansion" };
+        if (current === '"') {
+          if (trimmed[index + 1] === '"') { value += '"'; index += 2; continue; }
+          index++;
+          closed = true;
+          break;
+        }
+        value += current;
+        index++;
+      }
+      if (!closed) return { ok: false, reason: "unclosed_double_quote" };
+      if (index < trimmed.length && trimmed[index] !== " " && trimmed[index] !== "\t") return { ok: false, reason: "adjacent_token" };
+      tokens.push({ value, quote: "double" });
+      continue;
+    }
+    let value = "";
+    while (index < trimmed.length && trimmed[index] !== " " && trimmed[index] !== "\t") {
+      const current = trimmed[index];
+      if (READ_ONLY_PS_FORBIDDEN_UNQUOTED.has(current)) return { ok: false, reason: `forbidden_operator:${current}` };
+      if (current === "'" || current === '"') return { ok: false, reason: "embedded_quote" };
+      value += current;
+      index++;
+    }
+    tokens.push({ value, quote: "none" });
+  }
+  if (!tokens.length) return { ok: false, reason: "empty" };
+  return { ok: true, tokens };
+}
+
+function matchFlag(token, exactSet, patterns = []) {
+  return exactSet.has(token) || patterns.some((pattern) => pattern.test(token));
+}
+
+function verifyGitReadOnly(args) {
+  if (!args.length) return { ok: false, reason: "git_missing_subcommand" };
+  let cursor = 0;
+  if (args[cursor].quote === "none" && args[cursor].value === "--no-pager") cursor++;
+  if (cursor >= args.length) return { ok: false, reason: "git_missing_subcommand" };
+  const subToken = args[cursor++];
+  if (subToken.quote !== "none") return { ok: false, reason: "git_quoted_subcommand" };
+  const sub = subToken.value;
+  const rest = args.slice(cursor);
+
+  const checkFlags = (exact, patterns = [], { valueFlags = new Set(), allowPositional = () => true, onFlag = () => {} } = {}) => {
+    let afterDoubleDash = false;
+    let expectsValue = false;
+    for (const token of rest) {
+      if (expectsValue) {
+        expectsValue = false;
+        continue;
+      }
+      if (afterDoubleDash) continue;
+      if (token.quote === "none" && token.value === "--") {
+        afterDoubleDash = true;
+        continue;
+      }
+      if (token.quote === "none" && token.value.startsWith("-")) {
+        if (!matchFlag(token.value, exact, patterns)) return { ok: false, reason: `git_${sub}_flag_denied:${token.value}` };
+        onFlag(token.value);
+        if (valueFlags.has(token.value)) expectsValue = true;
+        continue;
+      }
+      if (!allowPositional(token)) return { ok: false, reason: `git_${sub}_positional_denied` };
+    }
+    return expectsValue ? { ok: false, reason: `git_${sub}_missing_flag_value` } : { ok: true };
+  };
+
+  if (sub === "status") {
+    return checkFlags(new Set([
+      "-s", "--short", "-b", "--branch", "--porcelain", "--porcelain=v1", "--porcelain=v2",
+      "--show-stash", "--long", "-v", "--verbose", "-u", "-uno", "-unormal", "-uall",
+      "--untracked-files", "--untracked-files=no", "--untracked-files=normal", "--untracked-files=all",
+      "--ignored", "--ignored=traditional", "--ignored=no", "--ignored=matching",
+      "-z", "--renames", "--no-renames", "--ahead-behind", "--no-ahead-behind", "--column", "--no-column",
+    ]));
+  }
+  if (sub === "diff") {
+    return checkFlags(new Set([
+      "--stat", "--numstat", "--shortstat", "--summary", "--name-only", "--name-status",
+      "--cached", "--staged", "--no-ext-diff", "--no-textconv", "--color", "--no-color",
+      "-U", "-w", "--ignore-all-space", "-b", "--ignore-space-change", "--ignore-blank-lines",
+      "--ignore-space-at-eol", "--check", "--compact-summary", "--dirstat", "--raw",
+      "-p", "--patch", "-s", "--no-patch", "--word-diff", "-M", "--find-renames", "-C", "--find-copies",
+      "--relative", "-G", "-S", "--pickaxe-all", "--merge-base", "--ignore-submodules",
+    ]), [
+      /^-U\d+$/, /^--unified=\d+$/, /^--color=(never|always|auto)$/,
+      /^--word-diff=(plain|porcelain|none|color)$/, /^--diff-filter=[ACDMRTUXB*]+$/i,
+      /^--ignore-submodules=(none|untracked|dirty|all)$/,
+    ], { valueFlags: new Set(["-U", "-G", "-S"]) });
+  }
+  if (sub === "log") {
+    return checkFlags(new Set([
+      "-n", "--max-count", "--oneline", "--stat", "--numstat", "--shortstat", "--name-only", "--name-status",
+      "--graph", "--decorate", "--no-decorate", "--all", "--branches", "--tags", "--remotes",
+      "--first-parent", "--merges", "--no-merges", "--reverse", "--abbrev-commit", "--no-abbrev-commit",
+      "--format", "--pretty", "--since", "--after", "--until", "--before", "--author", "--grep",
+      "-S", "-G", "-p", "--patch", "--no-patch", "-s", "--follow", "--color", "--no-color",
+      "--date", "--topo-order", "--date-order", "--no-ext-diff", "--no-textconv",
+    ]), [
+      /^-n\d+$/, /^-\d+$/, /^--max-count=\d+$/, /^--decorate=(short|full|no|auto)$/,
+      /^--color=(never|always|auto)$/, /^--date=(relative|local|iso|iso-strict|rfc|short|raw|human|unix|default)$/,
+      /^--(?:format|pretty|since|after|until|before|author|grep)=[^\0\r\n]+$/,
+    ], { valueFlags: new Set(["-n", "--max-count", "--format", "--pretty", "--since", "--after", "--until", "--before", "--author", "--grep", "-S", "-G", "--date"]) });
+  }
+  if (sub === "show") {
+    return checkFlags(new Set([
+      "--stat", "--numstat", "--shortstat", "--name-only", "--name-status", "--oneline",
+      "--format", "--pretty", "--no-patch", "-s", "-p", "--patch", "-U",
+      "--color", "--no-color", "--date", "--abbrev-commit", "--no-ext-diff", "--no-textconv",
+    ]), [
+      /^-U\d+$/, /^--unified=\d+$/, /^--color=(never|always|auto)$/,
+      /^--date=(relative|local|iso|iso-strict|rfc|short|raw|human|unix|default)$/,
+      /^--(?:format|pretty)=[^\0\r\n]+$/,
+    ], { valueFlags: new Set(["--format", "--pretty", "-U", "--date"]) });
+  }
+  if (sub === "rev-parse") {
+    return checkFlags(new Set([
+      "--abbrev-ref", "--short", "--verify", "--quiet", "-q",
+      "--show-toplevel", "--show-prefix", "--show-cdup", "--is-inside-work-tree", "--is-bare-repository",
+      "--symbolic", "--symbolic-full-name", "--git-common-dir", "--git-dir",
+    ]), [/^--short=\d+$/]);
+  }
+  if (sub === "branch") {
+    let hasListFlag = false;
+    return checkFlags(new Set([
+      "--list", "-l", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+      "--no-color", "--color", "--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged",
+      "--points-at", "--abbrev", "--no-abbrev", "--column", "--no-column", "-i", "--ignore-case",
+    ]), [
+      /^--color=(never|always|auto)$/, /^--format=[^\0\r\n]+$/, /^--sort=[A-Za-z0-9:._-]+$/,
+      /^--(?:contains|no-contains|merged|no-merged|points-at)=[^\0\r\n]+$/, /^--abbrev=\d+$/,
+    ], {
+      valueFlags: new Set(["--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"]),
+      onFlag: (flag) => { if (flag === "--list" || flag === "-l") hasListFlag = true; },
+      // Positional arguments without --list create a branch; refuse them.
+      allowPositional: () => hasListFlag,
+    });
+  }
+  return { ok: false, reason: `git_subcommand_denied:${sub}` };
+}
+
+function verifyRgReadOnly(args) {
+  const exact = new Set([
+    "-n", "--line-number", "-N", "--no-line-number", "-i", "--ignore-case", "-s", "--case-sensitive",
+    "-S", "--smart-case", "-F", "--fixed-strings", "-w", "--word-regexp", "-x", "--line-regexp",
+    "-v", "--invert-match", "-c", "--count", "--count-matches", "-l", "--files-with-matches",
+    "--files-without-match", "--files", "-o", "--only-matching", "-H", "--with-filename", "-I", "--no-filename",
+    "--heading", "--no-heading", "--hidden", "--no-ignore", "-u", "-uu",
+    "-A", "--after-context", "-B", "--before-context", "-C", "--context",
+    "-m", "--max-count", "-d", "--max-depth", "--max-filesize",
+    "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "--type-list",
+    "-e", "--regexp", "-U", "--multiline", "--multiline-dotall",
+    "--stats", "--json", "--vimgrep", "--column", "--color", "--sort", "--sortr", "--follow", "-L", "--pcre2",
+  ]);
+  const valueFlags = new Set([
+    "-A", "--after-context", "-B", "--before-context", "-C", "--context",
+    "-m", "--max-count", "-d", "--max-depth", "--max-filesize",
+    "-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "-e", "--regexp", "--color", "--sort", "--sortr",
+  ]);
+  const patterns = [
+    /^-[nNisSFwxvcloHIuUL]+$/,
+    /^--(?:after-context|before-context|context|max-count|max-depth)=\d+$/,
+    /^--max-filesize=[0-9]+[KMG]?$/i,
+    /^--(?:glob|iglob|type|type-not|regexp)=[^\0\r\n]+$/,
+    /^--color=(never|always|auto|ansi)$/,
+    /^--sortr?=(path|modified|accessed|created|none)$/,
+  ];
+  let afterDoubleDash = false;
+  let expectsValue = false;
+  for (const token of args) {
+    if (expectsValue) { expectsValue = false; continue; }
+    if (afterDoubleDash) continue;
+    if (token.quote === "none" && token.value === "--") { afterDoubleDash = true; continue; }
+    if (token.quote === "none" && token.value.startsWith("-")) {
+      if (!matchFlag(token.value, exact, patterns)) return { ok: false, reason: `rg_flag_denied:${token.value}` };
+      if (valueFlags.has(token.value)) expectsValue = true;
+    }
+  }
+  return expectsValue ? { ok: false, reason: "rg_missing_flag_value" } : { ok: true };
+}
+
+function verifyFdReadOnly(args) {
+  const exact = new Set([
+    "-H", "--hidden", "-I", "--no-ignore", "--no-ignore-vcs", "-u", "--unrestricted",
+    "-s", "--case-sensitive", "-i", "--ignore-case", "-g", "--glob", "--regex", "-F", "--fixed-strings",
+    "-a", "--absolute-path", "-l", "--list-details", "-L", "--follow", "-p", "--full-path", "-0", "--print0",
+    "-d", "--max-depth", "--min-depth", "--exact-depth",
+    "-t", "--type", "-e", "--extension", "-E", "--exclude", "-S", "--size",
+    "--changed-within", "--changed-before", "--max-results", "-1", "-q", "--quiet",
+    "--color", "--strip-cwd-prefix", "--base-directory", "--search-path",
+  ]);
+  const valueFlags = new Set([
+    "-d", "--max-depth", "--min-depth", "--exact-depth",
+    "-t", "--type", "-e", "--extension", "-E", "--exclude", "-S", "--size",
+    "--changed-within", "--changed-before", "--max-results", "--color", "--base-directory", "--search-path",
+  ]);
+  const patterns = [
+    /^-[HIusigFalLp01q]+$/,
+    /^--(?:max-depth|min-depth|exact-depth|max-results)=\d+$/,
+    /^--(?:type|extension|exclude|size|changed-within|changed-before|base-directory|search-path)=[^\0\r\n]+$/,
+    /^--color=(never|always|auto)$/,
+  ];
+  let afterDoubleDash = false;
+  let expectsValue = false;
+  for (const token of args) {
+    if (expectsValue) { expectsValue = false; continue; }
+    if (afterDoubleDash) continue;
+    if (token.quote === "none" && token.value === "--") { afterDoubleDash = true; continue; }
+    if (token.quote === "none" && token.value.startsWith("-")) {
+      if (!matchFlag(token.value, exact, patterns)) return { ok: false, reason: `fd_flag_denied:${token.value}` };
+      if (valueFlags.has(token.value)) expectsValue = true;
+    }
+  }
+  return expectsValue ? { ok: false, reason: "fd_missing_flag_value" } : { ok: true };
+}
+
+/**
+ * Strictly verifies that a PowerShell command string is a single, non-chained,
+ * non-redirected, non-subexpression read-only inspection command. Fails closed
+ * on any unknown cmdlet, flag, shell metacharacter, or ambiguous syntax.
+ */
+function verifyReadOnlyPowerShell(command) {
+  const lexed = tokenizePowerShellReadOnly(command);
+  if (!lexed.ok) return lexed;
+  const [head, ...rest] = lexed.tokens;
+  if (head.quote !== "none") return { ok: false, reason: "quoted_command" };
+  if (/[\\/:*?.\s]/.test(head.value)) return { ok: false, reason: "qualified_command" };
+  const name = head.value.toLowerCase();
+  if (name === "git") {
+    const verdict = verifyGitReadOnly(rest);
+    return verdict.ok ? { ok: true, command: "git", tokens: lexed.tokens.map((t) => t.value) } : verdict;
+  }
+  if (name === "rg") {
+    const verdict = verifyRgReadOnly(rest);
+    return verdict.ok ? { ok: true, command: "rg", tokens: lexed.tokens.map((t) => t.value) } : verdict;
+  }
+  if (name === "fd") {
+    const verdict = verifyFdReadOnly(rest);
+    return verdict.ok ? { ok: true, command: "fd", tokens: lexed.tokens.map((t) => t.value) } : verdict;
+  }
+  const allowedParams = READ_ONLY_PS_CMDLETS[name];
+  if (!allowedParams) return { ok: false, reason: `cmdlet_denied:${name}` };
+  let checkErrorAction = false;
+  for (const token of rest) {
+    if (checkErrorAction) {
+      checkErrorAction = false;
+      if (!SAFE_ERROR_ACTIONS.has(token.value.toLowerCase())) return { ok: false, reason: "unsafe_error_action" };
+      continue;
+    }
+    if (token.quote === "none" && token.value.startsWith("-")) {
+      const colon = token.value.indexOf(":");
+      const param = (colon >= 0 ? token.value.slice(0, colon) : token.value).toLowerCase();
+      if (!allowedParams.has(param)) return { ok: false, reason: `param_denied:${param}` };
+      if (param === "-erroraction" || param === "-ea") {
+        if (colon >= 0) {
+          if (!SAFE_ERROR_ACTIONS.has(token.value.slice(colon + 1).toLowerCase())) return { ok: false, reason: "unsafe_error_action" };
+        } else {
+          checkErrorAction = true;
+        }
+      }
+    }
+  }
+  if (checkErrorAction) return { ok: false, reason: "missing_error_action" };
+  return { ok: true, command: name, tokens: lexed.tokens.map((t) => t.value) };
+}
+
+function isVerifiedReadOnlyPowerShell(command) {
+  return verifyReadOnlyPowerShell(command).ok;
+}
 
 // Files that steer the agent itself, hold credentials or run automatically.
 // Edits to them keep asking in Accept Edits and Auto.
@@ -132,14 +468,15 @@ function permissionFor(mode, tool, input, cwd) {
   const web = WEB_TOOLS.has(tool);
   if (!shell && !writable && !SCANS.has(tool) && tool !== "read" && tool !== "read_document" && tool !== "beichen_recall_tool_result" &&
     !mcp && !web && !INTERNAL_ARTIFACT_TOOLS.has(tool)) return "deny";
-  if (selected === "plan" && (shell || writable || connectsMcp || web)) return "deny";
+  if (selected === "plan") {
+    if (writable || connectsMcp || web) return "deny";
+    if (shell) return input === undefined || isVerifiedReadOnlyPowerShell(input?.command) ? "allow" : "deny";
+  }
   if (selected === "manual" || (selected === "accept-edits" && (shell || connectsMcp || web))) return "confirm";
   if (writable && (selected === "accept-edits" || selected === "auto") && sensitiveEdits(tool, input, cwd).length) return "confirm";
   // The kernel is the boundary. This classifier only decides whether the
   // user should review an isolated action with a broader possible effect.
-  const command = typeof input?.command === "string" ? input.command.trim() : "";
-  if (selected === "auto" && shell &&
-    !/^(?:Get-Location|Get-ChildItem|Get-Item|Get-Content|Resolve-Path)(?: [^;&|<>$`\r\n{}()]*)?$/i.test(command)) {
+  if (selected === "auto" && shell && !isVerifiedReadOnlyPowerShell(input?.command)) {
     return "confirm";
   }
   return "allow";
@@ -308,5 +645,6 @@ async function prepareTool(tool, input, cwd) {
 module.exports = {
   normalizePermissionMode, requirePermissionMode, hasNativePermissionPolicy, permissionFor, prepareTool, findInWorkspace,
   revalidateToolPath, sensitiveEditReason, sensitiveEdits, protectedPathCatalog, editTargets,
+  verifyReadOnlyPowerShell, isVerifiedReadOnlyPowerShell,
   POWERSHELL_TOOL, OUTSIDE_FILE_TOOL, SUBMIT_PLAN_TOOL, POLICY_COMMAND, POLICY_REQUIRED, RAW_SHELL_BLOCK, PLAN_BLOCK, MODE_BLOCK,
 };
