@@ -36,6 +36,9 @@ test("currently active session is never marked unread or placed in Needs you unl
   // Active session completed or failed -> never unread / never in Needs you.
   assert.equal(sessionAttention(completedActive, undefined, { isActive: true }), undefined);
   assert.equal(sessionAttention(failedActive, undefined, { isActive: true }), undefined);
+  // Active session whose turn already settled (e.g. immediately after HTTP 500 while backend retry task lingers) -> never flashes running dot.
+  assert.equal(sessionAttention(task("s-active", "running", 650, "ERROR_TURN"), undefined, { isActive: true, activeIdle: true }), undefined);
+  assert.equal(sessionAttention(task("s-active", "running", 650, "ACTIVE_TURN"), undefined, { isActive: true, activeIdle: false }), "running");
   const itemsAfterComplete = attentionItems([completedActive, unreadOther], {}, { activeSessionId: "s-active" });
   assert.deepEqual(itemsAfterComplete.map((item) => item.sessionId), ["s-other"]);
 

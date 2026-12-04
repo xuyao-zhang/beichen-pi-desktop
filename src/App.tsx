@@ -149,7 +149,7 @@ import { useComposerAssistView, useComposerSuggestion, WorkbenchComposerSuggesti
 const WorkbenchTranscriptQuote = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchTranscriptQuote));
 const WorkbenchQuoteChips = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchQuoteChips));
 const WorkbenchSentQuotes = eagerLazy(() => import("./WorkbenchTranscriptQuote").then((module) => module.WorkbenchSentQuotes));
-import { projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
+import { collapsePlanPromptForDisplay, projectedMessageText, quotedPromptPreview, splitQuotedPrompt } from "./composerAssistProjection";
 import type { ComposerAssistApi, TranscriptQuote } from "./composerAssistTypes";
 import { accumulateReportedTokens, isSilentProfileActive, isTerminalBackendStatus, shouldResetBackendBeforeNewSession, shouldRestoreFullRouteBeforePrompt, shouldSubmitComposer, surfaceSwitchRestartPatch, workspaceLabel } from "./uiUtils";
 import type {
@@ -579,10 +579,11 @@ const MessageBody = memo(function MessageBody({
   const sentQuotes = message.role === "user" ? splitQuotedPrompt(projected) : undefined;
   const failedActions = useContext(FailedTurnActions);
   const rawBody = sentQuotes ? sentQuotes.body : projected;
+  const visibleBody = message.role === "user" ? collapsePlanPromptForDisplay(rawBody, locale) : rawBody;
   const rawError = message.errorMessage ? String(message.errorMessage) : "";
   const text = isError
-    ? (!rawBody.trim() || rawBody.trim() === rawError.trim() ? friendlyModelError(rawError || rawBody, locale) : rawBody)
-    : rawBody;
+    ? (!visibleBody.trim() || visibleBody.trim() === rawError.trim() ? friendlyModelError(rawError || visibleBody, locale) : visibleBody)
+    : visibleBody;
   const quoteable = Boolean(!live && !isError && (message.role === "user" || message.role === "assistant") &&
     quoteApi && quoteEntryId && quoteScope && onQuote);
   const thinking = thinkingFromContent(message.content);
@@ -1098,6 +1099,7 @@ export default function App() {
     tasks: taskData.tasks,
     loaded: taskData.loaded,
     currentSessionId: sessionStats?.sessionId,
+    activeBusy: isStreaming,
     titlesBySession: sessionTitleMap,
   });
   const attentionText = attentionCopy(locale);

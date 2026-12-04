@@ -19,13 +19,13 @@ const TIMEOUT_OPTIONS = [5_000, 8_000, 12_000, 20_000, 30_000] as const;
 const COPY = {
   zh: {
     title: "智能模型路由",
-    description: "为侧边对话、标题生成、上下文压缩与快速检索指定本地或轻量模型，并在超时、限流或服务端错误时按顺序自动回退。",
+    description: "为侧边问答、标题生成、上下文压缩与快速检索指定本地或轻量模型，并在超时、限流或服务端错误时按顺序自动回退。",
     enableLabel: "启用智能模型路由",
     enableDesc: "开启后，不同任务用途将优先使用下方指定的快速或本地模型。",
     inherit: "跟随主模型",
     localTag: "本地",
     purposes: {
-      side_chat: { label: "侧边对话 (/btw)", desc: "边聊快问与只读查证时优先使用的模型" },
+      side_chat: { label: "侧边问答 (/btw)", desc: "边聊快问与只读查证时优先使用的模型" },
       title: { label: "会话标题生成", desc: "为新会话自动归纳简短标题" },
       compaction: { label: "上下文压缩", desc: "压缩长对话摘要时使用的模型" },
       fast_query: { label: "快速检索与辅助", desc: "轻量分类、提取与辅助查询任务" },

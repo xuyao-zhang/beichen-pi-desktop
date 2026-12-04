@@ -30,10 +30,13 @@ const MAX_SEEN = 500;
 export function sessionAttention(
   task: Pick<WorkbenchTask, "state" | "updatedAt"> | undefined,
   seenAt: number | undefined,
-  options?: { isActive?: boolean },
+  options?: { isActive?: boolean; activeIdle?: boolean },
 ): SessionAttention | undefined {
   if (!task) return undefined;
-  if (task.state === "queued" || task.state === "running") return "running";
+  if (task.state === "queued" || task.state === "running") {
+    if (options?.isActive && options?.activeIdle) return undefined;
+    return "running";
+  }
   if (task.state === "awaiting_input") return "waiting";
   if (options?.isActive) return undefined;
   const unseen = !Number.isFinite(seenAt) || (seenAt as number) < task.updatedAt;

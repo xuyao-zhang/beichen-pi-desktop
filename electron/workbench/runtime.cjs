@@ -862,6 +862,11 @@ class WorkbenchRuntime {
           this.setRunState(run, "awaiting_input");
         }
         break;
+      case "auto_retry_end":
+        if (event.success === false) {
+          this.finishRun(life, run.cancelled ? "cancelled" : "failed");
+        }
+        break;
       case "agent_settled":
         this.finishRun(life, run.cancelled || run.stopReason === "aborted" ? "cancelled"
           : run.stopReason === "error" || run.stopReason === "length" ? "failed" : run.started ? "completed" : "idle");

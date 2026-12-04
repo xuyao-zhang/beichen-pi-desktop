@@ -6,6 +6,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { buildPlanPrompt, handlePlanSlashCommand, parsePlanSlashCommand, planCommandCopy } from "../src/workbench/planCommand.ts";
+import { collapsePlanPromptForDisplay } from "../src/composerAssistProjection.ts";
 
 const require = createRequire(import.meta.url);
 const permissions = require("../electron/workbench/permissions.cjs");
@@ -78,6 +79,10 @@ test("/plan and /plan <task> switch directly into live Plan Mode and build struc
   assert.equal(already.handled, true);
   assert.match(already.forwardMessage, /beichen_submit_plan/);
   assert.match(buildPlanPrompt("测试任务", "zh"), /只读规划模式/);
+  // G2-LIVE-2: rendered user bubble collapses internal Plan scaffolding cleanly without leaking tool names.
+  assert.equal(collapsePlanPromptForDisplay(buildPlanPrompt("重构 math.ts 并添加单元测试", "zh"), "zh"), "计划：重构 math.ts 并添加单元测试");
+  assert.equal(collapsePlanPromptForDisplay(buildPlanPrompt("Refactor auth refresh", "en"), "en"), "Plan: Refactor auth refresh");
+  assert.equal(collapsePlanPromptForDisplay("Normal user message mentioning beichen_submit_plan", "zh"), "Normal user message mentioning beichen_submit_plan");
 
   // Failure to switch mode must fail closed (handled: true, no forwardMessage).
   const errToasts = [];

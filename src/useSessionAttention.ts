@@ -15,11 +15,13 @@ function lookingAtWindow() {
  * finishes behind another window or application stays unread. The seen map is
  * shared by every window through localStorage and survives restarts.
  */
-export function useSessionAttention({ tasks, loaded, currentSessionId, titlesBySession }: {
+export function useSessionAttention({ tasks, loaded, currentSessionId, activeBusy, titlesBySession }: {
   tasks: readonly WorkbenchTask[];
   /** True once the first task list arrived, so a fresh profile can take a baseline. */
   loaded: boolean;
   currentSessionId?: string;
+  /** False when the active window's turn has already settled (prevents stale running dots after HTTP 500). */
+  activeBusy?: boolean;
   /** Canonical session titles so "Needs you" matches the timeline and title bar. */
   titlesBySession?: ReadonlyMap<string, string>;
 }) {
@@ -86,10 +88,14 @@ export function useSessionAttention({ tasks, loaded, currentSessionId, titlesByS
     [items],
   );
   const statusFor = useCallback(
-    (sessionId: string) => sessionAttention(latest.get(sessionId), seen[sessionId], {
-      isActive: Boolean(activeSessionId && sessionId === activeSessionId),
-    }),
-    [activeSessionId, latest, seen],
+    (sessionId: string) => {
+      const isActive = Boolean(activeSessionId && sessionId === activeSessionId);
+      return sessionAttention(latest.get(sessionId), seen[sessionId], {
+        isActive,
+        activeIdle: isActive && activeBusy === false,
+      });
+    },
+    [activeBusy, activeSessionId, latest, seen],
   );
   const markAllRead = useCallback(() => update((current) => markSeen(current, [...latest.values()]
     .filter((task) => task.state === "completed" || task.state === "failed"))), [latest, update]);

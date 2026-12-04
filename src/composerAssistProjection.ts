@@ -51,3 +51,16 @@ export function quotedPromptPreview(message: string, quotes: readonly { entryId:
 export function typedPromptText(text: string) {
   return splitQuotedPrompt(text)?.body ?? text;
 }
+
+const ZH_PLAN_PROMPT_RE = /^当前会话已进入只读规划模式（Plan Mode）。[\s\S]*?\n\n任务目标：\n([\s\S]*?)\n\n执行要求：\n[\s\S]*beichen_submit_plan[\s\S]*$/;
+const EN_PLAN_PROMPT_RE = /^This session is now in live read-only Plan Mode\.[\s\S]*?\n\nTask:\n([\s\S]*?)\n\nRequirements:\n[\s\S]*beichen_submit_plan[\s\S]*$/;
+
+/** Collapses the internal `/plan <task>` scaffolding prompt into a concise user bubble while keeping the forwarded prompt intact. */
+export function collapsePlanPromptForDisplay(text: string, locale: "zh" | "en" = "en"): string {
+  const trimmed = text.trim();
+  const match = ZH_PLAN_PROMPT_RE.exec(trimmed) ?? EN_PLAN_PROMPT_RE.exec(trimmed);
+  if (!match) return text;
+  const goal = match[1].trim();
+  if (!goal) return text;
+  return locale === "zh" ? `计划：${goal}` : `Plan: ${goal}`;
+}
