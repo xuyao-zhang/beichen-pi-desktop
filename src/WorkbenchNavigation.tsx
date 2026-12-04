@@ -1,21 +1,49 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Keycaps } from "./design/Keycaps.tsx";
-import { Archive, ChevronDown, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
-  Settings, SquarePen, AppWindow, ArchiveRestore, ListFilter } from "lucide-react";
+import {
+  Archive, ChevronDown, FolderOpen, GitFork, LocateFixed, MoreHorizontal, Pencil, Pin, PinOff, Puzzle, Search,
+  Settings, SquarePen, AppWindow, ArchiveRestore, ListFilter, TriangleAlert,
+} from "lucide-react";
 import type { WorkbenchText } from "./workbenchCopy";
-import { arrangeWorkbenchSessions } from "./workbenchState";
-import { sessionLineage } from "./sessionControlsState";
-import { sessionControlsCopy } from "./sessionControlsCopy";
+import { arrangeWorkbenchSessions } from "./app/hooks/workbenchLayoutLite";
+import { sessionLineage } from "./app/hooks/steeringHelpers";
 // Transcript search results load with the first query (entry bundle budget).
 const WorkbenchHistoryHits = lazy(() => import("./WorkbenchHistoryHits").then((module) => ({ default: module.WorkbenchHistoryHits })));
+const ShellMenuList = lazy(() => import("./shell/ShellMenuList").then((module) => ({ default: module.ShellMenuList })));
 import type { HistorySearchHit, HistorySearchSession } from "./sessionControlsTypes";
 import { workspaceLabel } from "./uiUtils";
-import { SessionStatusGlyph } from "./WorkbenchAttention";
+import { attentionCopy } from "./sessionAttentionCopy";
 import { dedupeSidebarSessions, type SessionAttention } from "./sessionAttention";
 import type { Locale, WorkbenchSession, WorkbenchSessionPatch } from "./types";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { shellCopy } from "./shell/shellCopy";
+import "./workbenchAttention.css";
 import "./sidebar.css";
+
+const NAV_CONTROLS_COPY = {
+  zh: {
+    locateCurrent: "定位当前会话",
+    currentBranch: "当前分支",
+    forkOf: (title: string) => `分叉自 ${title}`,
+    historySearching: "正在检索历史正文…",
+  },
+  en: {
+    locateCurrent: "Locate current session",
+    currentBranch: "Current branch",
+    forkOf: (title: string) => `Fork of ${title}`,
+    historySearching: "Searching message history…",
+  },
+} as const;
+
+function InlineSessionStatusGlyph({ status, locale }: { status?: SessionAttention; locale: Locale }) {
+  if (!status) return null;
+  return <>
+    <span className="wb-session-status" data-status={status} aria-hidden="true">
+      {status === "failed" ? <TriangleAlert size={12} strokeWidth={1.75} /> : <i />}
+    </span>
+    <span className="wb-visually-hidden">{attentionCopy(locale).status[status]}</span>
+  </>;
+}
 
 export interface NavigationView {
   id: string;
@@ -56,8 +84,9 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
 /**
  * The sidebar (spec §4.2): new session (split), search, views, project switcher, sessions grouped by
  * "Needs you" and date, and a quiet footer with Settings and Customize.
+ * Uses list-level event delegation and a single on-demand row menu to keep DOM listener density O(1).
  */
-export function WorkbenchNavigation({
+export const WorkbenchNavigation = memo(function WorkbenchNavigation({
   text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy,
   onQuery, onArchive, onNew, onNewManaged, onNewWindow, onWorkspace, onOpen, onOptions, onPatch, revision = 0, onOpenHit, onRestoreHit,
   statusFor, attention, excludeSessionIds, views, newShortcut, onSettings, onSettingsWarm, settingsShortcut, onCustomize, customizeActive, connection, page,
@@ -74,7 +103,6 @@ export function WorkbenchNavigation({
   archived: boolean;
   canArchive: boolean;
   busy: boolean;
-  /** Kept for callers of the earlier sidebar; pane maximize lives in the title bar overflow now. */
   maximized?: boolean;
   onMaximize?: () => void;
   onQuery: (query: string) => void;
@@ -89,11 +117,8 @@ export function WorkbenchNavigation({
   revision?: number;
   onOpenHit?: (session: HistorySearchSession, hit: HistorySearchHit) => void;
   onRestoreHit?: (session: HistorySearchSession) => void;
-  /** Running / waiting / failed / unread status per session (sidebar attention). */
   statusFor?: (sessionId: string) => SessionAttention | undefined;
-  /** The pinned "Needs you" list, shown above the session list. */
   attention?: ReactNode;
-  /** Session IDs already rendered in "Needs you" so no session ID renders twice in the sidebar. */
   excludeSessionIds?: ReadonlySet<string>;
   views?: NavigationView[];
   newShortcut?: string;
@@ -103,56 +128,68 @@ export function WorkbenchNavigation({
   onCustomize?: () => void;
   customizeActive?: boolean;
   connection?: { state: "none" | "starting" | "error"; label: string };
-  /** A non-session page that is open (Settings, Customize, Agents): the sidebar carries no session context then. */
   page?: "settings" | "customize" | "agents";
 }) {
   const copy = shellCopy(locale);
-  const visibleSessions = dedupeSidebarSessions(sessions, attention ? excludeSessionIds : undefined);
-  const ordered = arrangeWorkbenchSessions(visibleSessions);
-  const controls = sessionControlsCopy(locale);
-  const lineage = sessionLineage(visibleSessions, sessionId);
-  const titles = new Map(sessions.map((session) => [session.id, session.title]));
+  const controls = NAV_CONTROLS_COPY[locale];
   const list = useRef<HTMLDivElement>(null);
   const located = useRef<string | undefined>(undefined);
   const [now, setNow] = useState(() => Date.now());
   const [blockedHint, setBlockedHint] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const menuAnchorId = useId();
   const sessionContext = !page;
+
   useEffect(() => { if (!busy) setBlockedHint(false); }, [busy]);
-  // A running turn owns the one backend: switching sessions would end it, so those controls stay in place, say so and do nothing.
-  const gate = (locked: unknown, action: () => void) => () => locked ? setBlockedHint(true) : action();
-  const busyTitle = copy.busyHint;
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const visibleSessions = useMemo(
+    () => dedupeSidebarSessions(sessions, attention ? excludeSessionIds : undefined),
+    [sessions, attention, excludeSessionIds],
+  );
+  const ordered = useMemo(() => arrangeWorkbenchSessions(visibleSessions), [visibleSessions]);
+  const lineage = useMemo(() => sessionLineage(visibleSessions, sessionId), [visibleSessions, sessionId]);
+  const titles = useMemo(() => new Map(sessions.map((session) => [session.id, session.title])), [sessions]);
+  const sessionById = useMemo(() => new Map(visibleSessions.map((session) => [session.id, session])), [visibleSessions]);
+
+  const gate = useCallback((locked: unknown, action: () => void) => () => locked ? setBlockedHint(true) : action(), []);
+  const busyTitle = copy.busyHint;
   const currentListed = Boolean(sessionId && ordered.some(({ session }) => session.id === sessionId));
-  const locate = (focus: boolean) => {
+
+  const locate = useCallback((focus: boolean) => {
     const row = list.current?.querySelector<HTMLElement>(".wb-session-row.current");
     if (!row) return false;
     row.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (focus) row.querySelector<HTMLButtonElement>(".wb-session-open")?.focus({ preventScroll: true });
     return true;
-  };
-  // After a restart or a session switch the selected session is brought into
-  // view once, without stealing focus from the composer.
+  }, []);
+
   useEffect(() => {
     if (!visible || !currentListed || located.current === sessionId) return;
     if (locate(false)) located.current = sessionId;
-  }, [currentListed, sessionId, visible]);
-  const today = new Date(now);
-  const groupLabels: Record<DateGroup, string> = { pinned: copy.pin, today: copy.today, yesterday: copy.yesterday,
-    previous7: copy.previous7, older: copy.older };
-  // Children follow their root's group, so a fork stays under its parent.
-  let rootGroup: DateGroup = "today";
-  let lastGroup: DateGroup | undefined;
-  const rows = ordered.map(({ session, depth }) => {
-    if (depth === 0) rootGroup = dateGroup(session, today);
-    const heading = rootGroup !== lastGroup ? groupLabels[rootGroup] : undefined;
-    lastGroup = rootGroup;
-    return { session, depth, heading };
-  });
+  }, [currentListed, locate, sessionId, visible]);
 
-  const rowMenu = (session: WorkbenchSession): ShellMenuItem[] => [
+  const rows = useMemo(() => {
+    const today = new Date(now);
+    const groupLabels: Record<DateGroup, string> = {
+      pinned: copy.pin, today: copy.today, yesterday: copy.yesterday,
+      previous7: copy.previous7, older: copy.older,
+    };
+    let rootGroup: DateGroup = "today";
+    let lastGroup: DateGroup | undefined;
+    return ordered.map(({ session, depth }) => {
+      if (depth === 0) rootGroup = dateGroup(session, today);
+      const heading = rootGroup !== lastGroup ? groupLabels[rootGroup] : undefined;
+      lastGroup = rootGroup;
+      return { session, depth, heading };
+    });
+  }, [copy.older, copy.pin, copy.previous7, copy.today, copy.yesterday, now, ordered]);
+
+  const hasRowMenu = Boolean(onOptions || onPatch);
+  const rowMenu = useCallback((session: WorkbenchSession): ShellMenuItem[] => [
     ...(onOptions ? [{ id: "rename", label: copy.rename, icon: <Pencil size={14} />, onSelect: () => onOptions(session) }] : []),
     ...(onPatch ? [
       { id: "pin", label: session.pinned ? copy.unpin : copy.pin, icon: session.pinned ? <PinOff size={14} /> : <Pin size={14} />,
@@ -161,7 +198,40 @@ export function WorkbenchNavigation({
         icon: session.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />, onSelect: () => onPatch(session, { archived: !session.archived }) },
     ] : []),
     ...(onOptions ? [{ id: "details", label: copy.editDetails, separatorBefore: true, onSelect: () => onOptions(session) }] : []),
-  ];
+  ], [copy.archive, copy.editDetails, copy.pin, copy.rename, copy.unarchive, copy.unpin, onOptions, onPatch]);
+
+  // Delegated click & contextmenu handlers on .wb-session-list eliminate per-row listeners.
+  const handleListClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const moreBtn = target.closest<HTMLButtonElement>(".wb-session-more");
+    if (moreBtn) {
+      const id = moreBtn.closest<HTMLElement>(".wb-session-row")?.dataset.sessionId;
+      if (!id) return;
+      setOpenMenuId((current) => {
+        const next = current === id ? null : id;
+        if (!next && event.detail > 0) moreBtn.blur();
+        return next;
+      });
+      return;
+    }
+    const openBtn = target.closest<HTMLButtonElement>(".wb-session-open");
+    if (!openBtn) return;
+    const id = openBtn.closest<HTMLElement>(".wb-session-row")?.dataset.sessionId;
+    if (!id) return;
+    const session = sessionById.get(id);
+    if (!session) return;
+    if (busy && session.id !== sessionId) setBlockedHint(true);
+    else onOpen(session);
+  }, [busy, onOpen, sessionById, sessionId]);
+
+  const handleListContextMenu = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    if (!hasRowMenu) return;
+    const row = (event.target as HTMLElement).closest<HTMLElement>(".wb-session-row");
+    const id = row?.dataset.sessionId;
+    if (!id || !row?.querySelector(".wb-session-more")) return;
+    event.preventDefault();
+    setOpenMenuId(id);
+  }, [hasRowMenu]);
 
   return (
     <aside id="wb-navigation" className="wb-navigation wb-pane shell-sidebar" data-workbench-pane="navigation" aria-label={text.navigation} hidden={!visible}>
@@ -222,8 +292,8 @@ export function WorkbenchNavigation({
       </div>
       {attention}
       {blockedHint ? <p className="wb-sidebar-hint" role="status">{busyTitle}</p> : null}
-      <div className="wb-pane-scroll wb-session-list" ref={list}>
-        {onOpenHit && query.trim() ? <Suspense fallback={<p className="wb-empty" role="status">{sessionControlsCopy(locale).historySearching}</p>}>
+      <div className="wb-pane-scroll wb-session-list" ref={list} onClick={handleListClick} onContextMenu={handleListContextMenu}>
+        {onOpenHit && query.trim() ? <Suspense fallback={<p className="wb-empty" role="status">{controls.historySearching}</p>}>
           <WorkbenchHistoryHits query={query} archived={archived} revision={revision} locale={locale}
             busy={busy} onOpen={onOpenHit} onRestore={onRestoreHit} />
         </Suspense> : null}
@@ -232,31 +302,21 @@ export function WorkbenchNavigation({
           const current = session.id === sessionId && sessionContext;
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
-          // The session whose turn is streaming shows the running dot even before its task row arrives (waiting still wins).
-          // The currently focused session never displays an unread/failed dot or stale running dot once settled (G1-LIVE-1 / G2-LIVE-3).
           const rawStatus = statusFor?.(session.id);
           const known = current && (rawStatus === "unread" || rawStatus === "failed" || (!busy && rawStatus === "running")) ? undefined : rawStatus;
           const status = current && busy && known !== "waiting" ? "running" as const : known;
-          const menu = rowMenu(session);
           const locked = busy && session.id !== sessionId;
+          const menuOpen = openMenuId === session.id;
           return <div key={session.id} className="shell-session-item">
             {heading ? <h3 className="shell-group-heading">{heading}</h3> : null}
             <div className={`wb-session-row wb-selectable ${current ? "current" : ""}${onBranch && !current ? " on-branch" : ""}`}
               style={{ paddingInlineStart: depth * 12 }} data-session-color={session.color}
-              onContextMenu={(event) => {
-                // Right-click offers the same actions as the row's ⋯ menu (P0-16).
-                const more = event.currentTarget.querySelector<HTMLButtonElement>(".wb-session-more");
-                if (!more) return;
-                event.preventDefault();
-                more.click();
-              }}
               data-session-id={session.id} data-session-depth={depth} data-attention={status}>
               <button className="wb-session-open" type="button" aria-current={current ? "true" : undefined}
-                aria-disabled={locked || undefined} onClick={gate(locked, () => onOpen(session))}
+                aria-disabled={locked || undefined}
                 title={`${session.title}\n${locked ? busyTitle : session.cwd}`}>
-                {/* One 16 px status slot: attention status, else fork, else pinned, else empty (titles stay aligned). A pinned fork shows its pin after the title. */}
                 <span className="wb-session-slot" aria-hidden={status ? undefined : "true"}>
-                  {status ? <SessionStatusGlyph status={status} locale={locale} />
+                  {status ? <InlineSessionStatusGlyph status={status} locale={locale} />
                     : session.parentSessionId ? <GitFork className="wb-session-fork" size={12} aria-hidden="true" />
                     : session.pinned ? <Pin className="wb-session-pin" size={12} aria-label={text.pin} /> : <i aria-hidden="true" />}
                 </span>
@@ -266,10 +326,19 @@ export function WorkbenchNavigation({
                 {session.pinned && (status || session.parentSessionId) ? <Pin className="wb-session-pin wb-session-pin-after" size={12} aria-label={text.pin} /> : null}
                 {Number.isFinite(session.updatedAt) ? <time dateTime={new Date(session.updatedAt).toISOString()}>{relativeTime(session.updatedAt, locale, now)}</time> : null}
               </button>
-              {menu.length ? <ShellMenuButton label={`${text.sessionOptions} · ${session.title}`} title={text.sessionOptions}
-                className="wb-session-more" align="end" items={() => rowMenu(session)}>
-                <MoreHorizontal size={16} aria-hidden="true" />
-              </ShellMenuButton> : null}
+              {hasRowMenu ? <span className="shell-menu-host" data-align="end" data-side="below">
+                <button type="button" className="wb-session-more" aria-label={`${text.sessionOptions} · ${session.title}`}
+                  title={text.sessionOptions} aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? menuAnchorId : undefined}>
+                  <MoreHorizontal size={16} aria-hidden="true" />
+                </button>
+                {menuOpen ? <div id={menuAnchorId} className="shell-menu-anchor"><Suspense fallback={null}>
+                  <ShellMenuList items={rowMenu(session)} label={`${text.sessionOptions} · ${session.title}`}
+                    onClose={(refocus) => {
+                      setOpenMenuId(null);
+                      if (refocus) list.current?.querySelector<HTMLButtonElement>(`.wb-session-row[data-session-id="${CSS.escape(session.id)}"] .wb-session-more`)?.focus({ preventScroll: true });
+                    }} />
+                </Suspense></div> : null}
+              </span> : null}
             </div>
           </div>;
         })}
@@ -291,4 +360,4 @@ export function WorkbenchNavigation({
       </footer>
     </aside>
   );
-}
+});

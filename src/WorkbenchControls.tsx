@@ -11,7 +11,7 @@ import {
   type WidthPane,
   type WorkbenchLayout,
   type WorkbenchView,
-} from "./workbenchState";
+} from "./app/hooks/workbenchLayoutLite";
 
 function loadLayout(key: string) {
   try {
