@@ -5,6 +5,7 @@ const { workspaceSource, attachmentSource, issue } = require("./scope.cjs");
 const { textPage, makeCursorCodec } = require("./text.cjs");
 const { imageKind, imageDimensions, MAX_IMAGE } = require("./image.cjs");
 const { PdfExtractor, MAX_PDF } = require("./pdf.cjs");
+const { attachUniversalPaths, estimateTokens } = require("./universal.cjs");
 
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|webp)$/i;
 const PDF_MAGIC = Buffer.from("%PDF-");
@@ -70,6 +71,27 @@ class DocumentService {
         await source.close();
       }
     });
+  }
+
+  attachUniversal(cwd, input, { signal } = {}) {
+    return this.track(async () => {
+      if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.paths)) {
+        throw issue("request_invalid");
+      }
+      const bounded = this.signal(signal);
+      return attachUniversalPaths(input.paths, {
+        workspaceRoot: cwd,
+        pdfExtractor: this.pdf,
+        signal: bounded,
+      });
+    });
+  }
+
+  estimateTokens(input) {
+    if (input !== undefined && (typeof input !== "object" || input === null || Array.isArray(input))) {
+      throw issue("request_invalid");
+    }
+    return { tokens: estimateTokens(input ?? {}) };
   }
 
   track(action) {

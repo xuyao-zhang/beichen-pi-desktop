@@ -59,6 +59,132 @@
 .wb-document-preview button:not(:disabled):hover { background: var(--wb-hover, var(--panel-3)); }
 .wb-document-pagination button { padding: 3px 4px; }
 
+.wb-document-token-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--wb-border, var(--border));
+  background: var(--wb-raised, var(--panel-2));
+  color: var(--wb-text, currentColor);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wb-document-truncated-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--wb-border, var(--border));
+  font-size: 12px;
+}
+
+.wb-universal-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--wb-border, var(--border));
+  background: var(--wb-raised, var(--panel-2));
+}
+
+.wb-universal-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-universal-total {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-text, currentColor);
+}
+
+.wb-universal-clear {
+  font-size: 12px;
+  min-height: 24px;
+  padding: 2px 8px;
+}
+
+.wb-universal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wb-universal-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--wb-border, var(--border));
+  border-radius: 6px;
+  background: var(--wb-panel, var(--panel));
+  overflow: hidden;
+}
+
+.wb-universal-chip.is-active {
+  border-color: var(--wb-accent);
+}
+
+.wb-universal-chip .wb-universal-chip-select {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  min-height: 26px;
+  padding: 2px 8px;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.wb-universal-chip .wb-universal-chip-remove {
+  border: none;
+  border-inline-start: 1px solid var(--wb-border, var(--border));
+  border-radius: 0;
+  background: transparent;
+  min-height: 26px;
+  padding: 2px 6px;
+}
+
+.wb-universal-kind {
+  font-weight: 600;
+  color: var(--wb-accent, currentColor);
+}
+
+.wb-universal-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-universal-tokens {
+  color: var(--wb-meta, var(--muted));
+}
+
+.wb-document-universal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wb-document-universal-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--wb-meta, var(--muted));
+}
+
+.wb-document-universal-code {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--wb-border, var(--border));
+  border-radius: 6px;
+  background: var(--wb-raised, var(--panel-2));
+  overflow: auto;
+}
+
 .wb-document-status,
 .wb-document-error { padding: 0 12px; margin: 10px 0; }
 .wb-document-error { color: var(--wb-fail, #db7d70); }
