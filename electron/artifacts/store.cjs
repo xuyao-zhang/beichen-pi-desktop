@@ -53,7 +53,13 @@ function sectionText(kind, content, sectionId) {
   }
   if (kind === "verification") {
     const check = content.checks.find(({ id }) => id === sectionId);
-    return check?.evidence ?? check?.label;
+    if (check) return check.evidence ?? check.label;
+    const step = content.steps?.find(({ id }) => id === sectionId);
+    return step?.domSummary ?? step?.title;
+  }
+  if (kind === "canvas") {
+    if (sectionId === "canvas" || sectionId === "source") return content.html ?? content.mcpUi?.uri ?? content.overview ?? "canvas";
+    return content.overview ?? content.html ?? content.mcpUi?.uri;
   }
   return content.views.find(({ id }) => id === sectionId)?.title;
 }

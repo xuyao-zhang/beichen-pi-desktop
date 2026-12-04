@@ -57,11 +57,11 @@ export default function workbenchArtifacts(pi: ExtensionAPI) {
     pi.registerTool({
       name: "publish_artifact",
       label: "Publish structured artifact",
-      description: "Publish a versioned artifact for this session. Kinds: plan (overview and sections with id, title, body, optional dependsOn/files/verification/commands, where commands are the exact project-root command prefixes that verify the section, such as npm test), architecture (overview, nodes, directed edges), interactive (typed controls, datasets, views), verification (overview, checks with id, label, state and an optional toolCallId citing the tool call that proves the check, optional trusted recording IDs; only cited, successful calls count as verified). For revisions supply id and baseRevision. Use workspace-relative source paths. Interactive artifacts contain data and allowlisted declarations; program execution is unavailable.",
+      description: "Publish a versioned artifact for this session. Kinds: plan (overview and sections with id, title, body, optional dependsOn/files/verification/commands, where commands are the exact project-root command prefixes that verify the section, such as npm test), architecture (overview, nodes with optional source links, directed edges, optional mermaid diagram), interactive (typed toggle/select/slider/search controls, datasets, table/bar/line/area/scatter/metric views with optional filter/filters), verification (overview, checks with id, label, state and optional toolCallId, optional recordingIds and timestamped screenshot/DOM replay steps), canvas (sandboxed interactive HTML/SVG/Canvas prototype or MCP ui:// resource rendered inside an isolated allow-scripts CSP iframe). For revisions supply id and baseRevision. Use workspace-relative source paths.",
       executionMode: "sequential",
       parameters: { type: "object", properties: {
         id: { type: "string", maxLength: 128 }, baseRevision: { type: "integer", minimum: 1 },
-        kind: { type: "string", enum: ["plan", "architecture", "interactive", "verification"] }, title: { type: "string", maxLength: 512 },
+        kind: { type: "string", enum: ["plan", "architecture", "interactive", "verification", "canvas"] }, title: { type: "string", maxLength: 512 },
         content: { type: "object", additionalProperties: true }, sourceRequestId: { type: "string", maxLength: 128 },
       }, required: ["kind", "title", "content"], additionalProperties: false },
       async execute(_id, args, signal, _update, ctx) {
