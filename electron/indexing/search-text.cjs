@@ -54,8 +54,10 @@ async function searchText(root, rg, input, allowsFile, signal) {
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     if (error?.code === 1) return { matches: [], truncated: false };
-    if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("index_text_result_limit");
-    throw new Error("index_text_search_failed");
+    // Exit 2 means some file could not be read (locked, no access) while the rest were searched: keep what was found.
+    if (error?.code === 2 && typeof error.stdout === "string" && error.stdout) raw = error.stdout;
+    else if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("index_text_result_limit");
+    else throw new Error("index_text_search_failed");
   }
   const matches = [];
   const authorized = new Map();

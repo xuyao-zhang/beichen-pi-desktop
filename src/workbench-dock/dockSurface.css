@@ -104,6 +104,11 @@
 .wb-dock-tab[data-active="true"] > [role="tab"],
 .wb-dock-tab > [role="tab"]:hover { color: var(--wb-text); }
 .wb-dock-tab > [role="tab"]:focus-visible { outline-offset: -2px; }
+/* While the close mark shows, the label ends before it (the ellipsis moves in), so the mark never covers a letter (C10-P2-2, A8-P2-3). */
+/* The shell skin sets this button's padding with a longer selector, so this one repeats its prefix to win. */
+.app-shell.workbench-shell .wb-dock-tab:hover button[role="tab"],
+.app-shell.workbench-shell .wb-dock-tab:focus-within button[role="tab"],
+.app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"] { padding-inline-end: 24px; }
 /* The close mark floats over the tab's end on hover, so it takes no width from the label (zh tabs never clip). */
 .wb-dock-tab-close {
   position: absolute;
