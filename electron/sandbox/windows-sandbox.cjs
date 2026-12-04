@@ -9,6 +9,10 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 const { inspectWorkspacePath, isInside, pathKey, relativePath, statIfPresent } = require("../workspace/workspace-paths.cjs");
 const { decodeConsoleText } = require("./console-text.cjs");
+const { createTreeVerifier, verifyTreeDirect } = require("./tree-cache.cjs");
+const { createWorktreeSidPool } = require("./sid-pool.cjs");
+
+const STATUS_DLL_INIT_FAILED = 0xC0000142;
 
 const NATIVE_ID = /^[a-f0-9]{32}$/;
 const WORKTREE_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -81,14 +85,7 @@ async function verifiedDirectory(target) {
 }
 
 async function verifyTree(root) {
-  for (const entry of await fs.readdir(root)) {
-    const target = path.join(root, entry);
-    const info = await fs.lstat(target);
-    if (info.isSymbolicLink() || (!info.isDirectory() && (!info.isFile() || info.nlink !== 1))) {
-      throw new Error("Sandbox work areas accept only independent regular files and directories");
-    }
-    if (info.isDirectory()) await verifyTree(target);
-  }
+  await verifyTreeDirect(root);
 }
 
 async function writeReceipt(file, data) {
@@ -183,7 +180,7 @@ async function readHookResult(directory) {
   } finally { await handle.close(); }
 }
 
-function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
+function createSandboxRunner({ stateDir, helperPath, managedWorktrees, warmBroker = false } = {}) {
   if (typeof stateDir !== "string" || !stateDir || typeof helperPath !== "string" || !helperPath) {
     throw new Error("App-owned sandbox storage and the native helper path are required");
   }
@@ -196,8 +193,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   }
   const active = new Map();
   const occupied = new Set();
+  const treeVerifier = createTreeVerifier();
+  const sidPool = createWorktreeSidPool({ storage, helper, warmBroker });
+  const worktreeRegCache = new Map();
   let capabilities;
   let networkCapabilities;
+  let desktopCapabilities;
 
   async function rootDirectory() {
     if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Native isolation is unavailable on this host");
@@ -245,20 +246,82 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       `The Worktree's Git pointer changed (${reason ?? "changed"}), so the Worktree is frozen and runs nothing.`), { code: "worktree_frozen" });
   }
 
+  async function readWorktreeGitDir(root) {
+    try {
+      const pointerPath = path.join(root, ".git");
+      const info = await fs.lstat(pointerPath);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 4096) return undefined;
+      const content = (await fs.readFile(pointerPath, "utf8")).trim();
+      if (!content.startsWith("gitdir:")) return undefined;
+      const target = content.slice("gitdir:".length).trim();
+      return path.isAbsolute(target) ? target : path.resolve(root, target);
+    } catch {
+      return undefined;
+    }
+  }
+
   async function registeredWorktree(workspaceId, relativeCwd = "") {
     if (!worktreeRoot || typeof workspaceId !== "string" || !WORKTREE_ID.test(workspaceId)) {
       throw new Error("Managed Worktree isolation is unavailable or has an invalid workspace ID");
     }
     await verifiedDirectory(worktreeRoot);
     const root = path.join(worktreeRoot, workspaceId);
+
+    // Fast path: when checkPointer is available and this worktree's registration was already verified,
+    // verify root directory identity + SQLite/disk .git pointer + HEAD branch ref (~1ms) instead of spawning 3x git (~110ms).
+    const cached = worktreeRegCache.get(workspaceId);
+    if (cached && typeof managedWorktrees.checkPointer === "function") {
+      try {
+        const rootStat = await fs.lstat(root, { bigint: true });
+        const identity = `${rootStat.dev}:${rootStat.ino}`;
+        if (rootStat.isDirectory() && !rootStat.isSymbolicLink() && identity === cached.rootIdentity &&
+          pathKey(await fs.realpath(root)) === pathKey(root)) {
+          const ptr = await managedWorktrees.checkPointer({ workspaceId });
+          if (ptr?.frozen) {
+            worktreeRegCache.delete(workspaceId);
+            throw frozenError(ptr.frozenReason);
+          }
+          let branchOk = true;
+          if (cached.gitDir && cached.branchRef) {
+            const headText = (await fs.readFile(path.join(cached.gitDir, "HEAD"), "utf8")).trim();
+            branchOk = headText === `ref: ${cached.branchRef}`;
+          }
+          if (branchOk) {
+            const cwd = relativeCwd === "" ? root : path.resolve(root, relativePath(relativeCwd));
+            if (cwd !== root && !isInside(root, cwd)) throw new Error("The sandbox working directory is outside its Worktree");
+            await verifiedDirectory(cwd);
+            return { workspaceId, root, cwd };
+          }
+        }
+      } catch (error) {
+        if (error?.code === "worktree_frozen" || /Unsafe workspace path|outside its Worktree/.test(error?.message || "")) throw error;
+      }
+      worktreeRegCache.delete(workspaceId);
+    }
+
     const status = await managedWorktrees.status({ workspaceId });
     // r3-safety: a Worktree whose .git pointer changed is frozen; nothing runs there.
-    if (status?.frozen) throw frozenError(status.frozenReason);
+    if (status?.frozen) {
+      worktreeRegCache.delete(workspaceId);
+      throw frozenError(status.frozenReason);
+    }
     if (status?.workspaceId !== workspaceId || !status.exists || !status.registered || !status.branchMatches ||
       typeof status.cwd !== "string" || pathKey(path.resolve(status.cwd)) !== pathKey(root)) {
+      worktreeRegCache.delete(workspaceId);
       throw new Error("The selected Worktree is not registered at its app-owned location");
     }
     await verifiedDirectory(root);
+    if (typeof managedWorktrees.checkPointer === "function") {
+      const rootStat = await fs.lstat(root, { bigint: true });
+      const gitDir = await readWorktreeGitDir(root);
+      worktreeRegCache.set(workspaceId, {
+        root,
+        rootIdentity: `${rootStat.dev}:${rootStat.ino}`,
+        gitDir,
+        branchRef: typeof status.branch === "string" && status.branch ? `refs/heads/${status.branch}` : undefined,
+        verifiedAt: Date.now(),
+      });
+    }
     // The registry checked the .git pointer against the registered Git directory and ran Git with that directory
     // explicitly; Git is not run here with a pointer a previous command could have written.
     const cwd = relativeCwd === "" ? root : path.resolve(root, relativePath(relativeCwd));
@@ -267,10 +330,19 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return { workspaceId, root, cwd };
   }
 
-  function recoverRun(workspace, id, binding) {
+  async function recoverRun(workspace, id, binding, record) {
+    if (record?.leased && binding) {
+      const leaseFile = await sidPool.leaseFileFor(binding.workspaceId);
+      await exec(helper, ["cleanup-managed-lease", binding.workspaceId, binding.root, leaseFile], {
+        windowsHide: true, timeout: 15_000,
+      }).catch(() => {});
+      await fs.unlink(path.join(workspace.parent, `pointer-${id}.sddl`)).catch((error) => { if (error.code !== "ENOENT") throw error; });
+      await fs.unlink(path.join(workspace.parent, `dirty-${id}.json`)).catch((error) => { if (error.code !== "ENOENT") throw error; });
+      return;
+    }
     const command = [binding ? "cleanup-managed" : "cleanup", id, workspace.cwd, workspace.temporaryDir];
     if (binding) command.push(binding.root);
-    return exec(helper, command, { windowsHide: true, timeout: 15_000 });
+    await exec(helper, command, { windowsHide: true, timeout: 15_000 });
   }
 
   async function withManagedLease(workspaceId, operation, skipBusy = false) {
@@ -329,10 +401,12 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       const recover = async () => {
         if (!await statIfPresent(receipt)) return false;
         const binding = record.worktreeId ? await registeredWorktree(record.worktreeId) : undefined;
-        await recoverRun(workspace, record.id, binding);
+        await recoverRun(workspace, record.id, binding, record);
         await fs.unlink(receipt);
         for (const entry of [`${receipt}.next`, path.join(workspace.parent, `report-${record.id}.json`),
           path.join(workspace.parent, `environment-${record.id}.json`),
+          path.join(workspace.parent, `dirty-${record.id}.json`),
+          path.join(workspace.parent, `pointer-${record.id}.sddl`),
           path.join(workspace.parent, `integrity-${record.id}.json.next`)]) {
           await fs.unlink(entry).catch((error) => { if (error.code !== "ENOENT") throw error; });
         }
@@ -350,45 +424,150 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     const operation = active.get(runId);
     if (!operation || operation.cancelled) return false;
     operation.cancelled = true;
+    if (operation.cancelBroker) operation.cancelBroker();
     if (operation.child) operation.child.stdin.end("cancel\n");
     return true;
+  }
+
+  function validateReportAndBuildResult({
+    runId, report, output, errorOutput, exitCodeProcess, network, environment, terminal, hookResult,
+  }) {
+    const internetClient = network === "internet-client";
+    const toolchainRead = environment?.toolchainRead === true;
+    if (exitCodeProcess !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.network !== network ||
+      report.capabilityCount !== (internetClient ? 1 : 0) + (toolchainRead ? 1 : 0) ||
+      report.networkCapabilitySid !== (internetClient ? INTERNET_CLIENT_SID : null) ||
+      report.toolchainRead !== toolchainRead || (toolchainRead && !TOOLCHAIN_SID.test(report.toolchainCapabilitySid ?? "")) ||
+      report.pathEntries !== (environment?.path.length ?? 0) ||
+      (terminal && report.conpty !== true) ||
+      report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
+      throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
+    }
+    const dllInitFailed = report.exitCode === STATUS_DLL_INIT_FAILED && output.bytes === 0 && errorOutput.bytes === 0;
+    return {
+      runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
+      appContainer: true, jobAssigned: true, network: report.network,
+      capabilityCount: report.capabilityCount, networkCapabilitySid: report.networkCapabilitySid,
+      toolchainRead, ...(toolchainRead ? { toolchainCapabilitySid: report.toolchainCapabilitySid } : {}),
+      ...(terminal ? { conpty: true } : {}),
+      ...(hookResult === undefined ? {} : { hookResult }),
+      ...(dllInitFailed ? {
+        diagnostic: {
+          code: "appcontainer_dll_init_failed",
+          ntstatus: "0xC0000142",
+          message: "Child exited with 0xC0000142 (STATUS_DLL_INIT_FAILED) before producing output. Non-interactive or custom desktop sessions outside WinSta0\\Default prevent user32.dll-linked binaries (such as powershell.exe) from initializing inside an AppContainer.",
+        },
+      } : {}),
+      stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
+      truncated: !terminal && (output.truncated || errorOutput.truncated),
+    };
   }
 
   async function launch({ workspaceId, executable, args, runId, operation, binding, terminal, hookEvent, network, environment }) {
     const workspace = await workspaceFor(workspaceId);
     await recoverWorkspace(workspace);
-    await verifyTree(binding?.root || workspace.cwd);
-    await verifyTree(workspace.temporaryDir);
+    const treeCheck = await treeVerifier.verify(binding?.root || workspace.cwd, { cacheable: true });
+    await treeVerifier.verify(workspace.temporaryDir, { cacheable: false });
     if (operation.cancelled) return cancelledResult(runId);
+
+    const useLeased = Boolean(binding && !terminal);
+    if (terminal && binding && await sidPool.hasLease(binding.workspaceId)) {
+      await sidPool.release(binding.workspaceId, binding.root);
+    }
 
     const receipt = path.join(workspace.parent, `run-${runId}.json`);
     const nextReceipt = `${receipt}.next`;
     const reportPath = path.join(workspace.parent, `report-${runId}.json`);
-    const receiptData = { id: runId, ownerPid: process.pid, ...(binding ? { worktreeId: binding.workspaceId } : {}) };
+    const receiptData = {
+      id: runId,
+      ownerPid: process.pid,
+      ...(binding ? { worktreeId: binding.workspaceId } : {}),
+      ...(useLeased ? { leased: true } : {}),
+    };
     await writeReceipt(receipt, receiptData);
     const environmentPath = path.join(workspace.parent, `environment-${runId}.json`);
-    if (environment) {
-      try { await writeReceipt(environmentPath, environment); }
-      catch (error) { await fs.unlink(receipt); throw error; }
-    }
-    const dropEnvironment = async () => {
-      if (environment) await fs.unlink(environmentPath).catch((error) => { if (error.code !== "ENOENT") throw error; });
+    const dirtyPath = path.join(workspace.parent, `dirty-${runId}.json`);
+    const dirtyCandidates = useLeased
+      ? (treeCheck.mode === "cold" && !treeCheck.hadPreviousRoot && await sidPool.hasLease(binding.workspaceId)
+        ? (treeCheck.rootEntries || [])
+        : treeCheck.newPaths)
+      : [];
+    const hasDirty = useLeased && dirtyCandidates.length > 0;
+    const dropTempFiles = async () => {
+      if (environment && !sidPool.warmBroker) {
+        await fs.unlink(environmentPath).catch((error) => { if (error.code !== "ENOENT") throw error; });
+      }
+      if (hasDirty && !sidPool.warmBroker) {
+        await fs.unlink(dirtyPath).catch((error) => { if (error.code !== "ENOENT") throw error; });
+      }
     };
+
     if (hookEvent) {
       // Recovery can identify the managed capsule before any event data exists.
       try { await writeReceipt(path.join(workspace.temporaryDir, HOOK_EVENT_FILE), hookEvent); }
-      catch (error) { await dropEnvironment(); await fs.unlink(receipt); throw error; }
+      catch (error) { await fs.unlink(receipt); throw error; }
       if (operation.cancelled) {
-        await dropEnvironment();
         await fs.unlink(receipt);
         return cancelledResult(runId);
       }
     }
-    const baseMode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
-    const mode = network === "internet-client" ? `${baseMode}-internet-client` : baseMode;
-    const command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
-    if (binding) command.push(binding.root, binding.cwd);
-    if (terminal) command.push(String(terminal.columns), String(terminal.rows));
+
+    // Fast path: persistent warm broker for managed worktrees when enabled.
+    if (useLeased && sidPool.warmBroker) {
+      let execResult;
+      try {
+        execResult = await sidPool.execWarm({
+          workspaceId: binding.workspaceId,
+          worktreeRoot: binding.root,
+          runId,
+          workspace: workspace.cwd,
+          temporary: workspace.temporaryDir,
+          cwd: binding.cwd,
+          executable,
+          args,
+          network,
+          environment,
+          dirtyPaths: dirtyCandidates,
+          operation,
+        });
+      } catch (error) {
+        await recoverRun(workspace, runId, binding, receiptData).catch(() => {});
+        await fs.unlink(receipt).catch(() => {});
+        throw error;
+      }
+      const { report, output, errorOutput } = execResult;
+      if (report.profileCleanup === 0 && report.aclCleanup === true) {
+        await fs.unlink(receipt).catch((error) => { if (error.code !== "ENOENT") throw error; });
+      }
+      const hookResult = hookEvent && !report.cancelled ? await readHookResult(workspace.temporaryDir) : undefined;
+      return validateReportAndBuildResult({
+        runId, report, output, errorOutput, exitCodeProcess: 0, network, environment, terminal, hookResult,
+      });
+    }
+
+    if (environment) {
+      try { await writeReceipt(environmentPath, environment); }
+      catch (error) { await fs.unlink(receipt); throw error; }
+    }
+    if (hasDirty) {
+      try { await writeReceipt(dirtyPath, dirtyCandidates); }
+      catch (error) { await dropTempFiles(); await fs.unlink(receipt); throw error; }
+    }
+
+    let command;
+    if (useLeased) {
+      const leaseFile = await sidPool.leaseFileFor(binding.workspaceId);
+      const mode = network === "internet-client" ? "run-managed-leased-internet-client" : "run-managed-leased";
+      command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable,
+        binding.root, binding.cwd, leaseFile];
+    } else {
+      const baseMode = terminal ? "run-managed-terminal" : binding ? "run-managed" : "run";
+      const mode = network === "internet-client" ? `${baseMode}-internet-client` : baseMode;
+      command = [mode, runId, String(process.pid), workspace.cwd, workspace.temporaryDir, reportPath, executable];
+      if (binding) command.push(binding.root, binding.cwd);
+      if (terminal) command.push(String(terminal.columns), String(terminal.rows));
+    }
+
     const child = spawn(helper, [...command, ...args], {
       windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
     });
@@ -421,14 +600,14 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     }
 
     const exit = await closed;
-    await dropEnvironment();
+    await dropTempFiles();
     const output = readOutput();
     const errorOutput = readError();
     const reportInfo = await statIfPresent(reportPath);
     if (!reportInfo?.isFile() || reportInfo.isSymbolicLink()) {
       if (exit.error && child.pid === undefined) await fs.unlink(receipt);
       else {
-        await recoverRun(workspace, runId, binding);
+        await recoverRun(workspace, runId, binding, receiptData);
         await fs.unlink(receipt);
       }
       throw new Error(errorOutput.text.trim() || exit.error?.message || "The native sandbox did not produce a verified result");
@@ -439,28 +618,11 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
       await fs.unlink(reportPath);
     }
     if (receiptError) throw receiptError;
-    const internetClient = network === "internet-client";
-    const toolchainRead = environment?.toolchainRead === true;
-    if (exit.code !== 0 || report.error || !report.appContainer || !report.jobAssigned || report.network !== network ||
-      report.capabilityCount !== (internetClient ? 1 : 0) + (toolchainRead ? 1 : 0) ||
-      report.networkCapabilitySid !== (internetClient ? INTERNET_CLIENT_SID : null) ||
-      report.toolchainRead !== toolchainRead || (toolchainRead && !TOOLCHAIN_SID.test(report.toolchainCapabilitySid ?? "")) ||
-      report.pathEntries !== (environment?.path.length ?? 0) ||
-      (terminal && report.conpty !== true) ||
-      report.profileCleanup !== 0 || report.aclCleanup !== true || !Number.isInteger(report.exitCode)) {
-      throw new Error(report.error || errorOutput.text.trim() || "The native sandbox did not verify process isolation");
-    }
+    if (useLeased && binding) sidPool.recordRun(binding.workspaceId, binding.root, Boolean(report.leaseWarm));
     const hookResult = hookEvent && !report.cancelled ? await readHookResult(workspace.temporaryDir) : undefined;
-    return {
-      runId, exitCode: report.exitCode, cancelled: Boolean(report.cancelled), childPid: report.childPid,
-      appContainer: true, jobAssigned: true, network: report.network,
-      capabilityCount: report.capabilityCount, networkCapabilitySid: report.networkCapabilitySid,
-      toolchainRead, ...(toolchainRead ? { toolchainCapabilitySid: report.toolchainCapabilitySid } : {}),
-      ...(terminal ? { conpty: true } : {}),
-      ...(hookResult === undefined ? {} : { hookResult }),
-      stdout: output.text, stderr: errorOutput.text, stdoutBytes: output.bytes, stderrBytes: errorOutput.bytes,
-      truncated: !terminal && (output.truncated || errorOutput.truncated),
-    };
+    return validateReportAndBuildResult({
+      runId, report, output, errorOutput, exitCodeProcess: exit.code, network, environment, terminal, hookResult,
+    });
   }
 
   function start(key, executable, args, signal, startWork) {
@@ -498,7 +660,10 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   async function cleanOwnedWorkspace(workspace) {
     const owned = await workspaceFor(workspace.workspaceId);
     const receipts = (await fs.readdir(owned.parent)).filter((name) => RECEIPT.test(name));
-    if (!receipts.length) await fs.rm(owned.parent, { recursive: true, force: true });
+    if (!receipts.length) {
+      treeVerifier.evict(owned.cwd);
+      await fs.rm(owned.parent, { recursive: true, force: true });
+    }
   }
 
   async function recoverOwnedWorkspaces(onlyManagedId) {
@@ -540,8 +705,50 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
   function withManagedWorktreeLease(workspaceId, operation) {
     return withManagedLease(workspaceId, async () => {
       await recoverOwnedWorkspaces(workspaceId);
+      const root = worktreeRoot ? path.join(worktreeRoot, workspaceId) : undefined;
+      await sidPool.release(workspaceId, root);
+      if (root) treeVerifier.evict(root);
+      worktreeRegCache.delete(workspaceId);
       return operation();
     });
+  }
+
+  async function releaseWorktreeLease(workspaceId) {
+    const root = worktreeRoot ? path.join(worktreeRoot, workspaceId) : undefined;
+    await sidPool.release(workspaceId, root);
+    if (root) treeVerifier.evict(root);
+    worktreeRegCache.delete(workspaceId);
+  }
+
+  function probeHostDesktop() {
+    desktopCapabilities ||= (async () => {
+      try {
+        await rootDirectory();
+        const { stdout } = await exec(helper, ["probe-desktop"], { windowsHide: true, timeout: 6_000 });
+        return JSON.parse(String(stdout).trim().split(/\r?\n/).at(-1));
+      } catch (error) {
+        return {
+          windowStation: "",
+          desktop: "",
+          userInteractive: false,
+          isDefaultDesktop: false,
+          allAppPackagesAllowed: false,
+          user32AppContainerReady: false,
+          reason: error.stderr?.trim() || error.message,
+        };
+      }
+    })();
+    return desktopCapabilities;
+  }
+
+  function getPerfStats() {
+    return { treeCache: treeVerifier.stats(), sidPool: sidPool.stats() };
+  }
+
+  async function dispose() {
+    treeVerifier.dispose();
+    worktreeRegCache.clear();
+    await sidPool.dispose();
   }
 
   function runManaged(request) {
@@ -682,8 +889,9 @@ function createSandboxRunner({ stateDir, helperPath, managedWorktrees } = {}) {
     return toolchainCommand([granted ? "grant-read" : "revoke-read", directory]);
   }
 
-  return Object.freeze({ getCapabilities, getNetworkCapabilities, getTerminalCapabilities, createWorkspace, run, runManaged,
-    withManagedWorktreeLease, openManagedTerminal, cancel, toolchainCapability, setToolchainRead, probeRead });
+  return Object.freeze({ getCapabilities, getNetworkCapabilities, getTerminalCapabilities, probeHostDesktop, createWorkspace, run, runManaged,
+    withManagedWorktreeLease, releaseWorktreeLease, openManagedTerminal, cancel, toolchainCapability, setToolchainRead, probeRead,
+    getPerfStats, dispose });
 }
 
-module.exports = { createSandboxRunner, replaceReceipt, normalizeEnvironment };
+module.exports = { createSandboxRunner, replaceReceipt, normalizeEnvironment, STATUS_DLL_INIT_FAILED };

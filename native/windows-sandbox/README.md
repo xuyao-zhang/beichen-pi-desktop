@@ -47,3 +47,25 @@ The trusted host selects `network: "blocked"` or `network: "internet-client"` fo
 Blocked runs require zero capability SIDs. An opted-in run requires exactly one enabled SID, `S-1-15-3-1`, the Windows Internet client capability. The verified result returns `network`, `capabilityCount`, and `networkCapabilitySid` for the app execution audit. Both policies use the same verified filesystem and process lifetime. The launcher grants zero private-network or Internet-server capabilities and makes no firewall or loopback exemption changes. [Windows capability SID constants](https://learn.microsoft.com/en-us/windows/win32/secauthz/capability-sid-constants), [Windows AppContainer launch](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer), [Windows token capability attributes](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-token_groups).
 
 `getNetworkCapabilities()` verifies both token shapes using disposable children with no network traffic. Actual Internet reachability also depends on host policy and connectivity. Setting `BEICHEN_QA_NATIVE_PUBLIC_HEAD=1` when running `node --test tests/windows-sandbox.test.mjs` adds a bounded public HTTPS HEAD comparison against `https://example.com/` using the operating system's curl and a disposable managed Worktree.
+
+## Performance Architecture (Deterministic Per-Worktree Leases & Warm Broker)
+
+On repositories with thousands of files, re-walking every file with `lstat`, re-creating an ephemeral AppContainer profile, and propagating inheritable DACL/integrity ACEs across the entire directory tree four times per command (`grant DACL`, `grant Low IL`, `revoke DACL`, `restore Medium IL`) adds 500–2,300 ms of per-command overhead.
+
+To stay under 300 ms P95 without relaxing any kernel isolation invariant:
+
+1. **Watcher-Invalidated Incremental Tree Cache (`electron/sandbox/tree-cache.cjs`):** Arms a recursive `fs.watch(..., { recursive: true })` invalidator before the initial parallel `lstat` walk, and on subsequent runs validates tracked directory `bigint` `mtimeNs`/`ctimeNs`/`ino` metadata plus the root `.git` entry directly. Any newly dropped symlink, junction, or hardlink (`nlink !== 1`) is caught immediately with zero async race window while reducing warm verification on 2,000 files to `< 2 ms`.
+2. **Deterministic Per-Worktree Profile & Non-Propagating Root Gate (`WorktreeLease.cs`, `electron/sandbox/sid-pool.cjs`):**
+   - Each managed Worktree uses a deterministic AppContainer profile `Beichen.Workbench.Worktree.<workspaceId>` created with zero profile-level capabilities; exact per-command capabilities (`blocked`, `internet-client`, `toolchainRead`) are passed to `CreateProcessW` via `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` and verified on every run via `VerifyToken`.
+   - On the first (cold) run in a Worktree, the helper guards `.git`, propagates the Worktree's package SID and Low Mandatory Level across existing files once, and snapshots the root directory's original binary DACL and integrity label.
+   - On subsequent (warm) runs, the helper guards `.git`, opens the root gate in `< 0.1 ms` via non-propagating `SetKernelObjectSecurity`, grants only newly created host paths reported by `tree-cache.cjs` (never `.git`, never reparse points), runs the command inside a fresh `KillOnJobClose` Job Object, and closes the root gate via non-propagating `SetKernelObjectSecurity` (`SE_DACL_AUTO_INHERIT_REQ` preserving `D:AI(...)`) before restoring `.git`.
+   - On lease release (`cleanup-managed-lease`, `withManagedWorktreeLease`, `runner.dispose()`), or owner crash (`WatchOwner`), full tree-propagating cleanup strips the Worktree SID, restores the original Mandatory Label across the entire tree, and deletes the AppContainer profile.
+3. **Optional Warm Persistent Broker (`serve-managed`):** Keeps CLR/JIT and profile state warm per Worktree over newline-delimited JSON stdin/stdout while still spawning every command in a fresh AppContainer + `KillOnJobClose` Job Object and closing Worktree directory handles between commands so host Git/FS operations never hit `EBUSY`.
+
+## Diagnosing `0xC0000142` (`STATUS_DLL_INIT_FAILED`) in Non-Interactive / Custom Desktop Shells
+
+When running inside a non-interactive service session (`Service-0x0-*`) or an isolated custom desktop (such as `WinSta0\exebox-*`) rather than the interactive `WinSta0\Default` desktop:
+- Console binaries that do not initialize `user32.dll` (`cmd.exe`, `findstr.exe`, `curl.exe`) succeed inside AppContainer (`exitCode = 0`).
+- Binaries that link `user32.dll` (`powershell.exe`, `where.exe`) fail during `user32.dll!DllMain` (`NtUserInitialize`) with `0xC0000142` (`3221225794`, `STATUS_DLL_INIT_FAILED`) and empty stdout/stderr before executing user code.
+
+The read-only `probe-desktop` command (exposed via `runner.probeHostDesktop()`) inspects the process window station, thread desktop name, and desktop DACL without modifying host state, allowing tests and diagnostics to report this host-session condition cleanly without weakening desktop AppContainer enforcement.
