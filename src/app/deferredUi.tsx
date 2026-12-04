@@ -7,8 +7,8 @@ import type { WorkbenchReviewWorkspace } from "../WorkbenchReviewWorkspace";
 
 /**
  * Non-first-paint UI of the shell. Each entry is its own chunk so the entry bundle stays under its
- * budget (tests/entry-bundle-budget.test.mjs); a visible loading state covers the first open, and
- * the chunks are warmed once the window is idle so later opens are instant.
+ * budget (tests/entry-bundle-budget.test.mjs & tests/arch-budgets.test.mjs). Settings + GeneralPage
+ * warm immediately in parallel with bootstrap so cold Ctrl+, opens in <120 ms.
  */
 const loadSettings = () => import("./SettingsPanel");
 const loadSettingsGeneral = () => import("../settings/pages/GeneralPage.tsx");
@@ -27,6 +27,9 @@ const loadShortcutSheet = () => import("../keyboard/ShortcutSheet");
 const loadPlanApproval = () => import("../WorkbenchPlanApproval");
 const loadMemoryPanel = () => import("../memory/MemoryPanel");
 const loadAgentStudioPanel = () => import("../agents/AgentStudioPanel");
+const loadCustomize = () => import("../customize/CustomizePage");
+const loadEnvironmentPopover = () => import("../shell/EnvironmentPopover");
+const loadApprovalDock = () => import("../WorkbenchApprovalDock");
 
 /** Lazily split component that starts loading on warm() or first render, then settles synchronously once loaded (G1-LIVE-3). */
 function warmableLazy<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
@@ -47,7 +50,6 @@ function warmableLazy<P extends object>(load: () => Promise<{ default: Component
 
 const settingsSlot = warmableLazy(loadSettings);
 export const DeferredSettingsPanel = settingsSlot.Component;
-// First-run setup (round 4): language and theme, a model, a project folder.
 export const DeferredFirstRun = lazy(() => import("../settings/FirstRun.tsx"));
 export const DeferredMissionControl = lazy(() => loadMissionControl().then((module) => ({ default: module.MissionControl })));
 export const DeferredForkDialog = lazy(() => loadWorktrees().then((module) => ({ default: module.WorkbenchForkDialog })));
@@ -56,7 +58,7 @@ export const DeferredLifecycle = lazy(() => loadWorktrees().then((module) => ({ 
 export const DeferredWorktrees = lazy(() => loadWorktrees().then((module) => ({ default: module.WorkbenchWorktrees })));
 export const DeferredRewind = lazy(() => loadRewind().then((module) => ({ default: module.WorkbenchRewind })));
 export const DeferredSideChat = lazy(() => loadSideChat().then((module) => ({ default: module.SideChatPane })));
-// Review panels take their copy from their own chunk, so the full review dictionary stays out of the entry bundle.
+
 type WithLocale<T> = Omit<T, "text"> & { locale: Locale };
 export const DeferredFileEditor = lazy(() => loadFileEditor().then(([module, copy]) => ({
   default: ({ locale, ...props }: WithLocale<ComponentProps<typeof WorkbenchFileEditor>>) =>
@@ -69,36 +71,47 @@ export const DeferredReviewWorkspace = lazy(() => loadReviewWorkspace().then(([m
 export const DeferredAuthPromptModal = lazy(() => loadModals().then((module) => ({ default: module.AuthPromptModal })));
 export const DeferredExtensionModal = lazy(() => loadModals().then((module) => ({ default: module.ExtensionModal })));
 export const DeferredSecurityNoticeModal = lazy(() => loadModals().then((module) => ({ default: module.SecurityNoticeModal })));
-// Ctrl+K works from the first frame: the command center chunk loads with the shell and then renders without a fallback.
 export const DeferredCommandCenter = eagerLazy(() => loadCommandCenter().then((module) => module.WorkbenchCommandCenter));
-// Shown only while an outside-Worktree approval is pending; the chunk loads with the session.
 export const DeferredOutsideApprovalDock = lazy(() => loadOutsideApprovals().then((module) => ({ default: module.WorkbenchOutsideApprovalDock })));
-// The Ctrl+/ cheat sheet, generated from the keymap (src/keyboard/workbenchKeymap.ts).
 export const DeferredShortcutSheet = lazy(() => loadShortcutSheet().then((module) => ({ default: module.ShortcutSheet })));
-// The composer's permission control and the shell restriction note load with the shell (their copy is the approval dictionary).
 const loadPermissions = () => import("../WorkbenchPermissions");
 export const DeferredPermissions = eagerLazy(() => loadPermissions().then((module) => module.WorkbenchPermissions));
 export const DeferredShellRestriction = eagerLazy(() => loadPermissions().then((module) => module.WorkbenchShellRestriction));
-// Ctrl+F: find in the conversation (opens on demand).
 export const DeferredMentions = lazy(() => import("../WorkbenchMentionViews").then((module) => ({ default: module.WorkbenchMentions })));
 export const DeferredReferenceChips = lazy(() => import("../WorkbenchMentionViews").then((module) => ({ default: module.WorkbenchReferenceChips })));
 export const DeferredFindBar = lazy(() => import("../shell/FindBar").then((module) => ({ default: module.FindBar })));
 export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) => ({ default: module.TokenDrawer })));
-// The in-session Plan card (r3-safety); prefetched when idle so a submitted plan shows at once.
 export const DeferredConnectionCard = lazy(() => import("../shell/ConnectionCard"));
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));
 export const DeferredMemoryPanel = lazy(loadMemoryPanel);
 export const DeferredAgentStudioPanel = lazy(loadAgentStudioPanel);
+export const DeferredCustomizePage = lazy(loadCustomize);
+export const DeferredEnvironmentPopover = lazy(() => loadEnvironmentPopover().then((module) => ({ default: module.EnvironmentPopover })));
+export const DeferredApprovalDock = lazy(() => loadApprovalDock().then((module) => ({ default: module.WorkbenchApprovalDock })));
+
+// Wave 3 arch-refactor lazy shell hosts: keep non-first-paint surfaces & copy tables off the entry graph (<410 KB).
+export const DeferredAttention = lazy(() => import("../WorkbenchAttention").then((module) => ({ default: module.WorkbenchAttention })));
+export const DeferredSlashMenu = lazy(() => import("../WorkbenchSlashMenu").then((module) => ({ default: module.WorkbenchSlashMenu })));
+export const DeferredComposerSuggestion = lazy(() => import("../WorkbenchComposerSuggestion").then((module) => ({ default: module.WorkbenchComposerSuggestion })));
+export const DeferredTranscriptHost = lazy(() => import("./hooks/DeferredTranscriptHost").then((module) => ({ default: module.DeferredTranscriptHost })));
+export const DeferredFindBarHost = lazy(() => import("./hooks/DeferredFindBarHost").then((module) => ({ default: module.DeferredFindBarHost })));
+export const DeferredInspectorHost = eagerLazy(() => import("./hooks/DeferredInspectorHost").then((module) => module.DeferredInspectorHost));
+export const DeferredSecondaryViews = lazy(() => import("./hooks/DeferredSecondaryViews").then((module) => ({ default: module.DeferredSecondaryViews })));
+export const DeferredCommandCenterHost = lazy(() => import("./hooks/DeferredCommandCenterHost").then((module) => ({ default: module.DeferredCommandCenterHost })));
+export const DeferredModalsHost = lazy(() => import("./hooks/DeferredModalsHost").then((module) => ({ default: module.DeferredModalsHost })));
+export const DeferredModelPopover = lazy(() => import("./hooks/ModelReasoningPopover").then((module) => ({ default: module.ModelReasoningPopover })));
 
 const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [
   () => settingsSlot.warm(),
   loadSettingsGeneral,
   loadCommandCenter,
 ];
-const PREFETCH: Array<() => Promise<unknown>> = [loadShortcutSheet, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals, loadPlanApproval];
+const PREFETCH: Array<() => Promise<unknown>> = [loadApprovalDock, loadModals, loadEnvironmentPopover];
 
-/** Warm Settings Center + default GeneralPage chunks immediately on hover/focus or shortcut intent. */
+let settingsWarmStarted = false;
+/** Warm Settings Center + default GeneralPage chunks immediately on boot, hover/focus, or shortcut intent. */
 export function prefetchSettings() {
+  settingsWarmStarted = true;
   void settingsSlot.warm().catch(() => undefined);
   void loadSettingsGeneral().catch(() => undefined);
 }
@@ -113,8 +126,19 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (handle: number) => void;
 };
 
-/** Warms Settings & Command Center right after first paint (~150 ms) for instant <120 ms open, then warms remaining chunks while idle. */
+/**
+ * Warms Settings + GeneralPage immediately on mount (in parallel with bootstrap IPC so cold Ctrl+,
+ * settles in <120 ms), and defers light secondary chunks until well after first paint.
+ */
 export function useDeferredUiPrefetch(enabled: boolean) {
+  useEffect(() => {
+    if (settingsWarmStarted) return;
+    const timer = window.setTimeout(() => {
+      prefetchSettings();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   useEffect(() => {
     if (!enabled) return;
     const host = window as IdleWindow;
@@ -123,32 +147,22 @@ export function useDeferredUiPrefetch(enabled: boolean) {
     let index = 0;
     const schedule = () => {
       if (cancelled || index >= PREFETCH.length) return;
-      handle = host.requestIdleCallback ? host.requestIdleCallback(run, { timeout: 2_500 }) : window.setTimeout(run, 250);
+      handle = host.requestIdleCallback ? host.requestIdleCallback(run, { timeout: 4_000 }) : window.setTimeout(run, 1_500);
     };
     const run = () => {
       if (cancelled) return;
       const loader = PREFETCH[index++];
       void loader().catch(() => undefined).finally(schedule);
     };
-    let priorityWarmed = false;
-    const warmPriority = () => {
-      if (cancelled || priorityWarmed) return;
-      priorityWarmed = true;
-      void Promise.allSettled(PRIORITY_PREFETCH.map((loader) => loader())).finally(schedule);
-    };
-    let raf = 0;
     const start = window.setTimeout(() => {
       if (cancelled) return;
-      warmPriority();
-    }, 0);
-    raf = window.requestAnimationFrame(() => {
-      if (cancelled) return;
-      warmPriority();
-    });
+      void Promise.allSettled(PRIORITY_PREFETCH.map((loader) => loader())).finally(() => {
+        if (!cancelled) handle = window.setTimeout(schedule, 2_500);
+      });
+    }, 50);
     return () => {
       cancelled = true;
       window.clearTimeout(start);
-      window.cancelAnimationFrame(raf);
       if (host.cancelIdleCallback) host.cancelIdleCallback(handle);
       else window.clearTimeout(handle);
     };
@@ -164,7 +178,6 @@ export function deferredUiCopy(locale: Locale) {
   return LOADING_COPY[locale];
 }
 
-/** The Settings layer while its chunk loads: same frame and position as the panel, announced to screen readers. */
 export function SettingsLoading({ locale, onClose }: { locale: Locale; onClose: () => void }) {
   const copy = LOADING_COPY[locale];
   const onKeyDown = (event: KeyboardEvent) => {
@@ -183,21 +196,12 @@ export function SettingsLoading({ locale, onClose }: { locale: Locale; onClose: 
   );
 }
 
-/** The command center frame while its chunk loads (normally prefetched, so this is rarely seen). */
 export function CommandCenterLoading({ label, close, locale }: { label: string; close: () => void; locale: Locale }) {
   return <WorkbenchDialog label={label} close={close} className="wb-command-center">
     <p className="wb-empty" role="status" tabIndex={-1} ref={(node) => node?.focus({ preventScroll: true })}>{LOADING_COPY[locale].dialog}</p>
   </WorkbenchDialog>;
 }
 
-/** A dialog-sized placeholder for lazily loaded modal dialogs. */
 export function DialogLoading({ locale }: { locale: Locale }) {
   return <div className="modal-backdrop" aria-busy="true"><p className="wb-empty" role="status">{LOADING_COPY[locale].dialog}</p></div>;
 }
-
-// Round 4 shell: the Customize page and the title-bar environment popover are their own chunks.
-const loadCustomize = () => import("../customize/CustomizePage");
-const loadEnvironmentPopover = () => import("../shell/EnvironmentPopover");
-export const DeferredCustomizePage = lazy(loadCustomize);
-export const DeferredEnvironmentPopover = lazy(() => loadEnvironmentPopover().then((module) => ({ default: module.EnvironmentPopover })));
-prefetchWhenIdle(loadEnvironmentPopover, loadCustomize);

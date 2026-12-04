@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUp, Puzzle, ShieldCheck, Sparkles } from "lucide-react";
 import type { Translate } from "../App";
 import { withDeferredCopy } from "./deferredCopy";
@@ -6,17 +6,6 @@ import { ModalCard } from "../WorkbenchModal";
 import { extensionDialogInitialValue } from "../uiUtils";
 import type { AuthPromptRequest, ExtensionDialog, Locale } from "../types";
 import { safetyStatement } from "../safetyCopy";
-
-const PRIMARY_BTN_STYLE: CSSProperties = {
-  background: "var(--wb-accent)",
-  borderColor: "var(--wb-accent)",
-  color: "var(--wb-accent-text)",
-};
-const SECONDARY_BTN_STYLE: CSSProperties = {
-  color: "var(--wb-text)",
-  background: "var(--wb-raised)",
-  borderColor: "var(--wb-strong-border)",
-};
 
 /** Suppresses the resting focus outline on the non-interactive modal container while preserving inner :focus-visible rings. */
 function useQuietModalFocus(ref: RefObject<HTMLElement | null>) {
@@ -57,8 +46,8 @@ export function AuthPromptModal({
               </button>
             ))}
           </div>
-          <div className="modal-actions">
-            <button type="button" className="wb-btn" style={SECONDARY_BTN_STYLE} onClick={onCancel}>{t("cancel")}</button>
+          <div className="wb-modal-actions">
+            <button type="button" className="wb-btn wb-btn--lg wb-btn--secondary" onClick={onCancel}>{t("cancel")}</button>
           </div>
       </ModalCard>
     );
@@ -78,9 +67,9 @@ export function AuthPromptModal({
           aria-label={prompt.message}
           onChange={(event) => setValue(event.target.value)}
         />
-        <div className="modal-actions" ref={anchorRef}>
-          <button type="button" className="wb-btn" style={SECONDARY_BTN_STYLE} onClick={onCancel}>{t("cancel")}</button>
-          <button className="wb-btn wb-btn--primary" style={PRIMARY_BTN_STYLE} type="submit" disabled={!value.trim()}>
+        <div className="wb-modal-actions" ref={anchorRef}>
+          <button type="button" className="wb-btn wb-btn--lg wb-btn--secondary" onClick={onCancel}>{t("cancel")}</button>
+          <button className="wb-btn wb-btn--lg wb-btn--primary" type="submit" disabled={!value.trim()}>
             {t("continue")}
             <ArrowUp size={15} />
           </button>
@@ -138,12 +127,11 @@ export function ExtensionModal({
             onChange={(event) => setValue(event.target.value)}
           />
         ) : null}
-        <div className="modal-actions" ref={actionsRef}>
-          <button type="button" className="wb-btn" style={SECONDARY_BTN_STYLE} disabled={responding} onClick={() => void respond({ cancelled: true })}>{t("cancel")}</button>
+        <div className="wb-modal-actions" ref={actionsRef}>
+          <button type="button" className="wb-btn wb-btn--lg wb-btn--secondary" disabled={responding} onClick={() => void respond({ cancelled: true })}>{t("cancel")}</button>
           <button
             type="button"
-            className="wb-btn wb-btn--primary"
-            style={PRIMARY_BTN_STYLE}
+            className="wb-btn wb-btn--lg wb-btn--primary"
             disabled={responding}
             onClick={() => void respond(dialog.method === "confirm" ? { confirmed: true } : { value })}
           >
@@ -181,9 +169,9 @@ export function SecurityNoticeModal({ locale, onAccept, onLocale }: {
           <li>{zh ? "提示词、附件、文件内容和工具结果可能发送给所选模型服务商。" : "Prompts, attachments, file content, and tool results may be sent to the selected model provider."}</li>
           <li>{zh ? "不要把密钥、隐私文件或无权上传的代码交给模型。" : "Do not provide secrets, private files, or code you are not authorized to upload."}</li>
         </ul>
-        <div className="modal-actions" ref={actionsRef}>
-          <button type="button" className="wb-btn" style={SECONDARY_BTN_STYLE} onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
-          <button className="wb-btn wb-btn--primary" style={PRIMARY_BTN_STYLE} type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
+        <div className="wb-modal-actions" ref={actionsRef}>
+          <button type="button" className="wb-btn wb-btn--lg wb-btn--secondary" onClick={() => window.beichen.close()}>{zh ? "退出" : "Exit"}</button>
+          <button className="wb-btn wb-btn--lg wb-btn--primary" type="button" onClick={onAccept}>{zh ? "我理解并继续" : "I understand and continue"}</button>
         </div>
     </ModalCard>
   );
