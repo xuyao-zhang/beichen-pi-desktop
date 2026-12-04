@@ -13,6 +13,9 @@ const { worktreeBasePin } = require("../workspace/worktree-service.cjs");
 const { upstreamBlock } = require("./task-result.cjs");
 const { checkoutState, checkoutDelta } = require("./checkout-delta.cjs");
 const { seedStepCheckout, recordStepResult, stepSources } = require("./step-checkout.cjs");
+const { readMissionTaskDiff } = require("./task-diff.cjs");
+const { getActiveAgentStore } = require("../agents/store.cjs");
+const { AGENT_ID_RE, BUILTIN_AGENTS, missionRoleForAgent, normalizeAllowedTools, normalizePermissionCeiling } = require("../agents/schema.cjs");
 
 const ID = /^[a-z\d][a-z\d._-]{0,127}$/i;
 const ACTIVE = new Set(["queued", "starting", "running", "awaiting_input", "cancelling"]);
@@ -65,24 +68,87 @@ function commandAllowlist(value, role) {
   return entries.length ? entries : undefined;
 }
 
-function taskDraft(task) {
-  if (!ROLE.has(task?.role)) throw new Error("Invalid Mission task role");
+function lookupAgentProfile(agentId, cwd, customResolver) {
+  const clean = typeof agentId === "string" ? agentId.trim().toLowerCase() : "";
+  if (!AGENT_ID_RE.test(clean)) return null;
+  if (typeof customResolver === "function") {
+    return customResolver(clean, cwd) ?? null;
+  }
+  const activeStore = getActiveAgentStore();
+  if (activeStore) {
+    return activeStore.get(clean, cwd) ?? null;
+  }
+  return BUILTIN_AGENTS.find((item) => item.id === clean) ?? null;
+}
+
+function estimateTaskCostUsd(model, inputTokens, outputTokens, localModel = false) {
+  if (localModel || (!inputTokens && !outputTokens)) return 0;
+  const id = String(model?.modelId || "").toLowerCase();
+  // Approximate per-1M token USD rates (input, output).
+  let inRate = 1.5;
+  let outRate = 6.0;
+  if (/opus/.test(id)) { inRate = 15.0; outRate = 75.0; }
+  else if (/sonnet|claude-3-7|claude-4/.test(id)) { inRate = 3.0; outRate = 15.0; }
+  else if (/haiku/.test(id)) { inRate = 0.8; outRate = 4.0; }
+  else if (/gpt-4o-mini|flash|nano|lite/.test(id)) { inRate = 0.15; outRate = 0.6; }
+  else if (/gpt-4o|gpt-4\.1|gpt-5|gemini.*pro/.test(id)) { inRate = 2.5; outRate = 10.0; }
+  else if (/o1|o3|r1/.test(id)) { inRate = 5.0; outRate = 20.0; }
+  else if (/deepseek|qwen/.test(id)) { inRate = 0.3; outRate = 1.2; }
+  else if (/fixture|mock|test/.test(id)) { inRate = 0; outRate = 0; }
+  const usd = (inputTokens * inRate + outputTokens * outRate) / 1_000_000;
+  return Math.round(usd * 1_000_000) / 1_000_000;
+}
+
+function taskDraft(task, { cwd = "", resolveAgent } = {}) {
+  let baseRole = task?.role;
+  let agentId = typeof task?.agentId === "string" && task.agentId.trim() ? task.agentId.trim().toLowerCase() : undefined;
+  if (typeof baseRole === "string" && baseRole.startsWith("agent:")) {
+    agentId = baseRole.slice("agent:".length).trim().toLowerCase();
+    baseRole = undefined;
+  }
+  let agentProfile = null;
+  if (agentId) {
+    if (!AGENT_ID_RE.test(agentId)) throw new Error("Invalid Mission agent ID");
+    agentProfile = lookupAgentProfile(agentId, cwd, resolveAgent);
+    if (!agentProfile) throw new Error(`Unknown Mission agent profile: ${agentId}`);
+    const derivedRole = missionRoleForAgent(agentProfile);
+    if (!baseRole) {
+      baseRole = derivedRole;
+    } else if (baseRole === "executor" && derivedRole !== "executor") {
+      // Never elevate a read-only agent persona into an executor.
+      baseRole = derivedRole;
+    }
+  }
+  if (!ROLE.has(baseRole)) throw new Error("Invalid Mission task role");
   const taskKey = id(task.key, "task key");
   const instruction = text(task.text, 32_000, "task text");
   if (instruction.startsWith("/")) throw new Error("Mission tasks accept instructions, not slash commands");
   const dependency = task.dependsOn ?? [];
   if (!Array.isArray(dependency) || dependency.length > 50) throw new Error("Invalid Mission task dependencies");
-  if (task.model !== undefined && !validSelection(task.model)) throw new Error("Invalid Mission model override");
+  const effectiveModel = task.model !== undefined
+    ? task.model
+    : (agentProfile?.model?.provider && agentProfile?.model?.modelId
+      ? { provider: agentProfile.model.provider, modelId: agentProfile.model.modelId, thinkingLevel: agentProfile.model.thinkingLevel ?? "off" }
+      : undefined);
+  if (effectiveModel !== undefined && !validSelection(effectiveModel)) throw new Error("Invalid Mission model override");
   if (task.resultPolicy !== undefined && task.resultPolicy !== "required" && task.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
-  const commands = commandAllowlist(task.commandAllowlist, task.role);
+  const commands = commandAllowlist(task.commandAllowlist, baseRole);
   const step = stepCheckout(task.stepCheckout);
   return {
     ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
     ...(step ? { stepCheckout: step } : {}),
     ...(commands ? { commandAllowlist: commands } : {}),
-    key: taskKey, title: text(task.title, 120, "task title"), role: task.role, text: instruction,
+    ...(agentProfile ? {
+      agentId: agentProfile.id,
+      agentName: agentProfile.name,
+      ...(agentProfile.nameZh ? { agentNameZh: agentProfile.nameZh } : {}),
+      agentSystemPrompt: agentProfile.systemPrompt,
+      ...(Array.isArray(agentProfile.allowedTools) ? { agentAllowedTools: agentProfile.allowedTools } : {}),
+      ...(agentProfile.permissionCeiling ? { agentPermissionCeiling: agentProfile.permissionCeiling } : {}),
+    } : {}),
+    key: taskKey, title: text(task.title, 120, "task title"), role: baseRole, text: instruction,
     workspaceKey: id(task.workspaceKey ?? "main", "checkout key"), dependsOn: [...new Set(dependency.map((key) => id(key, "dependency key")))],
-    ...(task.model ? { model: { provider: task.model.provider, modelId: task.model.modelId, thinkingLevel: task.model.thinkingLevel } } : {}),
+    ...(effectiveModel ? { model: { provider: effectiveModel.provider, modelId: effectiveModel.modelId, thinkingLevel: effectiveModel.thinkingLevel } } : {}),
   };
 }
 
@@ -113,7 +179,7 @@ function verifyWorktreePin(pin, status, live = false) {
 
 function createMissionService({ databasePath, workspace, readSelectedState, resolveConfiguredModel, notify = () => {}, worker,
   autoDispatch = true, schedulerOptions = {}, isShuttingDown = () => false, isWorkspaceBusy = () => false, workflowAccess,
-  settingsPath, artifacts }) {
+  settingsPath, artifacts, resolveAgent }) {
   const preparingWorktrees = new Map();
   async function validateCheckout(workspaceId, cwd) {
     const status = await workspace.status({ workspaceId });
@@ -200,11 +266,22 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       const pin = worktreeBasePin(input.workflowCheckoutPin);
       if (scope !== undefined && input.role !== "executor") throw new Error("Only Workflow Executors have a write scope");
       if (input.resultPolicy !== undefined && input.resultPolicy !== "required" && input.resultPolicy !== "optional") throw new Error("Invalid Mission result policy");
+      const agentId = typeof input.agentId === "string" && AGENT_ID_RE.test(input.agentId) ? input.agentId : undefined;
+      const agentName = typeof input.agentName === "string" && input.agentName.trim() ? input.agentName.trim().slice(0, 80) : undefined;
+      const agentSystemPrompt = typeof input.agentSystemPrompt === "string" && input.agentSystemPrompt.trim() && input.agentSystemPrompt.length <= 32_000
+        ? input.agentSystemPrompt.trim() : undefined;
+      const agentPermissionCeiling = input.agentPermissionCeiling !== undefined ? normalizePermissionCeiling(input.agentPermissionCeiling) : undefined;
+      const agentAllowedTools = input.agentAllowedTools !== undefined ? normalizeAllowedTools(input.agentAllowedTools, agentPermissionCeiling || (input.role === "executor" ? "accept-edits" : "plan")) : undefined;
       return { ...pi.validate(input), role: input.role, selection: input.selection,
         ...(scope === undefined ? {} : { workflowWriteScope: normalizeMissionWriteScope(scope) }),
         ...(pin ? { workflowCheckoutPin: pin } : {}), ...(input.resultPolicy ? { resultPolicy: input.resultPolicy } : {}),
         ...(input.commandAllowlist !== undefined ? { commandAllowlist: commandAllowlist(input.commandAllowlist, input.role) } : {}),
-        ...(input.stepCheckout !== undefined ? { stepCheckout: stepCheckout(input.stepCheckout) } : {}) };
+        ...(input.stepCheckout !== undefined ? { stepCheckout: stepCheckout(input.stepCheckout) } : {}),
+        ...(agentId ? { agentId } : {}),
+        ...(agentName ? { agentName } : {}),
+        ...(agentSystemPrompt ? { agentSystemPrompt } : {}),
+        ...(agentAllowedTools !== undefined ? { agentAllowedTools } : {}),
+        ...(agentPermissionCeiling ? { agentPermissionCeiling } : {}) };
     },
     prepare: prepareWithResults,
   };
@@ -305,7 +382,7 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
     async create(record, input) {
       const cwd = await authorizedCwd(record);
       if (!Array.isArray(input?.tasks) || !input.tasks.length || input.tasks.length > 50) throw new Error("A Mission needs 1–50 explicit tasks");
-      const tasks = input.tasks.map(taskDraft);
+      const tasks = input.tasks.map((item) => taskDraft(item, { cwd, resolveAgent }));
       validateGraph(tasks);
       const plan = { id: randomUUID(), cwd, title: text(input.title, 120, "title"), tasks, state: "draft", createdAt: Date.now() };
       scheduler.store.addPlan(plan);
@@ -358,7 +435,12 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
             payload: { role: task.role, text: task.text, selection, workflowWriteScope: task.workflowWriteScope,
               workflowCheckoutPin: task.workflowCheckoutPin, ...(task.resultPolicy ? { resultPolicy: task.resultPolicy } : {}),
               ...(task.commandAllowlist ? { commandAllowlist: task.commandAllowlist } : {}),
-              ...(task.stepCheckout ? { stepCheckout: task.stepCheckout } : {}) } };
+              ...(task.stepCheckout ? { stepCheckout: task.stepCheckout } : {}),
+              ...(task.agentId ? { agentId: task.agentId } : {}),
+              ...(task.agentName ? { agentName: task.agentName } : {}),
+              ...(task.agentSystemPrompt ? { agentSystemPrompt: task.agentSystemPrompt } : {}),
+              ...(task.agentAllowedTools ? { agentAllowedTools: task.agentAllowedTools } : {}),
+              ...(task.agentPermissionCeiling ? { agentPermissionCeiling: task.agentPermissionCeiling } : {}) } };
         }) }, {
           beforePublish: assertPreparing,
           afterPublish: () => {
@@ -508,6 +590,83 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (!task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task did not save a managed Pi session");
       return { sessionId: task.sessionId, cwd: task.cwd, workspaceId: task.resource.worktreeId };
     },
+    async taskDiff(record, taskId) {
+      const task = scheduler.list().find((item) => item.id === id(taskId, "task ID"));
+      if (!task) throw new Error("Mission task not found");
+      const plan = await scopedPlan(record, task.missionId);
+      if (task.resource.worktreeId) {
+        await validateCheckout(task.resource.worktreeId, task.cwd);
+      }
+      if (!pathsEqual(await authorizedCwd(record), plan.cwd)) throw new Error("The Mission project has changed");
+      return readMissionTaskDiff({
+        cwd: task.cwd,
+        seedCommit: task.result?.checkout?.seed,
+        resultCommit: task.result?.checkout?.commit,
+      });
+    },
+    async telemetry(record, missionId) {
+      const plan = await scopedPlan(record, missionId);
+      const observed = scheduler.list(plan.id);
+      const byKey = new Map(observed.map((item) => [item.key, item]));
+      const events = observed.length ? scheduler.missionEvents(plan.id, { after: 0, limit: 1000 }) : [];
+      const firstTurnByTask = new Map();
+      for (const evt of events) {
+        if (evt.kind === "turn" && !firstTurnByTask.has(evt.taskId)) {
+          firstTurnByTask.set(evt.taskId, evt.at);
+        }
+      }
+      const keyToId = new Map(plan.tasks.map((draft) => [draft.key, byKey.get(draft.key)?.id ?? draft.key]));
+      const now = Date.now();
+      let totalInputTokens = 0;
+      let totalOutputTokens = 0;
+      let totalEstimatedCostUsd = 0;
+      let earliestStart = Infinity;
+      let latestEnd = 0;
+      const tasks = plan.tasks.map((draft) => {
+        const live = byKey.get(draft.key);
+        const taskId = live?.id ?? draft.key;
+        const inputTokens = live?.run?.tokens?.input ?? 0;
+        const outputTokens = live?.run?.tokens?.output ?? 0;
+        const model = live?.run?.model ?? draft.model;
+        const estimatedCostUsd = estimateTaskCostUsd(model, inputTokens, outputTokens, live?.resource?.localModel === true);
+        const startedAt = live?.startedAt;
+        const finishedAt = live?.finishedAt;
+        const firstTurn = live ? firstTurnByTask.get(live.id) : undefined;
+        const latencyMs = startedAt
+          ? (firstTurn && firstTurn >= startedAt
+            ? firstTurn - startedAt
+            : Math.max(0, (finishedAt ?? (ACTIVE.has(live?.state) ? now : startedAt)) - startedAt))
+          : 0;
+        if (startedAt && startedAt < earliestStart) earliestStart = startedAt;
+        const taskEnd = finishedAt ?? (live && ACTIVE.has(live.state) ? now : startedAt ?? 0);
+        if (taskEnd > latestEnd) latestEnd = taskEnd;
+        totalInputTokens += inputTokens;
+        totalOutputTokens += outputTokens;
+        totalEstimatedCostUsd += estimatedCostUsd;
+        return {
+          taskId,
+          title: draft.title,
+          role: draft.agentId ? `agent:${draft.agentId}` : (live?.run?.role ?? draft.role),
+          state: live?.state ?? "draft",
+          dependsOn: (draft.dependsOn ?? []).map((depKey) => keyToId.get(depKey) ?? depKey),
+          inputTokens,
+          outputTokens,
+          estimatedCostUsd,
+          latencyMs,
+          ...(startedAt ? { startedAt } : {}),
+          ...(finishedAt ? { finishedAt } : {}),
+        };
+      });
+      const elapsedMs = Number.isFinite(earliestStart) && latestEnd >= earliestStart ? latestEnd - earliestStart : 0;
+      return {
+        missionId: plan.id,
+        totalInputTokens,
+        totalOutputTokens,
+        totalEstimatedCostUsd: Math.round(totalEstimatedCostUsd * 1_000_000) / 1_000_000,
+        elapsedMs,
+        tasks,
+      };
+    },
     async resumable(record) {
       const cwd = await authorizedCwd(record);
       const allowed = new Set(
@@ -553,6 +712,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     "workbench:mission-task-artifacts": "taskArtifacts", "workbench:mission-task-artifact": "taskArtifact",
     "workbench:mission-live-output": "liveOutput", "workbench:mission-message": "messageWorker",
     "workbench:mission-resumable": "resumable", "workbench:mission-resume": "resume",
+    "workbench:mission-task-diff": "taskDiff", "workbench:mission-telemetry": "telemetry",
   };
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {

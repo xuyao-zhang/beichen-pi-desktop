@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Ban, Check, ChevronRight, Clock, FileText, MoreHorizontal, Play, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, ChevronRight, Clock, FileDiff, FileText, MoreHorizontal, Play, TriangleAlert, X } from "lucide-react";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { ArtifactDocument } from "./ArtifactDocument";
@@ -7,6 +7,7 @@ import { artifactText } from "./artifactCopy";
 import { missionText, type MissionText } from "./missionCopy";
 import { missionSchedulerIssue } from "./missionState";
 import { missionActivity, missionRowMeta, missionTone } from "./missionRowText";
+import { MissionTaskDiffViewer } from "./MissionDagView";
 import type {
   MissionApproval, MissionApprovalReply, MissionEvent, MissionInboxItem, MissionSchedulerLimits, MissionTaskResult, MissionWait, MissionRun,
 } from "./missionTypes";
@@ -211,6 +212,26 @@ export function MissionArtifactsDialog({ taskId, title, locale, close }: {
         {artifact ? <div className="wb-mission-artifact-body" role="tabpanel">
           <ArtifactDocument key={artifact.id + ":" + artifact.revision} artifact={artifact} text={artifactText(locale)} locale={locale} current />
         </div> : null}
+        </div>
+      </div>
+    </WorkbenchDialog>
+  );
+}
+
+/** Embedded Worktree Diff dialog for inspecting a task's real Git diff without leaving Mission Control. */
+export function MissionTaskDiffDialog({ taskId, title, locale, close }: {
+  taskId: string; title: string; locale: Locale; close: () => void;
+}) {
+  const text = missionText(locale);
+  return (
+    <WorkbenchDialog label={`${text.worktreeDiff} · ${title}`} className="wb-mission-artifacts" close={close}>
+      <div className="wb-form">
+        <header className="wb-form-header">
+          <h2><FileDiff size={16} aria-hidden="true" />{text.worktreeDiff} · {title}</h2>
+          <button type="button" className="wb-icon-btn" aria-label={text.close} title={text.close} onClick={close}><X size={16} aria-hidden="true" /></button>
+        </header>
+        <div className="wb-form-body">
+          <MissionTaskDiffViewer taskId={taskId} locale={locale} />
         </div>
       </div>
     </WorkbenchDialog>

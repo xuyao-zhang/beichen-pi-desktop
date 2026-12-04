@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { FileText, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
+import { FileDiff, FileText, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { workspaceLabel } from "./uiUtils";
 import { missionText } from "./missionCopy";
 import { formatMissionTokens, missionDeckSummary, NEW_MISSION_EVENT, recallMissionView, REFRESH_MISSIONS_EVENT, rememberMissionView } from "./missionState";
-import { MissionAnswerButton, MissionArtifactsDialog, MissionSchedulerDialog, useMissionClock, useMissionSchedulerLimits, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
+import { MissionAnswerButton, MissionArtifactsDialog, MissionSchedulerDialog, MissionTaskDiffDialog, useMissionClock, useMissionSchedulerLimits, isMissionFilter, inMissionFilter, MISSIONS_EMPTY_EVENT, MissionFilters, MissionRow, type MissionFilter, type MissionRowAction } from "./MissionDeck";
 import { missionLevelText, missionUsageText } from "./missionRowText";
 import { ShellMenuButton } from "./shell/ShellMenu";
 import type { Locale, WorkbenchTask } from "./types";
@@ -40,6 +40,7 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
   const [opening, setOpening] = useState<string | null>(null);
   const [openError, setOpenError] = useState("");
   const [artifacts, setArtifacts] = useState<{ taskId: string; title: string } | null>(null);
+  const [diffTask, setDiffTask] = useState<{ taskId: string; title: string } | null>(null);
   // The list of every background worker replaces the missions list when the ⋯ menu asks for it; without the plans panel it is the page.
   const [deckShown, setDeckState] = useState(() => (cwd ? recallMissionView(cwd).deck === true : false));
   const setDeckShown = (next: boolean) => { setDeckState(next); if (cwd) rememberMissionView(cwd, { deck: next }); };
@@ -119,6 +120,9 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
             const actions: MissionRowAction[] = [];
             if (ownedArtifacts && window.beichen.missionControl) {
               actions.push({ id: "documents", label: copy.openArtifacts, icon: <FileText size={14} />, onSelect: () => setArtifacts({ taskId: task.id, title: task.title }) });
+              if (window.beichen.missionControl.taskDiff) {
+                actions.push({ id: "diff", label: copy.openDiff, icon: <FileDiff size={14} />, onSelect: () => setDiffTask({ taskId: task.id, title: task.title }) });
+              }
             }
             if (!native) {
               actions.push({ id: "open", label: copy.openTask, disabled: opening !== null, onSelect: () => void open(task.id) });
@@ -151,6 +155,8 @@ export function MissionControl({ text, locale, cwd, tasks, loading, error, onRet
       {schedulerOpen ? <MissionSchedulerDialog locale={locale} close={() => setSchedulerOpen(false)} onApplied={() => setLimitsRevision((value) => value + 1)} /> : null}
       {artifacts ? <MissionArtifactsDialog taskId={artifacts.taskId} title={artifacts.title} locale={locale}
         close={() => setArtifacts(null)} /> : null}
+      {diffTask ? <MissionTaskDiffDialog taskId={diffTask.taskId} title={diffTask.title} locale={locale}
+        close={() => setDiffTask(null)} /> : null}
     </section>
   );
 
