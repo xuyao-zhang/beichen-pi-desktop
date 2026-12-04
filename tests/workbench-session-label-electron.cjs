@@ -1,6 +1,7 @@
 "use strict";
 
 const shellUi = require("./fixtures/shell-ui.cjs");
+const { settledCapture } = require("./fixtures/settled-shot.cjs");
 
 const assert = require("node:assert/strict");
 const children = require("node:child_process");
@@ -176,7 +177,7 @@ void (async () => {
   assert.equal(hash(fixture.childFile), fixture.childHash);
   assert.equal(report.nativeProviderPackets, 0);
   await until(() => js(`(() => Boolean(document.querySelector('.shell-titlebar') && document.querySelector('.wb-conversation .composer')) && !/Opening…|Starting…|正在启动|正在打开/.test(document.querySelector('.app-shell')?.innerText ?? ''))()`), Boolean, "the shell is on screen before the label shot");
-  const frame = await web.capturePage(undefined, { keepAwake: true, stayHidden: true });
+  const frame = await settledCapture(web, { ready: [".shell-titlebar", ".wb-conversation .composer"] });
   fs.writeFileSync(path.join(root, reopening ? "label-reopen.png" : "label-edit.png"), frame.toPNG());
   report.ok = true;
 })().catch((error) => {

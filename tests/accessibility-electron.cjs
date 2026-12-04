@@ -9,6 +9,7 @@
 //   BEICHEN_A11Y_QA=<empty %TEMP%\beichen-a11y-qa-*> electron tests/accessibility-electron.cjs [--require-RTX5080]
 
 const assert = require("node:assert/strict");
+const { settledCapture } = require("./fixtures/settled-shot.cjs");
 const children = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -174,7 +175,7 @@ void (async () => {
       assert.equal(forced.adjust, "none");
       // C9-P2-5: the shot must show the shell, not a splash or a loading line.
       await until(() => js(`(() => Boolean(document.querySelector('.shell-titlebar') && document.querySelector('.wb-conversation .composer')) && !/Opening…|Starting…|正在启动|正在打开/.test(document.querySelector('.app-shell')?.innerText ?? ''))()`), Boolean, "the shell is on screen before the forced-colors shot");
-      const shot = await web.capturePage(undefined, { stayHidden: true });
+      const shot = await settledCapture(web, { ready: [".shell-titlebar", ".wb-conversation .composer"] });
       fs.writeFileSync(path.join(root, "forced-colors.png"), shot.toPNG());
       await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [] });
       web.debugger.detach();

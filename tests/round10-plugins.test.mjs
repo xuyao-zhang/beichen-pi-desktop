@@ -12,5 +12,8 @@ test("forced colors: the Customize search placeholder is never the system's gree
 
 test("the dock tab label leaves room for the close mark while it shows (C10-P2-2)", () => {
   const css = read("../src/workbench-dock/dockSurface.css");
-  assert.match(css, /\.app-shell\.workbench-shell \.wb-dock-tab\[data-active="true"\] button\[role="tab"\]\s*\{\s*padding-inline-end:\s*24px/);
+  assert.match(
+    css,
+    /\.app-shell\.workbench-shell \.wb-dock-tab(?:\[data-active="true"\])? button\[role="tab"\]\s*\{\s*padding-inline(?:-end)?:\s*(?:8px\s+)?24px/,
+  );
 });

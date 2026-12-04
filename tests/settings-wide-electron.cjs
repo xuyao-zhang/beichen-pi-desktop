@@ -72,22 +72,23 @@ void (async () => {
         report.audits[`settings-${pageId}-${width}-${locale_}-box`] = box;
         assert(box.column <= 1200, `${pageId} ${width} ${locale_}: the reading column stays readable ` + JSON.stringify(box));
         for (const [left, right, wide] of box.cards) assert(left >= box.navRight && right <= box.width && wide >= 120, `${pageId} ${width} ${locale_}: preset cards stay whole ` + JSON.stringify(box));
-        if (pageId === "layout") assert.equal(box.cards.length, 3, "three presets");
+        if (pageId === "layout") assert.equal(box.cards.length, 4, "four presets");
         await check(`settings-${pageId}-${width}-${locale_}`, ".wb-settings");
       }
       if (width === 1240) {
         // Each preset in turn: the chosen card is marked and the schematic follows it.
-        for (const [index, id] of ["focus", "standard", "pro"].entries()) {
+        const presetIds = ["focus", "standard", "pro", "knowledge"];
+        for (const [index, id] of presetIds.entries()) {
           await js(`document.querySelectorAll('.wb-preset')[${index}].click()`);
           await delay(300);
           const state = await js(`(() => ({ checked: [...document.querySelectorAll('.wb-preset')].map((n) => n.classList.contains('is-checked') || n.getAttribute('aria-checked') === 'true'),
             sidebar: document.querySelector('.wb-layout-preview-sidebar')?.dataset.shown === 'true', inspector: document.querySelector('.wb-layout-preview-inspector')?.dataset.shown === 'true',
             drawn: [...document.querySelectorAll('.wb-layout-preview-sidebar, .wb-layout-preview-inspector')].map((n) => n.getBoundingClientRect().width > 20), hiddenDashed: [...document.querySelectorAll('.wb-layout-preview .is-hidden')].every((n) => ['borderRightStyle', 'borderLeftStyle'].some((k) => getComputedStyle(n)[k] === 'dashed')) }))()`);
-          assert.deepEqual(state.checked, [0, 1, 2].map((i) => i === index), `${id} ${locale_}: only the chosen preset is marked ` + JSON.stringify(state));
+          assert.deepEqual(state.checked, presetIds.map((_, i) => i === index), `${id} ${locale_}: only the chosen preset is marked ` + JSON.stringify(state));
           assert.deepEqual(state.drawn, [true, true], `${id} ${locale_}: both panes are always drawn, a hidden one as a dashed outline`);
           assert(state.hiddenDashed, `${id} ${locale_}: a hidden pane is dashed`);
           assert.equal(state.sidebar, id !== "focus", `${id} ${locale_}: the schematic shows the sidebar only outside Focus`);
-          assert.equal(state.inspector, id === "pro", `${id} ${locale_}: the schematic shows the inspector only in Pro`);
+          assert.equal(state.inspector, id === "pro" || id === "knowledge", `${id} ${locale_}: the schematic shows the inspector only in Pro and Knowledge work`);
           await check(`settings-layout-preset-${id}-${locale_}`, ".wb-settings");
         }
       }

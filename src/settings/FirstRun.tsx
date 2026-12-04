@@ -113,7 +113,7 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
           </div>
         ) : step === 2 ? (
           <div className="wb-first-run-body wb-first-run-models">
-            <ModelAccess {...props} tt={tt} mac={props.platform === "darwin"} firstRun />
+            <ModelAccess {...props} providerPicked={undefined} onPickProvider={undefined} tt={tt} mac={props.platform === "darwin"} firstRun />
             {connected.length ? null : <p className="wb-first-run-status" role="status">
               <strong>{modelStatus}</strong>{props.customApis.length ? null : <span>{text.notReadyHint}</span>}</p>}
           </div>

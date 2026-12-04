@@ -864,6 +864,12 @@ void (async () => {
         composerBorder: getComputedStyle(document.querySelector('.wb-conversation .composer')).borderTopStyle }))()`);
       report.evidence.forcedColors = forced;
       assert.equal(forced.matches, true, "forced-colors emulation is active");
+      // A8-P2-4: placeholders use ButtonText (dimmed), never the system's GrayText green.
+      const placeholders = await js(`(() => { const probe = (name) => { const node = document.createElement("span"); node.style.color = name; document.body.append(node); const color = getComputedStyle(node).color; node.remove(); return color; };
+        const field = document.querySelector(".wb-conversation .composer textarea");
+        return { buttonText: probe("ButtonText"), grayText: probe("GrayText"), composer: field ? getComputedStyle(field, "::placeholder").color : null }; })()`);
+      report.evidence.forcedPlaceholder = placeholders;
+      assert.equal(placeholders.composer, placeholders.buttonText, "the composer placeholder is ButtonText in forced colors: " + JSON.stringify(placeholders));
       await shotOf("forced-colors", "en", { allowContrast: true });
       await useLocale("zh");
       await shotOf("forced-colors", "zh", { allowContrast: true });

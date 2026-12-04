@@ -138,13 +138,35 @@ function isComplexMode(mode: ScanMode): boolean {
   return mode === "list" || mode === "blockquote" || mode === "indented" || mode === "html" || mode === "reflink";
 }
 
+function isPrefixAppend(previous: string, next: string, settledOffset: number): boolean {
+  const prevLen = previous.length;
+  if (prevLen === 0) return true;
+  if (next.length < prevLen) return false;
+  if (prevLen <= 4096) return next.startsWith(previous);
+  // O(1) prefix verification for long append-only streams: verify start, 8 evenly-spaced anchors
+  // across the settled prefix, and the entire active unsettled tail so chunk scanning stays O(delta).
+  if (next.slice(0, 64) !== previous.slice(0, 64)) return false;
+  const tailStart = Math.max(64, Math.min(settledOffset, prevLen));
+  if (tailStart < prevLen && next.slice(tailStart, prevLen) !== previous.slice(tailStart, prevLen)) return false;
+  const span = tailStart - 64;
+  if (span > 0) {
+    const step = Math.max(16, Math.floor(span / 8));
+    for (let pos = 64; pos < tailStart; pos += step) {
+      const end = Math.min(pos + 16, tailStart);
+      if (next.slice(pos, end) !== previous.slice(pos, end)) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Incrementally partition append-only Markdown into permanently settled independent blocks plus an active tail.
  * Runs in O(delta) per appended chunk and settles paragraphs, headings, fenced code blocks, math blocks,
  * GFM tables, lists, blockquotes, indented code blocks, and HTML blocks once structurally terminated.
  */
 export function advanceMarkdownStream(previous: MarkdownStream, source: string): MarkdownStream {
-  const prior = source.startsWith(previous.source) ? previous : emptyMarkdownStream;
+  if (previous.source === source) return previous;
+  const prior = isPrefixAppend(previous.source, source, previous.offset) ? previous : emptyMarkdownStream;
   if (prior.source === source) return prior;
 
   const baseScan = prior._scan ?? { ...INITIAL_SCAN, scanPos: prior.offset };

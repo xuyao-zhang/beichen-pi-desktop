@@ -428,7 +428,7 @@ export function DockSurface({
     void document.fonts?.ready.then(() => { if (live) fitter.current(); });
     return () => { live = false; window.cancelAnimationFrame(frameId); observed.disconnect(); observer.current = null; };
   }, []);
-  useLayoutEffect(() => { fitter.current(); }, [frameKey, panes, text, overflow]);
+  useLayoutEffect(() => { fitter.current(); }, [frameKey, panes, text]);
 
   useEffect(() => {
     if (!focusTab) return;
@@ -848,7 +848,9 @@ function fitRail(rail: HTMLElement): string[] | null {
   if (!rail.getClientRects().length || !rail.clientWidth) return null;
   const tabs = Array.from(rail.children).filter((child): child is HTMLElement => child.classList.contains("wb-dock-tab"));
   const gap = parseFloat(getComputedStyle(rail).columnGap) || 0;
-  const slot = rail.parentElement?.querySelector(".wb-dock-overflow") ? OVERFLOW_SLOT : 0;
+  const overflowButton = rail.parentElement?.querySelector<HTMLElement>(".wb-dock-overflow");
+  const railGap = rail.parentElement ? parseFloat(getComputedStyle(rail.parentElement).columnGap) || 0 : 0;
+  const slot = overflowButton ? overflowButton.getBoundingClientRect().width + railGap : 0;
   const full = rail.clientWidth + slot;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
   const start: number[] = [];

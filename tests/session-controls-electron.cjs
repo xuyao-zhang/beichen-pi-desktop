@@ -905,14 +905,14 @@ async function runPhase() {
     await until(() => js("Boolean(document.querySelector('.composer.streaming'))"), Boolean, "main task streaming");
     const duringHash = sha256(carry.rootFile);
     await submit("/btw what is the main task doing [SIDE]");
-    await until(() => js("document.querySelector('.wb-sidechat-composer textarea')?.value ?? ''"), (value) => value.includes("[SIDE]"), "side chat draft");
+    // P2-11: /btw <question> opens Side Chat and submits the question immediately.
+    await until(() => js("Boolean(document.querySelector('.wb-sidechat-composer textarea'))"), Boolean, "side chat opened");
+    const answer = await until(() => js("document.querySelector('.wb-sidechat-answer')?.textContent ?? ''"), (value) => value.includes("[SIDE-OK]"), "side answer");
     // One frame: the card shows the focus mark and the field inside it draws no outline of its own.
     const frame = await js(`(() => { const field = document.querySelector('.wb-sidechat-composer textarea'); field.focus();
       return { field: getComputedStyle(field).outlineStyle, card: getComputedStyle(field.closest('.wb-sidechat-composer')).boxShadow }; })()`);
     assert.equal(frame.field, "none", "side chat field draws no second frame");
     assert.notEqual(frame.card, "none", "side chat card carries the focus mark");
-    await domClick(".wb-sidechat-composer button[type=submit]");
-    const answer = await until(() => js("document.querySelector('.wb-sidechat-answer')?.textContent ?? ''"), (value) => value.includes("[SIDE-OK]"), "side answer");
     assert(!main.finishedAt && !main.closedAt, "main provider response still open while Side Chat answered");
     assert(await js("Boolean(document.querySelector('.composer.streaming'))"), "main composer still streaming");
     assert.equal(sha256(carry.rootFile), duringHash, "Side Chat wrote nothing to the main session");
@@ -924,9 +924,13 @@ async function runPhase() {
     await composerIdle();
     const text = fs.readFileSync(carry.rootFile, "utf8");
     assert(text.includes("[T8-OK]") && !text.includes("[SIDE-OK]") && !text.includes("[SIDE]"));
-    const tasks = await js("window.beichen.listWorkbenchTasks()");
+    const rootTask = await until(
+      async () => (await js("window.beichen.listWorkbenchTasks()")).find((task) => task.sessionId === carry.rootSession),
+      (task) => task && task.state !== "running",
+      "root task settled",
+    );
     carry.rootHashAfterRun = sha256(carry.rootFile);
-    carry.rootTask = tasks.find((task) => task.sessionId === carry.rootSession);
+    carry.rootTask = rootTask;
     return { sideAnswer: answer.slice(0, 120), mainOpenWhileSideAnswered: true, mainHashUnchangedDuringSideChat: true,
       rootHashAfterRun: carry.rootHashAfterRun, task: carry.rootTask?.state, sideRequests: requestsFor("side").length };
   });

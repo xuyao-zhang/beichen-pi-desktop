@@ -1,6 +1,7 @@
 "use strict";
 
 const shellUi = require("./fixtures/shell-ui.cjs");
+const { settledCapture } = require("./fixtures/settled-shot.cjs");
 
 // Desktop evidence for the five permission modes and the native tools.
 //
@@ -348,12 +349,8 @@ void (async () => {
       return true;
     }, label);
     const shot = async (name) => {
-      // A hidden window paints only when asked: wake it, let React commit and
-      // the compositor produce three frames, then capture the current frame.
-      await window.webContents.capturePage(undefined, { keepAwake: true, stayHidden: true });
-      await evaluate(async () => { for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame); return true; });
-      await delay(150);
-      const image = await window.webContents.capturePage(undefined, { keepAwake: true, stayHidden: true });
+      // Round 10: wait until the card has finished fading in (and the picture is the app), then capture.
+      const image = await settledCapture(window.webContents);
       const file = path.join(screens, `${locale}-${name}.png`);
       fs.writeFileSync(file, image.toPNG());
       report.screenshots.push(file);
@@ -613,6 +610,7 @@ void (async () => {
     // as another window writes it), then switched back. Every string on the card must be in that one language.
     {
       const shellUi = require("./fixtures/shell-ui.cjs");
+const { settledCapture } = require("./fixtures/settled-shot.cjs");
       const other = locale === "zh" ? "en" : "zh";
       const otherLabels = { en: { title: "Plan ready for review", keep: "Keep planning", approve: "Approve and accept edits" },
         zh: { title: "计划待审阅", keep: "继续规划", approve: "批准并接受编辑" } }[other];

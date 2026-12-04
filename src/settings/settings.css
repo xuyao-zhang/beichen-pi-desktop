@@ -610,7 +610,6 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
 .wb-first-run:focus, .wb-first-run:focus-visible { outline: none; }
 .wb-first-run .wb-provider-list { max-height: 208px; overflow-y: auto; }
 .wb-provider-search { width: 100%; margin-bottom: 8px; }
-@media (forced-colors: active) { .wb-settings-search input::placeholder { color: GrayText; } }
 .wb-first-run-step { color: var(--wb-meta); font-size: var(--wb-st-text-sm); }
 .wb-first-run-head h2 { margin: 4px 0 6px; font-size: var(--wb-st-text-xl); font-weight: 600; }
 .wb-first-run-head p { max-width: 520px; margin: 0; color: var(--wb-meta); line-height: 1.5; }
@@ -650,7 +649,11 @@ button.wb-shortcut-chord:hover { background: var(--wb-hover); }
 /* A6-P2-2: in forced colors the Settings search takes system colors, never the link color. */
 @media (forced-colors: active) {
   .wb-settings-search { forced-color-adjust: none; color: ButtonText; }
-  .wb-settings-search input { color: ButtonText; }
-  .wb-settings-search input::placeholder { color: GrayText; opacity: 1; }
+  .wb-settings-search input,
+  .wb-settings-layer .wb-settings .wb-settings-search input,
+  .wb-settings-layer .wb-settings .wb-settings-search input:focus,
+  .wb-settings-layer .wb-settings .wb-settings-search input:focus-visible { color: ButtonText; }
+  .wb-settings-search input::placeholder,
+  .wb-settings-layer .wb-settings .wb-settings-search input::placeholder { color: ButtonText; opacity: .7; }
   .wb-settings-search svg { color: ButtonText; }
 }

@@ -589,7 +589,7 @@ class WorkbenchRuntime {
     if (payload.type === "prompt") return this.submitPrompt(record, payload);
     const life = this.life(record);
     if (RUN_COMMANDS.has(payload.type)) this.assertStartAllowed(record, life);
-    else if (life.transition) await life.transition;
+    else if (life.transition) await life.transition.catch(() => undefined);
     if (record.backendRestartPromise) await record.backendRestartPromise;
     const backend = this.ensureBackend(record);
     if (payload.type === "get_state") return this.readState(record, backend);

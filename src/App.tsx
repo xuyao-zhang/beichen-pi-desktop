@@ -785,7 +785,8 @@ export default function App() {
   const [authMode, setAuthMode] = useState<"api" | "subscription">("subscription");
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [selectedProvider, setSelectedProvider] = useState("");
-  const [providerPicked, setProviderPicked] = useState(false);
+  const [pickedAuthModes, setPickedAuthModes] = useState<Record<"api" | "subscription", boolean>>({ api: false, subscription: false });
+  const providerPicked = pickedAuthModes[authMode];
   const [providerModels, setProviderModels] = useState<ModelInfo[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
@@ -1516,18 +1517,22 @@ export default function App() {
 
 
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen) {
+      setPickedAuthModes({ api: false, subscription: false });
+      return;
+    }
     void loadProviders();
   }, [settingsOpen, loadProviders]);
 
   useEffect(() => {
     if (!providers.length) return;
     const eligible = providers.filter((provider) =>
-      authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey),
+      provider.ready || (authMode === "subscription" ? provider.oauth?.isSubscription : Boolean(provider.apiKey)),
     );
     if (!eligible.some((provider) => provider.id === selectedProvider)) {
       const preferred =
         eligible.find((provider) => provider.id === configRef.current?.provider) ||
+        eligible.find((provider) => provider.ready) ||
         eligible.find((provider) => provider.id === "openai-codex") ||
         eligible[0];
       setSelectedProvider(preferred?.id || "");
@@ -3115,7 +3120,7 @@ export default function App() {
     selectedProvider,
     setSelectedProvider,
     providerPicked,
-    onPickProvider: () => setProviderPicked(true),
+    onPickProvider: () => setPickedAuthModes((current) => (current[authMode] ? current : { ...current, [authMode]: true })),
     authMode,
     setAuthMode,
     models: providerModels,
