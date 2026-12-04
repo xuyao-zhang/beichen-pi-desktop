@@ -1,0 +1,298 @@
+/* Pillar 5: 3-Phase Streaming Rhythm, Tool Timeline Weight, File Editor Hairline, and Raycast Ctrl+K Craft. */
+
+/* 1. Prefill Hairline (>350ms TTFT calm GPU-only 2px top progress bar). */
+@keyframes wb-prefill-glide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.workbench-shell .wb-prefill-hairline-host {
+  position: relative;
+  width: 100%;
+  flex: none;
+  z-index: 6;
+}
+
+.workbench-shell .wb-prefill-hairline-track {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--wb-accent) 16%, transparent);
+}
+
+.workbench-shell .wb-prefill-hairline-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 28%;
+  height: 2px;
+  background: var(--wb-accent);
+  opacity: 0.72;
+  will-change: transform;
+  animation: wb-prefill-glide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.workbench-shell .wb-prefill-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 12px 0;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-motion="reduce"] .wb-prefill-hairline-bar {
+  animation: none;
+  transform: none;
+  width: 100%;
+  opacity: 0.45;
+}
+
+/* 2. Live 28px 1-line reasoning ticker preview inside TranscriptReasoningViewport. */
+.workbench-shell .wb-reasoning-ticker-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.workbench-shell .wb-reasoning-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  min-height: 28px;
+  width: 100%;
+  padding: 0 10px;
+  color: var(--wb-meta);
+  background: var(--wb-panel);
+  border: 0;
+  border-bottom: 1px solid var(--wb-border);
+  font-size: var(--wb-text-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-reasoning-ticker:hover {
+  background: var(--wb-hover);
+  color: var(--wb-text);
+}
+
+.workbench-shell .wb-reasoning-ticker-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--wb-radius-pill);
+  background: var(--wb-accent);
+}
+
+.workbench-shell .wb-reasoning-ticker-text {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wb-muted);
+}
+
+.workbench-shell .wb-reasoning-ticker-action {
+  flex: none;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+}
+
+[data-motion="reduce"] .wb-reasoning-ticker {
+  transition: none;
+}
+
+/* 3. Heavy tool-call token weight pill + hover inline "Compact in context" action. */
+.workbench-shell .wb-tool-token-pill {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--wb-radius-pill);
+  background: var(--wb-hover);
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-tool-token-pill[data-heavy="high"] {
+  color: var(--wb-wait);
+  background: color-mix(in srgb, var(--wb-wait) 14%, var(--wb-panel));
+}
+
+.workbench-shell .wb-tool-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  color: var(--wb-accent-fg, var(--wb-accent));
+  background: color-mix(in srgb, var(--wb-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 28%, var(--wb-border));
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-regular);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--wb-motion-fast) var(--wb-ease-enter), background var(--wb-motion-fast) var(--wb-ease-enter);
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-tool-step > summary:hover .wb-tool-compact-btn,
+.workbench-shell .wb-tool-step > summary:focus-within .wb-tool-compact-btn,
+.workbench-shell .wb-tool-compact-btn:focus-visible,
+.workbench-shell .wb-tool-compact-btn[data-compacted="true"] {
+  opacity: 1;
+}
+
+.workbench-shell .wb-tool-compact-btn:hover {
+  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+}
+
+.workbench-shell .wb-tool-compact-btn[data-compacted="true"] {
+  color: var(--wb-good);
+  border-color: color-mix(in srgb, var(--wb-good) 32%, var(--wb-border));
+  background: color-mix(in srgb, var(--wb-good) 12%, transparent);
+}
+
+[data-motion="reduce"] .wb-tool-compact-btn {
+  transition: none;
+}
+
+/* 4. Calm File Editor inset top hairline focus (replaces heavy perimeter orange box from g2_05). */
+.app-shell.workbench-shell .wb-files .wb-file-editor:focus,
+.app-shell.workbench-shell .wb-files .wb-file-editor:focus-visible {
+  outline: none;
+  border-color: var(--wb-strong-border);
+  box-shadow: inset 0 2px 0 var(--wb-accent);
+}
+
+/* 5. Raycast-grade Ctrl+K rounded focus, instant prefix pills, and right-side detail peek. */
+.app-shell.workbench-shell dialog.wb-command-center.wb-command-center--enhanced {
+  width: min(740px, calc(100vw - 32px));
+}
+
+.app-shell.workbench-shell .wb-command-center--enhanced .wb-command-input {
+  gap: 8px;
+}
+
+.app-shell.workbench-shell .wb-command-center--enhanced .wb-command-input input {
+  border-radius: var(--wb-radius-md);
+  padding: 6px 10px;
+}
+
+.app-shell.workbench-shell .wb-command-center--enhanced .wb-command-input input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--wb-strong-border), inset 0 2px 0 var(--wb-accent);
+}
+
+.workbench-shell .wb-command-prefix-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--wb-border);
+  background: var(--wb-panel);
+}
+
+.workbench-shell .wb-command-prefix-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  font-family: var(--wb-font-mono);
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter), border-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-command-prefix-chip:hover,
+.workbench-shell .wb-command-prefix-chip[data-active="true"] {
+  color: var(--wb-accent-fg, var(--wb-accent));
+  background: color-mix(in srgb, var(--wb-accent) 12%, var(--wb-canvas));
+  border-color: color-mix(in srgb, var(--wb-accent) 32%, var(--wb-border));
+}
+
+.workbench-shell .wb-command-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(210px, 0.85fr);
+  min-height: 0;
+}
+
+.workbench-shell .wb-command-peek {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-inline-start: 1px solid var(--wb-border);
+  background: var(--wb-panel);
+  color: var(--wb-text);
+  font-size: var(--wb-text-xs);
+}
+
+.workbench-shell .wb-command-peek-title {
+  margin: 0;
+  font-size: var(--wb-text-md);
+  font-weight: var(--wb-weight-strong);
+  color: var(--wb-text);
+  line-height: 1.35;
+}
+
+.workbench-shell .wb-command-peek-group {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: var(--wb-radius-pill);
+  background: var(--wb-hover);
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+}
+
+.workbench-shell .wb-command-peek-detail {
+  margin: 0;
+  color: var(--wb-muted);
+  font-size: var(--wb-text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.workbench-shell .wb-command-peek-keys {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--wb-border);
+  color: var(--wb-meta);
+}
+
+@media (max-width: 700px) {
+  .workbench-shell .wb-command-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workbench-shell .wb-command-peek {
+    display: none;
+  }
+}
+
+[data-motion="reduce"] .wb-command-prefix-chip {
+  transition: none;
+}

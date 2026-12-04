@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Check, ChevronRight, FilePen, FileText, FolderOpen, Globe, Search, SquareTerminal, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
+import { useMemo, useState, type MouseEvent } from "react";
+import { Check, ChevronRight, FilePen, FileText, FolderOpen, Globe, Search, Shrink, SquareTerminal, TriangleAlert, Wrench, type LucideIcon } from "lucide-react";
 import { usePreference } from "./settings/usePreferences.ts";
 import { textFromContent } from "./messageUtils";
 import type { Locale, ToolRun } from "./types";
@@ -21,8 +21,22 @@ import {
   toolWorkedLabel,
 } from "./toolActivityWords";
 import "./transcript/toolActivity.css";
+import "./welcome/surfaceCraft.css";
 
 const MAX_VISIBLE_OUTPUT = 20_000;
+const HEAVY_OUTPUT_TOKENS = 1_500;
+const HIGH_OUTPUT_TOKENS = 4_000;
+
+function estimateOutputTokens(value: unknown): number {
+  const raw = outputText(value);
+  if (!raw) return 0;
+  return Math.ceil(raw.length / 3.6);
+}
+
+function formatTokenWeight(tokens: number): string {
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}K`;
+  return String(tokens);
+}
 
 /** One 14 px icon per kind of step. */
 const KIND_ICONS: Record<ToolKind, LucideIcon> = {
@@ -97,6 +111,8 @@ function CountPhrase({ kind, phrase }: { kind: ToolKind; phrase: string }) {
 function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; locale: Locale }) {
   const [open, setOpen] = useTranscriptDisclosure(`tool:${run.id}`, run.status === "error");
   const [copied, setCopied] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [compacted, setCompacted] = useState(false);
   const kind = classifyToolRun(run);
   const Icon = KIND_ICONS[kind];
   const target = toolRunDetail(run, 400);
@@ -107,12 +123,55 @@ function ToolStep({ run, text, locale }: { run: ToolRun; text: WorkbenchText; lo
   const input = open && !shown ? argumentsText(run) : "";
   const evidence = run.result ?? run.partial;
   const output = open && evidence !== undefined ? outputText(evidence) : "";
+  const outputTokens = useMemo(
+    () => (evidence !== undefined ? estimateOutputTokens(evidence) : 0),
+    [evidence],
+  );
+  const isHeavy = outputTokens > HEAVY_OUTPUT_TOKENS;
+
+  const compactInContext = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const api = window.beichen?.contextXray?.applyDirective;
+    if (!api || compacting) return;
+    setCompacting(true);
+    void api({ entryId: run.id, action: compacted ? "restore" : "mask" })
+      .then(() => setCompacted((current) => !current))
+      .catch(() => undefined)
+      .finally(() => setCompacting(false));
+  };
+
   return (
     <details className="wb-tool-step" data-kind={kind} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary data-status={run.status} title={target ? `${verb} ${target}` : verb}>
         <Icon className="wb-tool-icon" size={14} strokeWidth={1.75} aria-hidden="true" />
         <span className="wb-tool-verb">{verb}</span>
         {shown ? <code className="wb-tool-detail">{shown}</code> : null}
+        {isHeavy ? (
+          <>
+            <span
+              className="wb-tool-token-pill"
+              data-heavy={outputTokens >= HIGH_OUTPUT_TOKENS ? "high" : "medium"}
+              data-testid="tool-token-weight"
+              title={locale === "zh" ? `约 ${outputTokens.toLocaleString()} tokens` : `~${outputTokens.toLocaleString()} tokens`}
+            >
+              {formatTokenWeight(outputTokens)}
+            </span>
+            <button
+              type="button"
+              className="wb-tool-compact-btn"
+              data-testid="tool-compact-context"
+              data-compacted={compacted ? "true" : undefined}
+              disabled={compacting}
+              onClick={compactInContext}
+            >
+              <Shrink size={12} strokeWidth={1.75} aria-hidden="true" />
+              {compacted
+                ? (locale === "zh" ? "已在上下文精简" : "Compacted")
+                : (locale === "zh" ? "在上下文中精简" : "Compact in context")}
+            </button>
+          </>
+        ) : null}
         {result ? <span className="wb-tool-result" data-tone={result.tone}>{result.content}</span> : null}
       </summary>
       {open ? (

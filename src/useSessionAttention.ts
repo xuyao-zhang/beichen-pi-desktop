@@ -78,10 +78,18 @@ export function useSessionAttention({ tasks, loaded, currentSessionId, activeBus
     }
   }, [currentTask, looking, update]);
 
+  // Synchronously fold the active session's settled task into effectiveSeen so the focused
+  // active session NEVER flashes a transient unread/failed dot for even a single render frame (G2-LIVE-3).
+  const effectiveSeen = useMemo(() => {
+    if (!currentSessionId || !currentTask) return seen;
+    if (currentTask.state !== "failed" && currentTask.state !== "completed" && !looking) return seen;
+    return markSeen(seen, [currentTask]);
+  }, [currentSessionId, currentTask, looking, seen]);
+
   const activeSessionId = currentSessionId;
   const items = useMemo(
-    () => attentionItems(tasks, seen, { activeSessionId, titlesBySession }),
-    [activeSessionId, seen, tasks, titlesBySession],
+    () => attentionItems(tasks, effectiveSeen, { activeSessionId, activeIdle: activeBusy === false, titlesBySession }),
+    [activeBusy, activeSessionId, effectiveSeen, tasks, titlesBySession],
   );
   const displayedIds = useMemo(
     () => new Set(items.slice(0, ATTENTION_VISIBLE_ROWS).map((item) => item.sessionId)),
@@ -90,12 +98,12 @@ export function useSessionAttention({ tasks, loaded, currentSessionId, activeBus
   const statusFor = useCallback(
     (sessionId: string) => {
       const isActive = Boolean(activeSessionId && sessionId === activeSessionId);
-      return sessionAttention(latest.get(sessionId), seen[sessionId], {
+      return sessionAttention(latest.get(sessionId), effectiveSeen[sessionId], {
         isActive,
         activeIdle: isActive && activeBusy === false,
       });
     },
-    [activeBusy, activeSessionId, latest, seen],
+    [activeBusy, activeSessionId, effectiveSeen, latest],
   );
   const markAllRead = useCallback(() => update((current) => markSeen(current, [...latest.values()]
     .filter((task) => task.state === "completed" || task.state === "failed"))), [latest, update]);

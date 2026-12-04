@@ -1,0 +1,302 @@
+/* Pillar 4: Calm human-in-the-loop Skill Distiller banner & editable dialog. */
+
+.workbench-shell .wb-skill-distill-banner {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--wb-h-composer, 96px) + 20px);
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(680px, calc(100vw - 32px));
+  min-height: 32px;
+  padding: 4px 10px 4px 12px;
+  color: var(--wb-text);
+  background: var(--wb-raised);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  box-shadow: var(--wb-elevation-2);
+  font-size: var(--wb-text-sm);
+  font-weight: var(--wb-weight-regular);
+  transform: translateX(-50%);
+  transition: opacity var(--wb-motion-fast) var(--wb-ease-enter), transform var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-skill-distill-banner-glyph {
+  flex: none;
+  color: var(--wb-accent-fg, var(--wb-accent));
+  font-weight: var(--wb-weight-strong);
+}
+
+.workbench-shell .wb-skill-distill-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wb-text);
+}
+
+.workbench-shell .wb-skill-distill-banner-meta {
+  flex: none;
+  color: var(--wb-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-skill-distill-banner-action {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  color: var(--wb-accent-fg, var(--wb-accent));
+  background: color-mix(in srgb, var(--wb-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 28%, var(--wb-border));
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-strong);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-skill-distill-banner-action:hover {
+  background: color-mix(in srgb, var(--wb-accent) 18%, transparent);
+}
+
+.workbench-shell .wb-skill-distill-banner-dismiss {
+  flex: none;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--wb-meta);
+  background: transparent;
+  border: 0;
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-skill-distill-banner-dismiss:hover {
+  color: var(--wb-text);
+  background: var(--wb-hover);
+}
+
+.workbench-shell dialog.wb-skill-distill-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+
+.workbench-shell .wb-skill-distill-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  max-height: min(82vh, 720px);
+  overflow-y: auto;
+  color: var(--wb-text);
+}
+
+.workbench-shell .wb-skill-distill-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workbench-shell .wb-skill-distill-head h2 {
+  margin: 0;
+  font-size: var(--wb-text-lg);
+  font-weight: var(--wb-weight-strong);
+  color: var(--wb-text);
+}
+
+.workbench-shell .wb-skill-distill-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--wb-text-sm);
+  color: var(--wb-meta);
+  line-height: 1.45;
+}
+
+.workbench-shell .wb-skill-distill-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  font-size: var(--wb-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.workbench-shell .wb-skill-distill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--wb-radius-pill);
+  background: var(--wb-hover);
+  color: var(--wb-text);
+  font-weight: var(--wb-weight-regular);
+}
+
+.workbench-shell .wb-skill-distill-chip[data-tone="accent"] {
+  background: color-mix(in srgb, var(--wb-accent) 14%, var(--wb-panel));
+  color: var(--wb-accent-fg, var(--wb-accent));
+  font-weight: var(--wb-weight-strong);
+}
+
+.workbench-shell .wb-skill-distill-chip[data-tone="good"] {
+  background: color-mix(in srgb, var(--wb-good) 14%, var(--wb-panel));
+  color: var(--wb-good);
+  font-weight: var(--wb-weight-strong);
+}
+
+.workbench-shell .wb-skill-distill-chip[data-tone="fail"] {
+  background: color-mix(in srgb, var(--wb-fail) 14%, var(--wb-panel));
+  color: var(--wb-fail);
+  font-weight: var(--wb-weight-strong);
+}
+
+.workbench-shell .wb-skill-distill-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.workbench-shell .wb-skill-distill-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workbench-shell .wb-skill-distill-field label {
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-strong);
+  color: var(--wb-muted);
+}
+
+.workbench-shell .wb-skill-distill-field input {
+  height: 32px;
+  padding: 0 10px;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-text-md);
+  font-family: inherit;
+}
+
+.workbench-shell .wb-skill-distill-field input[data-mono="true"] {
+  font-family: var(--wb-font-mono);
+  font-size: var(--wb-text-sm);
+}
+
+.workbench-shell .wb-skill-distill-field input:focus-visible,
+.workbench-shell .wb-skill-distill-editor:focus-visible {
+  outline: none;
+  border-color: var(--wb-strong-border);
+  box-shadow: inset 0 2px 0 var(--wb-accent);
+}
+
+.workbench-shell .wb-skill-distill-hint {
+  margin: 0;
+  font-size: var(--wb-text-xs);
+  color: var(--wb-meta);
+}
+
+.workbench-shell .wb-skill-distill-scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.workbench-shell .wb-skill-distill-scope-row span {
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-strong);
+  color: var(--wb-muted);
+}
+
+.workbench-shell .wb-skill-distill-pitfalls {
+  padding: 8px 12px;
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+}
+
+.workbench-shell .wb-skill-distill-pitfalls strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-strong);
+  color: var(--wb-muted);
+}
+
+.workbench-shell .wb-skill-distill-pitfalls ul {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--wb-text-xs);
+  color: var(--wb-text);
+  line-height: 1.45;
+}
+
+.workbench-shell .wb-skill-distill-editor {
+  width: 100%;
+  min-height: 220px;
+  padding: 10px 12px;
+  color: var(--wb-code-text);
+  background: var(--wb-code-bg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  font-family: var(--wb-font-mono);
+  font-size: var(--wb-text-xs);
+  line-height: 1.55;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.workbench-shell .wb-skill-distill-status {
+  padding: 8px 10px;
+  border-radius: var(--wb-radius-sm);
+  font-size: var(--wb-text-xs);
+  border: 1px solid var(--wb-border);
+  background: var(--wb-panel);
+  color: var(--wb-text);
+}
+
+.workbench-shell .wb-skill-distill-status[data-tone="good"] {
+  border-color: color-mix(in srgb, var(--wb-good) 35%, var(--wb-border));
+  color: var(--wb-good);
+}
+
+.workbench-shell .wb-skill-distill-status[data-tone="fail"] {
+  border-color: color-mix(in srgb, var(--wb-fail) 35%, var(--wb-border));
+  color: var(--wb-fail);
+}
+
+.workbench-shell .wb-skill-distill-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workbench-shell .wb-skill-distill-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .workbench-shell .wb-skill-distill-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+[data-motion="reduce"] .wb-skill-distill-banner,
+[data-motion="reduce"] .wb-skill-distill-banner-action {
+  transition: none;
+}

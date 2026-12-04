@@ -1,0 +1,188 @@
+/* Pillar 5: Living Calm Studio Canvas (WelcomeStudioCanvas). */
+
+.workbench-shell .wb-welcome-studio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(680px, calc(100% - 24px));
+  margin-top: 8px;
+  transition: opacity var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-welcome-readiness {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 12px;
+  color: var(--wb-muted);
+  background: var(--wb-hover);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-regular);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), border-color var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-welcome-readiness:hover {
+  color: var(--wb-text);
+  border-color: var(--wb-strong-border);
+}
+
+.workbench-shell .wb-welcome-readiness[data-state="warn"] {
+  color: var(--wb-accent-fg, var(--wb-accent));
+  border-color: color-mix(in srgb, var(--wb-accent) 35%, var(--wb-border));
+  background: color-mix(in srgb, var(--wb-accent) 10%, var(--wb-panel));
+}
+
+.workbench-shell .wb-welcome-readiness-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--wb-radius-pill);
+  background: var(--wb-good);
+}
+
+.workbench-shell .wb-welcome-readiness[data-state="warn"] .wb-welcome-readiness-dot {
+  background: var(--wb-wait);
+}
+
+.workbench-shell .wb-welcome-readiness-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-welcome-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.workbench-shell .wb-welcome-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--wb-text);
+  background: var(--wb-panel);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-md);
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), border-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-welcome-card:hover {
+  background: var(--wb-hover);
+  border-color: var(--wb-strong-border);
+}
+
+.workbench-shell .wb-welcome-card:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+}
+
+.workbench-shell .wb-welcome-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  color: var(--wb-meta);
+}
+
+.workbench-shell .wb-welcome-card-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--wb-text);
+  font-size: var(--wb-text-md);
+  font-weight: var(--wb-weight-strong);
+  line-height: 1.35;
+}
+
+.workbench-shell .wb-welcome-card-caption {
+  margin: 0;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+  font-weight: var(--wb-weight-regular);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.workbench-shell .wb-welcome-recent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 28px;
+  max-width: 100%;
+  color: var(--wb-meta);
+  font-size: var(--wb-text-xs);
+}
+
+.workbench-shell .wb-welcome-recent-label {
+  color: var(--wb-meta);
+  font-weight: var(--wb-weight-regular);
+}
+
+.workbench-shell .wb-welcome-recent-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--wb-muted);
+  background: transparent;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-xs);
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+
+.workbench-shell .wb-welcome-recent-link:hover {
+  color: var(--wb-text);
+  background: var(--wb-hover);
+}
+
+.workbench-shell .wb-welcome-recent-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workbench-shell .wb-welcome-recent-time {
+  flex: none;
+  color: var(--wb-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .workbench-shell .wb-welcome-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+[data-motion="reduce"] .wb-welcome-studio,
+[data-motion="reduce"] .wb-welcome-readiness,
+[data-motion="reduce"] .wb-welcome-card,
+[data-motion="reduce"] .wb-welcome-recent-link {
+  transition: none;
+}
