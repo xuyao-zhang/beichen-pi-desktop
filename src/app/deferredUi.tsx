@@ -26,6 +26,7 @@ const loadOutsideApprovals = () => import("../WorkbenchOutsideApprovalDock");
 const loadShortcutSheet = () => import("../keyboard/ShortcutSheet");
 const loadPlanApproval = () => import("../WorkbenchPlanApproval");
 const loadMemoryPanel = () => import("../memory/MemoryPanel");
+const loadAgentStudioPanel = () => import("../agents/AgentStudioPanel");
 
 /** Lazily split component that starts loading on warm() or first render, then settles synchronously once loaded (G1-LIVE-3). */
 function warmableLazy<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
@@ -87,6 +88,7 @@ export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) =>
 export const DeferredConnectionCard = lazy(() => import("../shell/ConnectionCard"));
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));
 export const DeferredMemoryPanel = lazy(loadMemoryPanel);
+export const DeferredAgentStudioPanel = lazy(loadAgentStudioPanel);
 
 const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [
   () => settingsSlot.warm(),

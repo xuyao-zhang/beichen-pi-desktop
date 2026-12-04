@@ -169,6 +169,9 @@ export interface PluginApi {
   setRestricted(restricted: boolean): Promise<PluginSnapshot>;
   reload(): Promise<PluginSnapshot>;
   openFolder(id?: string): Promise<boolean>;
+  gallery?(): Promise<PluginGalleryTemplate[]>;
+  scaffold?(input: PluginScaffoldInput): Promise<{ ok: boolean; id?: string; folder?: string; error?: string }>;
+  validateDraft?(manifestJson: string): Promise<{ valid: boolean; errors: Array<{ pointer: string; message: string }> }>;
   onChanged(listener: (snapshot: PluginSnapshot) => void): () => void;
 }
 

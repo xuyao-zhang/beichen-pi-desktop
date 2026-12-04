@@ -1,7 +1,10 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
+
+const QuickChatWindow = lazy(() => import("./ambient/QuickChatWindow"));
+const isQuickChatMode = new URLSearchParams(window.location.search).get("mode") === "quick-chat";
 import { appearanceAttributes, readStoredPreferences } from "./settings/preferences.ts";
 import "./styles.css";
 import "./workbench.css";
@@ -52,7 +55,7 @@ createRoot(document.getElementById("root")!, {
   <StrictMode>
     {/* The last line of defence: a failure outside every panel boundary offers a window reload. */}
     <WorkbenchErrorBoundary scope="window" variant="app">
-      <App />
+      {isQuickChatMode ? <Suspense fallback={null}><QuickChatWindow /></Suspense> : <App />}
     </WorkbenchErrorBoundary>
   </StrictMode>,
 );

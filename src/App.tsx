@@ -206,8 +206,9 @@ const DeferredGitPublish = lazyExport(() => import("./WorkbenchGitPublishInspect
 const DeferredSkillLibraryPanel = lazyExport(() => import("./WorkbenchSkillLibraryPanel"), "WorkbenchSkillLibraryPanel");
 const DeferredProjectEnvironment = lazyExport(() => import("./WorkbenchProjectEnvironment"), "WorkbenchProjectEnvironmentPanel");
 // ---- r3-ux entry budget: settings, dialogs and secondary views load on demand (src/app/deferredUi.tsx) ----
-import { CommandCenterLoading, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMemoryPanel, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
+import { CommandCenterLoading, DeferredAgentStudioPanel, DeferredCommandCenter, DeferredFileEditor, DeferredForkDialog, DeferredLifecycle, DeferredManagedSessionDialog, DeferredMemoryPanel, DeferredMissionControl, DeferredOutsideApprovalDock, DeferredReviewWorkspace, DeferredRewind,
   DeferredAuthPromptModal, DeferredConnectionCard, DeferredCustomizePage, DeferredEnvironmentPopover, DeferredExtensionModal, DeferredFindBar, DeferredFirstRun, DeferredMentions, DeferredReferenceChips, DeferredPermissions, DeferredShellRestriction, DeferredPlanApproval, DeferredSecurityNoticeModal, DeferredSettingsPanel, DeferredShortcutSheet, DeferredSideChat, DeferredTokenDrawer, DeferredWorktrees, deferredUiCopy, DialogLoading, prefetchSettings, SettingsLoading, useDeferredUiPrefetch } from "./app/deferredUi";
+import { useAmbientListeners } from "./ambient/useAmbientListeners";
 import { recordFirstToken, recordTurnSettled, recordTurnStart } from "./sessionDetails/turnTelemetryStore";
 import { formatPercent } from "./app/appFormat";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
@@ -1776,6 +1777,11 @@ export default function App() {
         message = planResult.forwardMessage.trim();
       }
     }
+    if (/^@agent:[a-z0-9_-]+(?:\s|$)/i.test(message)) {
+      const { resolveAgentPromptPrefix } = await import("./agents/agentMentionCommand");
+      const resolved = await resolveAgentPromptPrefix(message, { locale, cwd: configRef.current?.cwd, setToast });
+      if (resolved?.message) message = resolved.message.trim();
+    }
     if (codeSurface && /^\/(?:plan|swarm|run-workflow)(?:\s|$)/i.test(message)) {
       if (!workflowApi || attachments.length) {
         setToast(attachments.length ? (locale === "zh" ? "请先移除附件。" : "Remove attachments first.") :
@@ -2490,6 +2496,8 @@ export default function App() {
   const mountRules = Boolean(workbenchRules && customizeVisible && (customizeTab === "rules" || customizeTab === "instructions"));
   const mountEcosystem = Boolean(ecosystemApi && customizeVisible && customizeTab === "mcp");
   const mountMemory = Boolean(memoryApi && customizeVisible && customizeTab === "memory");
+  const agentStudioApi = window.beichen.agentStudio;
+  const mountAgents = Boolean(agentStudioApi && customizeVisible && customizeTab === "agents");
   const mountCustomize = useVisitedInspector(customizeVisible, "window");
   const terminalVisible = Boolean(terminalApi && inspectorShows("terminal"));
   useEffect(() => {
@@ -2625,6 +2633,16 @@ export default function App() {
     window.addEventListener("beichen:open-file-reference", onOpenFileRef);
     return () => window.removeEventListener("beichen:open-file-reference", onOpenFileRef);
   }, []);
+  useAmbientListeners({
+    onOpenSession: (sessionId) => { void openMissionTask(sessionId).catch(() => undefined); },
+    onOpenSettings: (tab) => { openSettingsTab(tab || "general"); },
+    onOpenPlugin: () => { setCustomizeTab("plugins"); setView("customize"); },
+    onQuickChatPromote: (payload) => {
+      setView("code");
+      setInput(payload.prompt);
+      focusComposer();
+    },
+  });
   const openIndexTarget = async (target: IndexHit, scope: string) => {
     if (!workspaceIndex || indexScopeRef.current !== scope) return;
     try {
@@ -3114,7 +3132,7 @@ export default function App() {
   useEffect(() => {
     const open = (event: Event) => {
       const tab = (event as CustomEvent<{ tab?: string }>).detail?.tab;
-      const known: CustomizeTab[] = ["plugins", "skills", "mcp", "rules", "commands"];
+      const known: CustomizeTab[] = ["plugins", "agents", "skills", "mcp", "rules", "memory", "commands"];
       const next = tab === "instructions" ? "rules" : known.find((item) => item === tab);
       if (next) setCustomizeTab(next);
       setWorkbenchView("customize");
@@ -3184,7 +3202,10 @@ export default function App() {
   }
 
   // Round 4: Rules, Skills and MCP are configuration; they live on the Customize page (spec §4.5, §6.1).
-  const customizePanels: Partial<Record<"skills" | "mcp" | "rules" | "commands" | "memory", ReactNode>> = {
+  const customizePanels: Partial<Record<"agents" | "skills" | "mcp" | "rules" | "commands" | "memory", ReactNode>> = {
+    ...(agentStudioApi ? { agents: mountAgents ? <Suspense fallback={null}>
+      <DeferredAgentStudioPanel key={indexScope} locale={locale} cwd={config.cwd} />
+    </Suspense> : null } : {}),
     ...(workbenchRules ? { rules: mountRules ? <Suspense fallback={null}>
       <DeferredRulesPanel key={rulesScope} api={workbenchRules} locale={locale} scopeKey={rulesScope} />
     </Suspense> : null } : {}),

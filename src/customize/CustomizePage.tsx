@@ -8,23 +8,23 @@ import { EmptyState } from "../design/EmptyState.tsx";
 import "./customize.css";
 
 /** "rules" is the earlier name of the Instructions tab and is still accepted. */
-export type CustomizeTab = "plugins" | "skills" | "mcp" | "instructions" | "commands" | "memory" | "rules";
+export type CustomizeTab = "plugins" | "agents" | "skills" | "mcp" | "instructions" | "commands" | "memory" | "rules";
 type CanonicalTab = Exclude<CustomizeTab, "rules">;
-type PanelKey = "skills" | "mcp" | "rules" | "instructions" | "commands" | "memory";
+type PanelKey = "agents" | "skills" | "mcp" | "rules" | "instructions" | "commands" | "memory";
 
-const TABS: CanonicalTab[] = ["plugins", "skills", "mcp", "instructions", "memory", "commands"];
+const TABS: CanonicalTab[] = ["plugins", "agents", "skills", "mcp", "instructions", "memory", "commands"];
 const COPY = {
   zh: {
-    title: "自定义", description: "插件、技能、MCP 服务器、规则、记忆和命令。",
-    tabs: { plugins: "插件", skills: "技能", mcp: "MCP", instructions: "规则", memory: "记忆", commands: "命令" } satisfies Record<CanonicalTab, string>,
+    title: "自定义", description: "插件、智能体、技能、MCP 服务器、规则、记忆和命令。",
+    tabs: { plugins: "插件", agents: "智能体", skills: "技能", mcp: "MCP", instructions: "规则", memory: "记忆", commands: "命令" } satisfies Record<CanonicalTab, string>,
     unavailable: "这一项在当前窗口中不可用。", loading: "正在加载…",
     commandsTitle: "斜杠命令", commandsDescription: "在输入框中输入 / 使用。插件命令只会插入输入框，不会自动发送。",
     search: "搜索命令", insert: "插入", noCommands: "没有符合条件的命令。", noCommandsHelp: "换个关键词试试。", diagnostics: "诊断命令",
     sources: { plugin: "插件", prompt: "提示模板", skill: "技能", extension: "扩展" } as Record<string, string>,
   },
   en: {
-    title: "Customize", description: "Plugins, skills, MCP servers, instructions, memory and commands.",
-    tabs: { plugins: "Plugins", skills: "Skills", mcp: "MCP", instructions: "Instructions", memory: "Memory", commands: "Commands" } satisfies Record<CanonicalTab, string>,
+    title: "Customize", description: "Plugins, agents, skills, MCP servers, instructions, memory and commands.",
+    tabs: { plugins: "Plugins", agents: "Agents", skills: "Skills", mcp: "MCP", instructions: "Instructions", memory: "Memory", commands: "Commands" } satisfies Record<CanonicalTab, string>,
     unavailable: "This is not available in this window.", loading: "Loading…",
     commandsTitle: "Slash commands", commandsDescription: "Type / in the composer to use them. Plugin commands only insert text; they never send on their own.",
     search: "Search commands", insert: "Insert", noCommands: "No commands match.", noCommandsHelp: "Try another word.", diagnostics: "Diagnostic commands",

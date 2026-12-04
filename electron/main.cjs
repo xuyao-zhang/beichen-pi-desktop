@@ -2,7 +2,7 @@
 
 const { privateWebEnvironment, takeDesktopWebCredentials } = require("./private-environment.cjs");
 const desktopWebCredentials = takeDesktopWebCredentials(process.env);
-const { app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, session, shell, WebContentsView } = require("electron");
+const { app, BaseWindow, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerSaveBlocker, safeStorage, session, shell, WebContentsView } = require("electron");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
 const crypto = require("node:crypto");
@@ -94,6 +94,8 @@ const { bindDesktopComposerAssist, COMPOSER_COMMAND } = require("./composer-assi
 const { workspaceScope: rulesWorkspaceScope } = require("./workbench-rules/rule-files.cjs");
 const { installWave2Domains } = require("./wave2-registry.cjs");
 let wave2Domains;
+const { installWave3Domains } = require("./wave3-registry.cjs");
+let wave3Domains;
 // r2-safety: crash-safe settings files.
 const { readState: readStateFile, updateState: updateStateFile, writeJsonAtomic } = require("./config/atomic-json.cjs");
 // r2-safety: Plan is per session, Bypass is never restored and needs the Settings unlock, others are remembered per folder.
@@ -4113,6 +4115,20 @@ wave2Domains = installWave2Domains({
   projectTrust: () => projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
 });
 
+// --- Wave 3 Phase 3.0 plugin-style domain registrar (electron/wave3-registry.cjs) ---
+wave3Domains = installWave3Domains({
+  app, BrowserWindow, globalShortcut, ipcMain, dialog, shell, userData: app.getPath("userData"),
+  recordForEvent, windows, readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
+  projectTrust: () => projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+  preloadPath: path.join(__dirname, "preload.cjs"), devServerUrl: process.env.VITE_DEV_SERVER_URL,
+  distIndexPath: path.join(ROOT_DIR, "dist", "index.html"), pluginHost: () => pluginHost,
+  focusMainWindow: () => {
+    const open = [...windows.values()].filter((r) => !r.closed && !r.window.isDestroyed());
+    if (open.length) { singleInstance.focusWindow(open.at(-1).window); return open.at(-1); }
+    return undefined;
+  },
+});
+
 // --- r4-plugins: plugin host (electron/plugins/, docs/PLUGINS.md) ---
 let pluginHost;
 const EMPTY_PLUGIN_CONTRIBUTIONS = Object.freeze({ args: [], tools: [], key: JSON.stringify([[], []]) });
@@ -4261,6 +4277,8 @@ app.whenReady().then(async () => {
     createWindow(overrides);
   }
   worktreeArchiveIpc.wake();
+  const startupDeepLink = process.argv.find((arg) => typeof arg === "string" && /^beichen:\/\//i.test(arg));
+  if (startupDeepLink) wave3Domains?.handleDeepLink(startupDeepLink);
   handleSecondInstance = (request) => { void openSecondInstance(request); };
   for (const request of pendingSecondInstances.splice(0)) handleSecondInstance(request);
   app.on("activate", () => {
@@ -4272,6 +4290,8 @@ app.whenReady().then(async () => {
 async function openSecondInstance({ argv, cwd }) {
   if (appShutdownStarted) return;
   try {
+    const deepLinkArg = Array.isArray(argv) ? argv.find((arg) => typeof arg === "string" && /^beichen:\/\//i.test(arg)) : undefined;
+    if (deepLinkArg && wave3Domains?.handleDeepLink(deepLinkArg)) return;
     let fork;
     try { fork = parseForkArgs(argv); } catch { fork = undefined; }
     if (fork) {
@@ -4336,6 +4356,7 @@ const appShutdown = createShutdown({
       { name: "project environment", run: () => projectEnvironment.dispose() },
       { name: "plugin host", run: () => pluginHost?.dispose() },
       { name: "wave2 domains", run: () => wave2Domains?.dispose() },
+      { name: "wave3 domains", run: () => wave3Domains?.dispose() },
     );
     for (const record of windows.values()) {
       steps.push({ name: "window backend", run: () => {

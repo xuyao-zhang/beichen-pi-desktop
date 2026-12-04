@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { PathText } from "../PathText.tsx";
 import { Download, FolderOpen, Plus, Upload } from "lucide-react";
 import { notificationSettingsCopy, WorkbenchNotificationSettings } from "../../WorkbenchNotificationSettings";
@@ -7,6 +7,8 @@ import { serializePreferences, type PreferenceKey, type Preferences } from "../p
 import { parsePreferences } from "../preferenceSchema.ts";
 import { Segmented, SettingRow, SettingSection, Switch } from "../controls/index.ts";
 import type { SettingsPageProps } from "../pageTypes.ts";
+
+const QuickChatSettings = lazy(() => import("../../ambient/QuickChatSettings"));
 
 /** Restores the preferences a file names; values that do not validate keep their current setting. */
 export function importPreferences(text: string): number {
@@ -91,6 +93,12 @@ export default function GeneralPage(props: SettingsPageProps) {
         <SettingSection title={notificationSettingsCopy(locale).title} description={notificationSettingsCopy(locale).description}>
           <WorkbenchNotificationSettings locale={locale} id="general.notifications" />
         </SettingSection>
+      ) : null}
+
+      {window.beichen?.ambient ? (
+        <Suspense fallback={null}>
+          <QuickChatSettings locale={locale} />
+        </Suspense>
       ) : null}
 
       <SettingSection title={zh ? "设置与备份" : "Setup and backup"}>

@@ -8,6 +8,7 @@ import type { Locale } from "../types";
 
 // The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx), together with the hover hints (src/shell/ShellExtras.ts).
 const ShellStar = lazy(() => import("./ShellExtras"));
+const OpenInEditorMenu = lazy(() => import("../ambient/OpenInEditorMenu"));
 
 export interface Breadcrumb {
   project: string;
@@ -103,6 +104,7 @@ export function TitleBar({
       </div> : null}
     </div>
     <div className="shell-titlebar-actions">
+      {breadcrumb?.path ? <Suspense fallback={null}><OpenInEditorMenu locale={locale} path={breadcrumb.path} /></Suspense> : null}
       {onCommands ? <button type="button" className="wb-icon-btn shell-command-button" aria-label={text.commandCenter}
         title={`${text.commandCenter} (${commandShortcut})`} aria-keyshortcuts="Control+K" onClick={onCommands}>
         <Search size={16} strokeWidth={1.75} aria-hidden="true" /><Keycaps chord={commandShortcut} />

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PaneSelect } from "../design/MenuSelect";
 import { createPortal } from "react-dom";
 import {
@@ -20,6 +20,8 @@ import "../settings/settings.css";
 import "./plugins.css";
 import { Keycaps } from "../design/Keycaps.tsx";
 import { EmptyState } from "../design/EmptyState.tsx";
+
+const PluginScaffolder = lazy(() => import("./PluginScaffolder"));
 
 type Filter = "all" | "enabled" | "builtin" | "user" | "project";
 type Disclosure = { plugin: PluginSummary; manifestSha256: string; filesSha256?: string; capabilities: PluginCapability[]; executables: PluginExecutable[] };
@@ -185,6 +187,11 @@ export default function PluginManager(props: { locale: Locale; /** Customize pag
 
 
       {/* Inside the manager (not a portal) so the theme tokens of the shell still apply. */}
+      <Suspense fallback={null}>
+        <PluginScaffolder locale={props.locale} onCreated={(pluginId) => {
+          void act((plugins) => plugins.reload(), (next) => { apply(next); setSelectedId(pluginId); });
+        }} />
+      </Suspense>
       <div className="pl-toast-region" role="status" aria-live="polite" style={toastBox ? { left: toastBox.left, right: toastBox.right } : undefined}>{toast ? <div className="pl-toast"><Check size={16} aria-hidden="true" />{copy.installed(nameOf(toast.installed))}</div> : null}</div>
       {disclosure ? (
         <DisclosureDialog disclosure={disclosure} copy={copy} locale={props.locale} busy={busy}

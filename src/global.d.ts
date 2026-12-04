@@ -133,6 +133,103 @@ declare global {
     pendingTasks: number;
     status: string;
   }
+  interface AgentProfile {
+    id: string;
+    scope: "user" | "project" | "builtin";
+    name: string;
+    nameZh?: string;
+    description: string;
+    descriptionZh?: string;
+    systemPrompt: string;
+    icon?: string;
+    color?: string;
+    model?: { provider: string; modelId: string; thinkingLevel?: string } | null;
+    allowedTools?: string[];
+    permissionCeiling?: "plan" | "manual" | "accept-edits" | "auto";
+    memoryScope?: "all" | "project" | "global" | "none";
+    tags?: string[];
+    createdAt?: number;
+    updatedAt?: number;
+  }
+  interface AgentProfileInput {
+    id?: string;
+    scope?: "user" | "project";
+    name: string;
+    nameZh?: string;
+    description?: string;
+    descriptionZh?: string;
+    systemPrompt: string;
+    icon?: string;
+    color?: string;
+    model?: { provider: string; modelId: string; thinkingLevel?: string } | null;
+    allowedTools?: string[];
+    permissionCeiling?: "plan" | "manual" | "accept-edits" | "auto";
+    memoryScope?: "all" | "project" | "global" | "none";
+    tags?: string[];
+  }
+  interface MissionTaskDiffFile {
+    path: string;
+    status: string;
+    added: number;
+    removed: number;
+    diff: string;
+  }
+  interface MissionTelemetryTask {
+    taskId: string;
+    title: string;
+    role: string;
+    state: string;
+    dependsOn: string[];
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+    latencyMs: number;
+    startedAt?: number;
+    finishedAt?: number;
+  }
+  interface MissionTelemetrySnapshot {
+    missionId: string;
+    totalInputTokens: number;
+    totalOutputTokens: number;
+    totalEstimatedCostUsd: number;
+    elapsedMs: number;
+    tasks: MissionTelemetryTask[];
+  }
+  interface ExternalEditorInfo {
+    id: string;
+    name: string;
+    available: boolean;
+    executable?: string;
+    supportsLineColumn?: boolean;
+  }
+  interface QuickChatConfig {
+    enabled: boolean;
+    hotkey: string;
+    alwaysOnTop: boolean;
+    open: boolean;
+    registered?: boolean;
+    error?: string;
+  }
+  type BeichenDeepLink =
+    | { kind: "session"; sessionId: string; raw?: string }
+    | { kind: "settings"; tab?: string; raw?: string }
+    | { kind: "plugin"; pluginId: string; raw?: string };
+  interface PluginGalleryTemplate {
+    id: string;
+    kind: "theme" | "command" | "skill" | "mcp";
+    name: string;
+    nameZh?: string;
+    description: string;
+    descriptionZh?: string;
+    manifestTemplate: string;
+  }
+  interface PluginScaffoldInput {
+    id: string;
+    name: string;
+    description?: string;
+    kind: "theme" | "command" | "skill" | "mcp";
+    manifestJson?: string;
+  }
 
   interface Window {
     beichen: {
@@ -195,6 +292,26 @@ declare global {
         resolveRoute(input: { purpose: ModelRoutePurpose; primary?: ModelRouteTarget }): Promise<ResolvedModelRoute>;
         onChanged(cb: () => void): () => void;
       };
+      agentStudio?: {
+        list(): Promise<AgentProfile[]>;
+        get(id: string): Promise<AgentProfile | null>;
+        save(profile: AgentProfileInput): Promise<AgentProfile>;
+        remove(id: string): Promise<{ ok: boolean }>;
+        duplicate(id: string): Promise<AgentProfile>;
+        exportProfile(id: string): Promise<{ ok: boolean; path?: string }>;
+        importProfile(): Promise<{ ok: boolean; profile?: AgentProfile; error?: string }>;
+        onChanged(cb: () => void): () => void;
+      };
+      ambient?: {
+        editors(): Promise<ExternalEditorInfo[]>;
+        openInEditor(input: { editorId: string; path: string; line?: number; column?: number }): Promise<{ ok: boolean; error?: string }>;
+        quickChatStatus(): Promise<QuickChatConfig>;
+        configureQuickChat(patch: Partial<QuickChatConfig>): Promise<QuickChatConfig>;
+        toggleQuickChat(): Promise<{ open: boolean }>;
+        promoteQuickChat(input: { prompt: string; reply?: string }): Promise<{ ok: boolean }>;
+        onQuickChatPromote(cb: (payload: { prompt: string; reply?: string }) => void): () => void;
+        onDeepLink(cb: (link: BeichenDeepLink) => void): () => void;
+      };
       workflows?: WorkflowPanelActions & { command(text: string): Promise<WorkflowCommand | undefined> };
       sideChat?: SideChatApi;
       terminal?: TerminalApi & {
@@ -226,6 +343,8 @@ declare global {
       missionControl?: MissionControlApi & {
         resumable?(): Promise<ResumableMission[]>;
         resume?(missionId: string): Promise<{ ok: boolean; resumedTasks: number }>;
+        taskDiff?(taskId: string): Promise<{ files: MissionTaskDiffFile[] }>;
+        telemetry?(missionId: string): Promise<MissionTelemetrySnapshot>;
       };
       stopWorkbenchRun?(): Promise<{ steering: string[]; followUp: string[] }>;
       getWorkbenchPermissions?(): Promise<WorkbenchPermissionStatus>;
@@ -301,6 +420,9 @@ declare global {
       listWorkbenchArtifactFeedback?(artifactId: string): Promise<ArtifactFeedback[]>;
       queueWorkbenchArtifactFeedback?(input: { artifactId: string; revision: number; contentHash: string; commentIds: string[] }): Promise<ArtifactFeedback>;
       deliverWorkbenchArtifactFeedback?(requestId: string): Promise<ArtifactFeedback>;
+      captureVerificationArtifact?(input: { title: string; pngDataUrl?: string; domSummary: string; url?: string; checks?: Array<{ name: string; passed: boolean; detail?: string }> }): Promise<ArtifactRecord>;
+      sendArtifactCanvasAction?(input: { artifactId: string; revision: number; actionId: string; payload?: Record<string, unknown> }): Promise<{ ok: boolean; delivered?: boolean; error?: string }>;
+      readMcpUiResource?(input: { serverId: string; uri: string }): Promise<{ uri: string; mimeType: string; text: string }>;
       onWorkbenchArtifactsChanged?(callback: () => void): () => void;
       listProviders(): Promise<ProviderInfo[]>;
       listModels(providerId: string): Promise<ModelInfo[]>;
