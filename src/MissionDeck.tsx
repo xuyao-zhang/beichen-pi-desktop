@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Ban, Check, ChevronRight, Clock, FileText, MoreHorizontal, TriangleAlert, X } from "lucide-react";
+import { Ban, Check, ChevronRight, Clock, FileText, MoreHorizontal, Play, TriangleAlert, X } from "lucide-react";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
 import { WorkbenchDialog } from "./WorkbenchControls";
 import { ArtifactDocument } from "./ArtifactDocument";
@@ -484,19 +484,110 @@ export function inMissionFilter(state: string, filter: MissionFilter) {
   return state === "completed" || state === "failed" || state === "cancelled" || state === "blocked" || state === "interrupted";
 }
 
+const fillCopy = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
+
+/** Surfaces interrupted missions persisted across restarts and resumes only unfinished steps. */
+export function MissionResumeBanner({ text }: { text: MissionText }) {
+  const [items, setItems] = useState<ResumableMission[]>([]);
+  const [resumingId, setResumingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const api = window.beichen.missionControl;
+    if (!api?.resumable) return;
+    let active = true;
+    let timer: number | undefined;
+    const load = () => {
+      void api.resumable?.().then(
+        (list) => { if (active) setItems(Array.isArray(list) ? list : []); },
+        () => { if (active) setItems([]); },
+      );
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(load, 80);
+    };
+    const off = window.beichen.onWorkbenchTasks?.(schedule);
+    load();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      off?.();
+    };
+  }, []);
+
+  if (!items.length && !notice && !error) return null;
+
+  return (
+    <div className="wb-card wb-mission-resume-banner" role="region" aria-label={text.resumableHeading}
+      style={{ display: "grid", gap: "8px", marginBottom: "12px", padding: "10px 12px" }}>
+      {items.length ? (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 600, fontSize: "13px" }}>
+            <TriangleAlert size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{text.resumableHeading}</span>
+          </div>
+          {items.map((item) => {
+            const busy = resumingId === item.missionId;
+            return (
+              <div key={item.missionId} data-resumable-mission={item.missionId}
+                style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                <div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
+                  <strong style={{ fontSize: "13px", fontWeight: 600 }}>{item.title}</strong>
+                  <span style={{ fontSize: "12px", color: "var(--wb-meta)" }}>
+                    {fillCopy(text.resumableMeta, { completed: item.completedTasks, total: item.totalTasks, pending: item.pendingTasks })}
+                  </span>
+                </div>
+                <button type="button" className="wb-btn wb-btn--primary" disabled={Boolean(resumingId) || !window.beichen.missionControl?.resume}
+                  onClick={async () => {
+                    if (!window.beichen.missionControl?.resume) return;
+                    setResumingId(item.missionId);
+                    setError("");
+                    setNotice("");
+                    try {
+                      const result = await window.beichen.missionControl.resume(item.missionId);
+                      if (result.ok) {
+                        setItems((current) => current.filter((entry) => entry.missionId !== item.missionId));
+                        setNotice(fillCopy(text.resumedNotice, { n: result.resumedTasks }));
+                      }
+                    } catch (failure) {
+                      setError(errorText(failure));
+                    } finally {
+                      setResumingId(null);
+                    }
+                  }}>
+                  <Play size={13} strokeWidth={1.75} aria-hidden="true" />
+                  {busy ? text.resumingAction : text.resumeAction}
+                </button>
+              </div>
+            );
+          })}
+        </>
+      ) : null}
+      {notice ? <p className="wb-empty" role="status" style={{ margin: 0 }}>{notice}</p> : null}
+      {error ? <p className="wb-error" role="alert" style={{ margin: 0 }}>{error}</p> : null}
+    </div>
+  );
+}
+
 /** All / In progress / Needs input / Finished: one segmented control over the one list; counts show only when not zero. */
 export function MissionFilters({ text, value, onChange, states }: {
   text: MissionText; value: MissionFilter; onChange: (filter: MissionFilter) => void; states: string[];
 }) {
   const labels: Record<MissionFilter, string> = { all: text.filterAll, active: text.filterActive, waiting: text.filterWaiting, finished: text.filterFinished };
-  return <div className="wb-segmented wb-mission-filters" role="group" aria-label={text.tasks}>
-    {MISSION_FILTERS.map((filter) => {
-      const count = states.filter((state) => inMissionFilter(state, filter)).length;
-      return <button type="button" className="wb-segment" key={filter} aria-pressed={filter === value} onClick={() => onChange(filter)}>
-        {labels[filter]}{count ? <span>{count}</span> : null}
-      </button>;
-    })}
-  </div>;
+  return <>
+    <MissionResumeBanner text={text} />
+    <div className="wb-segmented wb-mission-filters" role="group" aria-label={text.tasks}>
+      {MISSION_FILTERS.map((filter) => {
+        const count = states.filter((state) => inMissionFilter(state, filter)).length;
+        return <button type="button" className="wb-segment" key={filter} aria-pressed={filter === value} onClick={() => onChange(filter)}>
+          {labels[filter]}{count ? <span>{count}</span> : null}
+        </button>;
+      })}
+    </div>
+  </>;
 }
 
 /** The state word, elapsed time and next step of one task as a single plain line (the workflow steps use it). */

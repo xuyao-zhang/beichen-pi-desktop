@@ -1,11 +1,13 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const { AutomationStore, TERMINAL, PAUSE_FENCE } = require("./store.cjs");
 const { automationId, automationRevision } = require("./schema.cjs");
 const { createObservationMonitor, fingerprintFile } = require("./observations.cjs");
 const { canonicalProjectRoot, gitCommit, gitRepositoryFor } = require("./git.cjs");
 const { startAutomationWebhook } = require("./webhook.cjs");
+const { buildEscalationPrompt } = require("./triage.cjs");
 
 const LEASE_MS = 30_000;
 
@@ -328,6 +330,31 @@ class AutomationService {
     } finally {
       await this.integration.service.discard({ id, project: projectRoot }).catch(() => undefined);
     }
+  }
+
+  replan(projectRoot, { reportId, feedback } = {}) {
+    const result = this.store.replan(reportId, projectRoot, feedback, this.clock());
+    this.changed();
+    this.wake();
+    return { ok: true, runId: result.runId };
+  }
+
+  escalate(projectRoot, { reportId } = {}) {
+    const receipt = this.store.requireReceipt(automationId(reportId), projectRoot);
+    const item = this.store.triage(reportId);
+    if (!item) throw new Error("automation_receipt_not_found");
+    const prompt = buildEscalationPrompt({ receipt, item, projectRoot });
+    let cwd = projectRoot;
+    if (receipt.binding?.cwd) {
+      try {
+        if (fs.statSync(receipt.binding.cwd).isDirectory()) cwd = receipt.binding.cwd;
+      } catch {
+        cwd = projectRoot;
+      }
+    }
+    this.store.recordEscalation(reportId, projectRoot, this.clock());
+    this.changed();
+    return { ok: true, prompt, cwd };
   }
 
   close() {

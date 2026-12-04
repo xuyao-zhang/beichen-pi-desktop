@@ -15,6 +15,9 @@ function registerAutomationIpc({ ipcMain, recordForEvent, createService, isShutt
     "automation:review": (service, root, input) => service.review(root, input),
     // r3-missions: an approved Inbox item's diff reaches the project through the integration service.
     "automation:merge": (service, root, input, record) => service.merge(root, input, record),
+    // P1-8: Inbox Re-plan & Escalate to interactive Code session.
+    "automation:replan": (service, root, input) => service.replan(root, input),
+    "automation:escalate": (service, root, input) => service.escalate(root, input),
   };
   let service;
   const pending = new Set();

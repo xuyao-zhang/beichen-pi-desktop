@@ -100,3 +100,24 @@ dialog.wb-automation-report { width: min(760px, calc(100vw - 28px)); }
 .wb-automation-time-pair { display: flex; align-items: center; gap: var(--wb-space-2, 4px); }
 .wb-automation-time-pair .wb-select { min-width: 64px; }
 .wb-automation-actions { align-items: center; }
+
+/* P1-8: Inbox Re-plan & Escalate to Code handoff sections inside AutomationReportView. */
+.wb-automation-followup {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--wb-border);
+}
+.wb-automation-followup h3 { margin: 0; font-size: var(--wb-text-md); font-weight: 600; color: var(--wb-text); }
+.wb-automation-followup pre {
+  max-height: min(28vh, 220px);
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  color: var(--wb-text);
+  background: var(--wb-canvas);
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  font: 12px/1.5 var(--wb-font-mono);
+}
+.wb-automation-followup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }

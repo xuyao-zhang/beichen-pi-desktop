@@ -508,6 +508,23 @@ function createMissionService({ databasePath, workspace, readSelectedState, reso
       if (!task.sessionId || !task.resource.worktreeId) throw new Error("This Mission task did not save a managed Pi session");
       return { sessionId: task.sessionId, cwd: task.cwd, workspaceId: task.resource.worktreeId };
     },
+    async resumable(record) {
+      const cwd = await authorizedCwd(record);
+      const allowed = new Set(
+        scheduler.store.plans()
+          .filter((plan) => plan.state !== "cancelled" && pathsEqual(plan.cwd, cwd))
+          .map((plan) => plan.id),
+      );
+      return scheduler.resumable().filter((item) => allowed.has(item.missionId));
+    },
+    async resume(record, missionId) {
+      const plan = await scopedPlan(record, missionId);
+      if (plan.state === "cancelled") throw new Error("Mission plan is cancelled");
+      if (isWorkspaceBusy(plan.cwd)) throw new Error("The Mission project is changing its Worktree");
+      const result = scheduler.resume(plan.id);
+      if (result.ok) notify();
+      return result;
+    },
     listTasks() {
       return scheduler.list().map((task) => ({ ...task, missionState: task.state,
         state: task.state === "starting" ? "queued" : task.state === "cancelling" ? "running"
@@ -535,11 +552,12 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
     "workbench:mission-scheduler": "schedulerSettings", "workbench:mission-scheduler-configure": "configureScheduler",
     "workbench:mission-task-artifacts": "taskArtifacts", "workbench:mission-task-artifact": "taskArtifact",
     "workbench:mission-live-output": "liveOutput", "workbench:mission-message": "messageWorker",
+    "workbench:mission-resumable": "resumable", "workbench:mission-resume": "resume",
   };
   for (const [channel, method] of Object.entries(routes)) {
     ipcMain.handle(channel, async (event, input) => {
       const record = recordForEvent(event);
-      if (method === "start" && isWorkflowAttempt?.(input)) throw new Error("请从工作流审核并启动此任务。");
+      if ((method === "start" || method === "resume") && isWorkflowAttempt?.(input)) throw new Error("请从工作流审核并启动此任务。");
       const operation = (async () => {
         const native = runtime();
         if (isWorkflowAttempt && ((method === "approvals" && isWorkflowAttempt(input)) ||
@@ -552,6 +570,7 @@ function registerMissionIpc({ ipcMain, recordForEvent, createService, isWorkflow
       try {
         const result = await operation;
         if (method === "list" && isWorkflowAttempt) return result.filter(({ id }) => !isWorkflowAttempt(id));
+        if (method === "resumable" && isWorkflowAttempt) return result.filter(({ missionId }) => !isWorkflowAttempt(missionId));
         // Workflow-owned requests stay listed so the inbox can route them
         // to the Workflow panel, which owns their answer channel.
         if (method === "inbox") return result.map((item) => ({ ...item, workflowAttempt: Boolean(isWorkflowAttempt?.(item.missionId)) }));

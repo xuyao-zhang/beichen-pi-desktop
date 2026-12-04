@@ -7,6 +7,14 @@ import type { WorkbenchPermissionMode } from "../permissionTypes.ts";
 import { formatCompactTokens, formatContextShare, formatContextUsage } from "../contextFormat.ts";
 import { formatActiveTime, sessionDetailsCopy } from "./sessionDetailsCopy.ts";
 import type { SessionTelemetry } from "./sessionTelemetry.ts";
+import { useTurnTelemetry } from "./turnTelemetryStore.ts";
+import {
+  estimateLocalCost,
+  estimateTokenCategoryBreakdown,
+  formatLocalCost,
+  formatTtft,
+  summarizeTurnTelemetry,
+} from "./turnTelemetryMetrics.ts";
 import "./sessionDetails.css";
 
 const FILES_SHOWN = 12;
@@ -32,6 +40,53 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
   const clock = new Intl.DateTimeFormat(locale === "zh" ? "zh-CN" : "en", { hour: "numeric", minute: "2-digit" });
   const money = new Intl.NumberFormat(locale === "zh" ? "zh-CN" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
   const { tokens, context } = telemetry;
+  const turnSnap = useTurnTelemetry();
+  const turnSummary = summarizeTurnTelemetry(turnSnap);
+  const currentTurn = turnSnap.active ?? turnSnap.last;
+  const [modelProvider, modelId] = model && model.includes("/")
+    ? [model.slice(0, model.indexOf("/")), model.slice(model.indexOf("/") + 1)]
+    : [undefined, model];
+  const sessionCostEstimate = estimateLocalCost({
+    provider: modelProvider,
+    modelId,
+    usage: tokens
+      ? {
+          input: tokens.input,
+          output: tokens.output,
+          cacheRead: tokens.cacheRead,
+          cacheWrite: tokens.cacheWrite,
+          totalTokens: tokens.total,
+          costUsd: telemetry.cost,
+        }
+      : undefined,
+  });
+  const cacheDenom = tokens ? tokens.input + tokens.cacheRead : 0;
+  const sessionCacheHit = cacheDenom > 0 ? Number(((tokens!.cacheRead / cacheDenom) * 100).toFixed(1)) : null;
+  const displayTtft = currentTurn?.ttftMs ?? turnSummary.avgTtftMs;
+  const displaySpeed = currentTurn?.tokensPerSecond ?? turnSummary.avgTokensPerSecond;
+  const displayCacheHit = currentTurn?.cacheHitRate ?? turnSummary.avgCacheHitRate ?? sessionCacheHit;
+  const breakdown = currentTurn?.usage
+    ? estimateTokenCategoryBreakdown({
+        input: currentTurn.usage.input,
+        output: currentTurn.usage.output,
+        cacheRead: currentTurn.usage.cacheRead,
+        cacheWrite: currentTurn.usage.cacheWrite,
+        memoryTokens: telemetry.observedMemoryTokens,
+        toolTokens: telemetry.observedToolTokens,
+        toolCalls: telemetry.toolCalls,
+        explicit: currentTurn.usage.categories,
+      })
+    : tokens
+      ? estimateTokenCategoryBreakdown({
+          input: tokens.input,
+          output: tokens.output,
+          cacheRead: tokens.cacheRead,
+          cacheWrite: tokens.cacheWrite,
+          memoryTokens: telemetry.observedMemoryTokens,
+          toolTokens: telemetry.observedToolTokens,
+          toolCalls: telemetry.toolCalls,
+        })
+      : undefined;
   const failures = telemetry.toolFailures ? ` · ${text.toolFailures(telemetry.toolFailures)}` : "";
   const [copied, setCopied] = useState(false);
   const copyId = () => {
@@ -98,7 +153,26 @@ export function SessionDetails({ locale, title, status, workspace, cwd, model, t
         <div><dt>{text.total}</dt><dd>{numbers.format(tokens.total)}</dd></div>
       </> : null}
       {telemetry.cost ? <div><dt>{text.cost}</dt><dd>{money.format(telemetry.cost)}</dd></div> : null}
+      <div><dt>{text.localCost}</dt><dd>{formatLocalCost(sessionCostEstimate, locale)}</dd></div>
     </dl> : <p className="wb-empty">{text.noTelemetry}</p>}
+
+    <h4 className="wb-details-heading">{text.performance}</h4>
+    <dl data-details-section="performance">
+      <div><dt>{text.ttft}</dt><dd>{formatTtft(displayTtft)}</dd></div>
+      <div><dt>{text.throughput}</dt><dd>{displaySpeed != null && displaySpeed > 0 ? `${displaySpeed.toFixed(1)} tok/s` : "—"}</dd></div>
+      <div><dt>{text.cacheHit}</dt><dd>{displayCacheHit != null ? `${displayCacheHit.toFixed(1)}%` : "—"}</dd></div>
+      {turnSummary.totalTurns > 0 ? <div><dt>{text.turnCount}</dt><dd>{numbers.format(turnSummary.totalTurns)}</dd></div> : null}
+    </dl>
+    {breakdown && breakdown.total > 0 ? <>
+      <h4 className="wb-details-heading">{text.breakdown}</h4>
+      <dl data-details-section="breakdown">
+        <div><dt>{text.catSystem}</dt><dd>{numbers.format(breakdown.system)}</dd></div>
+        <div><dt>{text.catMemory}</dt><dd>{numbers.format(breakdown.memory)}</dd></div>
+        <div><dt>{text.catTools}</dt><dd>{numbers.format(breakdown.tools)}</dd></div>
+        <div><dt>{text.catTranscript}</dt><dd>{numbers.format(breakdown.transcript)}</dd></div>
+        <div><dt>{text.catOutput}</dt><dd>{numbers.format(breakdown.output)}</dd></div>
+      </dl>
+    </> : null}
 
     <h4 className="wb-details-heading">{text.files}</h4>
     {telemetry.editedFiles.length ? <ul className="wb-details-files" data-details-section="files">

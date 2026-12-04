@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { captureParent, matchesSelection, modelSelection } = require("./snapshot.cjs");
+const { isRetryableRouteError } = require("../workbench/model-router.cjs");
 
 const ID = /^[a-f0-9-]{36}$/;
 const TOOLS = new Set(["read", "grep", "find", "ls", "beichen_recall_tool_result"]);
@@ -24,10 +25,51 @@ function defaultParent(record) {
 function matchesParent(slot, state) {
   if (!slot.parent.stillCurrent() || state?.sessionId !== slot.snapshot.parentSessionId) return false;
   try {
-    return matchesSelection(slot.snapshot.selection, modelSelection(state));
+    return matchesSelection(slot.snapshot.parentSelection ?? slot.snapshot.selection, modelSelection(state));
   } catch {
     return false;
   }
+}
+
+function buildRouteCandidates(primarySelection, modelRouter) {
+  const candidates = [];
+  const seen = new Set();
+  const pushCandidate = (raw, source) => {
+    if (!raw || typeof raw.provider !== "string" || typeof raw.modelId !== "string" || !raw.provider || !raw.modelId) return;
+    const key = `${raw.provider}\0${raw.modelId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    const sameProvider = raw.provider === primarySelection.provider;
+    candidates.push({
+      selection: {
+        provider: raw.provider,
+        modelId: raw.modelId,
+        thinkingLevel: raw.thinkingLevel ?? primarySelection.thinkingLevel ?? "off",
+        ...(raw.api ? { api: raw.api } : sameProvider && primarySelection.api ? { api: primarySelection.api } : {}),
+        ...(raw.baseUrl ? { baseUrl: raw.baseUrl } : sameProvider && primarySelection.baseUrl ? { baseUrl: primarySelection.baseUrl } : {}),
+      },
+      source,
+    });
+  };
+
+  if (modelRouter && typeof modelRouter.resolveRoute === "function") {
+    try {
+      const resolved = modelRouter.resolveRoute("side_chat", primarySelection);
+      if (resolved && typeof resolved === "object" && "target" in resolved) {
+        if (resolved.target) pushCandidate(resolved.target, resolved.source || "rule");
+        if (Array.isArray(resolved.fallbacks)) {
+          for (const fb of resolved.fallbacks) pushCandidate(fb, "fallback");
+        }
+      } else if (resolved && resolved.provider && resolved.modelId) {
+        pushCandidate(resolved, "rule");
+      }
+    } catch {
+      // Router failure degrades safely to the parent's primary selection.
+    }
+  }
+
+  pushCandidate(primarySelection, candidates.length ? "fallback" : "primary");
+  return candidates;
 }
 
 function delayLimit(promise, timeout) {
@@ -51,16 +93,18 @@ function capturedStatus(slot) {
     inheritedMessageCount: slot.transport?.seededMessages,
     ...(snapshot ? { model: { provider: snapshot.selection.provider, modelId: snapshot.selection.modelId,
       thinkingLevel: snapshot.selection.thinkingLevel } } : {}),
+    ...(slot.routeSource ? { routeSource: slot.routeSource } : {}),
     turns: slot.turns.map(({ id, question, answer, state, tool, issue, truncated }) =>
       ({ id, question, answer, state, tool, issue, truncated })),
   };
 }
 
 class SideChatService {
-  constructor({ openTransport, parentForRecord = defaultParent, sendEvent = () => {} }) {
+  constructor({ openTransport, parentForRecord = defaultParent, sendEvent = () => {}, modelRouter } = {}) {
     this.openTransport = openTransport;
     this.parentForRecord = parentForRecord;
     this.sendEvent = sendEvent;
+    this.modelRouter = modelRouter;
     this.slots = new Map();
     this.closed = false;
   }
@@ -106,9 +150,30 @@ class SideChatService {
         const parent = bound;
         slot.parent = parent;
         const seeded = await captureParent({ ...parent, signal });
-        // Keep only provenance after handing the selected history to Pi.
-        slot.snapshot = { ...seeded, entries: undefined };
-        slot.transport = await this.openTransport(seeded, record, { signal });
+        const candidates = buildRouteCandidates(seeded.selection, this.modelRouter);
+        slot.candidates = candidates;
+        slot.candidateIndex = 0;
+        let lastError;
+        for (let index = 0; index < candidates.length; index++) {
+          signal.throwIfAborted();
+          const candidate = candidates[index];
+          const routedSeed = { ...seeded, selection: candidate.selection };
+          // Keep only provenance after handing the selected history to Pi.
+          slot.snapshot = { ...routedSeed, entries: undefined, parentSelection: seeded.selection };
+          slot.routeSource = index === 0 ? candidate.source : "fallback";
+          slot.candidateIndex = index;
+          try {
+            slot.transport = await this.openTransport(routedSeed, record, { signal });
+            lastError = undefined;
+            break;
+          } catch (error) {
+            await slot.transport?.close().catch(() => {});
+            slot.transport = undefined;
+            lastError = error;
+            if (signal.aborted || index + 1 >= candidates.length || !isRetryableRouteError(error)) throw error;
+          }
+        }
+        if (lastError) throw lastError;
         signal.throwIfAborted();
         if (!parent.stillCurrent()) throw new Error("side_chat_parent_changed");
         slot.unsubscribe = slot.transport.onEvent((event) => this.onWorkerEvent(slot, event));
@@ -228,11 +293,34 @@ class SideChatService {
       const parent = await slot.parent.backend.command({ type: "get_state" }, 8_000);
       if (slot.turn !== turn || turn.stopRequested) return capturedStatus(slot);
       if (!matchesParent(slot, parent)) throw new Error("side_chat_parent_changed");
-      turn.sent = true;
-      await slot.transport.command({ type: "prompt", message: turn.question }, 30_000);
-      if (slot.turn === turn && !turn.entered && !turn.stopRequested) {
-        const entered = Promise.race([turn.started.promise, turn.done.promise]);
-        await delayLimit(entered, 5000).catch(() => { throw new Error("side_chat_no_observed_start"); });
+      for (;;) {
+        try {
+          turn.sent = true;
+          await slot.transport.command({ type: "prompt", message: turn.question }, 30_000);
+          if (slot.turn === turn && !turn.entered && !turn.stopRequested) {
+            const entered = Promise.race([turn.started.promise, turn.done.promise]);
+            await delayLimit(entered, 5000).catch(() => { throw new Error("side_chat_no_observed_start"); });
+          }
+          break;
+        } catch (error) {
+          const canFallback = !turn.stopRequested && !turn.answer && Array.isArray(slot.candidates)
+            && slot.candidateIndex + 1 < slot.candidates.length && isRetryableRouteError(error);
+          if (!canFallback) throw error;
+          const nextIndex = slot.candidateIndex + 1;
+          const nextCandidate = slot.candidates[nextIndex];
+          slot.unsubscribe?.();
+          await slot.transport?.close().catch(() => {});
+          const freshSeed = await captureParent({ ...slot.parent, signal: slot.controller.signal });
+          const routedSeed = { ...freshSeed, selection: nextCandidate.selection };
+          slot.snapshot = { ...routedSeed, entries: undefined, parentSelection: freshSeed.selection };
+          slot.candidateIndex = nextIndex;
+          slot.routeSource = "fallback";
+          slot.transport = await this.openTransport(routedSeed, record, { signal: slot.controller.signal });
+          slot.unsubscribe = slot.transport.onEvent((event) => this.onWorkerEvent(slot, event));
+          turn.entered = false;
+          turn.started = Promise.withResolvers();
+          this.emitStatus(slot);
+        }
       }
     } catch (error) {
       if (turn.stopRequested) return capturedStatus(slot);

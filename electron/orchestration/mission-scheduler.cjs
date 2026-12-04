@@ -221,9 +221,22 @@ class MissionScheduler {
   start() {
     if (this.closing) throw new Error("Mission scheduler is closing");
     if (this.timer) return;
+    this.store.recoverAll(Date.now(), this.leaseMs);
     this.timer = setInterval(() => this.tick(), this.pollMs);
     this.timer.unref();
     this.tick();
+  }
+
+  resumable() {
+    if (this.closed) return [];
+    return this.store.resumable(Date.now(), this.leaseMs);
+  }
+
+  resume(missionId) {
+    if (this.closing || this.closed) throw new Error("Mission scheduler is closing");
+    const result = this.store.resumeMission(identifier(missionId, "mission ID"), Date.now(), this.leaseMs);
+    if (result.ok) this.tick();
+    return { ok: result.ok, resumedTasks: result.resumedTasks };
   }
 
   notify() {
