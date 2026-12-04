@@ -1,4 +1,5 @@
 import { compactThinkingText, EMPTY_REASONING_DIGEST } from "../resources/pi-extensions/reasoning-context-core.ts";
+import { extractInlineThinkText } from "../resources/pi-extensions/think-normalizer.ts";
 import { textFromContent } from "./messageUtils.ts";
 import type { AgentMessage, ContentBlock, ProfileId } from "./types.ts";
 
@@ -17,10 +18,25 @@ export interface ReasoningDisposition {
 
 export function thinkingBlocksFromContent(content: AgentMessage["content"] | unknown) {
   if (!Array.isArray(content)) return [];
-  return content
-    .filter((block): block is ContentBlock => Boolean(block) && typeof block === "object" && block.type === "thinking")
-    .map((block) => String(block.thinking || ""))
-    .filter(Boolean);
+  const blocks: string[] = [];
+  for (const block of content) {
+    if (!block || typeof block !== "object") continue;
+    const item = block as ContentBlock;
+    if (item.type === "thinking") {
+      const value = String(item.thinking || "");
+      if (value) blocks.push(value);
+      continue;
+    }
+    if (item.type === "text" && typeof item.text === "string" && item.text.includes("<")) {
+      const extracted = extractInlineThinkText(item.text, { detectDegeneration: false });
+      if (extracted.changed) {
+        for (const seg of extracted.segments) {
+          if (seg.type === "thinking" && seg.text) blocks.push(seg.text);
+        }
+      }
+    }
+  }
+  return blocks;
 }
 
 function hasToolCall(content: AgentMessage["content"] | unknown) {

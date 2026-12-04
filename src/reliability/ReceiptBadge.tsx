@@ -1,13 +1,13 @@
 import type { Locale } from "../types";
+import { ExecutionReceiptStrip } from "../receipts/ExecutionReceiptStrip";
 
 export interface ReceiptBadgeProps {
   locale: Locale;
   receipt?: Record<string, unknown> | null;
 }
 
-/** Phase 4.0 stub (owned exclusively by w4-reliability-shield). */
-export function ReceiptBadge(_props: ReceiptBadgeProps) {
-  return null;
+export function ReceiptBadge({ locale, receipt }: ReceiptBadgeProps) {
+  return <ExecutionReceiptStrip locale={locale} receipt={receipt} />;
 }
 
 export default ReceiptBadge;

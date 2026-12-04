@@ -1,0 +1,54 @@
+.wb-loop-breaker-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 36;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 8px 12px;
+  border: 1px solid var(--wb-wait);
+  border-radius: var(--wb-radius-md, 8px);
+  background: var(--wb-raised);
+  color: var(--wb-text);
+  box-shadow: var(--wb-shadow-pop);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.wb-loop-breaker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--wb-wait);
+}
+
+.wb-loop-breaker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wb-loop-breaker-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-text);
+}
+
+.wb-loop-breaker-detail {
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+
+.wb-loop-breaker-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}

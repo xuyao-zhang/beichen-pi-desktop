@@ -1,5 +1,6 @@
 import type { AssistantStreamEvent } from "../liveMessage";
 import type { AgentMessage, ContentBlock, MessageUsage } from "../types";
+import type { DegenerationTrigger } from "../../resources/pi-extensions/think-normalizer.ts";
 
 /**
  * Streaming render pipeline for the assistant message being written.
@@ -33,6 +34,8 @@ export interface LiveMessageStore {
   clear(): void;
   getSnapshot(): AgentMessage | null;
   getShape(): LiveMessageShape | null;
+  /** Non-null when the 3-gram degeneration breaker trips on streaming thinking/output. */
+  getDegeneration?(): DegenerationTrigger | null;
   subscribe(listener: () => void): () => void;
   /** Called synchronously from start/clear and from a flush when the shape changes. */
   onShape(listener: (shape: LiveMessageShape | null) => void): () => void;
@@ -41,6 +44,66 @@ export interface LiveMessageStore {
 }
 
 const FALLBACK_MS = 120;
+const INLINE_THINK_SCAN_RE = /(?:^|\n)[ \t]{0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t]{0,3}\1[ \t]*(?=\n|$)|$)|$)|(`+)[\s\S]*?\2|<(\/?)(think|thought|\|thought\||\|\/thought\|)>/gi;
+
+type ThinkNormalizerModule = typeof import("../../resources/pi-extensions/think-normalizer.ts");
+let cachedNormalizer: ThinkNormalizerModule | null = null;
+let loadingNormalizer: Promise<ThinkNormalizerModule | null> | null = null;
+
+function warmThinkNormalizer() {
+  if (cachedNormalizer || loadingNormalizer) return;
+  loadingNormalizer = import("../../resources/pi-extensions/think-normalizer.ts")
+    .then((mod) => (cachedNormalizer = mod))
+    .catch(() => null);
+}
+
+/**
+ * Compact, code-fence-safe inline <think>/<thought>/<|thought|> splitter run once per published frame
+ * (only when a text block contains "<"). Keeps entry bundle delta < 1 KB while giving local models
+ * immediate frame-0 streaming thinking extraction.
+ */
+function splitInlineThinkBlocks(raw: string, template: ContentBlock): ContentBlock[] | null {
+  if (!raw.includes("<")) return null;
+  if (cachedNormalizer) {
+    const res = cachedNormalizer.extractInlineThinkText(raw);
+    if (!res.changed) return null;
+    return res.segments.map((seg) =>
+      seg.type === "thinking" ? { type: "thinking", thinking: seg.text } : { ...template, type: "text", text: seg.text },
+    );
+  }
+  const out: ContentBlock[] = [];
+  let cursor = 0, active = "", saw = false;
+  const emit = (kind: "thinking" | "text", slice: string) => {
+    if (!slice) return;
+    const prev = out.at(-1);
+    if (kind === "thinking") {
+      if (prev?.type === "thinking") prev.thinking = `${String(prev.thinking || "")}${slice}`;
+      else out.push({ type: "thinking", thinking: slice });
+    } else {
+      const cleaned = prev?.type === "thinking" ? slice.replace(/^\s*\n/, "") : slice;
+      if (!cleaned) return;
+      if (prev?.type === "text") prev.text = `${String(prev.text || "")}${cleaned}`;
+      else out.push({ ...template, type: "text", text: cleaned });
+    }
+  };
+  INLINE_THINK_SCAN_RE.lastIndex = 0;
+  for (let m = INLINE_THINK_SCAN_RE.exec(raw); m; m = INLINE_THINK_SCAN_RE.exec(raw)) {
+    const tag = m[4]?.toLowerCase();
+    if (!tag) continue;
+    const isClose = m[3] === "/" || tag === "|/thought|";
+    const norm = tag === "|/thought|" ? "|thought|" : tag;
+    if (!active && !isClose) {
+      emit("text", raw.slice(cursor, m.index));
+      active = norm; saw = true; cursor = m.index + m[0].length;
+    } else if (active && isClose && norm === active) {
+      emit("thinking", raw.slice(cursor, m.index));
+      active = ""; cursor = m.index + m[0].length;
+    }
+  }
+  if (!saw) return null;
+  emit(active ? "thinking" : "text", raw.slice(cursor));
+  return out;
+}
 
 export const browserScheduler: LiveScheduler = {
   frame: (callback) => window.requestAnimationFrame(() => callback()),
@@ -71,9 +134,11 @@ function applyInPlace(content: ContentBlock[], event: AssistantStreamEvent, dirt
   const delta = typeof event.delta === "string" ? event.delta : "";
   switch (event.type) {
     case "thinking_start":
+      warmThinkNormalizer();
       setBlock(content, index, { type: "thinking", thinking: "" });
       return true;
     case "thinking_delta":
+      warmThinkNormalizer();
       if (existing?.type === "thinking") existing.thinking = `${String(existing.thinking || "")}${delta}`;
       else setBlock(content, index, { type: "thinking", thinking: delta });
       return true;
@@ -85,10 +150,12 @@ function applyInPlace(content: ContentBlock[], event: AssistantStreamEvent, dirt
       setBlock(content, index, { type: "text", text: "" });
       return true;
     case "text_delta":
+      if (delta.includes("<")) warmThinkNormalizer();
       if (existing?.type === "text") existing.text = `${String(existing.text || "")}${delta}`;
       else setBlock(content, index, { type: "text", text: delta });
       return true;
     case "text_end":
+      if (typeof event.content === "string" && event.content.includes("<")) warmThinkNormalizer();
       setBlock(content, index, { ...(existing?.type === "text" ? existing : {}), type: "text",
         text: typeof event.content === "string" ? event.content : String(existing?.text || "") });
       return true;
@@ -126,6 +193,7 @@ export function createLiveMessageStore(scheduler: LiveScheduler = browserSchedul
   let usage: MessageUsage | undefined;
   let pending: Array<{ event?: AssistantStreamEvent; usage?: MessageUsage }> = [];
   const dirtyArguments = new Set<ContentBlock>();
+  let degeneration: DegenerationTrigger | null = null;
   let snapshot: AgentMessage | null = null;
   let shape: LiveMessageShape | null = null;
   let frame: number | null = null;
@@ -154,10 +222,25 @@ export function createLiveMessageStore(scheduler: LiveScheduler = browserSchedul
       }
     }
     dirtyArguments.clear();
-    snapshot = { ...base, content: content.map((block) => ({ ...block })), ...(usage ? { usage } : {}) };
+    const publishedContent: ContentBlock[] = [];
+    for (const block of content) {
+      if (block.type === "text" && typeof block.text === "string" && block.text.includes("<")) {
+        const split = splitInlineThinkBlocks(block.text, block);
+        if (split) {
+          publishedContent.push(...split);
+          continue;
+        }
+      }
+      if (!degeneration && cachedNormalizer && block.type === "thinking" && typeof block.thinking === "string" && block.thinking.length > 96) {
+        const hit = cachedNormalizer.detectTrigramDegeneration(block.thinking, "thinking");
+        if (hit) degeneration = hit;
+      }
+      publishedContent.push({ ...block });
+    }
+    snapshot = { ...base, content: publishedContent, ...(usage ? { usage } : {}) };
     publishes++;
     for (const listener of [...listeners]) listener();
-    if (shape) setShape({ message: shape.message, hasThinking: hasThinking(content) });
+    if (shape) setShape({ message: shape.message, hasThinking: hasThinking(publishedContent) });
   };
   const flush = () => {
     cancel();
@@ -183,6 +266,7 @@ export function createLiveMessageStore(scheduler: LiveScheduler = browserSchedul
       cancel();
       pending = [];
       dirtyArguments.clear();
+      degeneration = null;
       base = { ...message, content: [] };
       content = cloneContent(message.content);
       usage = message.usage;
@@ -198,6 +282,7 @@ export function createLiveMessageStore(scheduler: LiveScheduler = browserSchedul
       cancel();
       pending = [];
       dirtyArguments.clear();
+      degeneration = null;
       base = null;
       content = [];
       usage = undefined;
@@ -205,6 +290,7 @@ export function createLiveMessageStore(scheduler: LiveScheduler = browserSchedul
     },
     getSnapshot: () => snapshot,
     getShape: () => shape,
+    getDegeneration: () => degeneration,
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
