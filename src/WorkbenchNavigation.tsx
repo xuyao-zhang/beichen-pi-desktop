@@ -233,7 +233,9 @@ export function WorkbenchNavigation({
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
           // The session whose turn is streaming shows the running dot even before its task row arrives (waiting still wins).
-          const known = statusFor?.(session.id);
+          // The currently focused session never displays an unread/failed dot (G1-LIVE-1).
+          const rawStatus = statusFor?.(session.id);
+          const known = current && (rawStatus === "unread" || rawStatus === "failed") ? undefined : rawStatus;
           const status = current && busy && known !== "waiting" ? "running" as const : known;
           const menu = rowMenu(session);
           const locked = busy && session.id !== sessionId;

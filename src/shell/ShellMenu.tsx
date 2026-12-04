@@ -55,7 +55,11 @@ export function ShellMenuButton({ label, valueLabel, title, className = "", chil
   return <span className="shell-menu-host" data-align={align} data-side={side}>
     <button ref={button} type="button" className={className} aria-label={label} aria-description={valueLabel} title={title ?? label} aria-haspopup="menu"
       aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled} {...buttonProps}
-      onClick={() => toggle(!open)}
+      onClick={(event) => {
+        const next = !open;
+        toggle(next);
+        if (!next && event.detail > 0) event.currentTarget.blur();
+      }}
       onKeyDown={(event) => { if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !open) { event.preventDefault(); toggle(true); } }}>
       {children}
     </button>

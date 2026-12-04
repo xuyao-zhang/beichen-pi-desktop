@@ -47,3 +47,27 @@ test("assistant messages in the active tool loop are not marked compressed or de
   assert.equal(entries[1].contextSettled, true);
   assert.equal(entries[3].contextSettled, false);
 });
+
+test("consecutive identical retry errors collapse into one entry with retryCount (G1-LIVE-1)", () => {
+  const err = (timestamp, msg = "HTTP 500 Internal Server Error") => ({
+    role: "assistant",
+    content: [],
+    stopReason: "error",
+    errorMessage: msg,
+    timestamp,
+  });
+  const entries = buildConversationEntries([
+    { role: "user", content: "ERROR500", timestamp: 100 },
+    err(101),
+    err(102),
+    err(103),
+    { role: "user", content: "RETRY_AGAIN", timestamp: 200 },
+    err(201),
+    err(202, "HTTP 502 Bad Gateway"),
+  ], false);
+  assert.equal(entries.length, 5);
+  assert.equal(entries[1].retryCount, 3);
+  assert.equal(entries[1].message.timestamp, 103);
+  assert.equal(entries[3].retryCount, undefined);
+  assert.equal(entries[4].retryCount, undefined);
+});

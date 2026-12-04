@@ -4348,7 +4348,7 @@ const appShutdown = createShutdown({
 // sometimes crashed it (0x80000003). Handlers that already ran for will-quit get their turn first.
 app.on("will-quit", () => {
   if (!allowQuitAfterBackendStop) return;
-  setImmediate(() => app.exit(0));
+  setImmediate(() => app.exit(typeof process.exitCode === "number" ? process.exitCode : 0));
 });
 app.on("before-quit", (event) => {
   if (allowQuitAfterBackendStop) return;

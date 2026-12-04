@@ -24,13 +24,12 @@
   overflow-wrap: anywhere;
 }
 
-/* Keep the first message clear of the floating Ctrl+F find bar (P1-5 / 08_findbar_turkish.png). */
-.app-shell.workbench-shell .wb-conversation:has(.wb-find-bar) .transcript-inner {
-  padding-top: calc(var(--wb-space, 16px) + 52px);
-}
-
+/* Keep the first message clear of the floating Ctrl+F find bar (G1-LIVE-2 / P1-5).
+   Offset the scrollable transcript viewport itself below the 40px floating bar so virtual
+   anchoring and scrollTop=0 can never slide the top message underneath .wb-find-bar. */
 .app-shell.workbench-shell .wb-conversation:has(.wb-find-bar) .wb-virtual-transcript {
-  scroll-padding-top: 64px;
+  margin-top: calc(var(--wb-space-5, 12px) + 44px);
+  scroll-padding-top: 16px;
 }
 
 /* P2-2: Size reasoning viewport to content up to max height so 1-line thoughts stay compact (< 64px). */

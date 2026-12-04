@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent } from "react";
 import { ArrowUpRight, Bot, Cpu, Info, Keyboard, LayoutPanelLeft, Palette, Puzzle, Search, SlidersHorizontal, X } from "lucide-react";
 import { withDeferredCopy } from "./deferredCopy";
+import { eagerLazy } from "./eagerLazy.ts";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
 import { SHORTCUT_SEARCH_SYNONYMS, unifyZhGlossary, WORKBENCH_SHORTCUTS } from "../keyboard/keymapTable.ts";
 import { SHORTCUT_COPY } from "../keyboard/keymapTools.ts";
@@ -16,7 +17,7 @@ export type { SettingsPanelProps } from "../settings/pageTypes.ts";
 // Settings is not first-paint UI: App.tsx loads this module on demand, and each page is its own chunk.
 type PageId = SettingsPageId;
 const PAGES: Record<PageId, ComponentType<SettingsPageProps>> = {
-  general: lazy(() => import("../settings/pages/GeneralPage.tsx")),
+  general: eagerLazy(() => import("../settings/pages/GeneralPage.tsx").then((m) => m.default)),
   appearance: lazy(() => import("../settings/pages/AppearancePage.tsx")),
   layout: lazy(() => import("../settings/pages/LayoutPage.tsx")),
   models: lazy(() => import("../settings/pages/ModelsPage.tsx")),
@@ -89,7 +90,11 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   const resolved = resolveSettingsTab(props.activeTab);
   const page: PageId = resolved.page;
   const [query, setQuery] = useState("");
-  const [top, setTop] = useState<number>();
+  const [top, setTop] = useState<number | undefined>(() =>
+    typeof document === "undefined"
+      ? undefined
+      : Math.round(document.querySelector(".shell-titlebar, .titlebar")?.getBoundingClientRect().bottom ?? 0) || undefined,
+  );
   const content = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -98,7 +103,10 @@ export default function SettingsPanel(props: SettingsPanelProps) {
 
   // The layer starts below the title bar, which stays usable (window controls, drag region).
   useLayoutEffect(() => {
-    const measure = () => setTop(Math.round(document.querySelector(".shell-titlebar, .titlebar")?.getBoundingClientRect().bottom ?? 0) || undefined);
+    const measure = () => {
+      const next = Math.round(document.querySelector(".shell-titlebar, .titlebar")?.getBoundingClientRect().bottom ?? 0) || undefined;
+      setTop((current) => (current === next ? current : next));
+    };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);

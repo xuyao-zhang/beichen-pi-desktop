@@ -1,4 +1,4 @@
-import { lazy, useEffect, type ComponentProps, type KeyboardEvent } from "react";
+import { lazy, useEffect, type ComponentProps, type ComponentType, type KeyboardEvent } from "react";
 import type { Locale } from "../types";
 import { WorkbenchDialog } from "../WorkbenchControls";
 import { eagerLazy } from "./eagerLazy.ts";
@@ -11,6 +11,7 @@ import type { WorkbenchReviewWorkspace } from "../WorkbenchReviewWorkspace";
  * the chunks are warmed once the window is idle so later opens are instant.
  */
 const loadSettings = () => import("./SettingsPanel");
+const loadSettingsGeneral = () => import("../settings/pages/GeneralPage.tsx");
 const loadMissionControl = () => import("../MissionControl");
 const loadWorktrees = () => import("../WorkbenchWorktrees");
 const loadRewind = () => import("../WorkbenchRewind");
@@ -25,7 +26,25 @@ const loadOutsideApprovals = () => import("../WorkbenchOutsideApprovalDock");
 const loadShortcutSheet = () => import("../keyboard/ShortcutSheet");
 const loadPlanApproval = () => import("../WorkbenchPlanApproval");
 
-export const DeferredSettingsPanel = lazy(loadSettings);
+/** Lazily split component that starts loading on warm() or first render, then settles synchronously once loaded (G1-LIVE-3). */
+function warmableLazy<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
+  let loaded: { default: ComponentType<P> } | undefined;
+  let pending: Promise<{ default: ComponentType<P> }> | undefined;
+  const start = () => {
+    if (!pending) {
+      pending = load().then((mod) => (loaded = mod));
+      pending.catch(() => undefined);
+    }
+    return pending;
+  };
+  const Component = lazy(() => (loaded
+    ? { then: (resolve: (value: { default: ComponentType<P> }) => void) => resolve(loaded as { default: ComponentType<P> }) }
+    : start()) as Promise<{ default: ComponentType<P> }>);
+  return { Component, warm: start };
+}
+
+const settingsSlot = warmableLazy(loadSettings);
+export const DeferredSettingsPanel = settingsSlot.Component;
 // First-run setup (round 4): language and theme, a model, a project folder.
 export const DeferredFirstRun = lazy(() => import("../settings/FirstRun.tsx"));
 export const DeferredMissionControl = lazy(() => loadMissionControl().then((module) => ({ default: module.MissionControl })));
@@ -67,12 +86,17 @@ export const DeferredTokenDrawer = lazy(() => loadTokenDrawer().then((module) =>
 export const DeferredConnectionCard = lazy(() => import("../shell/ConnectionCard"));
 export const DeferredPlanApproval = lazy(() => loadPlanApproval().then((module) => ({ default: module.WorkbenchPlanApproval })));
 
-const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [loadSettings, loadCommandCenter];
+const PRIORITY_PREFETCH: Array<() => Promise<unknown>> = [
+  () => settingsSlot.warm(),
+  loadSettingsGeneral,
+  loadCommandCenter,
+];
 const PREFETCH: Array<() => Promise<unknown>> = [loadShortcutSheet, loadWorktrees, loadMissionControl, loadRewind, loadSideChat, loadFileEditor, loadReviewWorkspace, loadTokenDrawer, loadModals, loadPlanApproval];
 
-/** Warm Settings Center chunk immediately on hover/focus or shortcut intent. */
+/** Warm Settings Center + default GeneralPage chunks immediately on hover/focus or shortcut intent. */
 export function prefetchSettings() {
-  void loadSettings().catch(() => undefined);
+  void settingsSlot.warm().catch(() => undefined);
+  void loadSettingsGeneral().catch(() => undefined);
 }
 
 /** Register more deferred chunks to warm after first paint (each loader is called at most once). */
@@ -102,17 +126,25 @@ export function useDeferredUiPrefetch(enabled: boolean) {
       const loader = PREFETCH[index++];
       void loader().catch(() => undefined).finally(schedule);
     };
+    let priorityWarmed = false;
     const warmPriority = () => {
-      if (cancelled) return;
+      if (cancelled || priorityWarmed) return;
+      priorityWarmed = true;
       void Promise.allSettled(PRIORITY_PREFETCH.map((loader) => loader())).finally(schedule);
     };
+    let raf = 0;
     const start = window.setTimeout(() => {
       if (cancelled) return;
-      handle = host.requestIdleCallback ? host.requestIdleCallback(warmPriority, { timeout: 250 }) : window.setTimeout(warmPriority, 0);
-    }, 150);
+      warmPriority();
+    }, 0);
+    raf = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      warmPriority();
+    });
     return () => {
       cancelled = true;
       window.clearTimeout(start);
+      window.cancelAnimationFrame(raf);
       if (host.cancelIdleCallback) host.cancelIdleCallback(handle);
       else window.clearTimeout(handle);
     };

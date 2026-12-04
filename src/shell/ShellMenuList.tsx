@@ -55,18 +55,18 @@ export function ShellMenuList({ items, label, onClose, className = "", autoFocus
       }
     }}>
     {header}
-    {items.map((item) => <MenuEntry key={item.id} item={item} onChosen={() => close.current(true)} />)}
+    {items.map((item) => <MenuEntry key={item.id} item={item} onChosen={(keyboard) => close.current(keyboard)} />)}
   </div>;
 }
 
-function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: () => void }) {
+function MenuEntry({ item, onChosen }: { item: ShellMenuItem; onChosen: (keyboard: boolean) => void }) {
   const role = item.checked === undefined ? "menuitem" : item.radio ? "menuitemradio" : "menuitemcheckbox";
   return <>
     {item.separatorBefore ? <hr className="wb-menu-separator shell-menu-separator" /> : null}
     {item.heading ? <p className="wb-menu-heading shell-menu-heading" role="presentation">{item.heading}</p> : null}
     <button type="button" role={role} className={`wb-menu-item shell-menu-item${item.danger ? " is-danger" : ""}`} data-menu-item={item.id}
       data-label={item.label} aria-checked={item.checked === undefined ? undefined : item.checked} disabled={item.disabled}
-      aria-expanded={item.expanded} tabIndex={-1} onClick={() => { if (!item.keepOpen) onChosen(); item.onSelect(); }}>
+      aria-expanded={item.expanded} tabIndex={-1} onClick={(event) => { if (!item.keepOpen) onChosen(event.detail === 0); item.onSelect(); }}>
       <span className="wb-menu-icon shell-menu-icon" aria-hidden="true">{item.checked && !(item.icon && !item.radio) ? <Check size={14} /> : item.icon}</span>
       <span className="wb-menu-label shell-menu-label">{item.label}{item.detail ? <small>{item.detail}</small> : null}</span>
       {item.shortcut ? <Keycaps chord={item.shortcut} /> : null}

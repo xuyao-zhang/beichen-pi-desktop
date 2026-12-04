@@ -552,6 +552,7 @@ const MessageBody = memo(function MessageBody({
   profile,
   thinkingOnly = false,
   contextSettled = true,
+  retryCount,
   projectionTag,
   quoteApi,
   quoteEntryId,
@@ -564,6 +565,7 @@ const MessageBody = memo(function MessageBody({
   profile?: ProfileId;
   thinkingOnly?: boolean;
   contextSettled?: boolean;
+  retryCount?: number;
   projectionTag?: string;
   quoteApi?: Pick<ComposerAssistApi, "quote">;
   quoteEntryId?: string;
@@ -648,6 +650,8 @@ const MessageBody = memo(function MessageBody({
           : <TranscriptMarkdown source={text} streaming={live && !isUser} /> : null}
         {!thinkingOnly && sentQuotes ? <Suspense fallback={null}><WorkbenchSentQuotes quotes={sentQuotes.quotes} locale={locale} /></Suspense> : null}
         {isError && !live ? <div className="wb-failed-turn" role="group" aria-label={locale === "zh" ? "这一轮没有完成" : "This turn did not finish"}>
+          {retryCount && retryCount > 1 ? <span className="wb-error-retry-count"
+            aria-label={locale === "zh" ? `已连续重试 ${retryCount} 次` : `Retried ${retryCount} times`}>×{retryCount}</span> : null}
           {failedActions?.retry ? <button type="button" className="wb-btn" onClick={failedActions.retry}>{locale === "zh" ? "重试" : "Retry"}</button> : null}
           {failedActions?.changeModel ? <button type="button" className="wb-btn" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
           {message.errorMessage ? <details><summary className="wb-btn">{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
@@ -1521,8 +1525,10 @@ export default function App() {
       setPickedAuthModes({ api: false, subscription: false });
       return;
     }
-    void loadProviders();
-  }, [settingsOpen, loadProviders]);
+    if (settingsTab === "models" || providers.length === 0) {
+      void loadProviders();
+    }
+  }, [settingsOpen, settingsTab, providers.length, loadProviders]);
 
   useEffect(() => {
     if (!providers.length) return;
@@ -2370,7 +2376,7 @@ export default function App() {
       {id ? <button type="button" className="wb-fork-message" aria-label={wb.fork} title={wb.fork}
         onClick={() => void requestWorkbenchFork(id)}><GitFork size={14} /></button> : null}
       <TranscriptMessage store={live ? liveStore : undefined} message={message} locale={locale} profile={contextProfile} live={live}
-        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled}
+        thinkingOnly={entry.thinkingOnly} contextSettled={entry.contextSettled} retryCount={entry.retryCount}
         projectionTag={composerAssistView?.projectionTag} quoteApi={composerAssistApi} quoteScope={indexScope}
         quoteEntryId={composerAssistApi && !live ? messageNodes.get(message) : undefined} onQuote={addTranscriptQuote} />
       {runs?.length ? <Suspense fallback={null}><WorkbenchToolActivity runs={runs} text={wb} locale={locale} /></Suspense> : null}
@@ -2536,6 +2542,33 @@ export default function App() {
       column: location.column, length: location.length, directory: location.directory, expectedText: location.expectedText });
     openInspectorTab("files");
   };
+  const openFileReferenceRef = useRef<(ref: { path: string; line?: number; column?: number }) => boolean>(() => false);
+  openFileReferenceRef.current = (ref) => {
+    if (!ref?.path || !config?.cwd || !reviewFilesAvailable) return false;
+    const raw = ref.path.trim();
+    if (!raw) return false;
+    const normalizedCwd = config.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+    let normalized = raw.replace(/\\/g, "/");
+    if (normalizedCwd && normalized.toLowerCase().startsWith(`${normalizedCwd.toLowerCase()}/`)) {
+      normalized = normalized.slice(normalizedCwd.length + 1);
+    } else if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith("/")) {
+      return false;
+    }
+    normalized = normalized.replace(/^\.\//, "");
+    if (!normalized) return false;
+    openIndexSource({ path: normalized, line: ref.line, column: ref.column });
+    return true;
+  };
+  useEffect(() => {
+    const onOpenFileRef = (event: Event) => {
+      const detail = (event as CustomEvent<{ path?: string; line?: number; column?: number }>).detail;
+      if (detail?.path && openFileReferenceRef.current({ path: detail.path, line: detail.line, column: detail.column })) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("beichen:open-file-reference", onOpenFileRef);
+    return () => window.removeEventListener("beichen:open-file-reference", onOpenFileRef);
+  }, []);
   const openIndexTarget = async (target: IndexHit, scope: string) => {
     if (!workspaceIndex || indexScopeRef.current !== scope) return;
     try {

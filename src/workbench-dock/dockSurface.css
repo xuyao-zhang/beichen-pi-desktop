@@ -157,6 +157,9 @@
 .wb-dock-action:hover,
 .wb-dock-action[aria-expanded="true"],
 .wb-dock-action[aria-pressed="true"] { color: var(--wb-text); background: var(--wb-hover); }
+.wb-dock-action:focus:not(:focus-visible),
+.wb-inspector-launcher:focus:not(:focus-visible) { outline: none; }
+.wb-dock-action:focus-visible { outline: var(--wb-focus-width) solid var(--wb-focus); outline-offset: var(--wb-focus-offset); }
 
 /* Dividers between groups */
 .wb-dock-divider {

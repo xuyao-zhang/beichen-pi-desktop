@@ -23,7 +23,7 @@ const copy = {
     bindingWorktree: "Creating worktree…",
     bindFailed: "Could not create or bind a managed worktree.",
     bindUnavailable: "Worktree binding is unavailable in this environment.",
-    sandboxUnavailable: "Windows AppContainer sandbox is unavailable on this system, so the isolated terminal cannot start.",
+    sandboxUnavailable: "Windows sandbox is unavailable on this system, so the isolated terminal cannot start.",
     unsupported: "The integrated ConPTY terminal is not supported in this environment.",
     starting: "Starting", running: "Running", closing: "Stopping", closed: "Closed", interrupted: "Interrupted", failed: "Failed",
     scope: "One active terminal per worktree", clipped: "Earlier output was clipped.",

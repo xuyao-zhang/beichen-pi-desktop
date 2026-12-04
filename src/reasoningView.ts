@@ -6,6 +6,8 @@ export interface ConversationEntry {
   message: AgentMessage;
   thinkingOnly: boolean;
   contextSettled: boolean;
+  /** Number of consecutive identical retry errors collapsed into this single entry (>= 2 when collapsed). */
+  retryCount?: number;
 }
 
 export interface ReasoningDisposition {
@@ -42,6 +44,39 @@ export function reasoningDispositionForMessage(
   return null;
 }
 
+function collapsibleErrorKey(entry: ConversationEntry): string | null {
+  const { message, thinkingOnly } = entry;
+  if (thinkingOnly || message.role !== "assistant") return null;
+  if (message.stopReason === "aborted") return null;
+  const isError = message.stopReason === "error" || Boolean(message.errorMessage);
+  if (!isError) return null;
+  if (hasToolCall(message.content) || thinkingBlocksFromContent(message.content).length > 0) return null;
+  const rawError = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
+  const bodyText = textFromContent(message.content).trim();
+  const normalized = (rawError || bodyText).replace(/\s+/g, " ").trim();
+  return normalized || "__unknown_error__";
+}
+
+function collapseConsecutiveErrors(entries: ConversationEntry[]): ConversationEntry[] {
+  if (entries.length < 2) return entries;
+  const out: ConversationEntry[] = [];
+  let prevErrorKey: string | null = null;
+  for (const entry of entries) {
+    const key = collapsibleErrorKey(entry);
+    if (key && prevErrorKey === key && out.length > 0) {
+      const last = out[out.length - 1];
+      out[out.length - 1] = {
+        ...entry,
+        retryCount: (last.retryCount ?? 1) + 1,
+      };
+      continue;
+    }
+    out.push(entry);
+    prevErrorKey = key;
+  }
+  return out;
+}
+
 export function buildConversationEntries(messages: AgentMessage[], silent: boolean, activeRun = false, includeBranchSummaries = false): ConversationEntry[] {
   const conversation = messages.filter((message) => message.role === "user" || message.role === "assistant" ||
     (includeBranchSummaries && (message.role === "branchSummary" || message.role === "compactionSummary") &&
@@ -50,7 +85,11 @@ export function buildConversationEntries(messages: AgentMessage[], silent: boole
     ? conversation.reduce((last, message, index) => message.role === "user" ? index : last, -1)
     : conversation.length;
   const contextSettledAt = (index: number) => !activeRun || index < latestUserIndex;
-  if (!silent) return conversation.map((message, index) => ({ message, thinkingOnly: false, contextSettled: contextSettledAt(index) }));
+  if (!silent) {
+    return collapseConsecutiveErrors(
+      conversation.map((message, index) => ({ message, thinkingOnly: false, contextSettled: contextSettledAt(index) })),
+    );
+  }
 
   const entries: ConversationEntry[] = [];
   let assistantTurn: Array<{ message: AgentMessage; index: number }> = [];
@@ -79,5 +118,5 @@ export function buildConversationEntries(messages: AgentMessage[], silent: boole
     }
   }
   flushAssistantTurn();
-  return entries;
+  return collapseConsecutiveErrors(entries);
 }

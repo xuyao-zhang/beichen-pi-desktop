@@ -1182,6 +1182,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 /* Failed turn (R5-P2-5): three kit buttons on one row (Retry, Retry with another model, Details). Only an open
    Details disclosure takes the full row for its text, so "Details" never wraps onto a line of its own. */
 .app-shell.workbench-shell .wb-failed-turn { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wb-space-3); margin-top: var(--wb-space-5); }
+.app-shell.workbench-shell .wb-error-retry-count { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: var(--wb-radius-pill); background: color-mix(in srgb, var(--wb-fail) 14%, transparent); color: var(--wb-fail); font-size: var(--wb-text-xs); font-weight: var(--wb-weight-strong); font-variant-numeric: tabular-nums; }
 .app-shell.workbench-shell .wb-failed-turn .wb-btn { white-space: nowrap; }
 .app-shell.workbench-shell .wb-failed-turn summary { list-style: none; }
 .app-shell.workbench-shell .wb-failed-turn summary::-webkit-details-marker { display: none; }

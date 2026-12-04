@@ -27,7 +27,7 @@ const C_META = "var(--wb-meta, #9b9ba8)";
 const C_ACCENT = "var(--wb-accent, #c97a4b)";
 const C_GOOD = "var(--wb-good, #4caf78)";
 const C_WAIT = "var(--wb-wait, #d4a44a)";
-const C_BAD = "var(--wb-bad, #d46262)";
+const C_BAD = "var(--wb-fail, #d46262)";
 const FONT_UI = "var(--wb-font-ui, system-ui, -apple-system, sans-serif)";
 
 function cleanLabel(raw: string): string {

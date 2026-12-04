@@ -70,11 +70,13 @@ export function useSessionAttention({ tasks, loaded, currentSessionId, titlesByS
     if (opened) update((current) => markSeen(current, [opened]));
   }, [currentSessionId, update]);
   useEffect(() => {
-    if (!looking || !currentTask) return;
-    update((current) => markSeen(current, [currentTask]));
+    if (!currentTask) return;
+    if (looking || currentTask.state === "failed" || currentTask.state === "completed") {
+      update((current) => markSeen(current, [currentTask]));
+    }
   }, [currentTask, looking, update]);
 
-  const activeSessionId = looking ? currentSessionId : undefined;
+  const activeSessionId = currentSessionId;
   const items = useMemo(
     () => attentionItems(tasks, seen, { activeSessionId, titlesBySession }),
     [activeSessionId, seen, tasks, titlesBySession],
