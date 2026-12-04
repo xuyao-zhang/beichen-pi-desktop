@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
-const { applyHunks, parsePatch } = require("./patch-format.cjs");
+const { applyHunksWithMeta, parsePatchWithMeta } = require("./patch-format.cjs");
 const { unifiedDiff } = require("./unified-diff.cjs");
 const { inspectWorkspacePath, isInside, pathKey, realDirectory, relativePath, statIfPresent } = require("./workspace-paths.cjs");
 
@@ -74,9 +74,12 @@ async function readImage(root, relative) {
   }
 }
 
-async function prevalidate(root, operations) {
+async function prevalidate(root, operations, patchMeta = {}) {
   const files = new Map();
   const changes = [];
+  const fuzzyTags = new Set();
+  const fuzzyMatches = [];
+  if (patchMeta.strippedFence) fuzzyTags.add("fuzzy-fence");
 
   async function get(file) {
     const relative = relativePath(file);
@@ -104,8 +107,12 @@ async function prevalidate(root, operations) {
       if (operation.action === "delete") {
         file.after = undefined;
       } else {
-        const data = applyHunks(file.after.data, operation.hunks, file.relative);
-        const next = { data, sha: digest(data), mode: file.after.mode };
+        const applied = applyHunksWithMeta(file.after.data, operation.hunks, file.relative, patchMeta);
+        for (const tag of applied.fuzzyTags) fuzzyTags.add(tag);
+        if (applied.matchMode !== "exact") {
+          fuzzyMatches.push({ path: file.relative, matchMode: applied.matchMode, fuzzyTags: applied.fuzzyTags });
+        }
+        const next = { data: applied.data, sha: digest(applied.data), mode: file.after.mode };
         if (operation.action === "move") {
           const destination = await get(operation.destination);
           if (destination.after) throw new Error(`Move destination already exists: ${destination.relative}`);
@@ -120,7 +127,15 @@ async function prevalidate(root, operations) {
     changes.push({ action: operation.action, path: file.relative });
   }
 
-  return finalizePlan(files, changes);
+  const plan = finalizePlan(files, changes);
+  const tags = [...fuzzyTags];
+  const matchMode = tags.find((t) => t === "fuzzy-indent")
+    || tags.find((t) => t === "fuzzy-ws")
+    || tags.find((t) => t === "fuzzy-eol")
+    || tags.find((t) => t === "fuzzy-fence")
+    || tags.find((t) => t === "hashline")
+    || "exact";
+  return { ...plan, matchMode, fuzzyTags: tags, fuzzyMatches };
 }
 
 function finalizePlan(files, changes) {
@@ -480,19 +495,31 @@ function planDiff(plan) {
 // Read-only: the diff the patch would produce against the current files and
 // the SHA-256 of each file it reads (null for one that does not exist yet).
 async function previewPatch({ cwd, patch }) {
-  const operations = parsePatch(patch);
+  const parsed = parsePatchWithMeta(patch);
   const root = await realDirectory(cwd);
-  const plan = await prevalidate(root, operations);
-  return { ...planDiff(plan), preimages: plan.files.map((file) => ({ path: path.join(root, file.relative), sha: file.before?.sha ?? null })) };
+  const plan = await prevalidate(root, parsed.operations, parsed);
+  return {
+    ...planDiff(plan),
+    preimages: plan.files.map((file) => ({ path: path.join(root, file.relative), sha: file.before?.sha ?? null })),
+    matchMode: plan.matchMode,
+    fuzzyTags: plan.fuzzyTags,
+    fuzzyMatches: plan.fuzzyMatches,
+  };
 }
 
 async function applyPatch({ cwd, patch, stateDir }) {
-  const operations = parsePatch(patch);
+  const parsed = parsePatchWithMeta(patch);
   return withWorkspaceLock(cwd, stateDir, async (root, state) => {
     await recover(root, state);
-    const plan = await prevalidate(root, operations);
+    const plan = await prevalidate(root, parsed.operations, parsed);
     const result = await executePlan(root, state, plan);
-    return { ...result, ...planDiff(plan) };
+    return {
+      ...result,
+      ...planDiff(plan),
+      matchMode: plan.matchMode,
+      fuzzyTags: plan.fuzzyTags,
+      fuzzyMatches: plan.fuzzyMatches,
+    };
   });
 }
 

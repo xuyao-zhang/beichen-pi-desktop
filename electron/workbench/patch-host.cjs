@@ -2,7 +2,7 @@
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { applyPatch, recoverPatchTransactions } = require("../workspace/apply-patch.cjs");
+const { applyPatch, previewPatch, recoverPatchTransactions } = require("../workspace/apply-patch.cjs");
 const { isInside, pathKey, realDirectory } = require("../workspace/workspace-paths.cjs");
 
 async function projectedRealPath(destination) {
@@ -35,6 +35,7 @@ function createPatchHost(stateDir) {
 
   return {
     available,
+    preview: (cwd, patch) => previewPatch({ cwd, patch }),
     apply: (cwd, patch) => applyPatch({ cwd, patch, stateDir }),
     recover: (cwd) => recoverPatchTransactions({ cwd, stateDir }),
   };

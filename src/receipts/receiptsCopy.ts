@@ -1,0 +1,58 @@
+import type { Locale } from "../types";
+
+export const RECEIPTS_COPY = {
+  zh: {
+    regionLabel: "执行回执",
+    originLocal: "本地模型",
+    originCloud: "云端模型",
+    kvLabel: (pct: number) => `前缀复用 ${Math.round(pct)}%`,
+    filesCount: (count: number) => `${count} 个文件`,
+    commandsCount: (count: number) => `${count} 条命令`,
+    repairsCount: (count: number) => `${count} 次自动修复`,
+    specPass: "变更检查通过",
+    specWarn: (count: number) => `${count} 项提示`,
+    specFail: (count: number) => `${count} 项风险`,
+    chainVerified: "哈希链已校验",
+    chainBroken: "哈希链异常",
+    expand: "展开回执详情",
+    collapse: "收起回执详情",
+    filesHeading: "文件哈希校验",
+    commandsHeading: "命令退出状态",
+    repairsHeading: "可靠性修复记录",
+    specHeading: "变更完整性检查",
+    hashHeading: "回执哈希",
+    beforeLabel: "变更前",
+    afterLabel: "变更后",
+    noneValue: "无",
+    exitCode: (code: number | null) => (code === null ? "未知" : `退出码 ${code}`),
+  },
+  en: {
+    regionLabel: "Execution receipt",
+    originLocal: "Local",
+    originCloud: "Cloud",
+    kvLabel: (pct: number) => `KV reuse ${Math.round(pct)}%`,
+    filesCount: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
+    commandsCount: (count: number) => `${count} ${count === 1 ? "cmd" : "cmds"}`,
+    repairsCount: (count: number) => `${count} ${count === 1 ? "repair" : "repairs"}`,
+    specPass: "Verified",
+    specWarn: (count: number) => `${count} ${count === 1 ? "warning" : "warnings"}`,
+    specFail: (count: number) => `${count} ${count === 1 ? "alert" : "alerts"}`,
+    chainVerified: "Chain verified",
+    chainBroken: "Chain mismatch",
+    expand: "Expand receipt details",
+    collapse: "Collapse receipt details",
+    filesHeading: "File SHA-256 digests",
+    commandsHeading: "Command exit codes",
+    repairsHeading: "Reliability repairs",
+    specHeading: "Spec integrity check",
+    hashHeading: "Receipt hash",
+    beforeLabel: "Before",
+    afterLabel: "After",
+    noneValue: "none",
+    exitCode: (code: number | null) => (code === null ? "exit ?" : `exit ${code}`),
+  },
+} as const;
+
+export function receiptsCopy(locale: Locale) {
+  return locale === "zh" ? RECEIPTS_COPY.zh : RECEIPTS_COPY.en;
+}
