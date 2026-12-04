@@ -219,6 +219,9 @@ export function usePiEventStream({
                 : run,
             ),
           );
+          if (!event.isError && event.toolName === "publish_artifact") {
+            window.dispatchEvent(new CustomEvent("beichen:open-inspector-tab", { detail: { tab: "artifacts", auto: true } }));
+          }
           break;
         case "agent_end": {
           const lastAssistant = Array.isArray(event.messages)

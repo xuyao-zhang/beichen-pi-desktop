@@ -153,33 +153,83 @@ function ToolStepGroup({ kind, runs, text, locale, id }: { kind: ToolKind; runs:
   );
 }
 
+function publishedArtifactMeta(run: ToolRun): { id: string; kind: string; title: string } | null {
+  if (run.name !== "publish_artifact" || run.status !== "done") return null;
+  const args = run.args && typeof run.args === "object" ? (run.args as Record<string, unknown>) : {};
+  const kind = typeof args.kind === "string" ? args.kind.trim() : "";
+  const title = typeof args.title === "string" ? args.title.trim() : "";
+  return { id: run.id, kind: kind || "artifact", title };
+}
+
+function publishedArtifactKindLabel(locale: Locale, kind: string): string {
+  if (locale === "zh") {
+    if (kind === "interactive") return "交互交付物";
+    if (kind === "canvas") return "实时画布";
+    if (kind === "verification") return "验证报告";
+    if (kind === "plan") return "实施计划";
+    return "交付物";
+  }
+  if (kind === "interactive") return "Interactive";
+  if (kind === "canvas") return "Canvas";
+  if (kind === "verification") return "Verification";
+  if (kind === "plan") return "Plan";
+  return "Artifact";
+}
+
 export function WorkbenchToolActivity({ runs, text, locale = "en" }: { runs: ToolRun[]; text: WorkbenchText; locale?: Locale }) {
   // interface.toolDetail: collapsed shows only "Worked for", summary adds the counts, detailed starts expanded.
   const [detail] = usePreference("interface.toolDetail");
   const [open, setOpen] = useTranscriptDisclosure("activity", detail === "detailed");
   const summary = useMemo(() => summarizeToolRuns(runs), [runs]);
   const rows = useMemo(() => groupToolRuns(runs), [runs]);
+  const published = useMemo(
+    () => runs.map(publishedArtifactMeta).filter((item): item is NonNullable<typeof item> => item !== null),
+    [runs],
+  );
   if (!runs.length) return null;
   const outcome = toolTestOutcome(runs);
   const otherFailures = toolOtherFailures(runs);
+  const revealArtifacts = () => {
+    window.dispatchEvent(new CustomEvent("beichen:open-inspector-tab", { detail: { tab: "artifacts" } }));
+  };
   return (
-    <details className="wb-tool-group" data-tool-total={summary.total} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary aria-label={describeToolSummary(locale, text.toolWork, summary)} data-status={summary.status}>
-        <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
-        <span className="wb-tool-worked">{toolWorkedLabel(locale, summary)}</span>
-        <span className="wb-tool-counts">
-          {summary.counts.filter(({ kind }) => kind !== "test").map(({ kind, count }) => (
-            <CountPhrase key={kind} kind={kind} phrase={toolCountPhrase(locale, kind, count)} />
+    <>
+      <details className="wb-tool-group" data-tool-total={summary.total} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary aria-label={describeToolSummary(locale, text.toolWork, summary)} data-status={summary.status}>
+          <ChevronRight className="wb-tool-chevron" size={14} aria-hidden="true" />
+          <span className="wb-tool-worked">{toolWorkedLabel(locale, summary)}</span>
+          <span className="wb-tool-counts">
+            {summary.counts.filter(({ kind }) => kind !== "test").map(({ kind, count }) => (
+              <CountPhrase key={kind} kind={kind} phrase={toolCountPhrase(locale, kind, count)} />
+            ))}
+            {outcome ? <span className="wb-tool-outcome" data-outcome={outcome}>
+              {outcome === "passed" ? <Check size={12} aria-hidden="true" /> : null}{toolTestOutcomeLabel(locale, outcome)}
+            </span> : null}
+            {otherFailures ? <span className="wb-tool-failed">{toolFailedLabel(locale, otherFailures)}</span> : null}
+          </span>
+        </summary>
+        {open ? <div className="wb-tool-steps">{rows.map((row) => row.kind === "group"
+          ? <ToolStepGroup kind={row.toolKind} runs={row.runs} text={text} locale={locale} id={row.runs[0].id} key={row.runs[0].id} />
+          : <ToolStep run={row.run} text={text} locale={locale} key={row.run.id} />)}</div> : null}
+      </details>
+      {published.length > 0 ? (
+        <div className="wb-artifact-reveal-strip">
+          {published.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="wb-artifact-reveal-pill"
+              data-artifact-kind={item.kind}
+              onClick={revealArtifacts}
+            >
+              <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+              <span className="wb-artifact-reveal-kind">{publishedArtifactKindLabel(locale, item.kind)}</span>
+              {item.title ? <span className="wb-artifact-reveal-title">{middleEllipsis(item.title, 48)}</span> : null}
+              <span className="wb-artifact-reveal-cta">{locale === "zh" ? "打开交付物" : "Open artifact"}</span>
+            </button>
           ))}
-          {outcome ? <span className="wb-tool-outcome" data-outcome={outcome}>
-            {outcome === "passed" ? <Check size={12} aria-hidden="true" /> : null}{toolTestOutcomeLabel(locale, outcome)}
-          </span> : null}
-          {otherFailures ? <span className="wb-tool-failed">{toolFailedLabel(locale, otherFailures)}</span> : null}
-        </span>
-      </summary>
-      {open ? <div className="wb-tool-steps">{rows.map((row) => row.kind === "group"
-        ? <ToolStepGroup kind={row.toolKind} runs={row.runs} text={text} locale={locale} id={row.runs[0].id} key={row.runs[0].id} />
-        : <ToolStep run={row.run} text={text} locale={locale} key={row.run.id} />)}</div> : null}
-    </details>
+        </div>
+      ) : null}
+    </>
   );
 }

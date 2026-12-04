@@ -95,7 +95,7 @@ const COPY: Record<Locale, AgentStudioCopy> = {
     badgeBuiltin: "内置",
     badgeUser: "用户",
     badgeProject: "项目",
-    readonlyNotice: "内置 starter 角色为只读模板。点击「复制并定制」即可生成属于你的可编辑副本。",
+    readonlyNotice: "内置起始角色为只读模板。点击「复制并定制」即可生成属于你的可编辑副本。",
     projectTrustNote: "项目级角色保存在工作区 .beichen/agents/ 下，仅在当前工作区已受信任时才会加载与保存。",
     emptyTitle: "没有符合条件的智能体",
     emptyHelp: "调整搜索关键词，或创建一个新的自定义智能体。",

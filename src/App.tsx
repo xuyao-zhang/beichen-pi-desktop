@@ -519,6 +519,18 @@ export default function App() {
     updateWorkbenchLayout((layout) => setWorkbenchInspector(layout, tab));
   }, [empty, openSettingsTab, setView, updateWorkbenchLayout]);
 
+  useEffect(() => {
+    const onReveal = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: InspectorTab | ConfigureTab; auto?: boolean }>).detail;
+      if (!detail?.tab) return;
+      if (detail.tab === "artifacts" && !artifactsAvailable) return;
+      if (detail.auto && (workbenchView !== "code" || maxPane !== null || settingsOpen)) return;
+      openInspectorTab(detail.tab);
+    };
+    window.addEventListener("beichen:open-inspector-tab", onReveal);
+    return () => window.removeEventListener("beichen:open-inspector-tab", onReveal);
+  }, [artifactsAvailable, maxPane, openInspectorTab, settingsOpen, workbenchView]);
+
   const lifecycle = useSessionLifecycle({
     locale, attachmentLimitText: t("attachmentLimit"), attachmentReadErrorText: t("attachmentReadError"), noForkPointText: wb.noForkPoint,
     configRef, setConfig, switching, setSwitching, stopping, setStopping, isStreaming, setIsStreaming,

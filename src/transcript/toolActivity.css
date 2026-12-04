@@ -197,3 +197,39 @@
 /* The earlier rule that turned the chevron with the rotate property would add to the transform below; only one of them turns it. */
 .app-shell.workbench-shell .wb-conversation .wb-tool-group[open] > summary > .wb-tool-chevron { rotate: none; }
 .app-shell.workbench-shell .wb-conversation .wb-tool-group > summary[data-status="running"] .wb-tool-worked::after { content: "…"; }
+
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  color: var(--wb-text);
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-pill);
+  font-size: var(--wb-text-sm);
+  cursor: pointer;
+  transition: background var(--wb-motion-fast) var(--wb-ease-enter), border-color var(--wb-motion-fast) var(--wb-ease-enter);
+}
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-pill:hover {
+  background: var(--wb-hover);
+  border-color: var(--wb-accent);
+}
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-kind {
+  color: var(--wb-accent);
+  font-weight: 600;
+}
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-title {
+  color: var(--wb-text);
+}
+.app-shell.workbench-shell .wb-conversation .wb-artifact-reveal-cta {
+  color: var(--wb-meta);
+}
+[data-motion="reduce"] .wb-artifact-reveal-pill { transition: none; }
