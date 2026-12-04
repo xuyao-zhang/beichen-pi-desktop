@@ -1,6 +1,7 @@
 "use strict";
 
 const { workspaceRoot, issue } = require("./scope.cjs");
+const { attachUniversalPaths, estimateTokens } = require("./universal.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { validSessionId } = require("../workbench/sessions.cjs");
 
@@ -33,15 +34,52 @@ async function bindDocumentRecord({ record, workbench, backend, authorizeRecord 
   } });
 }
 
-function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorizeRecord = () => {}, bindRecord, prepareResult }) {
+function registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService, authorizeRecord = () => {}, bindRecord, prepareResult }) {
   const controller = new AbortController();
   const pending = new Set();
   let service;
   function runtime() { return service ??= createService(); }
+  async function showDialog(record, options) {
+    if (!dialog || typeof dialog.showOpenDialog !== "function") throw issue("dialog_unavailable");
+    const owner = record?.window && !record.window.isDestroyed?.() ? record.window : undefined;
+    return owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options);
+  }
   const operations = {
     "documents:read": (root, input) => runtime().read(root, input, { signal: controller.signal }),
     "documents:attachment": (_root, input) => runtime().previewAttachment(input, { signal: controller.signal }),
     "documents:pdf-source": (root, input) => runtime().readPdfSource(root, input, { signal: controller.signal }),
+    "documents:attach-universal": (root, input) => {
+      const current = runtime();
+      if (typeof current.attachUniversal === "function") {
+        return current.attachUniversal(root, input, { signal: controller.signal });
+      }
+      if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.paths)) {
+        throw issue("request_invalid");
+      }
+      return attachUniversalPaths(input.paths, { workspaceRoot: root, signal: controller.signal });
+    },
+    "documents:pick-files": async (root, _input, record) => {
+      const picked = await showDialog(record, {
+        properties: ["openFile", "multiSelections"],
+        defaultPath: root,
+      });
+      return picked?.canceled || !Array.isArray(picked?.filePaths) ? [] : picked.filePaths;
+    },
+    "documents:pick-folder": async (root, _input, record) => {
+      const picked = await showDialog(record, {
+        properties: ["openDirectory"],
+        defaultPath: root,
+      });
+      return picked?.canceled || !Array.isArray(picked?.filePaths) || !picked.filePaths.length ? null : picked.filePaths[0];
+    },
+    "documents:estimate-tokens": (_root, input) => {
+      const current = runtime();
+      if (typeof current.estimateTokens === "function") return current.estimateTokens(input);
+      if (input !== undefined && (typeof input !== "object" || input === null || Array.isArray(input))) {
+        throw issue("request_invalid");
+      }
+      return { tokens: estimateTokens(input ?? {}) };
+    },
   };
   for (const [name, operation] of Object.entries(operations)) {
     ipcMain.handle(name, async (event, input) => {
@@ -62,7 +100,7 @@ function registerDocumentIpc({ ipcMain, recordForEvent, createService, authorize
         const root = await workspaceRoot(active);
         await assertCurrent();
         scope?.assertBound();
-        const result = await operation(root, input);
+        const result = await operation(root, input, record);
         await assertCurrent();
         scope?.assertBound();
         return prepareResult && scope ? prepareResult(scope, result) : result;

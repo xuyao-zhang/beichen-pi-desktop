@@ -6,6 +6,7 @@ const { pathsEqual, isPathInside } = require("../runtime-utils.cjs");
 const { validSessionId } = require("../workbench/sessions.cjs");
 const { inventory, findRepository, branches, indexPath, pathKey, canonicalRoot, inspectPath, readIndexText } = require("./inventory.cjs");
 const { declarations, languageFor, CONFIG_FILES, MAX_SOURCE_BYTES, MAX_SEMANTIC_FILES, MAX_SEMANTIC_BYTES, languageService, positions } = require("./typescript.cjs");
+const { polyglotLanguageFor, extractPolyglotSymbols } = require("./polyglot.cjs");
 const { verifyRipgrep, searchText } = require("./search-text.cjs");
 const { WorkspaceIndexStore } = require("./store.cjs");
 const { rank } = require("./ranking.cjs");
@@ -15,6 +16,15 @@ const MAX_SYMBOLS = 120_000;
 const MAX_RECENT_PROJECTS = 3;
 const MAX_PENDING = 384;
 const MAX_LOCATIONS = 200;
+
+function symbolLanguageFor(filename) {
+  return languageFor(filename) ?? polyglotLanguageFor(filename);
+}
+
+function extractFileSymbols(filename, content) {
+  if (languageFor(filename)) return declarations(filename, content);
+  return extractPolyglotSymbols(filename, content);
+}
 
 function includesScope(key, scopes) {
   return !scopes?.length || scopes.some((scope) => key === pathKey(scope) || key.startsWith(pathKey(scope) + "/"));
@@ -166,17 +176,17 @@ class ProjectIndex {
     let parsed = 0;
     for (const file of observed.files) {
       const previous = this.files.get(file.key);
-      if (previous?.stamp === file.stamp && previous.path === file.path) {
+      const language = symbolLanguageFor(file.path);
+      if (previous?.stamp === file.stamp && previous.path === file.path && (previous.language ?? undefined) === language) {
         records.set(file.key, previous);
         reused++;
         continue;
       }
-      const language = languageFor(file.path);
       let symbols = [];
       if (language) {
         const content = await readIndexText(this.root, file, MAX_SOURCE_BYTES, signal);
         if (content !== undefined) {
-          symbols = declarations(file.path, content);
+          symbols = extractFileSymbols(file.path, content);
           parsed++;
         }
       }
@@ -307,7 +317,7 @@ class ProjectIndex {
     this.semantic?.cache.service.dispose();
     this.semantic = undefined;
     const candidates = [...this.files.values()].filter((entry) => entry.kind === "file" &&
-      (entry.language || CONFIG_FILES.test(path.posix.basename(entry.path))) && entry.bytes <= MAX_SOURCE_BYTES);
+      (languageFor(entry.path) || CONFIG_FILES.test(path.posix.basename(entry.path))) && entry.bytes <= MAX_SOURCE_BYTES);
     if (candidates.length > MAX_SEMANTIC_FILES || candidates.reduce((total, entry) => total + entry.bytes, 0) > MAX_SEMANTIC_BYTES) {
       throw new Error("index_semantic_capacity");
     }
