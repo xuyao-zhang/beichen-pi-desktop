@@ -86,7 +86,7 @@ const COPY = {
       placeholder: "Ask a question, jot a task, or draft a prompt… (Ctrl+Enter to promote)",
       noteLabel: "Optional context",
       notePlaceholder: "Paste notes or extra context…",
-      promote: "Open in Main Window",
+      promote: "Open in main window",
       promoting: "Opening…",
       emptyHint: "Type a prompt before promoting to the main window.",
       promoteFailed: "Could not reach the main window. Ensure it is open.",

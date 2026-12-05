@@ -1,4 +1,5 @@
 import { Play, Square } from "lucide-react";
+import { PaneSelect } from "../design/MenuSelect";
 import type { Locale } from "../types";
 import { arenaCopy, type ArenaModelOption } from "./arenaCopy";
 import "./arena.css";
@@ -52,15 +53,15 @@ export function ArenaComposerBar({
   return (
     <div className="wb-arena-composer" data-arena-composer="true">
       <div className="wb-arena-selectors">
-        <label className="wb-arena-slot-picker">
+        <div className="wb-arena-slot-picker" data-arena-select="left">
           <span className="wb-arena-slot-label">{copy.modelA}</span>
-          <select
+          <PaneSelect
             className="wb-arena-select"
-            aria-label={copy.modelA}
-            data-arena-select="left"
+            label={copy.modelA}
+            field="arena-left"
             value={leftKey}
             disabled={running || models.length === 0}
-            onChange={(event) => onLeftChange?.(event.currentTarget.value)}
+            onChange={(value) => onLeftChange?.(value)}
           >
             {models.length === 0 ? (
               <option value="">{copy.noModelsHint}</option>
@@ -75,20 +76,20 @@ export function ArenaComposerBar({
                 </option>
               ))
             )}
-          </select>
-        </label>
+          </PaneSelect>
+        </div>
 
         <span className="wb-arena-vs" aria-hidden="true">vs</span>
 
-        <label className="wb-arena-slot-picker">
+        <div className="wb-arena-slot-picker" data-arena-select="right">
           <span className="wb-arena-slot-label">{copy.modelB}</span>
-          <select
+          <PaneSelect
             className="wb-arena-select"
-            aria-label={copy.modelB}
-            data-arena-select="right"
+            label={copy.modelB}
+            field="arena-right"
             value={rightKey}
             disabled={running || models.length === 0}
-            onChange={(event) => onRightChange?.(event.currentTarget.value)}
+            onChange={(value) => onRightChange?.(value)}
           >
             {models.length === 0 ? (
               <option value="">{copy.noModelsHint}</option>
@@ -103,8 +104,8 @@ export function ArenaComposerBar({
                 </option>
               ))
             )}
-          </select>
-        </label>
+          </PaneSelect>
+        </div>
       </div>
 
       <div className="wb-arena-prompt-row">

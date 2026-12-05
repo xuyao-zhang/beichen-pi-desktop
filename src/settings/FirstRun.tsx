@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PathText } from "./PathText.tsx";
-import { Check, FolderOpen, FolderPlus, KeyRound, UserRound } from "lucide-react";
+import { Check, FolderOpen, FolderPlus, KeyRound, Radar, UserRound } from "lucide-react";
 import { withDeferredCopy } from "../app/deferredCopy";
 import { holdDialogFocus, trapTabKey } from "../dialogFocus";
 import { switchThemeAtomically } from "../themeSwitch";
@@ -19,6 +19,7 @@ const COPY = {
     lookTitle: "语言和外观", lookBody: "随时可以在“设置 › 外观”中更改。", language: "界面语言", theme: "主题", system: "跟随系统",
     modelTitle: "连接模型", modelBody: "选择一种方式。也可以在“设置 › 模型”中添加自定义 API。",
     subscription: "会员订阅", subscriptionHint: "用你的会员账号登录。", apiKey: "API 密钥", apiKeyHint: "填写服务商给你的密钥。",
+    localEngine: "连接本机引擎", localEngineHint: "扫描 Ollama、LM Studio、llama.cpp、vLLM 或 SGLang 回环服务，支持纯本地离线。",
     connected: (names: string) => `已连接：${names}`, customOnly: "已保存自定义 API，尚未测试。连接后才能发送消息。", notReady: "尚未连接模型",
     notReadyHint: "连接后才能发送消息。",
     folderTitle: "选择项目文件夹",
@@ -29,6 +30,7 @@ const COPY = {
     lookTitle: "Language and look", lookBody: "You can change these any time in Settings › Appearance.", language: "Language", theme: "Theme", system: "Follow the system",
     modelTitle: "Connect a model", modelBody: "Choose one way. Custom APIs are in Settings › Models.",
     subscription: "Subscription", subscriptionHint: "Sign in with your account.", apiKey: "API key", apiKeyHint: "Paste the key your provider gave you.",
+    localEngine: "Local engine", localEngineHint: "Scan Ollama, LM Studio, llama.cpp, vLLM, or SGLang on loopback for local offline inference.",
     connected: (names: string) => `Connected: ${names}`, customOnly: "A custom API is saved but has not been tested yet.", notReady: "No model connected yet",
     notReadyHint: "Connect one to send messages.",
     folderTitle: "Choose a project folder",
@@ -64,6 +66,11 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
   // Sign in is the one primary action until a model is connected; Continue is secondary until then.
   const modelPending = step === 2 && connected.length === 0 && !choosing;
   const finish = () => { void window.beichen.firstRun?.complete(); props.onDone(); };
+  const openLocalRadar = () => {
+    void window.beichen.firstRun?.complete();
+    props.onDone();
+    window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "local-radar" } }));
+  };
   const darkLook = BUILTIN_THEMES.find((theme) => theme.id === "codex")!.preview;
   const lightLook = BUILTIN_THEMES.find((theme) => theme.id === "paper")!.preview;
   const looks = [
@@ -110,6 +117,10 @@ export default function FirstRun(props: SettingsPanelProps & { onDone: () => voi
             {choices.map((choice) => <button key={choice.id} type="button" className="wb-first-run-choice" data-choice={choice.id}
               onClick={() => { props.setAuthMode(choice.id); setChose(true); }}>
               {choice.icon}<span><strong>{choice.title}</strong><small>{choice.hint}</small></span></button>)}
+            <button type="button" className="wb-first-run-local-card" data-choice="local-engine" onClick={openLocalRadar}>
+              <Radar size={20} strokeWidth={1.5} aria-hidden="true" />
+              <span><strong>{text.localEngine}</strong><small>{text.localEngineHint}</small></span>
+            </button>
           </div>
         ) : step === 2 ? (
           <div className="wb-first-run-body wb-first-run-models">

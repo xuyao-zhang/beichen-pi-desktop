@@ -320,18 +320,8 @@
 }
 
 .ags-select {
-  height: 32px;
-  padding: 0 10px;
-  color: var(--wb-text);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm, 6px);
-  font: 400 13px/1.4 var(--wb-font-ui);
-}
-
-.ags-select:focus-visible {
-  outline: var(--wb-focus-width, 2px) solid var(--wb-focus);
-  outline-offset: 2px;
+  width: 100%;
+  min-width: 0;
 }
 
 .ags-prompt-editor {

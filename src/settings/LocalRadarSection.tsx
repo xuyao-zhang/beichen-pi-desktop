@@ -92,7 +92,7 @@ export function LocalRadarSection({ locale, busy = false, onAdopted }: LocalRada
       await api.adoptModel(candidate as unknown as Record<string, unknown>);
       setAdoptedIds((prev) => new Set(prev).add(candidate.id));
       setNotice(zh
-        ? `已接入 ${candidate.modelName || candidate.modelId}（真实上下文 ${Math.round(candidate.contextWindow / 1024)}K）。`
+        ? `已接入 ${candidate.modelName || candidate.modelId}，真实上下文 ${Math.round(candidate.contextWindow / 1024)}K。`
         : `Adopted ${candidate.modelName || candidate.modelId} (${Math.round(candidate.contextWindow / 1024)}K context).`);
       onAdopted?.();
     } catch {
@@ -107,7 +107,7 @@ export function LocalRadarSection({ locale, busy = false, onAdopted }: LocalRada
       id="local-radar"
       title={zh ? "本地推理与隐私模式" : "Local inference & privacy shield"}
       description={zh
-        ? "按需扫描本机回环引擎（Ollama / LM Studio / llama.cpp / vLLM / SGLang），自动识别真实上下文窗口与显存溢出，并控制 5 路离线隐私总闸。"
+        ? "按需扫描 Ollama、LM Studio、llama.cpp、vLLM 与 SGLang 本机回环引擎，自动识别真实上下文窗口与显存溢出，并控制 5 路离线隐私总闸。"
         : "Scan loopback local inference servers (Ollama, LM Studio, llama.cpp, vLLM, SGLang) on demand, detect real n_ctx and VRAM spillover, and enforce 5-way offline privacy."}
     >
       <SettingRow

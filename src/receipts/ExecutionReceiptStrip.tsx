@@ -40,7 +40,9 @@ export interface ExecutionReceiptRecord {
   receiptHash?: string;
   prevHash?: string;
   chainValid?: boolean;
-  origin?: { kind?: "local" | "cloud"; provider?: string; modelId?: string };
+  origin?: { kind?: "local" | "cloud"; provider?: string; modelId?: string; baseUrl?: string };
+  status?: "completed" | "ok" | "success" | "failed" | "error" | "aborted" | "stopped" | string;
+  error?: string | null;
   kvStabilityPct?: number | null;
   files?: ReceiptFileDigest[];
   commands?: ReceiptCommandEntry[];
@@ -62,25 +64,58 @@ function shortSha(value?: string | null): string {
   return value.slice(0, 8);
 }
 
+function isLocalOrigin(origin?: ExecutionReceiptRecord["origin"]): boolean {
+  if (!origin) return false;
+  if (origin.kind === "local") return true;
+  if (typeof origin.baseUrl === "string" && origin.baseUrl.trim()) {
+    try {
+      const host = new URL(origin.baseUrl).hostname.toLowerCase();
+      if (host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]" || host === "0.0.0.0") {
+        return true;
+      }
+    } catch {
+      if (/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(origin.baseUrl)) return true;
+    }
+  }
+  const provider = String(origin.provider || "").toLowerCase();
+  return /^(ollama|lm[-_ ]?studio|vllm|llama\.?cpp|sglang|local)/i.test(provider);
+}
+
+export function resolveReceiptStatus(
+  data: ExecutionReceiptRecord,
+  copy: ReturnType<typeof receiptsCopy>,
+): { tone: "pass" | "warn" | "fail"; text: string } {
+  const rawStatus = typeof data.status === "string" ? data.status.toLowerCase() : "";
+  if (rawStatus === "failed" || rawStatus === "error" || (typeof data.error === "string" && data.error.trim().length > 0)) {
+    return { tone: "fail", text: copy.turnFailed };
+  }
+  if (rawStatus === "aborted" || rawStatus === "stopped" || rawStatus === "cancelled" || rawStatus === "canceled") {
+    return { tone: "warn", text: copy.turnAborted };
+  }
+  const findings = Array.isArray(data.specGuard?.findings) ? data.specGuard.findings : [];
+  const specStatus = data.specGuard?.status === "fail" ? "fail" : data.specGuard?.status === "warn" ? "warn" : "pass";
+  if (specStatus === "fail") {
+    return { tone: "fail", text: copy.specFail(data.specGuard?.summary?.failCount ?? findings.length) };
+  }
+  if (specStatus === "warn") {
+    return { tone: "warn", text: copy.specWarn(data.specGuard?.summary?.warnCount ?? findings.length) };
+  }
+  return { tone: "pass", text: copy.specPass };
+}
+
 export function ExecutionReceiptStrip({ locale, receipt }: ExecutionReceiptStripProps) {
   const [expanded, setExpanded] = useState(false);
   if (!receipt || typeof receipt !== "object") return null;
 
   const data = receipt as ExecutionReceiptRecord;
   const copy = receiptsCopy(locale);
-  const specStatus = data.specGuard?.status === "fail" ? "fail" : data.specGuard?.status === "warn" ? "warn" : "pass";
+  const { tone: displayStatus, text: statusText } = resolveReceiptStatus(data, copy);
   const findings = Array.isArray(data.specGuard?.findings) ? data.specGuard.findings : [];
   const files = Array.isArray(data.files) ? data.files : [];
   const commands = Array.isArray(data.commands) ? data.commands : [];
   const repairs = Array.isArray(data.repairs) ? data.repairs : [];
-  const isLocal = data.origin?.kind === "local";
+  const isLocal = isLocalOrigin(data.origin);
   const hashLabel = data.shortHash || (typeof data.receiptHash === "string" ? data.receiptHash.slice(0, 8) : "");
-
-  const statusText = specStatus === "fail"
-    ? copy.specFail(data.specGuard?.summary?.failCount ?? findings.length)
-    : specStatus === "warn"
-      ? copy.specWarn(data.specGuard?.summary?.warnCount ?? findings.length)
-      : copy.specPass;
 
   const metaParts: string[] = [];
   if (typeof data.kvStabilityPct === "number") metaParts.push(copy.kvLabel(data.kvStabilityPct));
@@ -89,7 +124,7 @@ export function ExecutionReceiptStrip({ locale, receipt }: ExecutionReceiptStrip
   if (repairs.length > 0) metaParts.push(copy.repairsCount(repairs.length));
 
   return (
-    <aside className="wb-receipt-strip" aria-label={copy.regionLabel}>
+    <aside className="wb-receipt-strip" aria-label={copy.regionLabel} data-receipt-status={displayStatus} data-receipt-origin={isLocal ? "local" : "cloud"}>
       <button
         type="button"
         className="wb-receipt-summary"
@@ -97,9 +132,9 @@ export function ExecutionReceiptStrip({ locale, receipt }: ExecutionReceiptStrip
         aria-label={expanded ? copy.collapse : copy.expand}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span className="wb-receipt-dot" data-status={specStatus} aria-hidden="true" />
+        <span className="wb-receipt-dot" data-status={displayStatus} aria-hidden="true" />
         <span className="wb-receipt-origin">{isLocal ? copy.originLocal : copy.originCloud}</span>
-        <span className="wb-receipt-status" data-status={specStatus}>{statusText}</span>
+        <span className="wb-receipt-status" data-status={displayStatus}>{statusText}</span>
         {metaParts.length > 0 ? <span className="wb-receipt-meta">{metaParts.join(" · ")}</span> : null}
         {hashLabel ? <span className="wb-receipt-hash">#{hashLabel}</span> : null}
       </button>

@@ -76,20 +76,12 @@
 }
 
 .mem-select {
-  height: 28px;
-  padding: 0 8px;
-  box-sizing: border-box;
-  color: var(--wb-text);
-  font: 400 12px/1 var(--wb-font-ui);
-  letter-spacing: 0;
-  background: var(--wb-hover);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--wb-radius-sm, 6px);
+  min-width: 0;
+  max-width: 100%;
 }
 
-.mem-select:focus-visible {
-  outline: var(--wb-focus-width, 2px) solid var(--wb-focus);
-  outline-offset: var(--wb-focus-offset, 2px);
+.mem-field .mem-select {
+  width: 100%;
 }
 
 .mem-error {
@@ -166,7 +158,7 @@
   min-height: 84px;
   padding: 8px 10px;
   box-sizing: border-box;
-  resize: vertical;
+  resize: none;
   color: var(--wb-text);
   font: 400 13px/1.45 var(--wb-font-ui);
   letter-spacing: 0;

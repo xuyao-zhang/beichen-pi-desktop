@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import { Keycaps } from "../design/Keycaps.tsx";
+import { PaneSelect } from "../design/MenuSelect.tsx";
 import { SettingRow, SettingSection, Switch } from "../settings/controls/index.ts";
 import type { Locale } from "../types.ts";
 import { ambientCopy } from "./ambientCopy";
@@ -103,17 +104,18 @@ export default function QuickChatSettings({ locale }: QuickChatSettingsProps) {
       >
         <div className="amb-qc-hotkey-row">
           <Keycaps chord={displayChord(currentHotkey)} />
-          <select
+          <PaneSelect
             className="amb-qc-select"
-            aria-label={copy.hotkeyLabel}
+            label={copy.hotkeyLabel}
+            field="quick-chat-hotkey"
             value={currentHotkey}
             disabled={busy || !config}
-            onChange={(event) => void update({ hotkey: event.currentTarget.value })}
+            onChange={(value) => void update({ hotkey: value })}
           >
             {HOTKEY_PRESETS.map((preset) => (
               <option key={preset.value} value={preset.value}>{preset.display}</option>
             ))}
-          </select>
+          </PaneSelect>
         </div>
       </SettingRow>
 

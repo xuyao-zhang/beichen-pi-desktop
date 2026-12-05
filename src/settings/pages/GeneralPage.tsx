@@ -96,9 +96,11 @@ export default function GeneralPage(props: SettingsPageProps) {
       ) : null}
 
       {window.beichen?.ambient ? (
-        <Suspense fallback={null}>
-          <QuickChatSettings locale={locale} />
-        </Suspense>
+        <div data-setting="general.quickChat">
+          <Suspense fallback={null}>
+            <QuickChatSettings locale={locale} />
+          </Suspense>
+        </div>
       ) : null}
 
       <SettingSection title={zh ? "设置与备份" : "Setup and backup"}>

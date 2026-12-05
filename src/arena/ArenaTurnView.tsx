@@ -14,6 +14,7 @@ import {
   type ArenaStateView,
 } from "./arenaCopy";
 import { computeArenaLineDiff } from "./arenaDiff";
+import { parseArenaThinkBlocks } from "./arenaThink";
 import "./arena.css";
 
 export interface ArenaTurnViewProps {
@@ -63,6 +64,19 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
   const leftBodyRef = useRef<HTMLDivElement>(null);
   const rightBodyRef = useRef<HTMLDivElement>(null);
   const syncingScrollRef = useRef(false);
+  const winnerCloseTimerRef = useRef<number | null>(null);
+
+  // Arena and Branch DAG are mutually exclusive overlays.
+  useEffect(() => {
+    if (!open) return;
+    window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "branch-dag", open: false } }));
+    return () => {
+      if (winnerCloseTimerRef.current !== null) {
+        window.clearTimeout(winnerCloseTimerRef.current);
+        winnerCloseTimerRef.current = null;
+      }
+    };
+  }, [open]);
 
   // Track responsive collapse below 1040px (including 800x600 narrow viewport).
   useEffect(() => {
@@ -261,12 +275,19 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
       })) as { arena?: ArenaStateView } | undefined;
       if (result?.arena) setArena(result.arena);
       onWinnerPicked?.();
+      if (winnerCloseTimerRef.current !== null) {
+        window.clearTimeout(winnerCloseTimerRef.current);
+      }
+      winnerCloseTimerRef.current = window.setTimeout(() => {
+        winnerCloseTimerRef.current = null;
+        onClose();
+      }, 1200);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setPickingSide(null);
     }
-  }, [arena?.arenaId, onWinnerPicked, pickingSide]);
+  }, [arena?.arenaId, onClose, onWinnerPicked, pickingSide]);
 
   const handleCopy = useCallback(async (side: "left" | "right", text: string) => {
     try {
@@ -293,9 +314,15 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
     });
   }, [syncScroll]);
 
+  const parsedLeft = useMemo(() => parseArenaThinkBlocks(arena?.left.text || ""), [arena?.left.text]);
+  const parsedRight = useMemo(() => parseArenaThinkBlocks(arena?.right.text || ""), [arena?.right.text]);
+
   const diff = useMemo(
-    () => computeArenaLineDiff(arena?.left.text || "", arena?.right.text || ""),
-    [arena?.left.text, arena?.right.text],
+    () => computeArenaLineDiff(
+      parsedLeft.answer || arena?.left.text || "",
+      parsedRight.answer || arena?.right.text || "",
+    ),
+    [arena?.left.text, arena?.right.text, parsedLeft.answer, parsedRight.answer],
   );
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -321,9 +348,11 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
 
   const renderContenderPane = (contender: ArenaContenderView) => {
     const isWinner = arena?.winnerSide === contender.side;
+    const parsed = contender.side === "left" ? parsedLeft : parsedRight;
     const sideLines = contender.side === "left" ? diff.leftLines : diff.rightLines;
     const bodyRef = contender.side === "left" ? leftBodyRef : rightBodyRef;
     const canPick = Boolean(contender.text.trim()) && !arena?.winnerSide && pickingSide === null;
+    const visibleText = parsed.answer || (parsed.thoughts.length === 0 ? contender.text : "");
 
     return (
       <article
@@ -352,20 +381,34 @@ export function ArenaTurnView({ open, locale, onClose, onWinnerPicked }: ArenaTu
         >
           {contender.error ? (
             <p className="wb-arena-error" role="alert">{contender.error}</p>
-          ) : highlightDiff && sideLines.length > 0 ? (
-            <div className="wb-arena-diff-lines" data-arena-diff-active="true">
-              {sideLines.map((line) => (
-                <div
-                  key={line.lineNumber}
-                  className={line.different ? "wb-arena-diff-line wb-arena-diff-line--diff" : "wb-arena-diff-line"}
-                  data-diff-line={line.different ? "changed" : "same"}
-                >
-                  {line.text || "\u00A0"}
-                </div>
-              ))}
-            </div>
           ) : (
-            <pre className="wb-arena-plain-text">{contender.text || (contender.state === "streaming" ? copy.running : "")}</pre>
+            <>
+              {parsed.thoughts.length > 0 ? (
+                <details className="wb-disclosure wb-arena-think" data-arena-think={contender.side}>
+                  <summary>
+                    {parsed.thinkingInProgress ? copy.thinkingStreaming : copy.thinkingLabel}
+                  </summary>
+                  <pre className="wb-arena-think-body">{parsed.thoughts.join("\n\n")}</pre>
+                </details>
+              ) : null}
+              {highlightDiff && sideLines.length > 0 ? (
+                <div className="wb-arena-diff-lines" data-arena-diff-active="true">
+                  {sideLines.map((line) => (
+                    <div
+                      key={line.lineNumber}
+                      className={line.different ? "wb-arena-diff-line wb-arena-diff-line--diff" : "wb-arena-diff-line"}
+                      data-diff-line={line.different ? "changed" : "same"}
+                    >
+                      {line.text || "\u00A0"}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <pre className="wb-arena-plain-text">
+                  {visibleText || (contender.state === "streaming" && parsed.thoughts.length === 0 ? copy.running : "")}
+                </pre>
+              )}
+            </>
           )}
         </div>
 

@@ -14,7 +14,7 @@ const ENGINE_VERSION = String(dependencies["@earendil-works/pi-coding-agent"] ??
 const GUIDE = {
   zh: {
     intro: "回复风格只改变智能体汇报进度和保留思考的方式。在“模型 › 回复风格”切换，下一回合生效。",
-    suits: "适合", chatTitle: "聊天", chat: "聊天视图用于问答、写作和讨论方案。它不会读写项目文件；需要改动代码时切回编码视图，可以继续同一段对话。",
+    suits: "适合", chatTitle: "对话", chat: "对话视图用于问答、写作和讨论方案。它不会读写项目文件；需要改动代码时切回编码视图，可以继续同一段对话。",
     apiTitle: "自定义 API", api: "在“模型 › 自定义 API”填写地址、协议、密钥和模型 ID，支持 OpenAI、Anthropic、Google 协议和不需要密钥的本地服务。密钥由 Windows 加密保存。",
   },
   en: {

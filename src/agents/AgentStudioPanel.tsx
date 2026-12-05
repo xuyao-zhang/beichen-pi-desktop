@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { Locale, ModelInfo } from "../types.ts";
 import { EmptyState } from "../design/EmptyState.tsx";
+import { PaneSelect } from "../design/MenuSelect.tsx";
 import { agentStudioCopyOf } from "./agentStudioCopy.ts";
 import "./agentStudio.css";
 
@@ -590,32 +591,35 @@ export default function AgentStudioPanel({ locale, cwd }: AgentStudioPanelProps)
                     <small>{copy.fieldIdHelp}</small>
                   </label>
                   <div className="ags-grid-2">
-                    <label className="ags-field" htmlFor={`${baseId}-scope`}>
-                      <span className="ags-field-label">{copy.fieldScope}</span>
-                      <select
+                    <div className="ags-field">
+                      <label className="ags-field-label" htmlFor={`${baseId}-scope`}>{copy.fieldScope}</label>
+                      <PaneSelect
                         id={`${baseId}-scope`}
                         className="ags-select"
-                        data-field="agent-scope"
+                        label={copy.fieldScope}
+                        field="agent-scope"
                         value={draft.scope}
-                        onChange={(event) => setDraft({ ...draft, scope: event.currentTarget.value === "project" ? "project" : "user" })}
+                        onChange={(value) => setDraft({ ...draft, scope: value === "project" ? "project" : "user" })}
                       >
                         <option value="user">{copy.scopeUser}</option>
                         {cwd ? <option value="project">{copy.scopeProject}</option> : null}
-                      </select>
-                    </label>
-                    <label className="ags-field" htmlFor={`${baseId}-icon`}>
-                      <span className="ags-field-label">{copy.fieldIcon}</span>
-                      <select
+                      </PaneSelect>
+                    </div>
+                    <div className="ags-field">
+                      <label className="ags-field-label" htmlFor={`${baseId}-icon`}>{copy.fieldIcon}</label>
+                      <PaneSelect
                         id={`${baseId}-icon`}
                         className="ags-select"
+                        label={copy.fieldIcon}
+                        field="agent-icon"
                         value={draft.icon}
-                        onChange={(event) => setDraft({ ...draft, icon: event.currentTarget.value })}
+                        onChange={(value) => setDraft({ ...draft, icon: value })}
                       >
                         {ICON_OPTIONS.map((icon) => (
                           <option key={icon} value={icon}>{copy.iconLabels[icon] ?? icon}</option>
                         ))}
-                      </select>
-                    </label>
+                      </PaneSelect>
+                    </div>
                   </div>
                 </div>
 
@@ -664,49 +668,52 @@ export default function AgentStudioPanel({ locale, cwd }: AgentStudioPanelProps)
                 </label>
 
                 <div className="ags-grid-2">
-                  <label className="ags-field" htmlFor={`${baseId}-model`}>
-                    <span className="ags-field-label">{copy.fieldModel}</span>
-                    <select
+                  <div className="ags-field">
+                    <label className="ags-field-label" htmlFor={`${baseId}-model`}>{copy.fieldModel}</label>
+                    <PaneSelect
                       id={`${baseId}-model`}
                       className="ags-select"
-                      data-field="agent-model"
+                      label={copy.fieldModel}
+                      field="agent-model"
                       value={draft.modelKey}
-                      onChange={(event) => setDraft({ ...draft, modelKey: event.currentTarget.value })}
+                      onChange={(value) => setDraft({ ...draft, modelKey: value })}
                     >
                       <option value="">{copy.modelInherited}</option>
                       {models.map((item) => {
                         const key = modelKeyOf(item.provider, item.id);
                         return <option key={key} value={key}>{item.name} ({item.provider})</option>;
                       })}
-                    </select>
-                  </label>
-                  <label className="ags-field" htmlFor={`${baseId}-thinking`}>
-                    <span className="ags-field-label">{copy.fieldThinking}</span>
-                    <select
+                    </PaneSelect>
+                  </div>
+                  <div className="ags-field">
+                    <label className="ags-field-label" htmlFor={`${baseId}-thinking`}>{copy.fieldThinking}</label>
+                    <PaneSelect
                       id={`${baseId}-thinking`}
                       className="ags-select"
-                      data-field="agent-thinking"
+                      label={copy.fieldThinking}
+                      field="agent-thinking"
                       disabled={!draft.modelKey}
                       value={draft.thinkingLevel}
-                      onChange={(event) => setDraft({ ...draft, thinkingLevel: event.currentTarget.value })}
+                      onChange={(value) => setDraft({ ...draft, thinkingLevel: value })}
                     >
                       {THINKING_LEVELS.map((level) => (
                         <option key={level} value={level}>{copy.thinkingLevels[level] ?? level}</option>
                       ))}
-                    </select>
-                  </label>
+                    </PaneSelect>
+                  </div>
                 </div>
 
                 <div className="ags-grid-2">
-                  <label className="ags-field" htmlFor={`${baseId}-perm`}>
-                    <span className="ags-field-label">{copy.fieldPermissionCeiling}</span>
-                    <select
+                  <div className="ags-field">
+                    <label className="ags-field-label" htmlFor={`${baseId}-perm`}>{copy.fieldPermissionCeiling}</label>
+                    <PaneSelect
                       id={`${baseId}-perm`}
                       className="ags-select"
-                      data-field="agent-permission"
+                      label={copy.fieldPermissionCeiling}
+                      field="agent-permission"
                       value={draft.permissionCeiling}
-                      onChange={(event) => {
-                        const nextPerm = event.currentTarget.value as PermissionValue;
+                      onChange={(value) => {
+                        const nextPerm = value as PermissionValue;
                         const nextTools = nextPerm === "plan"
                           ? draft.allowedTools.filter((tool) => tool !== "apply_patch" && tool !== "beichen_powershell")
                           : draft.allowedTools;
@@ -716,23 +723,24 @@ export default function AgentStudioPanel({ locale, cwd }: AgentStudioPanelProps)
                       {PERMISSION_OPTIONS.map((perm) => (
                         <option key={perm} value={perm}>{copy.permissions[perm]}</option>
                       ))}
-                    </select>
+                    </PaneSelect>
                     <small>{copy.permissionNote}</small>
-                  </label>
-                  <label className="ags-field" htmlFor={`${baseId}-memory`}>
-                    <span className="ags-field-label">{copy.fieldMemoryScope}</span>
-                    <select
+                  </div>
+                  <div className="ags-field">
+                    <label className="ags-field-label" htmlFor={`${baseId}-memory`}>{copy.fieldMemoryScope}</label>
+                    <PaneSelect
                       id={`${baseId}-memory`}
                       className="ags-select"
-                      data-field="agent-memory"
+                      label={copy.fieldMemoryScope}
+                      field="agent-memory"
                       value={draft.memoryScope}
-                      onChange={(event) => setDraft({ ...draft, memoryScope: event.currentTarget.value as MemoryScopeValue })}
+                      onChange={(value) => setDraft({ ...draft, memoryScope: value as MemoryScopeValue })}
                     >
                       {MEMORY_OPTIONS.map((scope) => (
                         <option key={scope} value={scope}>{copy.memoryScopes[scope]}</option>
                       ))}
-                    </select>
-                  </label>
+                    </PaneSelect>
+                  </div>
                 </div>
 
                 <div className="ags-field">
@@ -768,7 +776,7 @@ export default function AgentStudioPanel({ locale, cwd }: AgentStudioPanelProps)
                     {ALL_TOOLS.map((tool) => {
                       const writeBlocked = draft.permissionCeiling === "plan" && (tool === "apply_patch" || tool === "beichen_powershell");
                       return (
-                        <label key={tool} className="ags-tool-check">
+                        <label key={tool} className="ags-tool-check" title={tool}>
                           <input
                             type="checkbox"
                             disabled={writeBlocked}

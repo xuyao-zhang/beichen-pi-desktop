@@ -30,7 +30,7 @@ export const skillDistillCopy = {
     saving: "正在保存…",
     savedBanner: (slug: string, library: boolean) =>
       library
-        ? `已保存「${slug}」并同步至 Customize › Skills`
+        ? `已保存「${slug}」并同步至 自定义 › 技能`
         : `已保存「${slug}」到技能目录`,
     close: "关闭",
     saveFailed: "保存失败，请检查技能标识与前置元数据格式。",

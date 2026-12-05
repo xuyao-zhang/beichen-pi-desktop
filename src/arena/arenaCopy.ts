@@ -84,6 +84,8 @@ const COPY = {
     emptyPromptHint: "选择两个模型并输入提示词，在只读隔离快照中并发对比回复质量与速度。",
     noModelsHint: "尚未检测到可用模型，请先在设置中配置本地或云端模型。",
     diffSummary: (changed: number) => (changed === 0 ? "两份回复内容一致" : `${changed} 处差异行`),
+    thinkingLabel: "思考过程",
+    thinkingStreaming: "正在思考…",
   },
   en: {
     title: "Multi-model Arena",
@@ -120,6 +122,8 @@ const COPY = {
     emptyPromptHint: "Choose two models and enter a prompt to compare responses concurrently in strict read-only snapshot mode.",
     noModelsHint: "No configured models detected yet. Add a local or cloud model in Settings.",
     diffSummary: (changed: number) => (changed === 0 ? "Responses match identically" : `${changed} differing lines`),
+    thinkingLabel: "Reasoning",
+    thinkingStreaming: "Thinking…",
   },
 } as const;
 
