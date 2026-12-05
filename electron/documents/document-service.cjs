@@ -73,7 +73,7 @@ class DocumentService {
     });
   }
 
-  attachUniversal(cwd, input, { signal } = {}) {
+  attachUniversal(cwd, input, { signal, allowedPaths } = {}) {
     return this.track(async () => {
       if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.paths)) {
         throw issue("request_invalid");
@@ -81,6 +81,7 @@ class DocumentService {
       const bounded = this.signal(signal);
       return attachUniversalPaths(input.paths, {
         workspaceRoot: cwd,
+        allowedPaths,
         pdfExtractor: this.pdf,
         signal: bounded,
       });

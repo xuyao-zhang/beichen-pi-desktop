@@ -104,10 +104,60 @@ function installReceiptsDomain(ctx = {}) {
   const getTurnBuffer = (record) => {
     let buf = turnBuffers.get(record);
     if (!buf) {
-      buf = { repairs: [], commands: [], files: [], diff: "", kvStabilityPct: null };
+      buf = {
+        repairs: [],
+        commands: [],
+        files: [],
+        diff: "",
+        kvStabilityPct: null,
+        stopReason: null,
+        errorMessage: null,
+      };
       turnBuffers.set(record, buf);
     }
     return buf;
+  };
+
+  const resolveConfiguredBaseUrl = (provider, modelId) => {
+    if (typeof ctx.readAppSettings !== "function") return "";
+    try {
+      const settings = ctx.readAppSettings();
+      const apis = Array.isArray(settings?.customApis) ? settings.customApis : [];
+      const found = apis.find((api) =>
+        api && (
+          (provider && api.providerId === provider) ||
+          (modelId && api.modelId === modelId)
+        ),
+      );
+      return typeof found?.baseUrl === "string" ? found.baseUrl.trim() : "";
+    } catch {
+      return "";
+    }
+  };
+
+  const observeEvent = (record, payload) => {
+    if (!record || !payload || typeof payload !== "object") return;
+    const buf = getTurnBuffer(record);
+    if (payload.type === "agent_start") {
+      buf.stopReason = null;
+      buf.errorMessage = null;
+      return;
+    }
+    if ((payload.type === "message_end" || payload.type === "turn_end") && payload.message?.role === "assistant") {
+      if (payload.message.stopReason) buf.stopReason = String(payload.message.stopReason);
+      if (payload.message.errorMessage) buf.errorMessage = String(payload.message.errorMessage);
+      return;
+    }
+    if (payload.type === "auto_retry_end" && payload.success === false) {
+      buf.stopReason = "error";
+      buf.errorMessage = String(payload.finalError || payload.error || "auto_retry_failed");
+      return;
+    }
+    if (payload.type === "agent_end" && Array.isArray(payload.messages)) {
+      const lastAssistant = [...payload.messages].reverse().find((m) => m && m.role === "assistant");
+      if (lastAssistant?.stopReason) buf.stopReason = String(lastAssistant.stopReason);
+      if (lastAssistant?.errorMessage) buf.errorMessage = String(lastAssistant.errorMessage);
+    }
   };
 
   const resolveSessionId = (record, explicitSessionId) => {
@@ -207,17 +257,101 @@ function installReceiptsDomain(ctx = {}) {
     const repairs = Array.isArray(payload.repairs) ? [...buf.repairs, ...payload.repairs] : buf.repairs;
     const kvStabilityPct = typeof payload.kvStabilityPct === "number" ? payload.kvStabilityPct : buf.kvStabilityPct;
 
-    const specGuard = config.specGuard
+    let specGuard = config.specGuard
       ? analyzeSpecGuard({ diff, files })
       : { status: "pass", findings: [], summary: { total: 0, failCount: 0, warnCount: 0, weakenedAssertions: 0, secretTouches: 0 } };
 
-    const receipt = store.append(sessionId, {
-      turnId: payload.turnId || payload.id || `turn-${Date.now()}`,
-      origin: payload.origin || {
+    let run = null;
+    try {
+      run = ctx.getWorkbenchRuntime?.()?.life?.(record)?.run || null;
+    } catch {
+      run = null;
+    }
+
+    const stopReason = String(
+      payload.stopReason || payload.message?.stopReason || buf.stopReason || run?.stopReason || "",
+    ).toLowerCase();
+    const errorMessage = String(
+      payload.errorMessage || payload.error || payload.message?.errorMessage || buf.errorMessage || "",
+    ).trim();
+    const isAborted =
+      payload.status === "aborted" ||
+      payload.status === "cancelled" ||
+      payload.aborted === true ||
+      payload.cancelled === true ||
+      stopReason === "aborted" ||
+      run?.cancelled === true;
+    const isFailed =
+      !isAborted && (
+        payload.status === "failed" ||
+        payload.status === "error" ||
+        Boolean(errorMessage) ||
+        stopReason === "error" ||
+        stopReason === "length" ||
+        run?.task?.state === "failed"
+      );
+    const status = isAborted ? "aborted" : isFailed ? "failed" : "passed";
+
+    if (status === "failed" && specGuard.status !== "fail") {
+      const detail = errorMessage || "Turn failed";
+      specGuard = {
+        status: "fail",
+        findings: [
+          ...(specGuard.findings || []),
+          {
+            id: "turn-failed",
+            severity: "fail",
+            rule: "turn-error",
+            file: "",
+            summaryZh: `回合执行失败：${detail}`,
+            summaryEn: `Turn failed: ${detail}`,
+          },
+        ],
+        summary: {
+          ...(specGuard.summary || { total: 0, failCount: 0, warnCount: 0, weakenedAssertions: 0, secretTouches: 0 }),
+          total: (specGuard.summary?.total || 0) + 1,
+          failCount: (specGuard.summary?.failCount || 0) + 1,
+        },
+      };
+    } else if (status === "aborted" && specGuard.status === "pass") {
+      specGuard = {
+        status: "warn",
+        findings: [
+          ...(specGuard.findings || []),
+          {
+            id: "turn-aborted",
+            severity: "warn",
+            rule: "turn-aborted",
+            file: "",
+            summaryZh: "回合已中止",
+            summaryEn: "Turn aborted",
+          },
+        ],
+        summary: {
+          ...(specGuard.summary || { total: 0, failCount: 0, warnCount: 0, weakenedAssertions: 0, secretTouches: 0 }),
+          total: (specGuard.summary?.total || 0) + 1,
+          warnCount: (specGuard.summary?.warnCount || 0) + 1,
+        },
+      };
+    }
+
+    const rawOrigin = payload.origin && typeof payload.origin === "object"
+      ? payload.origin
+      : {
         provider: record?.config?.provider || "unknown",
         modelId: record?.config?.modelId || "unknown",
         baseUrl: record?.config?.baseUrl,
-      },
+      };
+    const resolvedBaseUrl = rawOrigin.baseUrl || resolveConfiguredBaseUrl(rawOrigin.provider, rawOrigin.modelId) || undefined;
+    const origin = {
+      ...rawOrigin,
+      ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),
+    };
+
+    const receipt = store.append(sessionId, {
+      turnId: payload.turnId || payload.id || `turn-${Date.now()}`,
+      status,
+      origin,
       kvStabilityPct,
       files,
       commands,
@@ -231,6 +365,8 @@ function installReceiptsDomain(ctx = {}) {
     buf.commands = [];
     buf.files = [];
     buf.diff = "";
+    buf.stopReason = null;
+    buf.errorMessage = null;
 
     sendToRecord(record, "reliability:receipt-ready", receipt);
     return receipt;
@@ -254,6 +390,7 @@ function installReceiptsDomain(ctx = {}) {
     getReceipts: (sessionId) => store.list(sessionId),
     verifyChain: (sessionId) => store.verify(sessionId),
     observeLine: handleReliabilityLine,
+    observeEvent,
     bindBackend,
     recordTurn,
     dispose,

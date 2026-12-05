@@ -24,17 +24,41 @@ function computeReceiptHash(body, prevHash = GENESIS_HASH) {
   return sha256Text(`${prevHash}\n${canonicalJson(body)}`);
 }
 
+function isLocalBaseUrl(baseUrl) {
+  if (typeof baseUrl !== "string" || !baseUrl.trim()) return false;
+  try {
+    const parsed = new URL(baseUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    if (!host) return false;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0") return true;
+    if (host.endsWith(".local") || host.endsWith(".localhost")) return true;
+    if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+    return false;
+  } catch {
+    return /^https?:\/\/(?:localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i.test(baseUrl.trim());
+  }
+}
+
 function detectOriginKind(origin = {}) {
+  if (origin.isLocal === true) return "local";
   if (origin.kind === "local" || origin.kind === "cloud") return origin.kind;
-  const baseUrl = String(origin.baseUrl || "").toLowerCase();
-  const provider = String(origin.provider || "").toLowerCase();
+  const baseUrl = String(origin.baseUrl || "").trim();
+  const provider = String(origin.provider || "").trim().toLowerCase();
+  const modelId = String(origin.modelId || "").trim().toLowerCase();
   if (
-    /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:\/|$)/.test(baseUrl) ||
-    /^(?:ollama|lmstudio|llama\.cpp|llamacpp|vllm|sglang|local)/.test(provider)
+    isLocalBaseUrl(baseUrl) ||
+    /^(?:ollama|lmstudio|lm-studio|llama\.cpp|llamacpp|llama-cpp|llama-server|vllm|sglang|local)(?:$|[:/_-])/.test(provider) ||
+    /^(?:ollama|lmstudio|llamacpp|vllm|sglang)\//.test(modelId)
   ) {
     return "local";
   }
   return "cloud";
+}
+
+function normalizeTurnStatus(status) {
+  if (status === "failed" || status === "error") return "failed";
+  if (status === "aborted" || status === "cancelled") return "aborted";
+  return "passed";
 }
 
 function normalizeFileEntry(entry) {
@@ -77,8 +101,10 @@ function buildExecutionReceipt(input = {}, prevHash = GENESIS_HASH) {
   });
 
   const originInput = input.origin && typeof input.origin === "object" ? input.origin : {};
+  const originKind = detectOriginKind(originInput);
   const origin = {
-    kind: detectOriginKind(originInput),
+    kind: originKind,
+    isLocal: originKind === "local",
     provider: String(originInput.provider || "unknown"),
     modelId: String(originInput.modelId || "unknown"),
     ...(originInput.baseUrl ? { baseUrl: String(originInput.baseUrl) } : {}),
@@ -88,6 +114,8 @@ function buildExecutionReceipt(input = {}, prevHash = GENESIS_HASH) {
     ? Math.max(0, Math.min(100, Math.round(input.kvStabilityPct * 10) / 10))
     : null;
 
+  const status = normalizeTurnStatus(input.status);
+
   const body = {
     version: 1,
     id: typeof input.id === "string" && input.id ? input.id : randomUUID(),
@@ -95,6 +123,7 @@ function buildExecutionReceipt(input = {}, prevHash = GENESIS_HASH) {
     sessionId: String(input.sessionId || "default"),
     turnId: String(input.turnId || ""),
     timestamp: typeof input.timestamp === "number" && Number.isFinite(input.timestamp) ? input.timestamp : Date.now(),
+    status,
     origin,
     kvStabilityPct,
     files,

@@ -34,12 +34,64 @@ function safeSend(record, channel, payload) {
   }
 }
 
+const RENAME_RETRY_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+function canonicalPathKey(value) {
+  const resolved = path.resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isContainedInRealRoot(realRoot, candidatePath) {
+  const rootKey = canonicalPathKey(realRoot);
+  const candKey = canonicalPathKey(candidatePath);
+  if (candKey === rootKey) return true;
+  const rel = path.relative(rootKey, candKey);
+  return Boolean(rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+async function assertProjectSkillContainment(cwd, slug) {
+  const realRoot = await fsp.realpath(path.resolve(cwd));
+  const segments = [".agents", "skills", slug, "SKILL.md"];
+  let cursor = realRoot;
+  for (const seg of segments) {
+    cursor = path.join(cursor, seg);
+    let st;
+    try {
+      st = await fsp.lstat(cursor);
+    } catch (error) {
+      if (error && error.code === "ENOENT") continue;
+      throw error;
+    }
+    if (st.isSymbolicLink()) {
+      throw Object.assign(new Error("skill_path_symlink_blocked"), { code: "skill_path_symlink_blocked" });
+    }
+    const realCursor = await fsp.realpath(cursor);
+    if (!isContainedInRealRoot(realRoot, realCursor)) {
+      throw Object.assign(new Error("skill_path_outside_workspace"), { code: "skill_path_outside_workspace" });
+    }
+  }
+  return path.join(realRoot, ".agents", "skills", slug);
+}
+
 async function atomicWriteFile(filePath, content) {
   const dir = path.dirname(filePath);
   await fsp.mkdir(dir, { recursive: true });
   const tmpPath = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${Date.now()}.tmp`);
-  await fsp.writeFile(tmpPath, content, "utf8");
-  await fsp.rename(tmpPath, filePath);
+  try {
+    await fsp.writeFile(tmpPath, content, "utf8");
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        await fsp.rename(tmpPath, filePath);
+        return;
+      } catch (error) {
+        if (!error || !RENAME_RETRY_CODES.has(error.code) || attempt === 5) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
+      }
+    }
+  } catch (error) {
+    try { await fsp.unlink(tmpPath); } catch { /* ignore cleanup failure */ }
+    throw error;
+  }
 }
 
 function findLatestSessionFile(roots, sessionId) {
@@ -82,9 +134,14 @@ function installSkillDistillerDomain(ctx) {
   const lastEligibilityByWindow = new WeakMap();
   const injectedTrajectories = new WeakMap();
 
+  function resolveRecordLocale(record) {
+    const raw = record?.uiLocale ?? record?.config?.locale;
+    return raw === "zh" ? "zh" : "en";
+  }
+
   async function resolveRecordContext(record) {
     const cwd = record?.config?.cwd || "";
-    const locale = record?.config?.locale === "zh" ? "zh" : "en";
+    const locale = resolveRecordLocale(record);
     let sessionId = "";
     let sessionFile = "";
 
@@ -119,15 +176,16 @@ function installSkillDistillerDomain(ctx) {
   }
 
   async function loadTrajectoryForRecord(record, input = {}) {
+    const fallbackLocale = resolveRecordLocale(record);
     if (typeof input?.trajectoryJsonl === "string" && input.trajectoryJsonl.trim()) {
-      return { source: input.trajectoryJsonl, cwd: input.cwd || record?.config?.cwd || "", locale: input.locale || (record?.config?.locale === "zh" ? "zh" : "en"), sessionId: input.sessionId || "" };
+      return { source: input.trajectoryJsonl, cwd: input.cwd || record?.config?.cwd || "", locale: input.locale || fallbackLocale, sessionId: input.sessionId || "" };
     }
     if (Array.isArray(input?.entries) && input.entries.length) {
-      return { source: input.entries, cwd: input.cwd || record?.config?.cwd || "", locale: input.locale || (record?.config?.locale === "zh" ? "zh" : "en"), sessionId: input.sessionId || "" };
+      return { source: input.entries, cwd: input.cwd || record?.config?.cwd || "", locale: input.locale || fallbackLocale, sessionId: input.sessionId || "" };
     }
     if (record && injectedTrajectories.has(record)) {
       const cached = injectedTrajectories.get(record);
-      return { source: cached.source, cwd: cached.cwd || record?.config?.cwd || "", locale: input.locale || (record?.config?.locale === "zh" ? "zh" : "en"), sessionId: cached.sessionId || "" };
+      return { source: cached.source, cwd: cached.cwd || record?.config?.cwd || "", locale: input.locale || fallbackLocale, sessionId: cached.sessionId || "" };
     }
 
     const resolved = await resolveRecordContext(record);
@@ -234,7 +292,7 @@ function installSkillDistillerDomain(ctx) {
     const pack = await buildSkillPack(slug, markdown);
     const cwd = record?.config?.cwd || "";
     const baseDir = scopeKind === "project" && cwd
-      ? path.join(cwd, ".agents", "skills", slug)
+      ? await assertProjectSkillContainment(cwd, slug)
       : path.join(ctx?.piAgentDir || path.join(os.homedir(), ".pi", "agent"), "skills", slug);
     const filePath = path.join(baseDir, "SKILL.md");
 

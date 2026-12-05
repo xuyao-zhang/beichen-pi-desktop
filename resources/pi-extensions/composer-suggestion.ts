@@ -16,7 +16,7 @@ export default function composerSuggestion(pi: ExtensionAPI) {
       if (context.mode !== "rpc" || !context.model) return;
       const sessionId = context.sessionManager.getSessionId();
       // KV-7: Disable composer suggestion suffix protocol on local endpoints to prevent tag leaks and KV-prefix breaks.
-      if (isLocalModelEndpoint(context.model?.baseUrl)) {
+      if (process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE !== "1" && isLocalModelEndpoint(context.model?.baseUrl)) {
         if (isZone2TailActive()) setZone2Segment(sessionId, "composer-suggestion", null);
         return;
       }
@@ -32,7 +32,7 @@ export default function composerSuggestion(pi: ExtensionAPI) {
   pi.on("context", (event, context) => {
     if (context.mode !== "rpc") return;
     // KV-7: Never retroactively truncate prior assistant messages on local endpoints (breaks Zone 1 KV cache prefix).
-    if (isLocalModelEndpoint(context.model?.baseUrl)) return;
+    if (process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE !== "1" && isLocalModelEndpoint(context.model?.baseUrl)) return;
     const tag = tagForSession(secret, context.sessionManager.getSessionId());
     const messages = event.messages.map((message) => withoutSuggestion(message, tag));
     if (messages.some((message, index) => message !== event.messages[index])) return { messages };

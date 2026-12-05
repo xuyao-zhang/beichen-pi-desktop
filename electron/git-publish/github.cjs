@@ -4,6 +4,7 @@ const { branchRef, currentScope, issue, objectId } = require("./git.cjs");
 const { capturePush } = require("./push.cjs");
 const { githubRepository } = require("./github-credentials.cjs");
 const { fingerprint } = require("./store.cjs");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 
 const GITHUB_API = "https://api.github.com";
 const MAX_RESPONSE = 1024 * 1024;
@@ -58,6 +59,9 @@ class GithubRest {
   constructor(apiBase, allowLoopback) { this.origin = apiOrigin(apiBase, allowLoopback); }
 
   async request(target, endpoint, token, body) {
+    if (getActivePrivacyGate()?.isAirGapped?.()) {
+      throw issue("airgap_network_blocked");
+    }
     let response;
     try {
       response = await fetch(this.origin + location(target) + endpoint, {

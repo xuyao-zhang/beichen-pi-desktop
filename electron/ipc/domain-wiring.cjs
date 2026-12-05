@@ -189,6 +189,7 @@ function createDomainWiring({
   const disposeReview = registerReviewIpc({
     ipcMain,
     recordForEvent,
+    getDatabasePath: sessionDatabasePath,
     assertReviewWindow(record) {
       getWorkbench().assertOpen(record);
       if (!workspaceToolsEnabled(record.config)) throw new Error("文件与变更审阅仅用于完整 Agent 工作台");

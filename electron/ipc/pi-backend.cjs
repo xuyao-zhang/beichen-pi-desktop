@@ -1,5 +1,8 @@
 "use strict";
 
+const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
+const AIRGAP_PROMPT_COMMANDS = new Set(["prompt", "steer", "follow_up"]);
+
 function createPiBackendClass({
   app,
   path,
@@ -53,6 +56,8 @@ function createPiBackendClass({
   pluginPiContributions,
   getProjectEnvironment,
   getWorktreeArchiveIpc,
+  readAppSettings,
+  PI_AGENT_DIR,
 }) {
   return class PiBackend {
     constructor(ownerWindow, config, observeEvent = undefined, { filterEnvironment, bindMcp, bindWeb, bindOperator, bindComposer, bindProjectEnv, documents } = {}) {
@@ -72,6 +77,7 @@ function createPiBackendClass({
       this.pending = new Map();
       this.sequence = 0;
       this.nativeEvents = new EventEmitter();
+      this.stderrEvents = new EventEmitter();
       this.readySignalSent = false;
       this.stopPromise = null;
       this.contextEnabled = allowsContextReports(config);
@@ -99,6 +105,11 @@ function createPiBackendClass({
     onNativeEvent(listener) {
       this.nativeEvents.on("pi", listener);
       return () => this.nativeEvents.off("pi", listener);
+    }
+
+    onStderr(listener) {
+      this.stderrEvents.on("line", listener);
+      return () => this.stderrEvents.off("line", listener);
     }
 
     releaseToolBindings() {
@@ -169,9 +180,29 @@ function createPiBackendClass({
       return args;
     }
 
+    assertAirGapAllowed() {
+      const gate = getActivePrivacyGate();
+      if (!gate?.isAirGapped?.()) return;
+      const target = resolveModelTargetWithBaseUrl(
+        {
+          provider: this.config?.provider,
+          modelId: this.config?.modelId,
+          baseUrl: this.config?.baseUrl,
+        },
+        { readAppSettings, piAgentDir: PI_AGENT_DIR },
+      );
+      const check = gate.assertModelAllowed(target);
+      if (!check?.allowed) {
+        throw Object.assign(new Error(check?.reason || "Air-Gapped privacy mode blocks non-loopback models."), {
+          code: check?.code || "airgap_cloud_model_blocked",
+        });
+      }
+    }
+
     start() {
       if (this.child) return;
       if (this.stopPromise) throw new Error("Pi 引擎正在停止");
+      this.assertAirGapAllowed();
 
       // A PiBackend instance can be reused after an unexpected process exit. All
       // process-scoped state must therefore be reset before every spawn.
@@ -200,6 +231,9 @@ function createPiBackendClass({
       }
       try { this.projectEnvBinding = this.bindProjectEnv?.(this); }
       catch { process.stderr.write("Outside-file approval broker binding unavailable.\n"); }
+      const privacyGate = getActivePrivacyGate();
+      const privacyMode = privacyGate?.getMode?.();
+      const privacyModeFile = privacyGate?.getStatus?.()?.modeFilePath;
       const env = {
         ...searchToolsEnvironment(this.filterEnvironment?.(process.env) ?? process.env, { exclude: [this.config.cwd] }),
         ...this.mcpBinding?.environment,
@@ -207,6 +241,8 @@ function createPiBackendClass({
         ...this.operatorBinding?.environment,
         ...this.composerAssist?.environment,
         ...this.projectEnvBinding?.environment,
+        ...(privacyMode ? { BEICHEN_PRIVACY_MODE: privacyMode } : {}),
+        ...(privacyModeFile ? { BEICHEN_PRIVACY_MODE_FILE: privacyModeFile } : {}),
         BEICHEN_CONTEXT_MODE: profile.contextMode,
         BEICHEN_CONTEXT_POLICY: this.contextEnabled ? normalizeContextPolicy(this.config.contextPolicy) : "off",
         BEICHEN_CONTEXT_TARGET_TOKENS: String(normalizeContextTarget(this.config.contextTargetTokens)),
@@ -279,7 +315,10 @@ function createPiBackendClass({
         if (finalized) return;
         finalized = true;
         if (this.child !== child) return;
-        this.stderrReader.finish((line) => this.rememberDiagnostic(line));
+        this.stderrReader.finish(
+          (line) => this.rememberDiagnostic(line),
+          (line) => this.stderrEvents.emit("line", line),
+        );
         const details = this.stderrTail.at(-1) || `Pi 已退出（${code ?? signal ?? "unknown"}）`;
         this.child = null;
         this.releaseToolBindings();
@@ -302,6 +341,7 @@ function createPiBackendClass({
 
     consumeStderr(chunk) {
       let currentReport;
+      this.stderrReader ??= new PiStderrReader();
       this.stderrReader.consume(
         chunk,
         (report) => {
@@ -312,6 +352,7 @@ function createPiBackendClass({
           else if (report.run === this.contextRun + 1) this.nextContextReport = report;
         },
         (line) => this.rememberDiagnostic(line),
+        (line) => this.stderrEvents.emit("line", line),
       );
       if (currentReport) this.emit("context:report", currentReport);
     }
@@ -368,6 +409,9 @@ function createPiBackendClass({
     }
 
     async command(payload, timeoutMs, beforeWrite) {
+      if (AIRGAP_PROMPT_COMMANDS.has(payload?.type)) {
+        this.assertAirGapAllowed();
+      }
       if (workspaceToolsEnabled(this.config) && GOVERNED_RUN_COMMANDS.has(payload.type)) {
         const capabilities = await this.nativeWorkbenchExtensions();
         if (!capabilities.permission) throw new Error(POLICY_REQUIRED);

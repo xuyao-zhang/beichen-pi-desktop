@@ -268,7 +268,7 @@ function buildEditorArgs(editorId, { realPath, isDirectory, line, column }) {
   }
   if (editorId === "explorer") {
     if (isDirectory) return [realPath];
-    return ["/select,", realPath];
+    return [`/select,${realPath}`];
   }
   return null;
 }

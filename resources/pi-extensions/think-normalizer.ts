@@ -189,6 +189,28 @@ export function createInlineThinkStreamParser(options: ThinkStreamOptions = {}):
 
   const resetCode = () => { lineStart = true; spaces = fenceLen = ticks = 0; fenceChar = ""; };
 
+  const hasClosingFenceAhead = (text: string, from: number, fChar: string, fLen: number): boolean => {
+    let idx = from;
+    while (idx < text.length) {
+      const nl = text.indexOf("\n", idx);
+      if (nl < 0) break;
+      let p = nl + 1;
+      let sp = 0;
+      while (p < text.length && text[p] === " " && sp < 3) { sp++; p++; }
+      if (p < text.length && text[p] === fChar) {
+        let q = p;
+        while (q < text.length && text[q] === fChar) q++;
+        if (q - p >= fLen) {
+          let r = q;
+          while (r < text.length && (text[r] === " " || text[r] === "\t")) r++;
+          if (r === text.length || text[r] === "\n" || text[r] === "\r") return true;
+        }
+      }
+      idx = nl + 1;
+    }
+    return false;
+  };
+
   const run = (final: boolean): ThinkStreamEvent[] => {
     const out: ThinkStreamEvent[] = [];
     const buf = pending; pending = "";
@@ -213,8 +235,39 @@ export function createInlineThinkStreamParser(options: ThinkStreamOptions = {}):
           }
           lineStart = false; spaces = 0;
         }
+        if (active && ch === "<") {
+          const res = matchTag(buf, i, active.closes);
+          if (res.tag) {
+            if (!hasClosingFenceAhead(buf, i + res.tag.length, fenceChar, fenceLen)) {
+              if (!final && buf.length - i <= 4096) return hold(i);
+              flush(i);
+              active = null;
+              suppressThink = false;
+              resetCode();
+              i += res.tag.length;
+              start = i;
+              continue;
+            }
+          } else if (!final && res.partial) {
+            return hold(i);
+          }
+        }
         if (ch === "\n") { lineStart = true; spaces = 0; }
         i++; continue;
+      }
+
+      if (active && ch === "<") {
+        const res = matchTag(buf, i, active.closes);
+        if (res.tag) {
+          flush(i);
+          active = null;
+          suppressThink = false;
+          resetCode();
+          i += res.tag.length;
+          start = i;
+          continue;
+        }
+        if (!final && res.partial) return hold(i);
       }
 
       if (ticks > 0) {
@@ -224,7 +277,12 @@ export function createInlineThinkStreamParser(options: ThinkStreamOptions = {}):
           if (j - i === ticks) ticks = 0;
           lineStart = false; spaces = 0; i = j; continue;
         }
-        lineStart = ch === "\n"; spaces = 0; i++; continue;
+        if (ch === "\n") {
+          if (lineStart) ticks = 0;
+          lineStart = true; spaces = 0; i++; continue;
+        }
+        if (ch !== "\r") { lineStart = false; spaces = 0; }
+        i++; continue;
       }
 
       if (lineStart) {

@@ -9,6 +9,7 @@
 
 const path = require("node:path");
 const { readState, updateState } = require("../config/atomic-json.cjs");
+const { isSameDocumentNavigation } = require("../security.cjs");
 
 const DEFAULT_HOTKEY = "CommandOrControl+Alt+Space";
 const MAX_HOTKEY_LENGTH = 64;
@@ -198,12 +199,25 @@ function createQuickChatController({
     });
 
     created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    created.webContents.on?.("will-navigate", (event, url) => {
+      const currentUrl = typeof created.webContents.getURL === "function" ? created.webContents.getURL() : "";
+      if (currentUrl && isSameDocumentNavigation(currentUrl, url)) return;
+      event.preventDefault();
+    });
 
-    if (devServerUrl) {
-      const sep = devServerUrl.includes("?") ? "&" : "?";
-      void created.loadURL(`${devServerUrl}${sep}mode=quick-chat`).catch(() => undefined);
-    } else if (distIndexPath) {
-      void created.loadFile(distIndexPath, { query: { mode: "quick-chat" } }).catch(() => undefined);
+    const loadQuickChat = () => {
+      if (created.isDestroyed?.()) return;
+      if (devServerUrl) {
+        const sep = devServerUrl.includes("?") ? "&" : "?";
+        void Promise.resolve(created.loadURL(`${devServerUrl}${sep}mode=quick-chat`)).catch(() => undefined);
+      } else if (distIndexPath) {
+        void Promise.resolve(created.loadFile(distIndexPath, { query: { mode: "quick-chat" } })).catch(() => undefined);
+      }
+    };
+    if (typeof created.loadURL === "function") {
+      void Promise.resolve(created.loadURL("about:blank")).then(loadQuickChat, loadQuickChat);
+    } else {
+      loadQuickChat();
     }
 
     win = created;

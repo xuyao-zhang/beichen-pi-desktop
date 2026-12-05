@@ -1,5 +1,7 @@
 "use strict";
 
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
+
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -86,6 +88,16 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     const scope = await sessionWorkspace(sessionId, cwd);
     const grant = networkPolicies.effective({ sessionId, workspaceId: scope.workspaceId, root: scope.root });
     if (grant.policy !== "internet-client") return { policy: "blocked", granted: "blocked", workspaceId: scope.workspaceId };
+    const privacyGate = getActivePrivacyGate();
+    if (privacyGate && privacyGate.resolveSandboxNetwork(grant.policy) !== "internet-client") {
+      return {
+        policy: "blocked",
+        granted: "internet-client",
+        grantId: grant.grantId,
+        workspaceId: scope.workspaceId,
+        reason: "airgap_sandbox_network_locked",
+      };
+    }
     const native = await runner.getNetworkCapabilities().catch((error) => ({ internetClient: false, reason: error.message }));
     return native.internetClient ?
       { policy: "internet-client", granted: "internet-client", grantId: grant.grantId, workspaceId: scope.workspaceId,
@@ -124,8 +136,12 @@ function createPowerShellHost({ stateDir, sessionDatabase, helperPath, workspace
     }
     // Internet client access needs both the approval admitted for this call
     // and the current grant. Revocation therefore applies to the next launch.
-    const current = network === "internet-client" ? await networkPolicy({ sessionId, cwd }) : { policy: "blocked", granted: "blocked" };
-    const effective = network === "internet-client" && current.policy === "internet-client" ? "internet-client" : "blocked";
+    const privacyGate = getActivePrivacyGate();
+    const gatedRequest = privacyGate ? privacyGate.resolveSandboxNetwork(network) : network;
+    const current = gatedRequest === "internet-client" ? await networkPolicy({ sessionId, cwd }) : { policy: "blocked", granted: "blocked" };
+    const effective = gatedRequest === "internet-client" && current.policy === "internet-client"
+      ? (privacyGate ? privacyGate.resolveSandboxNetwork("internet-client") : "internet-client")
+      : "blocked";
     const sandbox = await effectiveSandboxEnvironment(sandboxEnvironmentStore);
     signal?.throwIfAborted();
     const auditId = audit.begin({ sessionId, workspaceId: scope.workspaceId, command,

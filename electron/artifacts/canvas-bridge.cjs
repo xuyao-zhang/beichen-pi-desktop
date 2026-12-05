@@ -158,7 +158,12 @@ function createCanvasProtocolRegistry({ maxEntries = 64 } = {}) {
       }
     }
     let html;
-    const segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+    let segments;
+    try {
+      segments = parsed.pathname.split("/").filter(Boolean).map((s) => decodeURIComponent(s));
+    } catch {
+      return new Response("Malformed canvas path", { status: 400, headers: { "Content-Type": "text/plain" } });
+    }
     if (segments[0] === "artifact" && segments.length === 3) {
       html = cache.get(`artifact:${segments[1]}:${segments[2]}`);
     } else if (segments[0] === "mcp" && segments.length === 2) {

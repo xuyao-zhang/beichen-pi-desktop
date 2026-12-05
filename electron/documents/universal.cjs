@@ -1063,11 +1063,65 @@ async function extractFolderAttachment(targetPath, stat, signal) {
 // Unified Attachment Entry Point
 // ---------------------------------------------------------------------------
 
+function canonicalComparePath(value) {
+  const normalized = path.resolve(value);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function isSameOrInsidePath(rootPath, candidatePath) {
+  const rootCmp = canonicalComparePath(rootPath);
+  const candCmp = canonicalComparePath(candidatePath);
+  if (candCmp === rootCmp) return true;
+  const rel = path.relative(rootCmp, candCmp);
+  return Boolean(rel && !rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+async function assertNoAncestorSymlinks(rootReal, targetPath) {
+  const rel = path.relative(rootReal, targetPath);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw issue("path_outside_workspace");
+  }
+  if (!rel) return;
+  const parts = rel.split(path.sep).filter(Boolean);
+  let cursor = rootReal;
+  for (const part of parts) {
+    cursor = path.join(cursor, part);
+    let st;
+    try {
+      st = await fs.lstat(cursor);
+    } catch {
+      throw issue("path_unavailable");
+    }
+    if (st.isSymbolicLink()) {
+      throw issue("path_outside_workspace");
+    }
+  }
+}
+
+async function isGrantedByPicker(realTarget, allowedPaths) {
+  if (!allowedPaths) return false;
+  const entries = allowedPaths instanceof Set ? [...allowedPaths] : Array.isArray(allowedPaths) ? allowedPaths : [];
+  for (const granted of entries) {
+    if (typeof granted !== "string" || !granted.trim()) continue;
+    let grantedReal;
+    try {
+      grantedReal = await fs.realpath(path.resolve(granted));
+    } catch {
+      continue;
+    }
+    if (isSameOrInsidePath(grantedReal, realTarget)) {
+      await assertNoAncestorSymlinks(grantedReal, realTarget);
+      return true;
+    }
+  }
+  return false;
+}
+
 function resolveUserPath(rawPath, workspaceRoot) {
   if (typeof rawPath !== "string" || !rawPath.trim() || rawPath.length > 1024) {
     throw issue("path_invalid");
   }
-  if (/[\x00-\x1f\x7f]/.test(rawPath) || /^\\\\[?.]\\/.test(rawPath)) {
+  if (/[\x00-\x1f\x7f]/.test(rawPath) || /^\\\\[?.]\\/.test(rawPath) || /^\\\\/.test(rawPath) || /^\/\//.test(rawPath)) {
     throw issue("path_invalid");
   }
   let target;
@@ -1092,7 +1146,7 @@ function resolveUserPath(rawPath, workspaceRoot) {
   return target;
 }
 
-async function inspectUniversalPath(rawPath, { workspaceRoot, pdfExtractor, signal } = {}) {
+async function inspectUniversalPath(rawPath, { workspaceRoot, allowedPaths, pdfExtractor, signal } = {}) {
   signal?.throwIfAborted();
   const target = resolveUserPath(rawPath, workspaceRoot);
   let stat;
@@ -1104,8 +1158,45 @@ async function inspectUniversalPath(rawPath, { workspaceRoot, pdfExtractor, sign
   if (stat.isSymbolicLink()) {
     throw issue("path_unavailable");
   }
+
+  let realTarget;
+  try {
+    realTarget = await fs.realpath(target);
+  } catch {
+    throw issue("path_unavailable");
+  }
+
+  let authorized = false;
+  if (workspaceRoot) {
+    let realRoot;
+    try {
+      realRoot = await fs.realpath(path.resolve(workspaceRoot));
+    } catch {
+      throw issue("path_unavailable");
+    }
+    // Check both lexical placement (catching symlinked ancestor dirs inside workspace)
+    // and canonical realpath containment.
+    const resolvedRoot = path.resolve(workspaceRoot);
+    const withinLexicalRoot = isSameOrInsidePath(resolvedRoot, target);
+    if (withinLexicalRoot) {
+      const lexicalRel = path.relative(resolvedRoot, target);
+      await assertNoAncestorSymlinks(realRoot, path.join(realRoot, lexicalRel));
+    }
+    if (isSameOrInsidePath(realRoot, realTarget)) {
+      await assertNoAncestorSymlinks(realRoot, realTarget);
+      authorized = true;
+    }
+  }
+
+  if (!authorized) {
+    authorized = await isGrantedByPicker(realTarget, allowedPaths);
+  }
+  if (!authorized) {
+    throw issue("path_outside_workspace");
+  }
+
   if (stat.isDirectory()) {
-    return extractFolderAttachment(target, stat, signal);
+    return extractFolderAttachment(realTarget, stat, signal);
   }
   if (!stat.isFile()) {
     throw issue("path_unavailable");
