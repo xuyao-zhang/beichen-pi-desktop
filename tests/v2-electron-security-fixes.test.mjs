@@ -712,5 +712,17 @@ test("12. P2 hygiene: radar-adopt tracks managedCustomProviderIds + clearModelRu
 
   // 12g. composer-suggestion.ts keeps KV-7 local skip by default and allows explicit BEICHEN_COMPOSER_SUGGESTION_FORCE=1 opt-in
   const composerSuggestionSrc = fs.readFileSync(path.join(ROOT, "resources", "pi-extensions", "composer-suggestion.ts"), "utf8");
-  assert.match(composerSuggestionSrc, /BEICHEN_COMPOSER_SUGGESTION_FORCE !== "1" && isLocalModelEndpoint/);
+  assert.equal((composerSuggestionSrc.match(/BEICHEN_COMPOSER_SUGGESTION_FORCE !== "1" && isLocalModelEndpoint/g) || []).length, 2);
+  const { createComposerAssist } = require("../electron/composer-assist/service.cjs");
+  const prevForce = process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE;
+  try {
+    delete process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE;
+    const assist = createComposerAssist({ stateDir: dir, resolveScope: () => null, readTimeline: async () => null });
+    assert.equal(Object.hasOwn(assist.suggestionEnvironment(true), "BEICHEN_COMPOSER_SUGGESTION_FORCE"), false);
+    process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE = "1";
+    assert.equal(assist.suggestionEnvironment(true).BEICHEN_COMPOSER_SUGGESTION_FORCE, "1");
+  } finally {
+    if (prevForce === undefined) delete process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE;
+    else process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE = prevForce;
+  }
 });
