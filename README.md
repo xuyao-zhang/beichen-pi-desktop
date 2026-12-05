@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/opopile/beichen-pi-desktop/actions/workflows/ci.yml"><img src="https://github.com/opopile/beichen-pi-desktop/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/xuyao-zhang/beichen-pi-desktop/actions/workflows/ci.yml"><img src="https://github.com/xuyao-zhang/beichen-pi-desktop/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE">MIT License</a> ·
-  <a href="https://github.com/opopile/beichen-pi-desktop/releases/latest">Download</a> ·
+  <a href="https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest">Download</a> ·
   <a href="docs/北辰Pi使用说明.md">中文说明</a> ·
   <a href="docs/USER_GUIDE_EN.md">English guide</a>
 </p>
@@ -50,8 +50,8 @@
 
 ## 下载与开始 / Download and start
 
-1. 从 [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest) 下载安装版或便携版（Windows 10/11 x64）。安装包内置 Node 运行时，不需要另装 Node.js。<br />
-   *Download the installer or portable build from [GitHub Releases](https://github.com/opopile/beichen-pi-desktop/releases/latest) (Windows 10 or 11, x64). The package includes its own Node runtime.*
+1. 从 [GitHub Releases](https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest) 下载安装版或便携版（Windows 10/11 x64）。安装包内置 Node 运行时，不需要另装 Node.js。<br />
+   *Download the installer or portable build from [GitHub Releases](https://github.com/xuyao-zhang/beichen-pi-desktop/releases/latest) (Windows 10 or 11, x64). The package includes its own Node runtime.*
 2. 当前的构建没有代码签名，Windows 可能显示 SmartScreen；请核对发布页的 SHA-256，不要为此关闭杀毒软件。更新需要手动下载。<br />
    *Builds are not code-signed, so Windows may show SmartScreen; verify the SHA-256 on the release page and do not disable antivirus software. Updates are manual.*
 3. 首次启动会先确认安全提示，再用三步设置语言和外观、连接模型、选择项目文件夹。<br />

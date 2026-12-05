@@ -8,7 +8,7 @@ Only the latest GitHub Release is supported with security fixes.
 
 Do not publish credentials, private logs, session files, exploit details, or personal data in a public issue.
 
-Use GitHub's [private vulnerability reporting form](https://github.com/opopile/beichen-pi-desktop/security/advisories/new). Include the affected version, operating system, minimal reproduction, expected and actual behavior, and sanitized evidence.
+Use GitHub's [private vulnerability reporting form](https://github.com/xuyao-zhang/beichen-pi-desktop/security/advisories/new). Include the affected version, operating system, minimal reproduction, expected and actual behavior, and sanitized evidence.
 
 If a secret was exposed, revoke or rotate it immediately. Deleting it from a later commit does not remove it from Git history.
 
