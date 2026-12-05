@@ -1,6 +1,16 @@
-# 北辰 Pi 集成交接（claude/beichen-integration）
+# 北辰 Pi 集成交接（历史快照 · 已被 v2.0.0 取代）
 
-本文件记录集成分支 `claude/beichen-integration` 的状态：有哪些分支、怎样验证、已知的不稳定项和未完成项，以及哪些事需要所有者亲自授权。逐项能力与证据见 [PARITY_MATRIX.md](../PARITY_MATRIX.md)，架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，面向用户的变化见 [CHANGELOG.md](../CHANGELOG.md) 的 Unreleased。
+> [!NOTE]
+> **历史归档说明（Superseded by v2.0.0 "Polaris Next"）**：本文件保留的是 **Round 9（v1.9.0 开发阶段）** 的内部交接快照，用于追溯早期集成分支的历史决策与已知项记录。文中列举的“未完成项”（如知识工作模式、按项目权限规则、压缩后计划重注入、插件画廊与脚手架、快捷对话、外部编辑器、文件冲突对比、自定义智能体与跨会话记忆等）以及术语漂移均已在 **北辰 Pi 2.0.0（Polaris Next）** 中落地与收口。
+>
+> 如需查看 **v2.0.0** 的最新架构、模块目录、快捷键、对标矩阵与验证规模（**216+ 单元测试套件 / 68+ 桌面验收套件**），请直接阅读：
+> - [README.md](../README.md) · [CHANGELOG.md](../CHANGELOG.md)
+> - [PARITY_MATRIX.md](../PARITY_MATRIX.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+> - [北辰Pi使用说明.md](北辰Pi使用说明.md) · [USER_GUIDE_EN.md](USER_GUIDE_EN.md)
+
+---
+
+本文件记录早期集成分支 `claude/beichen-integration` 在第 9 轮时的历史状态：有哪些分支、怎样验证、已知的不稳定项和未完成项，以及哪些事需要所有者亲自授权。
 
 ## 1. 分支及其角色
 
