@@ -41,7 +41,7 @@ Rules, checked on every load, enable and install:
 | `author` | no | `{ "name": "...", "url": "https://..." }`; `url` must be https. |
 | `homepage` | no | An https address. |
 | `icon` | no | Relative path to a `.png` or `.svg`. |
-| `hostVersion` | no | A semver range of 北辰 Pi versions, such as `>=1.9.0 <2.0.0`. A plugin outside it is reported as incompatible. |
+| `hostVersion` | no | A semver range of 北辰 Pi versions, such as `>=1.9.0 <3.0.0`. A plugin outside it is reported as incompatible. |
 | `capabilities` | when executable | Up to 32 entries; see [Trust and integrity](#trust-and-integrity). |
 | `contributes` | no | What the plugin adds; see below. |
 
@@ -96,7 +96,7 @@ A declarative plugin: a command, its shortcut, a light theme and one setting. Ev
     "en": "A greeting command with a shortcut, and a light theme.",
     "zh": "一个带快捷键的问候命令，和一个浅色主题。"
   },
-  "hostVersion": ">=1.9.0",
+  "hostVersion": ">=1.9.0 <3.0.0",
   "contributes": {
     "commands": [
       {
@@ -207,7 +207,7 @@ Restricted mode (the switch at the top of Customize › Plugins and in Settings 
 
 ## Install, update, uninstall
 
-- **Install from folder** validates the folder, copies it to a staging folder, validates the copy again, then renames it to `<userData>/plugins/<id>`. Links, invalid manifests, the `beichen-` prefix and ids used by another scope are refused.
+- **Install from folder / Gallery / Scaffolder**: browse built-in and catalog entries in the Plugin Gallery, generate a ready-to-validate plugin skeleton with the interactive Plugin Scaffolder (`electron/plugins/scaffold.cjs`), or use **Install from folder** which validates the folder, copies it to a staging folder, validates the copy again, then renames it to `<userData>/plugins/<id>`. Links, invalid manifests, the `beichen-` prefix and ids used by another scope are refused.
 - The same id at a higher or equal version is an update: the old copy moves to `<userData>/plugin-backups/` first, and an executable plugin needs approval again because its hash changed. A lower version is a downgrade and needs explicit confirmation. A different plugin already in the folder is never overwritten.
 - **Uninstall** (user plugins only) moves the folder to the backups, then deletes it after checking the path is inside the backup folder. The plugin's settings are kept only if the user chose to keep its data.
 

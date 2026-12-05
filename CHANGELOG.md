@@ -1,81 +1,45 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 — 2026-12-05 ("Polaris Next")
 
-Rounds 4 to 9 rebuilt how 北辰 Pi looks and feels. Your saved sessions carry over, and your language and theme choices are migrated to the new settings.
+**北辰 Pi 2.0.0 ("Polaris Next")** is our largest milestone since `v1.8.2`, pairing a rebuilt, calmer desktop workbench with a complete Local-First & Hybrid Cloud AI engineering stack. Existing sessions carry over seamlessly, and earlier language and theme settings migrate automatically.
 
-### A calmer interface
+### Local Inference, GPU Compute HUD & 5-Way Air-Gapped Shield
 
-- A new shell with a title bar that spans the window, a sidebar for sessions, and three views: **Code**, **Agents** and **Chat**. Settings, Agents and Customize are pages that carry no session context, so the title bar shows only the page name.
-- The environment popover in the title bar replaces scattered badges. Working outside a worktree is normal and no longer shows a warning.
-- The conversation reads quieter: tool activity is flat one-line summaries (with a Tool detail setting), replies have a steadier rhythm, a running turn keeps the composer at full strength, and the inspector's Session details fits in six lines.
-- The inspector groups its panes (Review, Run, Session, Agent, Configure) and can sit on either side.
-- Empty sessions, failed turns and a stopped agent have their own plain states: the agent-stopped card keeps your draft and offers Restart, and a slow start offers Retry.
-- Plain words everywhere: no raw ids, "AppContainer", "telemetry" or "exited with code" in the interface, US spelling in English, and one glossary (Agents, mission, worktree, Permissions & safety).
+- **5-Engine Local Inference Radar**: On-demand loopback discovery for **Ollama** (`:11434`), **LM Studio** (`:1234`), **llama.cpp** (`:8080`), **vLLM** (`:8000`), and **SGLang** (`:30000`), detecting real loaded `n_ctx` windows, reasoning capabilities, and VRAM state for one-click adoption.
+- **Zero-Idle GPU Compute HUD (`Ctrl+Alt+G`)**: Read-only local `nvidia-smi` VRAM, utilization, and temperature HUD with zero polling when idle, plus live warnings for context-cliff saturation and low VRAM.
+- **5-Way Fail-Closed Air-Gapped Privacy Shield**: One-click switching among **Air-Gapped (local-only)**, **Smart Hybrid**, and **Cloud** modes. Air-Gapped mode locks down five surfaces simultaneously: non-loopback model traffic & cloud fallback, web search/fetch tools, Windows sandbox networking, remote HTTP/SSE MCP servers, and cloud/relay API presets.
 
-### Settings center
+### KV-Cache Compiler, Context X-Ray & Local-LLM Reliability Shield
 
-- One Settings page with eight sections (General, Appearance, Layout, Models, Permissions & safety, Keyboard, Plugins and extensions, About) and a search box that finds every setting.
-- Eight themes: Obsidian and Paper, plus the art themes Creamy Cozy, Ink Wash, Wuxia, Gentle Nekomimi, Midnight Glass and Cyber Tech. Follow the system with separate light and dark themes, an accent color, fonts, text sizes, line spacing, three densities, reading width and a motion setting, and a custom theme builder that keeps text contrast at 4.5:1.
-- Layout presets (Focus, Standard, Pro) and switches for what the composer and title bar show.
-- Keyboard remapping: click a shortcut, press the new keys; conflicts are shown and protected keys stay protected. Export and import your appearance, layout and shortcuts.
-- The window now opens in your saved theme colors, size and position instead of flashing the default.
+- **3-Zone Immutable KV-Cache Prefix Compiler**: Organizes context into Zone 0 (fixed system & tool schema), Zone 1 (stable cached history), and Zone 2 (trailing active turn) to maximize prefix cache hit rates across local and cloud engines.
+- **Visual Context X-Ray (`Ctrl+Shift+X`) & Stage-1 Observation Masking**: Inspect per-zone token usage and exact KV-cache boundaries, and fold verbose older tool outputs with zero extra model calls while preserving exact recall (`beichen_recall_tool_result`).
+- **Local-LLM Reliability Shield**: Inline `<think>` normalizer, 3-gram output loop breaker, 4-stage zero-LLM tool-argument repair, 5-pass Windows CRLF & fuzzy patch engine, and tamper-evident **Hash-Chained Execution Receipts**.
 
-### Customize and plugins
+### Time-Travel Branch DAG, Dual-Model Arena & GenUI Sandbox Studio
 
-- A Customize page with Plugins, Skills, MCP, Instructions and Commands.
-- Plugins: themes, slash commands, skills, prompt templates, shortcuts and settings from a folder with a manifest, with English and Chinese display text. Plugins that run code (extensions, MCP servers) show what they will do first and are pinned to a fingerprint of the whole folder, so a changed file stops the code until you approve again. Restricted mode turns all plugin code off at once. See [docs/PLUGINS.md](docs/PLUGINS.md).
+- **Unified Branch DAG**: Visualize conversation forks and workspace file checkpoints in one time-travel branch tree with keyboard scrubbing and precise rewind (`Esc Esc` / `/rewind`).
+- **Read-Only Multi-Model Arena (`Ctrl+Shift+A`)**: Stream two models concurrently on an isolated snapshot, comparing TTFT, tok/s, diff, and cost side by side with one-click winner promotion.
+- **GenUI Sandbox Studio (`beichen-canvas://`)**: Isolated custom-protocol canvas for agent-authored interactive HTML, SVG, MCP views, charts, Mermaid diagrams, and MathML, alongside built-in browser verification replay.
 
-### Control kit
+### Agent Studio, Live Swarm DAG, Memory Graph & Self-Distilling Skills
 
-- Buttons, switches, keycaps, tabs, segmented controls, badges, menus, rows and the selection mark come from one set of components, so they look and behave the same on every page. A test fails the build if another stylesheet redraws them. See [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+- **Agent Studio & Live Swarm SVG DAG**: Create and manage custom user agents (roles, prompts, model pinning, and tool allow-lists), and monitor parallel worktree-isolated missions, workflows, and automations through a live interactive SVG dependency DAG.
+- **Cross-Session Memory Graph**: Local `node:sqlite` FTS5 + offline **Hybrid RRF** memory store that extracts and injects reusable project conventions, pitfalls, and preferences across sessions without external services.
+- **Self-Distilling Skills**: Deterministically distills successful sessions offline—pruning failed retries, extracting pitfalls, and parameterizing paths—into validated `SKILL.md` entries under **Customize › Skills**.
 
-### Find, command center and shortcuts
+### Polaris Shell, Ambient Desktop & Productivity
 
-- **Ctrl+F** finds text across the whole conversation, including rows scrolled out of view, with "n of m" and next and previous.
-- The command center (**Ctrl+K**) has scopes (All, Sessions, Commands, Files, Settings) that Tab cycles, plus `>` and `#` prefixes; **Ctrl+/** opens a shortcut sheet that always shows your current keys.
+- **Calmer Polaris Shell & Unified Control Kit**: Rebuilt window chrome with three views (**Code**, **Agents**, **Chat**), an eight-page searchable **Settings** center (`Ctrl+,`), four layout presets (**Focus**, **Standard**, **Pro**, and new **Knowledge work**), eight built-in themes (Obsidian, Paper, and six art themes) plus custom theme builder with enforced 4.5:1 contrast, and unified controls guarded by automated design-kit tests.
+- **Raycast-Style 6-Prefix Command Center (`Ctrl+K`)**: Scoped search across All, Sessions, Commands, Files, and Settings, plus six instant action prefixes: `> arena`, `> xray`, `> airgap`, `> radar`, `> distill`, and `> branch`.
+- **Ambient Desktop**: Global **Quick Chat** overlay (`Ctrl+Alt+Space`), **Open in external editor** handoff, **File conflict diff** dialog when files change on disk, and **Restore last session** option.
+- **Smart Model Router, Direct `/plan`, Universal Attachments & Polyglot `@`**: Automatic routing across local and cloud models; `/plan` toggles Plan permission mode while `/plan <goal>` launches the reviewable workflow planner (with post-compaction plan re-injection); user-level and per-project permission rules; universal `+` attachments (images, PDFs, docs, code, archives, folders); and polyglot `@` symbol indexing.
+- **Plugin Ecosystem, Gallery & Scaffolder**: Declarative and capability-gated executable plugins pinned by whole-folder SHA-256 tree hashes, Restricted mode kill-switch, built-in plugin gallery, and interactive plugin scaffolder. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
-### Safety
+### Security, Reliability & UI Craft Polish
 
-- One statement of what protects you and what does not, shown word for word in the security notice, first run, Settings and the permission menu.
-- Bypass permissions stays hidden until you unlock it in Settings › Permissions & safety, and is never saved.
-- Rules, project trust and the settings file are managed under Safety controls; a damaged settings file is restored from the last good copy and you are told.
-
-### First run
-
-- A three-step setup after the security notice: language and look, connect a model, choose a project folder (or start without one). You can set up later and run it again from Settings › General.
-
-### Agents
-
-- The Agents page (Missions, Workflows, Automations) uses plain status words, a single row per task with collapsed details, a parallel-tasks limit, and live output.
-
-### Round 7
-
-- With no model connected, the model button is one readable **Connect a model** row, the title bar status dot is a hollow dot with a plain tooltip (and is hidden when everything is ready), and suggestion prompts wait for a model. The title bar star stays: double-click it for the meteor and a link-free promo for the channel, now written in the interface language.
-- Chat shows search and Ctrl+K; in Chat, Ctrl+K moves to the sidebar search. The effort chip shows only a level that is on.
-- Settings: no focus line under the title bar, the settings column lines up with the sidebar, first run has provider search and a pinned footer, and **Continue** waits for a choice. Automations are "定时任务" in Chinese, rows show the branch in plain words, and a workflow's primary action is **Review and approve**. Importing a theme without a label is safe.
-- Panes: native selects look like kit fields, the four Git publication steps fit, tabs are no longer cut off at the start edge, and "Available in a worktree" is quiet text instead of an amber warning.
-- Plugins: downgrade and **Keep plugin data** now reach the main process, shifted chords such as Ctrl+Shift+1 fire, an emptied number setting restores its value, and a plugin reload waits for a busy run.
-- Shell fixes: dark custom themes get the dark status and code colors, a failed window-state save no longer throws, Ctrl+Shift+= zooms, and a shortcut recorded by key code no longer captures Esc, Enter or Ctrl+C.
-
-### Round 8
-
-- Shell: the composer's + menu shows a tick for the active choice (a ticked box means next-step suggestions are on), and the model and permission menus open above the whole composer instead of over the input line. The sidebar's no-model dot is a filled amber dot. The title bar star works from the keyboard (Enter or Space sends the meteor) and its promo no longer catches the pointer. In forced-colors mode the Settings search uses system colors, and on very wide windows (2200 px and up) the inspector grows with the window.
-- Selects open on the checked option and announce their value to screen readers. Switch to Obsidian follows the theme's light or dark tone, and New window does nothing while the app is shutting down.
-- Closing the app quits in a fixed order and waits for the engine's pipes, which makes an exit crash rarer (it is not gone; see the integration handoff). Every pane select is now the kit menu.
-- Settings and Agents: the permission rules form no longer paints the Effect select as a button, and the integration actions have one clear primary button. Workflow details use plainer words (Plan version, Repeated failures, Run history), show a one-line check summary and keep digests behind Details. Document and plan previews use the interface font. The model list always shows the selected provider with a check, provider marks fit their tiles, the layout preset you chose carries a check, nested settings blocks lose their extra frames, and the 25th custom theme no longer leaves a stale light or dark pairing. Models shows **No model connected** with a Connect action, and the About author row is back.
-- Panes and Customize: disclosures use the kit chevron instead of the system triangle, text fields have a visible edge, and a disabled Verify says which model it needs. Tabs scroll whole at the start edge (a tab may still be partly visible at the right edge as a scroll cue). The Artifacts heading sits at the top, code review shows a short id and "Review in progress", the project pane drops rows that need a worktree, and plugin rows show a name, one line and at most one chip, with files behind **Show files**.
-
-### Round 9
-
-- Shell: toasts are one readable card instead of a one-word column; the composer's + menu opens above the whole composer card; the title bar star's promo hangs below the title bar instead of over the session title (with reduced motion it shows without the flight); the archived list says "No archived sessions."; shortcuts recorded on AZERTY, Dvorak, Colemak and other Latin layouts now fire (a letter is recorded as typed; overrides already recorded on those layouts must be recorded again); the More tabs menu no longer reopens by itself after a resize.
-- Settings and agents: with nothing connected the provider list starts at the top and keeps the ticked row in view; the workspace folder shows its drive and last folder with the middle cut; the font sample wraps in the field's width; the layout preview always draws the sidebar and inspector, shows hidden ones as dashed outlines and previews a preset when you point at or focus its card; workflow steps are "步骤" in Chinese; workflow check results read "Plan version N", list the newest first and fold older ones under **Earlier results**; trigger sources line up with the other fields; the mission dialog footer fades the list above it.
-- Panes: the browser verification pane and its saved runs wrap inside the pane, skill checkboxes use the accent color, the side chat shows one focus frame, the diff reads unified below 560 px (Split says "Pane too narrow"), and the index note reads "Text search is off. Install ripgrep to turn it on."
-
-### Fixes
-
-- Inspector pin no longer hides a panel you opened when a send is refused.
-- The 240 px scrolling tool list no longer drops frames on 120 Hz displays.
+- Hardened shortcut mapping so **Compute HUD** uses `Ctrl+Alt+G` without colliding with plugin command shortcuts, synchronized Obsidian/Paper root theme surfaces, restored dock close undo toasts, fixed forced-colors contrast, eliminated streaming transcript layout shift (CLS = 0), and unified Chinese/English terminology across all settings, dialogs, and tooltips.
+- Reconciled repository ownership and package metadata under `xuyao-zhang/beichen-pi-desktop` (`Author: Xuyao Zhang / 北辰捡垃圾`).
 
 ## 1.9.0 — 2026-11-26
 
