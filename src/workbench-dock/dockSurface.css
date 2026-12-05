@@ -32,6 +32,10 @@
   background: var(--wb-panel);
   transition: left var(--wb-dock-motion), top var(--wb-dock-motion), width var(--wb-dock-motion), height var(--wb-dock-motion);
 }
+.wb-dock-group:has(.shell-menu-anchor, .wb-dock-menu) {
+  overflow: visible;
+  z-index: 20;
+}
 /* Hosts keep the block or flex display their content classes give them (.wb-pane-scroll, .wb-review-surface). */
 .wb-dock-pane {
   z-index: 1;
@@ -58,7 +62,7 @@
   box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   gap: 2px;
   padding-inline: 6px;
   border-bottom: 1px solid var(--wb-border);

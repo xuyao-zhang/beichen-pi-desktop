@@ -290,6 +290,7 @@ export function useWorkbenchActions({
     btw: Boolean(sideChatApi),
     "grill-me": Boolean(operatorApi),
     generative_ui: artifactsAvailable,
+    arena: () => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "arena", open: true } })),
     plan: Boolean(workflowApi), swarm: Boolean(workflowApi), "run-workflow": Boolean(workflowApi),
     mission: missionAvailable ? () => setView(missionVisible ? "code" : "mission") : undefined,
     changes: reviewChangesAvailable ? () => openInspectorTab("changes") : undefined,

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { shellCopy } from "./shellCopy";
+import type { ShellCopy } from "./shellCopy";
 import type { Locale } from "../types";
 
 const format = (value: number | null, locale: Locale) => value == null ? "—"
@@ -10,8 +10,9 @@ const format = (value: number | null, locale: Locale) => value == null ? "—"
  * rate; "All token details" expands the full token dashboard in place; a click opens Session details.
  * /usage pins it open with the details expanded (`pinRequest` changes).
  */
-export function ContextRing({ locale, percent, percentText, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0, alwaysShow = false }: {
+export function ContextRing({ locale, shell, percent, percentText, used, limit, rate, meter, details, onOpenDetails, pinRequest = 0, alwaysShow = false }: {
   locale: Locale;
+  shell: ShellCopy;
   percent: number | null;
   /** The context share formatted by the one shared formatter (P1-21). */
   percentText?: string;
@@ -26,7 +27,7 @@ export function ContextRing({ locale, percent, percentText, used, limit, rate, m
   /** Keep the ring visible below the 5 % threshold (while compacting). */
   alwaysShow?: boolean;
 }) {
-  const text = shellCopy(locale);
+  const text = shell;
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [expanded, setExpanded] = useState(false);

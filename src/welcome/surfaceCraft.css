@@ -60,6 +60,11 @@
   flex-direction: column;
 }
 
+/* Keep the live reasoning viewport fixed-height so interleaved thinking + text deltas never shift .message-content (CLS = 0). */
+.wb-reasoning-ticker-wrap > .wb-live-reasoning-scroll {
+  block-size: clamp(4.5rem, 18vh, 10rem);
+}
+
 .workbench-shell .wb-reasoning-ticker {
   display: flex;
   align-items: center;

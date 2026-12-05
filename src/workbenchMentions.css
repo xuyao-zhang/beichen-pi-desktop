@@ -27,7 +27,7 @@
   border-radius: var(--wb-radius-sm);
   cursor: pointer;
 }
-.wb-mention-options > [role="option"]:hover,
+.wb-mention-options > [role="option"]:hover { background: var(--wb-hover); }
 .wb-mention-options > [role="option"] > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .wb-mention-options > [role="option"] > span { display: grid; min-width: 0; }
 .wb-mention-options strong, .wb-mention-options small, .wb-reference-chips span {

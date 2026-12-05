@@ -72,21 +72,19 @@ export function useSessionAttention({ tasks, loaded, currentSessionId, activeBus
     if (opened) update((current) => markSeen(current, [opened]));
   }, [currentSessionId, update]);
   useEffect(() => {
-    if (!currentTask) return;
-    if (looking || currentTask.state === "failed" || currentTask.state === "completed") {
-      update((current) => markSeen(current, [currentTask]));
-    }
+    if (!looking || !currentTask) return;
+    update((current) => markSeen(current, [currentTask]));
   }, [currentTask, looking, update]);
 
-  // Synchronously fold the active session's settled task into effectiveSeen so the focused
-  // active session NEVER flashes a transient unread/failed dot for even a single render frame (G2-LIVE-3).
+  // Synchronously fold the active session's task into effectiveSeen while this window is visible
+  // so a focused session NEVER flashes a transient unread/failed dot, while hidden windows keep
+  // finished/failed runs unread until opened or viewed.
   const effectiveSeen = useMemo(() => {
-    if (!currentSessionId || !currentTask) return seen;
-    if (currentTask.state !== "failed" && currentTask.state !== "completed" && !looking) return seen;
+    if (!looking || !currentSessionId || !currentTask) return seen;
     return markSeen(seen, [currentTask]);
   }, [currentSessionId, currentTask, looking, seen]);
 
-  const activeSessionId = currentSessionId;
+  const activeSessionId = looking ? currentSessionId : undefined;
   const items = useMemo(
     () => attentionItems(tasks, effectiveSeen, { activeSessionId, activeIdle: activeBusy === false, titlesBySession }),
     [activeBusy, activeSessionId, effectiveSeen, tasks, titlesBySession],

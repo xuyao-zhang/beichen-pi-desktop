@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { switchThemeAtomically } from "../../themeSwitch";
+import { switchThemeAtomically, syncDocumentTheme } from "../../themeSwitch";
 import { useAmbientListeners } from "../../ambient/useAmbientListeners";
 import type { CustomizeTab } from "../../customize/CustomizePage";
 import type { ArtifactMetadata } from "../../../electron/artifacts/contracts";
@@ -254,6 +254,7 @@ export function useShellWindowEffects({
   config,
   bootstrap,
   theme,
+  appearance,
   pluginThemeId,
   prefs,
   reviewFilesAvailable,
@@ -269,6 +270,7 @@ export function useShellWindowEffects({
   config: WindowConfig | null;
   bootstrap: BootstrapData | null;
   theme: VisualTheme;
+  appearance: { style?: object; "data-theme-dark"?: "true" | "false" } & object;
   pluginThemeId?: string;
   prefs: Record<string, any>;
   reviewFilesAvailable: boolean;
@@ -335,13 +337,18 @@ export function useShellWindowEffects({
     },
   });
 
-  const themeKey = `${theme}|${pluginThemeId ?? ""}|${prefs["appearance.accent"]}`;
-  const lastThemeKey = useRef(themeKey);
+  const themeKey = `${theme}|${pluginThemeId ?? ""}|${prefs["appearance.accent"]}|${String(appearance["data-theme-dark"] ?? "")}`;
+  const lastThemeKey = useRef("");
   useLayoutEffect(() => {
+    syncDocumentTheme(appearance);
+    if (!lastThemeKey.current) {
+      lastThemeKey.current = themeKey;
+      return;
+    }
     if (lastThemeKey.current === themeKey) return;
     lastThemeKey.current = themeKey;
-    switchThemeAtomically(() => undefined);
-  }, [themeKey]);
+    switchThemeAtomically(() => syncDocumentTheme(appearance));
+  }, [appearance, themeKey]);
 
   useEffect(() => {
     const set = window.beichen.setTitleBarOverlay;

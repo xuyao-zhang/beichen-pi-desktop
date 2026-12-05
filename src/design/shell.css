@@ -86,12 +86,13 @@
 .app-shell.workbench-shell .shell-star .star-core { display: grid; width: 12px; height: 12px; place-items: center; color: color-mix(in srgb, var(--wb-accent-fg, var(--wb-accent)) 60%, transparent); text-shadow: none; animation: none; font-size: var(--wb-text-sm); }
 .app-shell.workbench-shell .shell-star:hover .star-core { color: var(--wb-accent-fg, var(--wb-accent)); }
 .app-shell.workbench-shell .shell-star .star-core svg { display: block; }
+.shell-titlebar:has(.meteor-promo) { z-index: 165; }
 .app-shell.workbench-shell .shell-star .meteor-promo {
   position: absolute;
   /* Below the title bar, under the star, so it never covers the session title (C9-P2-3). */
   top: calc(100% + var(--wb-space-5));
   inset-inline-start: calc(var(--wb-space-2) * -1);
-  z-index: 5;
+  z-index: 165;
   pointer-events: none;
   width: auto;
   height: auto;
@@ -982,6 +983,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   animation: shell-pop-in var(--wb-motion-base) var(--wb-ease-enter);
 }
 .shell-menu-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   display: flex;
   height: 32px;
   align-items: center;
@@ -989,10 +993,11 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   margin: 0 0 var(--wb-space-2);
   padding: 0 var(--wb-space-4);
   color: var(--wb-meta);
+  background: var(--wb-raised);
   border-bottom: 1px solid var(--wb-border);
 }
 .app-shell.workbench-shell .shell-menu-search input { min-width: 0; flex: 1; padding: 0; color: var(--wb-text); background: transparent; border: 0; box-shadow: none; }
-.shell-launcher-menu { width: 240px; max-height: 320px; }
+.shell-launcher-menu { width: 240px; max-height: min(360px, calc(100vh - 110px)); overflow-y: auto; }
 
 /* ---------- Command center, dialogs, toasts (§4.8, P0-8) ---------- */
 .app-shell.workbench-shell .wb-modal {
@@ -1025,7 +1030,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-sm);
 }
 .app-shell.workbench-shell .wb-command-scopes { max-width: calc(100% - var(--wb-space-8)); margin: var(--wb-space-4) var(--wb-space-5) 0; overflow-x: auto; }
-.app-shell.workbench-shell .wb-command-results { max-height: min(52vh, 440px); padding: var(--wb-space-2); }
+.app-shell.workbench-shell .wb-command-results { max-height: min(52vh, 440px); padding: var(--wb-space-2) var(--wb-space-2) var(--wb-space-5); scroll-padding-bottom: var(--wb-space-5); }
+.app-shell.workbench-shell .wb-command-hint { margin: 0; padding: var(--wb-space-3) var(--wb-space-5); border-top: 1px solid var(--wb-border); background: var(--wb-panel); }
 .app-shell.workbench-shell .wb-command-option { min-height: 40px; padding: 0 var(--wb-space-5); border-radius: var(--wb-radius-sm); }
 .app-shell.workbench-shell .wb-command-heading { padding: var(--wb-space-3) var(--wb-space-5) var(--wb-space-1); color: var(--wb-meta); font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); letter-spacing: 0; }
 .app-shell.workbench-shell .wb-command-hint { padding: var(--wb-space-3) var(--wb-space-6); color: var(--wb-meta); font-size: var(--wb-text-xs); }
@@ -1154,6 +1160,12 @@ button.shell-title-text:hover { background: var(--wb-hover); }
     forced-color-adjust: none;
     color: HighlightText;
     background: Highlight;
+  }
+  .app-shell.workbench-shell .wb-dock-tab[data-active="true"] button[role="tab"],
+  .app-shell.workbench-shell .wb-dock-tab[data-active="true"] .wb-dock-tab-close,
+  .app-shell.workbench-shell .wb-session-row.current :is(.wb-session-open, .wb-session-title-text, time, .wb-session-meta, .wb-session-fork, svg) {
+    forced-color-adjust: none;
+    color: HighlightText;
   }
   .app-shell.workbench-shell :is(.composer, .shell-menu, .wb-modal, .shell-environment, .wb-context-popover) { border: 1px solid CanvasText; }
   /* Rows that are not selected read as plain buttons (never the system link colour), and their icons follow the text. */
@@ -1438,7 +1450,7 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 /* Hover hint for controls with a title (src/shell/titleTips.ts): drawn in the page, so no native tooltip window opens. */
 .wb-title-tip {
   position: fixed;
-  z-index: 1000;
+  z-index: 61;
   max-width: min(320px, calc(100vw - var(--wb-space-6) * 2));
   padding: var(--wb-space-2) var(--wb-space-4);
   color: var(--wb-tooltip-text);
@@ -1455,6 +1467,9 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   max-height: min(380px, 52vh);
   padding: var(--wb-space-2) var(--wb-space-2) 0;
   overflow: hidden;
+  background: var(--wb-raised);
+  opacity: 1;
+  isolation: isolate;
 }
 .app-shell.workbench-shell .wb-slash-options {
   padding-bottom: var(--wb-space-2);
@@ -1477,6 +1492,8 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   max-height: min(320px, 46vh);
   padding: var(--wb-space-2) var(--wb-space-2) 0;
   overflow: hidden;
+  background: var(--wb-raised);
+  isolation: isolate;
 }
 .app-shell.workbench-shell .wb-mention-options {
   min-height: 0;
@@ -1502,18 +1519,24 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 /* ---------- P0-4: Terminal unbound worktree CTA card ---------- */
 .app-shell.workbench-shell .wb-terminal-unbound {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--wb-space-4);
+  min-width: 0;
+  max-width: calc(100% - var(--wb-space-5) * 2);
+  box-sizing: border-box;
   margin: var(--wb-space-5);
   padding: var(--wb-space-6);
   color: var(--wb-text);
   background: var(--wb-raised);
   border: 1px solid var(--wb-border);
   border-radius: var(--wb-radius-md);
+  overflow-wrap: anywhere;
 }
 .app-shell.workbench-shell .wb-terminal-unbound-head {
   display: flex;
   align-items: center;
   gap: var(--wb-space-3);
+  min-width: 0;
   color: var(--wb-text);
   font-size: var(--wb-font-size-ui);
   font-weight: var(--wb-weight-strong);
@@ -1521,9 +1544,20 @@ button.shell-title-text:hover { background: var(--wb-hover); }
 .app-shell.workbench-shell .wb-terminal-unbound-head > svg { flex: none; color: var(--wb-accent-fg, var(--wb-accent)); }
 .app-shell.workbench-shell .wb-terminal-unbound > p {
   margin: 0;
+  min-width: 0;
   color: var(--wb-muted);
   font-size: var(--wb-font-size-ui);
   line-height: 1.55;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.app-shell.workbench-shell .wb-terminal-unbound > .wb-btn {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  justify-content: center;
+  text-align: center;
 }
 
 /* ---------- P1-4: Frozen worktree badge & 1-click repair card ---------- */

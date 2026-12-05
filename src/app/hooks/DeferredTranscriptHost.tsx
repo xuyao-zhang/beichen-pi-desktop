@@ -162,7 +162,7 @@ const MessageBody = memo(function MessageBody({
           {failedActions?.changeModel ? <button type="button" className="wb-btn" onClick={failedActions.changeModel}>{locale === "zh" ? "换个模型重试" : "Retry with another model"}</button> : null}
           {message.errorMessage ? <details><summary className="wb-btn">{locale === "zh" ? "详情" : "Details"}</summary><pre>{String(message.errorMessage)}</pre></details> : null}
         </div> : null}
-        {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong>{controls.stopped}</p> : null}
+        {showStopped ? <p className="wb-stopped-note" role="status"><strong>{controls.stoppedBadge}</strong> {controls.stopped}</p> : null}
       </div>
     </article>
   );

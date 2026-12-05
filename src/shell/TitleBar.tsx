@@ -3,7 +3,7 @@ import { ChevronDown, MoreHorizontal, PanelLeft, PanelRight, Search, TriangleAle
 import { Keycaps } from "../design/Keycaps.tsx";
 import { BrandMark } from "./BrandMark";
 import { ShellMenuButton, type ShellMenuItem } from "./ShellMenu";
-import { shellCopy } from "./shellCopy";
+import type { ShellCopy } from "./shellCopy";
 import type { Locale } from "../types";
 
 // The brand star is owner content with its own copy and flight; it loads as a chunk (src/shell/ShellStar.tsx), together with the hover hints (src/shell/ShellExtras.ts).
@@ -29,11 +29,12 @@ export interface Breadcrumb {
  * and the window controls. The whole row is a drag region; interactive children opt out.
  */
 export function TitleBar({
-  locale, navigation, onToggleNavigation, title, editable, onRename, sessionMenu,
+  locale, shell, navigation, onToggleNavigation, title, editable, onRename, sessionMenu,
   breadcrumb, environmentOpen, onBreadcrumb, environment, onCommands, commandShortcut, changes, onChanges, inspector, onToggleInspector,
   overflow,
 }: {
   locale: Locale;
+  shell: ShellCopy;
   navigation: boolean;
   onToggleNavigation: () => void;
   title: string;
@@ -54,7 +55,7 @@ export function TitleBar({
   onToggleInspector?: () => void;
   overflow: () => ShellMenuItem[];
 }) {
-  const text = shellCopy(locale);
+  const text = shell;
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(title);
   const field = useRef<HTMLInputElement>(null);

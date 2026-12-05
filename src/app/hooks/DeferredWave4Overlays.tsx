@@ -1,11 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Locale } from "../../types";
 
 const DeferredComputeHudPopover = lazy(() => import("../../computeHud/ComputeHudPopover"));
 const DeferredContextXRayPopover = lazy(() => import("../../contextXray/ContextXRayPopover"));
 const DeferredBranchDagScrubber = lazy(() => import("../../branchDag/BranchDagScrubber"));
 const DeferredArenaTurnView = lazy(() => import("../../arena/ArenaTurnView"));
-const DeferredArenaComposerBar = lazy(() => import("../../arena/ArenaComposerBar"));
 const DeferredLoopBreakerBar = lazy(() => import("../../reliability/LoopBreakerBar"));
 const DeferredReceiptBadge = lazy(() => import("../../reliability/ReceiptBadge"));
 const DeferredSkillDistillBanner = lazy(() => import("../../skills/SkillDistillBanner"));
@@ -44,29 +43,60 @@ export function DeferredWave4Overlays({
   const [loopEvent, setLoopEvent] = useState<Record<string, unknown> | null>(null);
   const [latestReceipt, setLatestReceipt] = useState<Record<string, unknown> | null>(null);
   const [skillEligible, setSkillEligible] = useState<Record<string, unknown> | null>(null);
+  const onPromptRef = useRef(onPrompt);
+  onPromptRef.current = onPrompt;
+  const onOpenSettingsRef = useRef(onOpenSettings);
+  onOpenSettingsRef.current = onOpenSettings;
 
   useEffect(() => {
+    const closeOtherModals = (keep?: "compute-hud" | "context-xray" | "branch-dag" | "arena" | "skill-distill") => {
+      if (keep !== "compute-hud") setComputeHudOpen(false);
+      if (keep !== "context-xray") setXrayOpen(false);
+      if (keep !== "branch-dag") setBranchDagOpen(false);
+      if (keep !== "arena") setArenaOpen(false);
+      if (keep !== "skill-distill") setDistillOpen(false);
+    };
     const onCommand = (event: Event) => {
       const detail = (event as CustomEvent<Wave4CommandDetail>).detail;
       if (!detail?.action) return;
       switch (detail.action) {
         case "compute-hud":
-          setComputeHudOpen((current) => (typeof detail.open === "boolean" ? detail.open : !current));
+          setComputeHudOpen((current) => {
+            const next = typeof detail.open === "boolean" ? detail.open : !current;
+            if (next) closeOtherModals("compute-hud");
+            return next;
+          });
           break;
         case "context-xray":
-          setXrayOpen((current) => (typeof detail.open === "boolean" ? detail.open : !current));
+          setXrayOpen((current) => {
+            const next = typeof detail.open === "boolean" ? detail.open : !current;
+            if (next) closeOtherModals("context-xray");
+            return next;
+          });
           break;
         case "branch-dag":
-          setBranchDagOpen((current) => (typeof detail.open === "boolean" ? detail.open : !current));
+          setBranchDagOpen((current) => {
+            const next = typeof detail.open === "boolean" ? detail.open : !current;
+            if (next) closeOtherModals("branch-dag");
+            return next;
+          });
           break;
         case "arena":
-          setArenaOpen((current) => (typeof detail.open === "boolean" ? detail.open : !current));
+          setArenaOpen((current) => {
+            const next = typeof detail.open === "boolean" ? detail.open : !current;
+            if (next) closeOtherModals("arena");
+            return next;
+          });
           break;
         case "skill-distill":
-          setDistillOpen((current) => (typeof detail.open === "boolean" ? detail.open : !current));
+          setDistillOpen((current) => {
+            const next = typeof detail.open === "boolean" ? detail.open : !current;
+            if (next) closeOtherModals("skill-distill");
+            return next;
+          });
           break;
         case "local-radar":
-          onOpenSettings("models");
+          onOpenSettingsRef.current("models");
           break;
         case "airgap-toggle": {
           const api = window.beichen.localCompute;
@@ -78,7 +108,7 @@ export function DeferredWave4Overlays({
           break;
         }
         case "welcome-prompt":
-          if (typeof detail.text === "string" && detail.text.trim()) onPrompt(detail.text);
+          if (typeof detail.text === "string" && detail.text.trim()) onPromptRef.current(detail.text);
           break;
       }
     };
@@ -92,7 +122,7 @@ export function DeferredWave4Overlays({
       stopReceipt?.();
       stopEligible?.();
     };
-  }, [onOpenSettings, onPrompt]);
+  }, []);
 
   return (
     <>
@@ -124,7 +154,6 @@ export function DeferredWave4Overlays({
             onClose={() => setArenaOpen(false)}
             onWinnerPicked={onRefresh}
           />
-          <DeferredArenaComposerBar open={arenaOpen} locale={locale} onClose={() => setArenaOpen(false)} />
         </Suspense>
       ) : null}
       {loopEvent ? (
