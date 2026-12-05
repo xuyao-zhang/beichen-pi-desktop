@@ -27,7 +27,17 @@ function harness({ health, trust, sandboxTools, onPermissionRules } = {}) {
 
 test("Bypass unlocks only with the explicit consent token and cannot be locked while a window uses it", async () => {
   const h = harness();
-  assert.deepEqual([...h.handlers.keys()].sort(), ["safety:revoke-trust", "safety:set-bypass", "safety:set-permission-rules", "safety:status"]);
+  assert.deepEqual([...h.handlers.keys()].sort(), [
+    "permission-rules:import-apply",
+    "permission-rules:import-preview",
+    "permission-rules:plan-state",
+    "permission-rules:project-inspect",
+    "permission-rules:project-save",
+    "safety:revoke-trust",
+    "safety:set-bypass",
+    "safety:set-permission-rules",
+    "safety:status",
+  ]);
   assert.deepEqual(await h.call("status"), { bypassUnlocked: false, bypassInUse: false, settings: { state: "ok" }, trust: [],
     permissionRules: { deny: [], ask: [], allow: [] } });
   await assert.rejects(h.call("set-bypass", { unlocked: true }), /safety_bypass_consent_required/);

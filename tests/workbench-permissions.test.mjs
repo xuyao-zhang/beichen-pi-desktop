@@ -192,7 +192,10 @@ test("permission modes consistently gate scoped file actions and isolated shell 
   assert.equal(permissions.permissionFor("accept-edits", "write"), "allow");
   assert.equal(permissions.permissionFor("accept-edits", POWERSHELL_TOOL), "confirm");
   assert.equal(permissions.permissionFor("plan", "apply_patch"), "deny");
-  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL), "deny");
+  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL), "allow");
+  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL, { command: "Get-ChildItem" }), "allow");
+  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL, { command: "Remove-Item old.txt" }), "deny");
+  assert.equal(permissions.permissionFor("plan", POWERSHELL_TOOL, { command: "Get-ChildItem; Remove-Item old.txt" }), "deny");
   assert.equal(permissions.permissionFor("plan", "publish_artifact"), "allow");
   for (const mode of ["manual", "accept-edits", "plan", "auto", "bypass"]) {
     assert.equal(permissions.permissionFor(mode, "AskUserQuestion"), "allow");
@@ -254,16 +257,20 @@ test("real Pi RPC one-time approval runs the packaged-capable native PowerShell 
   assert.match(replay.error, /一次性授权/);
 });
 
-test("Plan and unavailable Windows authority hide native shell and prevent direct writes", {
+test("Plan allows verified read-only PowerShell while blocking writes and mutating shell, and unavailable Windows authority hides native shell", {
   skip: !windowsOnly, timeout: 25_000,
 }, async (t) => {
   const f = await fixture(t);
   const plan = await f.start("plan");
   const { tools } = await plan.call({ id: "plan-tools", type: "tools" });
-  assert.ok(tools.includes("read"));
-  assert.ok(!tools.includes(POWERSHELL_TOOL) && !tools.includes("write") && !tools.includes("edit"));
+  assert.ok(tools.includes("read") && tools.includes(POWERSHELL_TOOL));
+  assert.ok(!tools.includes("write") && !tools.includes("edit"));
   const result = await plan.call({ id: "blocked-write", type: "tool", name: "write", input: { path: "bad.txt", content: "bad" } });
   assert.equal(result.decision.block, true);
+  assert.equal(result.decision.reason, permissions.PLAN_BLOCK);
+  const blockedShell = await plan.call({ id: "blocked-shell", type: "tool", name: POWERSHELL_TOOL, input: { command: "Remove-Item -LiteralPath bad.txt" } });
+  assert.equal(blockedShell.decision.block, true);
+  assert.equal(blockedShell.decision.reason, permissions.PLAN_BLOCK);
   await assert.rejects(fs.lstat(path.join(f.cwd, "bad.txt")), { code: "ENOENT" });
   const unattached = await f.start("auto", f.unbound);
   const active = await unattached.call({ id: "unbound-tools", type: "tools" });

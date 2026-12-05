@@ -257,9 +257,11 @@ app.whenReady().then(async () => {
     await runTest();
   } catch (error) {
     exitCode = 1;
+    process.exitCode = 1;
     console.error("FAIL automation-inbox-merge-electron:", error);
   } finally {
     try { await provider?.close(); } catch {}
+    app.once("quit", () => app.exit(exitCode));
     app.quit();
     setTimeout(() => process.exit(exitCode), 5000).unref();
   }
@@ -267,5 +269,4 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 }); } catch {}
-  app.exit(exitCode);
 });

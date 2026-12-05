@@ -28,10 +28,10 @@ const GPU = "NVIDIA GeForce RTX 5080";
 const tests = fs.readdirSync(path.join(repo, "tests")).filter((name) => name.endsWith("-electron.cjs")).sort();
 const results = {};
 
-function run(file, flags, env) {
+function run(file, flags, env, executable = electron) {
   const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(electron, [path.join("tests", file), ...flags], { cwd: repo, env, windowsHide: true });
+    const child = spawn(executable, [path.join("tests", file), ...flags], { cwd: repo, env, windowsHide: true });
     let text = "";
     let loadError = false;
     const take = (chunk) => {
@@ -71,11 +71,13 @@ function run(file, flags, env) {
       dir = fs.mkdtempSync(path.join(tmp, prefix));
       env[envName] = dir;
     }
+    const usesElectronRuntime = /require\(["']electron["']\)|desktopFixture\(|launchVisualWorkbench\(|electron-harness/.test(source);
+    const runtime = usesElectronRuntime ? electron : process.execPath;
     const entry = { env: envName, dir, phases: [] };
-    entry.phases.push({ args: gpu, ...await run(file, gpu, env) });
+    entry.phases.push({ args: gpu, ...await run(file, gpu, env, runtime) });
     for (const flag of reopen) {
       if (entry.phases.at(-1).code !== 0) break;
-      entry.phases.push({ args: [...gpu, flag], ...await run(file, [...gpu, flag], env) });
+      entry.phases.push({ args: [...gpu, flag], ...await run(file, [...gpu, flag], env, runtime) });
     }
     entry.ok = entry.phases.every((phase) => phase.code === 0);
     if (!entry.ok) failed++;

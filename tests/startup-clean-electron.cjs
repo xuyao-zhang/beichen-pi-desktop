@@ -320,7 +320,9 @@ function makeIsolatedRoot(prefix) {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
     }
   }
-})().catch((error) => {
+})().then(() => {
+  process.exit(0);
+}, (error) => {
   console.error("FAIL startup-clean-electron.cjs:", error);
   process.exit(1);
 });

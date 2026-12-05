@@ -309,8 +309,8 @@ void (async () => {
     // Round B scopes: All / Sessions / Commands / Files / Settings (Worktree checkouts list under All).
     assert.deepEqual(scopes.map((item) => item.checked), ["all", "sessions", "actions", "files", "settings", "files"]);
     assert(scopes.every((item) => item.focused), "the search field keeps focus while the scope changes");
-    // Built-in plugin commands are actions too; they follow the host actions under their own heading.
-    assert.deepEqual(scopes[2].headings.filter((heading) => heading !== "Plugin commands"), ["Actions"]);
+    // Built-in plugin commands are actions too; they follow the host actions and quick commands under their own heading.
+    assert.deepEqual(scopes[2].headings.filter((heading) => heading !== "Plugin commands"), ["Actions", "Quick commands"]);
     assert.deepEqual(scopes[1].headings, ["Sessions"]);
     assert.equal(scopes[1].status, "Showing: Sessions", "the scope change is announced");
     await press("Tab");
@@ -486,7 +486,7 @@ void (async () => {
     await until(() => js("!document.querySelector('.app-body')?.dataset.maxPane"), Boolean, "restore in compact");
     // Persisted: reload the renderer and read the density back.
     web.reload();
-    await until(() => js("Boolean(document.querySelector('.wb-view-switch'))").catch(() => false), Boolean, "renderer reloaded");
+    await until(() => js("Boolean(document.querySelector('.wb-view-switch') && document.querySelector('.wb-tool-group'))").catch(() => false), Boolean, "renderer reloaded");
     const reloaded = await until(layout, (value) => value.density === "compact", "compact density persisted across reload");
     // Back to comfortable from the title bar's More menu, keyboard only (round 4: density left the chrome).
     await js("[...document.querySelectorAll('.shell-titlebar-actions [aria-haspopup=menu]')].at(-1).focus()");

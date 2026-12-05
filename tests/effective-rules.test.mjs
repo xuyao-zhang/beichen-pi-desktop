@@ -17,7 +17,7 @@ test("each mode's action rows are the enforced policy", () => {
     read: "allow", search: "allow", edit: "allow", "protected-edit": "confirm", "read-only-command": "confirm", command: "confirm",
     web: "confirm", mcp: "confirm" });
   assert.deepEqual(decisions(buildEffectiveRules({ mode: "plan", settings: {}, cwd, workbench: true })), {
-    read: "allow", search: "allow", edit: "deny", "protected-edit": "deny", "read-only-command": "deny", command: "deny", web: "deny", mcp: "deny" });
+    read: "allow", search: "allow", edit: "deny", "protected-edit": "deny", "read-only-command": "allow", command: "deny", web: "deny", mcp: "deny" });
   assert.deepEqual(decisions(buildEffectiveRules({ mode: "auto", settings: {}, cwd, workbench: true })), {
     read: "allow", search: "allow", edit: "allow", "protected-edit": "confirm", "read-only-command": "allow", command: "confirm",
     web: "allow", mcp: "allow" });

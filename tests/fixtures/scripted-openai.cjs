@@ -19,10 +19,14 @@ function textOf(content) {
   return content.map((part) => typeof part?.text === "string" ? part.text : "").join("");
 }
 
+function isEphemeralZone2(message) {
+  return message?.role === "user" && textOf(message.content).trimStart().startsWith('<beichen_ephemeral_context zone="2">');
+}
+
 function lastUserText(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   for (let index = messages.length - 1; index >= 0; index--) {
-    if (messages[index]?.role === "user") return textOf(messages[index].content);
+    if (messages[index]?.role === "user" && !isEphemeralZone2(messages[index])) return textOf(messages[index].content);
   }
   return "";
 }
@@ -43,8 +47,10 @@ function allText(body) {
 
 function trailingToolResults(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
+  let index = messages.length - 1;
+  while (index >= 0 && isEphemeralZone2(messages[index])) index--;
   const results = [];
-  for (let index = messages.length - 1; index >= 0 && messages[index]?.role === "tool"; index--) results.unshift(messages[index]);
+  for (; index >= 0 && messages[index]?.role === "tool"; index--) results.unshift(messages[index]);
   return results;
 }
 

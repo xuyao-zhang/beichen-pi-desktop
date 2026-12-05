@@ -334,7 +334,7 @@ test("permission modes classify every native tool, sensitive edit and shell comm
   const expected = {
     manual: { edit: "confirm", read: "confirm", safeShell: "confirm", riskyShell: "confirm", sensitive: "confirm" },
     "accept-edits": { edit: "allow", read: "allow", safeShell: "confirm", riskyShell: "confirm", sensitive: "confirm" },
-    plan: { edit: "deny", read: "allow", safeShell: "deny", riskyShell: "deny", sensitive: "deny" },
+    plan: { edit: "deny", read: "allow", safeShell: "allow", riskyShell: "deny", sensitive: "deny" },
     auto: { edit: "allow", read: "allow", safeShell: "allow", riskyShell: "confirm", sensitive: "confirm" },
     bypass: { edit: "allow", read: "allow", safeShell: "allow", riskyShell: "allow", sensitive: "allow" },
   };
@@ -350,6 +350,7 @@ test("permission modes classify every native tool, sensitive edit and shell comm
   for (const command of ["Get-ChildItem; Remove-Item x", "Get-Content a | Out-File b", "Get-Item $env:USERPROFILE", "Get-Content (Invoke-Expression x)",
     "Get-ChildItem\nRemove-Item x", "Get-ChildItem > out.txt", "iex 'x'"]) {
     assert.equal(permissionFor("auto", POWERSHELL_TOOL, { command }), "confirm", command);
+    assert.equal(permissionFor("plan", POWERSHELL_TOOL, { command }), "deny", command);
   }
   assert.deepEqual([".env", ".env.local", "config/.ENV.production", ".env.example", "AGENTS.md", "docs/CLAUDE.md", ".npmrc",
     ".github/workflows/ci.yml", ".github/workflows", ".github/CODEOWNERS", ".vscode/settings.json", ".claude/settings.json", "src/app.ts",

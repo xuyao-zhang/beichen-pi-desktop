@@ -19,14 +19,18 @@ function textOf(content) {
   return "";
 }
 
+function isEphemeralZone2(message) {
+  return message?.role === "user" && textOf(message.content).trimStart().startsWith('<beichen_ephemeral_context zone="2">');
+}
+
 function inspect(body) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const system = messages.filter((message) => message.role === "system" || message.role === "developer").map((message) => textOf(message.content)).join("\n");
-  const users = messages.filter((message) => message.role === "user").map((message) => textOf(message.content));
+  const users = messages.filter((message) => message.role === "user" && !isEphemeralZone2(message)).map((message) => textOf(message.content));
   const marker = /\[\[script:([a-z0-9-]+)(?::([a-z0-9-]+))?\]\]/i.exec(users.join("\n"));
   const toolResults = messages.filter((message) => message.role === "tool").map((message) => ({ id: message.tool_call_id, text: textOf(message.content) }));
-  // Multi-turn sessions: the latest user message and the replies since it.
-  const lastUserIndex = messages.findLastIndex((message) => message.role === "user");
+  // Multi-turn sessions: the latest user message (ignoring ephemeral Zone 2 context envelopes) and the replies since it.
+  const lastUserIndex = messages.findLastIndex((message) => message.role === "user" && !isEphemeralZone2(message));
   const latest = /\[\[script:([a-z0-9-]+)\]\]/i.exec(users.at(-1) ?? "");
   return {
     lastUser: users.at(-1) ?? "",

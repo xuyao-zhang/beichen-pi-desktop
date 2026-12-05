@@ -566,8 +566,12 @@ void (async () => {
     const beforePlan = snapshot();
     const blocked = await noPrompt("write", { path: "src/plan.ts", content: "plan\n" });
     assert.match(blocked.reply.decision?.reason ?? "", /Plan mode is read-only/);
-    const blockedShell = await noPrompt("beichen_powershell", { command: "Get-ChildItem" });
+    const blockedShell = await noPrompt("beichen_powershell", { command: "Remove-Item -LiteralPath src/app.ts" });
     assert.equal(blockedShell.reply.decision?.block, true);
+    assert.match(blockedShell.reply.decision?.reason ?? "", /Plan mode is read-only/);
+    const blockedChained = await noPrompt("beichen_powershell", { command: "Get-ChildItem; Set-Content src/plan.ts plan" });
+    assert.equal(blockedChained.reply.decision?.block, true);
+    assert.match(blockedChained.reply.decision?.reason ?? "", /Plan mode is read-only/);
     const planRead = await noPrompt("grep", { pattern: "export const" });
     assert.match(planRead.reply.result?.content?.[0]?.text ?? "", /src\/app\.ts:1: export const app = 2;/);
     assert.deepEqual(snapshot(), beforePlan);
