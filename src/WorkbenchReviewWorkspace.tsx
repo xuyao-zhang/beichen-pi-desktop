@@ -65,7 +65,7 @@ export function WorkbenchReviewWorkspace({ cwd, scopeKey, active, busy, revision
       if (autoSelected.current.cwd === cwd && autoSelected.current.selected) return;
       autoSelected.current = { cwd, selected: true };
       const staged = Boolean(first.indexStatus.trim() && first.indexStatus !== "?" && !first.worktreeStatus.trim());
-      setFocus((existing) => existing?.path === first.path ? existing : { requestId: crypto.randomUUID(), path: first.path, staged });
+      setFocus((existing) => existing?.path === first.path ? existing : { requestId: crypto.randomUUID(), path: first.path, staged, preserveScope: true });
     }, () => undefined);
     return () => { current = false; };
   }, [active, cwd, revision, tab]);

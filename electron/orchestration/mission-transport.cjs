@@ -6,6 +6,7 @@ const path = require("node:path");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { normalizeMissionWriteScope } = require("../workspace/mission-write-scope.cjs");
 const { workerPolicy } = require("../workflows/worker-policy.cjs");
+const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
 
 const ROLES = new Set(["planner", "executor", "reviewer"]);
 const TOKEN = /^[a-z\d][a-z\d._-]{0,127}$/i;
@@ -177,6 +178,16 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
   return async (task, { signal }) => {
     const { role, selection, workflowWriteScope, agentSystemPrompt, agentAllowedTools, agentPermissionCeiling } = task.payload;
     if (!ROLES.has(role) || !validSelection(selection)) throw new Error("Invalid Pi Mission worker settings");
+    const privacyGate = getActivePrivacyGate();
+    if (privacyGate?.isAirGapped?.()) {
+      const target = resolveModelTargetWithBaseUrl({ provider: selection.provider, modelId: selection.modelId });
+      const check = privacyGate.assertModelAllowed(target);
+      if (!check.allowed) {
+        const err = new Error(check.reason || "Air-Gapped mode blocks non-loopback mission models.");
+        err.code = check.code || "airgap_cloud_model_blocked";
+        throw err;
+      }
+    }
     if (workflowWriteScope !== undefined && role !== "executor") throw new Error("Only Workflow Executors have a write scope");
     const writeScope = workflowWriteScope === undefined ? "" : JSON.stringify(normalizeMissionWriteScope(workflowWriteScope));
     const normalScope = resolveScopeExtension();
@@ -224,8 +235,12 @@ function createMissionTransportFactory({ resolveNodeRuntime, resolvePiCli, resol
       if (!directory || typeof task.payload.sessionId !== "string" || !TOKEN.test(task.payload.sessionId)) throw new Error("Invalid Mission session to continue");
       args.push("--session", task.payload.sessionId);
     }
+    const privacyMode = privacyGate?.getMode?.();
+    const privacyModeFile = privacyGate?.getStatus?.()?.modeFilePath;
     const env = {
       ...base, ...review?.environment, BEICHEN_MISSION_ROLE: role, BEICHEN_WORKBENCH_WORKSPACE_STATE: workspaceStateDirectory(), FORCE_COLOR: "0",
+      ...(privacyMode ? { BEICHEN_PRIVACY_MODE: privacyMode } : {}),
+      ...(privacyModeFile ? { BEICHEN_PRIVACY_MODE_FILE: privacyModeFile } : {}),
       BEICHEN_MISSION_WORKFLOW_WRITE_SCOPE: writeScope,
       BEICHEN_ARTIFACT_DATABASE: databasePath, BEICHEN_ARTIFACT_ACCESS: artifactExtension ? "publish" : "",
       BEICHEN_ARTIFACT_TASK_ID: artifactExtension ? task.id : "",

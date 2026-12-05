@@ -304,7 +304,7 @@ export const WorkbenchNavigation = memo(function WorkbenchNavigation({
           const onBranch = lineage.has(session.id);
           const parentTitle = session.parentSessionId ? titles.get(session.parentSessionId) : undefined;
           const rawStatus = statusFor?.(session.id);
-          const known = current && (rawStatus === "unread" || rawStatus === "failed" || (!busy && rawStatus === "running")) ? undefined : rawStatus;
+          const known = current && !busy && rawStatus === "running" ? undefined : rawStatus;
           const status = current && busy && known !== "waiting" ? "running" as const : known;
           const locked = busy && session.id !== sessionId;
           const menuOpen = openMenuId === session.id;

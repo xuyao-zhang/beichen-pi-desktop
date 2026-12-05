@@ -294,8 +294,8 @@ function installProjectEnvironmentDesktop({
           if (!live(record)) throw issue("project_environment_scope_unavailable");
           return result;
         } catch (error) {
-          const code = /^(?:project_environment|network_policy|escalation|environment|project_set)_[a-z_]{1,60}$/.test(error?.code ?? "") ? error.code :
-            /^(?:project_environment|network_policy|escalation|environment|project_set)_[a-z_]{1,60}$/.test(error?.message ?? "") ? error.message :
+          const code = /^(?:project_environment|network_policy|escalation|environment|project_set|airgap)_[a-z_]{1,60}$/.test(error?.code ?? "") ? error.code :
+            /^(?:project_environment|network_policy|escalation|environment|project_set|airgap)_[a-z_]{1,60}$/.test(error?.message ?? "") ? error.message :
               "project_environment_unavailable";
           throw issue(code);
         }

@@ -1,7 +1,7 @@
 "use strict";
 
 const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
-const AIRGAP_PROMPT_COMMANDS = new Set(["prompt", "steer", "follow_up"]);
+const AIRGAP_PROMPT_COMMANDS = new Set(["prompt", "steer", "follow_up", "compact"]);
 
 function createPiBackendClass({
   app,

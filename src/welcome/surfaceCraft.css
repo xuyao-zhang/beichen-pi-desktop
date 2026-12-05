@@ -238,7 +238,9 @@
 .workbench-shell .wb-command-split {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(210px, 0.85fr);
+  flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
 }
 
 .workbench-shell .wb-command-peek {

@@ -5,6 +5,7 @@ const { randomUUID } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { pathsEqual } = require("../runtime-utils.cjs");
+const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
 
 const FRAME = 3 * 1024 * 1024;
 const BOOT_MS = 15_000;
@@ -125,13 +126,38 @@ function createBrowserRoleTransport({ resolveNodeRuntime, resolvePiCli, resolveR
     if (![executable, cli, host, agent, extension].every((value) => typeof value === "string" && path.isAbsolute(value))) {
       throw new Error("browser_role_runtime_unavailable");
     }
+    const privacyGate = getActivePrivacyGate();
+    if (privacyGate?.isAirGapped?.()) {
+      const target = resolveModelTargetWithBaseUrl(
+        {
+          provider: context?.expected?.provider,
+          modelId: context?.expected?.modelId,
+          baseUrl: context?.expected?.baseUrl,
+        },
+        { piAgentDir: agent },
+      );
+      const check = privacyGate.assertModelAllowed(target);
+      if (!check.allowed) {
+        const err = new Error(check.reason || "Air-Gapped mode blocks non-loopback browser verifier models.");
+        err.code = check.code || "airgap_cloud_model_blocked";
+        throw err;
+      }
+    }
     const setup = { agentDirectory: agent, bundle: path.join(path.dirname(cli), "index.js"), extension };
     await Promise.all([executable, host, setup.bundle, setup.extension].map((file) => fs.access(file)));
     signal.throwIfAborted();
     const parent = childEnvironment(context.scope);
     const env = Object.fromEntries(Object.entries(parent).filter(([key]) =>
       !/^(?:NODE_OPTIONS|NODE_PATH|ELECTRON_RUN_AS_NODE|PI_CODING_AGENT_SESSION_DIR|BEICHEN_BROWSER_VERIFIER_.*)$/i.test(key)));
-    Object.assign(env, context.environment, { PI_CODING_AGENT_DIR: setup.agentDirectory, FORCE_COLOR: "0" });
+    const privacyMode = privacyGate?.getMode?.();
+    const privacyModeFile = privacyGate?.getStatus?.()?.modeFilePath;
+    Object.assign(
+      env,
+      context.environment,
+      ...(privacyMode ? [{ BEICHEN_PRIVACY_MODE: privacyMode }] : []),
+      ...(privacyModeFile ? [{ BEICHEN_PRIVACY_MODE_FILE: privacyModeFile }] : []),
+      { PI_CODING_AGENT_DIR: setup.agentDirectory, FORCE_COLOR: "0" },
+    );
     if (process.versions.electron && pathsEqual(executable, process.execPath)) env.ELECTRON_RUN_AS_NODE = "1";
     const child = spawn(executable, [host], { cwd: context.scope.root, windowsHide: true, env, stdio: ["pipe", "pipe", "pipe", "ipc"] });
     const channel = transport(child);

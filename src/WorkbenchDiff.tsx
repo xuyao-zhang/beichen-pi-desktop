@@ -301,9 +301,10 @@ export function WorkbenchDiff(props: WorkbenchDiffProps) {
     setChosen(value);
     try { localStorage.setItem(SCOPE_KEY, value); } catch { /* Scope memory is a convenience. */ }
   };
-  // A finding or comment jump always targets the Git working tree.
+  // A finding or comment jump always targets the Git working tree unless preserving the active scope.
   const focusId = props.focus?.requestId;
-  useEffect(() => { if (focusId) setChosen("worktree"); }, [focusId]);
+  const preserveScope = Boolean(props.focus?.preserveScope);
+  useEffect(() => { if (focusId && !preserveScope) setChosen("worktree"); }, [focusId, preserveScope]);
   const { text } = props;
   // The scope is a radio group in the header's ⋯ menu (not a row of its own); the open scope names itself in the header.
   const scopes = [

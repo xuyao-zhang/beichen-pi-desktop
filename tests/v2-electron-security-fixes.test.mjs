@@ -125,7 +125,7 @@ function createTestPiBackendClass({ spawnImpl, readAppSettings, piAgentDir } = {
 
 test("1. Review Comments IPC wiring passes getDatabasePath and executes cleanly", async (t) => {
   const src = fs.readFileSync(path.join(ROOT, "electron", "ipc", "domain-wiring.cjs"), "utf8");
-  assert.match(src, /registerReviewIpc\(\{[\s\S]*?getDatabasePath:\s*sessionDatabasePath/);
+  assert.match(src, /registerReviewIpc\(\{[\s\S]*?getDatabasePath:\s*\(\)\s*=>\s*path\.join\(app\.getPath\("userData"\),\s*"workbench",\s*"review-comments\.sqlite"\)/);
 
   const dir = await tempDir(t);
   const dbPath = path.join(dir, "sessions.sqlite");

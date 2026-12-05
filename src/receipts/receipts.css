@@ -3,7 +3,7 @@
   left: 16px;
   right: auto;
   bottom: calc(var(--wb-composer-clearance, 136px) + 8px);
-  z-index: 32;
+  z-index: 8;
   max-width: min(460px, calc(100vw - 32px));
   border: 1px solid var(--wb-border);
   border-radius: var(--wb-radius-md, 8px);
@@ -26,6 +26,12 @@
 
 .app-shell[data-navigation="open"]:has(.wb-inspector) .wb-receipt-strip {
   max-width: min(420px, max(220px, calc(100vw - var(--wb-navigation-width, var(--wb-sidebar-width, 240px)) - var(--wb-inspector-width, 380px) - 32px)));
+}
+
+.app-shell:has(.wb-slash-menu, .wb-mention-menu) .wb-receipt-strip {
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .wb-receipt-summary {

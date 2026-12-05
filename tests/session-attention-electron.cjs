@@ -136,7 +136,7 @@ function surface(win) {
       more: section.querySelector(".wb-attention-more")?.textContent ?? "",
     };
   });
-  const rowStatus = (id) => js(`document.querySelector('.wb-session-row[data-session-id="${id}"]')?.dataset.attention ?? null`);
+  const rowStatus = (id) => js(`document.querySelector('.wb-session-row[data-session-id="${id}"]')?.dataset.attention ?? document.querySelector('.wb-attention-row[data-session-id="${id}"] .wb-session-status')?.dataset.status ?? null`);
   return { win, web, js, onPage, state, key, submit, attention, rowStatus };
 }
 
@@ -323,7 +323,7 @@ async function reopenPhase(w1) {
     }), "settings command");
     const group = await until(() => w1.onPage(() => {
       const rows = [...document.querySelectorAll(".settings-panel [data-setting^='general.notifications']")];
-      if (!rows.length) return null;
+      if (rows.length < 3 || rows.some((row) => !row.querySelector("[role=switch]"))) return null;
       return { label: document.querySelector(".settings-panel [data-setting='general.notifications']")?.closest(".wb-setting-section")?.querySelector("h3")?.textContent,
         options: rows.map((row) => [row.querySelector(".wb-setting-label")?.textContent.trim(), row.querySelector("[role=switch]").getAttribute("aria-checked") === "true"]) };
     }), (value) => value?.options.length === 3, "notification settings");

@@ -1017,7 +1017,13 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   background: var(--wb-raised);
   opacity: 1;
 }
-.app-shell.workbench-shell .wb-command-center .wb-modal-body { background: var(--wb-raised); }
+.app-shell.workbench-shell .wb-command-center .wb-modal-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(72vh, 620px);
+  overflow: hidden;
+  background: var(--wb-raised);
+}
 .app-shell.workbench-shell .wb-command-input { height: 48px; padding: 0 var(--wb-space-6); border-bottom: 1px solid var(--wb-border); }
 .app-shell.workbench-shell .wb-command-input input {
   padding: var(--wb-space-2) var(--wb-space-3);
@@ -1030,11 +1036,10 @@ button.shell-title-text:hover { background: var(--wb-hover); }
   border-radius: var(--wb-radius-sm);
 }
 .app-shell.workbench-shell .wb-command-scopes { max-width: calc(100% - var(--wb-space-8)); margin: var(--wb-space-4) var(--wb-space-5) 0; overflow-x: auto; }
-.app-shell.workbench-shell .wb-command-results { max-height: min(52vh, 440px); padding: var(--wb-space-2) var(--wb-space-2) var(--wb-space-5); scroll-padding-bottom: var(--wb-space-5); }
-.app-shell.workbench-shell .wb-command-hint { margin: 0; padding: var(--wb-space-3) var(--wb-space-5); border-top: 1px solid var(--wb-border); background: var(--wb-panel); }
+.app-shell.workbench-shell .wb-command-results { min-height: 0; max-height: 100%; overflow-y: auto; padding: var(--wb-space-2) var(--wb-space-2) var(--wb-space-5); scroll-padding-bottom: var(--wb-space-5); }
+.app-shell.workbench-shell .wb-command-hint { flex: none; margin: 0; padding: var(--wb-space-3) var(--wb-space-6); border-top: 1px solid var(--wb-border); background: var(--wb-panel); color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .wb-command-option { min-height: 40px; padding: 0 var(--wb-space-5); border-radius: var(--wb-radius-sm); }
 .app-shell.workbench-shell .wb-command-heading { padding: var(--wb-space-3) var(--wb-space-5) var(--wb-space-1); color: var(--wb-meta); font-size: var(--wb-text-xs); font-weight: var(--wb-weight-regular); letter-spacing: 0; }
-.app-shell.workbench-shell .wb-command-hint { padding: var(--wb-space-3) var(--wb-space-6); color: var(--wb-meta); font-size: var(--wb-text-xs); }
 .app-shell.workbench-shell .toast-region {
   position: fixed;
   /* Above the composer zone, which grows with a pending approval card; 148px until it is measured. */

@@ -375,6 +375,7 @@ void (async () => {
   report.requestLog = provider?.requests.map(({ at, model, role, script, stepInTurn, step, aborted }) => ({ at, model, role, script, stepInTurn, step, aborted }));
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
   await provider?.close();
+  process.exitCode = report.ok ? 0 : 1;
   app.quit();
 });
 

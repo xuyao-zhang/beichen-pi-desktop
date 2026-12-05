@@ -145,11 +145,11 @@ function installBranchDagDomain(ctx) {
     }
   }
 
-  async function readLiveSession(record) {
+  async function readLiveSession(record, { skipTransitionWait = false } = {}) {
     if (!record || record.closed || record.window?.isDestroyed?.()) return null;
     const workbench = typeof getWorkbench === "function" ? getWorkbench() : getWorkbenchRuntime?.();
     const life = workbench?.life?.(record);
-    if (life?.transition) await life.transition.catch(() => undefined);
+    if (!skipTransitionWait && life?.transition) await life.transition.catch(() => undefined);
     const backend = record.backend || (typeof ensureBackend === "function" ? ensureBackend(record) : null);
     if (!backend || typeof backend.command !== "function") return null;
     let state;
@@ -163,8 +163,8 @@ function installBranchDagDomain(ctx) {
     return { workbench, backend, state, timeline };
   }
 
-  async function inspectForRecord(record) {
-    const live = await readLiveSession(record);
+  async function inspectForRecord(record, options = {}) {
+    const live = await readLiveSession(record, options);
     if (!live?.state?.sessionId) return emptyDag();
     const { workbench, state, timeline } = live;
     let checkpoints = [];
@@ -220,15 +220,21 @@ function installBranchDagDomain(ctx) {
 
     return runWithReplace(workbench, record, async () => {
       assertRecordUnchanged(record, backend);
-      const tree = await inspectForRecord(record);
+      const tree = await inspectForRecord(record, { skipTransitionWait: true });
       assertRecordUnchanged(record, backend);
       const target = tree.nodes.find((n) => n.id === nodeId);
       if (!target) throw new Error("branch_dag_node_not_found");
 
       if (target.externalSession && target.sessionId && target.sessionId !== state.sessionId) {
-        if (!workbench?.switchSession) throw new Error("branch_dag_switch_unavailable");
-        await workbench.switchSession(record, target.sessionId);
-        const nextTree = await inspectForRecord(record);
+        if (workbench?.select && workbench?.catalog?.find) {
+          const targetSession = await workbench.catalog.find(target.sessionId);
+          await workbench.select(record, targetSession);
+        } else if (!workbench?.replace && workbench?.switchSession) {
+          await workbench.switchSession(record, target.sessionId);
+        } else {
+          throw new Error("branch_dag_switch_unavailable");
+        }
+        const nextTree = await inspectForRecord(record, { skipTransitionWait: true });
         emitChanged(record, { reason: "switch", nodeId, sessionId: nextTree.sessionId });
         return { ok: true, switchedNodeId: nodeId, activeLeafId: nextTree.activeLeafId, sessionId: nextTree.sessionId, tree: nextTree };
       }
@@ -251,7 +257,7 @@ function installBranchDagDomain(ctx) {
       assertRecordUnchanged(record, backend);
       await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
       assertRecordUnchanged(record, backend);
-      const nextTree = await inspectForRecord(record);
+      const nextTree = await inspectForRecord(record, { skipTransitionWait: true });
       emitChanged(record, { reason: "switch", nodeId, sessionId: nextTree.sessionId });
       return { ok: true, switchedNodeId: nodeId, activeLeafId: nextTree.activeLeafId, sessionId: nextTree.sessionId, tree: nextTree };
     });
@@ -305,7 +311,7 @@ function installBranchDagDomain(ctx) {
 
     return runWithReplace(workbench, record, async () => {
       assertRecordUnchanged(record, backend);
-      const tree = await inspectForRecord(record);
+      const tree = await inspectForRecord(record, { skipTransitionWait: true });
       assertRecordUnchanged(record, backend);
       const target = tree.nodes.find((n) => n.id === nodeId);
       if (!target) throw new Error("branch_dag_node_not_found");
@@ -314,7 +320,7 @@ function installBranchDagDomain(ctx) {
       if (target.externalSession && target.sessionId && workbench?.updateSession) {
         await workbench.updateSession(target.sessionId, { archived: true });
         assertRecordUnchanged(record, backend);
-        const nextTree = await inspectForRecord(record);
+        const nextTree = await inspectForRecord(record, { skipTransitionWait: true });
         emitChanged(record, { reason: "prune", nodeId, sessionId: nextTree.sessionId });
         return { ok: true, prunedNodeId: nodeId, tree: nextTree };
       }
@@ -337,7 +343,7 @@ function installBranchDagDomain(ctx) {
       assertRecordUnchanged(record, backend);
       await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
       assertRecordUnchanged(record, backend);
-      const nextTree = await inspectForRecord(record);
+      const nextTree = await inspectForRecord(record, { skipTransitionWait: true });
       emitChanged(record, { reason: "prune", nodeId, sessionId: nextTree.sessionId });
       return { ok: true, prunedNodeId: nodeId, tree: nextTree };
     });

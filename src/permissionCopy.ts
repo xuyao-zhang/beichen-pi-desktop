@@ -119,8 +119,8 @@ export const permissionRulesCopy = {
     projectUntrusted: "Untrusted workspace · project rules are ignored until you trust this folder.",
     mergedSummary: (deny: number, ask: number, allow: number) =>
       `Effective merged rules: ${deny} deny, ${ask} ask, ${allow} allow.`,
-    importTitle: "Import from Claude Code or Codex",
-    importHint: "Read-only inspection of .claude and .codex settings. Source files are never modified.",
+    importTitle: "Import external rules",
+    importHint: "Read-only inspection of compatible CLI agent permission configs. Source files are never modified.",
     importScan: "Scan configs",
     importScanning: "Scanning…",
     importNone: "No importable permission rules were found in this workspace or user directory.",
@@ -152,7 +152,7 @@ export const permissionRulesCopy = {
     mergedSummary: (deny: number, ask: number, allow: number) =>
       `当前合并生效规则：拒绝 ${deny} 条、询问 ${ask} 条、允许 ${allow} 条。`,
     importTitle: "一键导入外部规则",
-    importHint: "仅以只读方式检测 Claude Code 与 Codex 配置文件，绝不修改原文件。",
+    importHint: "仅以只读方式检测兼容的命令行智能体权限配置，绝不修改原文件。",
     importScan: "检测配置",
     importScanning: "正在检测…",
     importNone: "未在当前工作区或用户目录检测到可导入的权限规则。",

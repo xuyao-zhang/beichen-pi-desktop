@@ -6,7 +6,7 @@ import {
 import type { WorkbenchTask } from "./types";
 
 function lookingAtWindow() {
-  return document.visibilityState === "visible";
+  return document.visibilityState === "visible" && document.hasFocus();
 }
 
 /**

@@ -346,16 +346,17 @@ export default function MemoryPanel({ locale, cwd, placement = "customize" }: Me
       </div>
 
       <div className="mem-toolbar">
-        <label className="cz-search mem-search">
-          <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+        <div className="mem-search">
+          <Search size={14} strokeWidth={1.75} className="mem-search-icon" aria-hidden="true" />
           <input
             type="search"
+            className="wb-input mem-search-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={copy.searchPlaceholder}
             aria-label={copy.searchLabel}
           />
-        </label>
+        </div>
 
         <div className="wb-segmented" role="group" aria-label={copy.fieldScope}>
           {(["all", "project", "global"] as const).map((scope) => (

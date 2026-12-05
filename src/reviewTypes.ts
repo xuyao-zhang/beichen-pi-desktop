@@ -221,6 +221,7 @@ export interface WorkspaceDiffFocus {
   requestId: string;
   path: string;
   staged: boolean;
+  preserveScope?: boolean;
   revision?: string;
   hunkId?: string;
   side?: ReviewSide;

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createReceiptStore } = require("./store.cjs");
 const { analyzeSpecGuard } = require("./spec-guard.cjs");
+const { resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
 
 const DEFAULT_CONFIG = Object.freeze({
   thinkNormalizer: true,
@@ -342,7 +343,12 @@ function installReceiptsDomain(ctx = {}) {
         modelId: record?.config?.modelId || "unknown",
         baseUrl: record?.config?.baseUrl,
       };
-    const resolvedBaseUrl = rawOrigin.baseUrl || resolveConfiguredBaseUrl(rawOrigin.provider, rawOrigin.modelId) || undefined;
+    const resolvedBaseUrl = rawOrigin.baseUrl
+      || resolveModelTargetWithBaseUrl(rawOrigin, {
+        readAppSettings: ctx.readAppSettings,
+        piAgentDir: ctx.piAgentDir,
+      }).baseUrl
+      || undefined;
     const origin = {
       ...rawOrigin,
       ...(resolvedBaseUrl ? { baseUrl: resolvedBaseUrl } : {}),

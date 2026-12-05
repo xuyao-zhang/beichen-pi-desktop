@@ -383,39 +383,70 @@ function buildBranchDag({
   let nextFreeLane = 1;
   const visited = new Set();
 
-  const assignLayout = (nodeId, lane, depth) => {
-    if (visited.has(nodeId)) return;
-    visited.add(nodeId);
-    const node = nodesById.get(nodeId);
-    if (!node) return;
-    node.lane = node.active ? 0 : lane;
-    node.depth = depth;
-    node.isLeaf = node.childrenIds.length === 0;
-    node.isForkPoint = node.childrenIds.length > 1;
+  const assignLayout = (startId, startLane, startDepth) => {
+    const stack = [{
+      nodeId: startId,
+      lane: startLane,
+      depth: startDepth,
+      phase: "enter",
+      node: null,
+      children: null,
+      childIndex: 0,
+      firstChildAssignedSameLane: false,
+    }];
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.phase === "enter") {
+        if (visited.has(frame.nodeId)) { stack.pop(); continue; }
+        visited.add(frame.nodeId);
+        const node = nodesById.get(frame.nodeId);
+        if (!node) { stack.pop(); continue; }
+        node.lane = node.active ? 0 : frame.lane;
+        node.depth = frame.depth;
+        node.isLeaf = node.childrenIds.length === 0;
+        node.isForkPoint = node.childrenIds.length > 1;
 
-    // Order children so the active child continues in the same lane (lane 0),
-    // and inactive siblings fan out into distinct lanes.
-    const sortedChildren = [...node.childrenIds].sort((a, b) => {
-      const na = nodesById.get(a);
-      const nb = nodesById.get(b);
-      if (na.active !== nb.active) return na.active ? -1 : 1;
-      return (na.timestamp || 0) - (nb.timestamp || 0);
-    });
-    node.childrenIds = sortedChildren;
-
-    let firstChildAssignedSameLane = false;
-    for (const childId of sortedChildren) {
-      const child = nodesById.get(childId);
-      if (child.active) {
-        assignLayout(childId, 0, depth + 1);
-        firstChildAssignedSameLane = true;
-      } else if (!firstChildAssignedSameLane && !node.active) {
-        assignLayout(childId, node.lane, depth + 1);
-        firstChildAssignedSameLane = true;
-      } else {
-        const allocated = nextFreeLane++;
-        assignLayout(childId, allocated, depth + 1);
+        // Order children so the active child continues in the same lane (lane 0),
+        // and inactive siblings fan out into distinct lanes.
+        const sortedChildren = [...node.childrenIds].sort((a, b) => {
+          const na = nodesById.get(a);
+          const nb = nodesById.get(b);
+          if (na.active !== nb.active) return na.active ? -1 : 1;
+          return (na.timestamp || 0) - (nb.timestamp || 0);
+        });
+        node.childrenIds = sortedChildren;
+        frame.node = node;
+        frame.children = sortedChildren;
+        frame.phase = "children";
       }
+
+      if (frame.childIndex >= frame.children.length) {
+        stack.pop();
+        continue;
+      }
+      const childId = frame.children[frame.childIndex++];
+      const child = nodesById.get(childId);
+      if (!child) continue;
+      let childLane;
+      if (child.active) {
+        childLane = 0;
+        frame.firstChildAssignedSameLane = true;
+      } else if (!frame.firstChildAssignedSameLane && !frame.node.active) {
+        childLane = frame.node.lane;
+        frame.firstChildAssignedSameLane = true;
+      } else {
+        childLane = nextFreeLane++;
+      }
+      stack.push({
+        nodeId: childId,
+        lane: childLane,
+        depth: frame.depth + 1,
+        phase: "enter",
+        node: null,
+        children: null,
+        childIndex: 0,
+        firstChildAssignedSameLane: false,
+      });
     }
   };
 
@@ -437,23 +468,34 @@ function buildBranchDag({
   const edges = [];
   const emitted = new Set();
 
-  const walkEmit = (nodeId) => {
-    if (emitted.has(nodeId)) return;
-    emitted.add(nodeId);
-    const node = nodesById.get(nodeId);
-    if (!node) return;
-    nodes.push(node);
-    for (const childId of node.childrenIds) {
+  const walkEmit = (startId) => {
+    const stack = [{ nodeId: startId, phase: "enter", node: null, childIndex: 0 }];
+    while (stack.length > 0) {
+      const frame = stack[stack.length - 1];
+      if (frame.phase === "enter") {
+        if (emitted.has(frame.nodeId)) { stack.pop(); continue; }
+        emitted.add(frame.nodeId);
+        const node = nodesById.get(frame.nodeId);
+        if (!node) { stack.pop(); continue; }
+        nodes.push(node);
+        frame.node = node;
+        frame.phase = "children";
+      }
+      if (frame.childIndex >= frame.node.childrenIds.length) {
+        stack.pop();
+        continue;
+      }
+      const childId = frame.node.childrenIds[frame.childIndex++];
       const child = nodesById.get(childId);
       if (!child) continue;
       edges.push({
-        fromId: node.id,
+        fromId: frame.node.id,
         toId: child.id,
-        fromLane: node.lane,
+        fromLane: frame.node.lane,
         toLane: child.lane,
-        active: Boolean(node.active && child.active),
+        active: Boolean(frame.node.active && child.active),
       });
-      walkEmit(childId);
+      stack.push({ nodeId: childId, phase: "enter", node: null, childIndex: 0 });
     }
   };
 

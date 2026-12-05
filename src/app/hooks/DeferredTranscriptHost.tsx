@@ -26,7 +26,7 @@ import { WorkbenchTranscriptViewport, type TranscriptPosition, type TranscriptRo
 import { sessionControlsCopy } from "../../sessionControlsCopy";
 import { formatCharacterCount, isStoppedMessage, transcriptRowForEntry } from "../../sessionControlsState";
 import { matchWorkbenchSessionNodes, organizeWorkbenchToolRuns } from "../../workbenchState";
-import { collapsePlanPromptForDisplay, projectedMessageText, splitQuotedPrompt } from "../../composerAssistProjection";
+import { collapsePlanPromptForDisplay, projectedMessageText, splitQuotedPrompt, typedPromptText } from "../../composerAssistProjection";
 import type { ComposerAssistApi, TranscriptQuote } from "../../composerAssistTypes";
 import type { MessageMenuRequest } from "../../WorkbenchMessageMenu";
 import type { WorkbenchText } from "../../workbenchCopy";
@@ -282,7 +282,7 @@ export function DeferredTranscriptHost({
     const turns = conversationRows.rows.flatMap(({ id, value }) =>
       value.kind === "message" && value.entry.message.role === "user" ? [{
         id,
-        label: textFromContent(value.entry.message.content).trim().replace(/\s+/g, " ").slice(0, 80) || wb.attachmentTurn,
+        label: collapsePlanPromptForDisplay(typedPromptText(textFromContent(value.entry.message.content)), locale).trim().replace(/\s+/g, " ").slice(0, 80) || wb.attachmentTurn,
         timestamp: value.entry.message.timestamp,
       }] : [],
     );
@@ -290,7 +290,7 @@ export function DeferredTranscriptHost({
       row.value.kind === "message" ? [{ id: row.id, message: row.value.entry.message }] : [],
     );
     onRowsSnapshot({ rowIds, turns, messages: rowMessages });
-  }, [conversationRows, liveRow, onRowsSnapshot, wb.attachmentTurn]);
+  }, [conversationRows, liveRow, locale, onRowsSnapshot, wb.attachmentTurn]);
 
   useEffect(() => {
     if (!historyJump || treeInView?.sessionId !== historyJump.sessionId) return;
