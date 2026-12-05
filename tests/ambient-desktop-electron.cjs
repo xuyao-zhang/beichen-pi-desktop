@@ -233,6 +233,7 @@ void (async () => {
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } catch (error) {
     exitCode = 1;
+    process.exitCode = 1;
     report.ok = false;
     report.error = error instanceof Error ? error.stack || error.message : String(error);
     process.stderr.write(report.error + "\n");
@@ -250,6 +251,7 @@ void (async () => {
         try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* noop */ }
       }
     });
+    app.once("quit", () => app.exit(exitCode));
     app.quit();
     setTimeout(() => process.exit(exitCode), 8000).unref();
   }

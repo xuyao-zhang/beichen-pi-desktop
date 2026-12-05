@@ -187,6 +187,9 @@ async function runPhase(w1) {
     await w1.submit("Session A warm-up");
     await until(() => taskState(w1, carry.a), (value) => value === "completed", "A warm-up finished", 30_000);
     await until(() => w1.js("!document.querySelector('.composer.streaming')"), Boolean, "A composer idle");
+    // Wait past main.cjs's 60 ms sessionNotifier debounce and drop any warm-up notification before O05 begins.
+    await delay(150);
+    notifications.length = 0;
     await w1.submit("Session A [HOLD-A]");
     await until(() => fixture.requests.some((request) => request.label === "a"), Boolean, "A request");
     await until(() => taskState(w1, carry.a), (value) => value === "running", "A running");

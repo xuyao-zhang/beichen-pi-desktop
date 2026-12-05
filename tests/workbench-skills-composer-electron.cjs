@@ -55,6 +55,7 @@ app.on("browser-window-created", (_event, window) => {
 });
 process.env.PI_OFFLINE = "1";
 process.env.PI_CODING_AGENT_DIR = agent;
+process.env.BEICHEN_COMPOSER_SUGGESTION_FORCE = "1";
 delete process.env.PI_CODING_AGENT_SESSION_DIR;
 delete process.env.VITE_DEV_SERVER_URL;
 process.argv.push("--capture-locale=" + (phase === "target" ? "zh" : "en"));
@@ -134,7 +135,9 @@ const server = http.createServer((request, response) => {
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const system = messages.filter(({ role }) => role === "system" || role === "developer").map(({ content }) => textOf(content)).join("\n");
     const tools = (body.tools ?? []).map((tool) => tool.function?.name ?? tool.name);
-    const lastUser = textOf(messages.findLast(({ role }) => role === "user")?.content);
+    const isEphemeralZone2 = (message) => message?.role === "user" && textOf(message.content).trimStart().startsWith('<beichen_ephemeral_context zone="2">');
+    const zone2 = messages.filter(isEphemeralZone2).map(({ content }) => textOf(content)).join("\n");
+    const lastUser = textOf(messages.findLast((message) => message.role === "user" && !isEphemeralZone2(message))?.content);
     const record = { at: Date.now(), path: request.url, system, tools, messages, lastUser };
     if (tools.includes("beichen_skill_read_resource")) {
       fixture.role.push(record);
@@ -151,7 +154,7 @@ const server = http.createServer((request, response) => {
       return stream(response, "Checklist confirmed: " + record.toolResult.trim());
     }
     fixture.main.push(record);
-    const tag = MARK.exec(system)?.[1];
+    const tag = MARK.exec(zone2)?.[1] ?? MARK.exec(system)?.[1];
     record.tag = tag;
     const suffix = (next) => tag ? "\n\n<<beichen-next-prompt:" + tag + ">> " + JSON.stringify(next) : "";
     if (lastUser.startsWith("Explain the fixture output")) record.finishedAt = await stream(response, REPLY_ONE + suffix(NEXT_ONE), { pieces: 18, pause: 22 });

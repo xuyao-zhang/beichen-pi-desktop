@@ -312,9 +312,19 @@ async function mainPhase() {
   assert.equal(tokens.language, "js");
   assert(tokens.keyword.includes("export") && tokens.keyword.includes("const"), JSON.stringify(tokens));
   assert(tokens.string.some((text) => text.includes("total")) && tokens.number.includes("3"), JSON.stringify(tokens));
-  // Highlighted text is byte-for-byte the Git line.
-  const textMatches = await js(`Array.from(document.querySelectorAll(".wb-diff-scroll .wb-diff-segment code")).map((code) => code.textContent === (code.title || "")).every(Boolean)`);
-  assert.equal(textMatches, true);
+  // Highlighted text is byte-for-byte the Git line, and titleTips.ts keeps its trimmed text in data-wb-tip.
+  const diffLines = new Set(diff.hunks.flatMap((hunk) => hunk.lines.map((line) => line.text)));
+  const renderedLines = await js(`Array.from(document.querySelectorAll(".wb-diff-scroll .wb-diff-segment code")).map((code) => ({
+    text: code.textContent,
+    tip: code.getAttribute("data-wb-tip") ?? "",
+    hasNativeTitle: code.hasAttribute("data-wb-tip") || code.textContent.trim() === "",
+  }))`);
+  assert.ok(renderedLines.length > 0, "at least one diff code line rendered");
+  assert.equal(
+    renderedLines.every((row) => diffLines.has(row.text) && row.hasNativeTitle && row.tip === row.text.trim()),
+    true,
+    JSON.stringify(renderedLines.filter((row) => !diffLines.has(row.text) || row.tip !== row.text.trim()).slice(0, 5)),
+  );
   report.g10 = { unified: { rows: await rowCount(), expected: unifiedRows(diff), hunks: diff.hunks.length }, tokens,
     unifiedScreenshot: await shot("g10-unified-charcoal") };
   // In the default 360 px pane Split is off for the reader: the item is disabled with its reason and the rows stay unified.

@@ -168,11 +168,11 @@ test("Plan in one turn: the model submits a plan, the person asks for more, then
   await client.prompt("Plan, then implement the notes file.", { timeout: 150_000 });
   clearInterval(watcher);
 
-  // Plan offered read tools and the plan tool, never edits or commands; the early write was refused with Plan's reason.
+  // Plan offered read tools, verified read-only PowerShell and the plan tool, never edits; the early write was refused with Plan's reason.
   for (const request of seen.slice(0, 3)) {
     assert.ok(request.tools.includes(PLAN_TOOL), JSON.stringify(request.tools));
-    for (const name of ["write", "edit", POWERSHELL_TOOL, "apply_patch"]) assert.ok(!request.tools.includes(name), name);
-    assert.ok(request.tools.includes("read"));
+    for (const name of ["write", "edit", "apply_patch"]) assert.ok(!request.tools.includes(name), name);
+    assert.ok(request.tools.includes("read") && request.tools.includes(POWERSHELL_TOOL), JSON.stringify(request.tools));
   }
   // Plan does not offer write at all, so Pi refuses the call before any policy runs.
   assert.match(seen[1].results[0], /Tool write not found|Plan mode is read-only/);

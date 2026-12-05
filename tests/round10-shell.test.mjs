@@ -24,10 +24,17 @@ test("no native title tooltip: titles are taken over at the start and drawn in t
 // Round 10a, item 2: after the bounded shutdown the process ends itself instead of walking the native teardown (0x80000003).
 test("the app exits itself once its bounded shutdown has finished", () => {
   const main = read("electron", "main.cjs");
-  const hook = main.indexOf('app.on("will-quit"');
-  assert.notEqual(hook, -1, "a will-quit hook exists in main.cjs");
-  const body = main.slice(hook, main.indexOf("});", hook));
+  const hookMatch = /app\.on\("(?:will-)?quit"/.exec(main);
+  assert.ok(hookMatch, "a quit/will-quit hook exists in main.cjs");
+  const hook = hookMatch.index;
+  const beforeQuit = main.indexOf('app.on("before-quit"', hook);
+  const body = beforeQuit > hook ? main.slice(hook, beforeQuit) : main.slice(hook);
   assert.match(body, /if \(!allowQuitAfterBackendStop\) return;/, "only after the shutdown finished and asked to quit");
-  assert.match(body, /setImmediate\(\(\) => app\.exit\(0\)\)/, "handlers that ran for will-quit first, then a clean exit");
+  assert.match(
+    body,
+    /(?:setImmediate|setTimeout|app\.once\("quit")[\s\S]*app\.exit\([^)]*(?:process\.exitCode|exitCode|code)/,
+    "handlers run first, then exit preserving process.exitCode",
+  );
+  assert.doesNotMatch(body, /app\.exit\(\s*0\s*\)/, "must not hardcode app.exit(0) and mask non-zero exit codes");
   assert(main.indexOf("allowQuitAfterBackendStop = true; app.quit();") !== -1, "the shutdown still ends in app.quit(), which raises will-quit");
 });

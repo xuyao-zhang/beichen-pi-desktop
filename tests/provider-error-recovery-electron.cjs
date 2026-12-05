@@ -210,6 +210,7 @@ void (async () => {
   report.ok = true;
 })().catch((error) => {
   report.ok = false;
+  process.exitCode = 1;
   report.error = String(error?.stack || error);
 }).finally(async () => {
   fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
@@ -219,6 +220,7 @@ void (async () => {
     app.exit(1);
     return;
   }
+  app.once("quit", () => app.exit(report.ok ? 0 : 1));
   setTimeout(() => app.exit(0), 3_000).unref();
   app.quit();
 });

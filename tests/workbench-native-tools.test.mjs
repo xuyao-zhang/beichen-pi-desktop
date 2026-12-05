@@ -606,13 +606,14 @@ test("E10 Plan intercepts every write until an approved blueprint switches the e
   const f = await nativeToolsFixture(t, { files: { "src/a.ts": "export const a = 1;\n" } });
   const plan = await f.start("plan");
   const active = await plan.activeTools();
-  assert.deepEqual(active.filter((name) => ["write", "edit", "apply_patch", "multi_edit", POWERSHELL_TOOL].includes(name)), []);
-  assert.ok(["read", "grep", "find", "ls"].every((name) => active.includes(name)), JSON.stringify(active));
+  assert.deepEqual(active.filter((name) => ["write", "edit", "apply_patch", "multi_edit"].includes(name)), []);
+  assert.ok(["read", "grep", "find", "ls", POWERSHELL_TOOL].every((name) => active.includes(name)), JSON.stringify(active));
   const baseline = await f.snapshot();
   for (const [name, input] of [
     ["write", { path: "src/b.ts", content: "x" }], ["edit", { path: "src/a.ts", edits: [{ oldText: "1", newText: "2" }] }],
     ["apply_patch", { patch: document("*** Add File: x.txt", "+x") }], ["multi_edit", { files: [{ path: "src/a.ts", edits: [{ oldText: "a", newText: "b" }] }] }],
-    [POWERSHELL_TOOL, { command: "Get-ChildItem" }],
+    [POWERSHELL_TOOL, { command: "Remove-Item -LiteralPath 'src/a.ts'" }],
+    [POWERSHELL_TOOL, { command: "Get-ChildItem; Set-Content src/b.ts x" }],
   ]) {
     const reply = await plan.tool(name, input);
     assert.equal(reply.decision?.block, true, name);

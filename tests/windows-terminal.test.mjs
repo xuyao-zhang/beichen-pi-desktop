@@ -46,11 +46,24 @@ async function runScript(svc, scope, directory, name, lines) {
 }
 
 // Resolves when the terminal's output holds the text: checked now, then on every output event the service announces.
+// Rejects immediately if the terminal exits/fails before emitting the expected text.
 function waitForOutput(f, svc, scope, text, description, signal) {
   return new Promise((resolve, reject) => {
     const check = (event) => {
-      if (event && event.terminalId !== scope.terminalId) return;
-      if (svc.readOutput(scope).output.includes(text)) { settle(); resolve(true); }
+      if (event && event.terminalId !== scope.terminalId) return false;
+      if (svc.readOutput(scope).output.includes(text)) { settle(); resolve(true); return true; }
+      return false;
+    };
+    const onExit = (event) => {
+      const terminalId = event?.terminalId ?? event?.tab?.terminalId;
+      if (terminalId !== scope.terminalId) return;
+      if (check()) return;
+      settle();
+      const state = event?.state ?? event?.tab?.state ?? "exited";
+      const exitCode = event?.exitCode ?? event?.tab?.exitCode;
+      const reason = event?.error ? `, error=${event.error}` : "";
+      const tail = svc.readOutput(scope).output.slice(-400);
+      reject(new Error(`Terminal exited before ${description} (state=${state}, exitCode=${exitCode ?? "unknown"}${reason}); output ended with ${JSON.stringify(tail)}`));
     };
     const onAbort = () => {
       settle();
@@ -58,10 +71,17 @@ function waitForOutput(f, svc, scope, text, description, signal) {
       process.stderr.write("STALL waiting for " + description + "; terminal output ended with " + JSON.stringify(svc.readOutput(scope).output.slice(-400)) + "\n");
       reject(new Error("Timed out waiting for " + description));
     };
-    const settle = () => { f.bus.off("output", check); signal?.removeEventListener("abort", onAbort); };
+    const settle = () => {
+      f.bus.off("output", check);
+      f.bus.off("exit", onExit);
+      signal?.removeEventListener("abort", onAbort);
+    };
     f.bus.on("output", check);
+    f.bus.on("exit", onExit);
     signal?.addEventListener("abort", onAbort, { once: true });
-    check();
+    if (check()) return;
+    const priorExit = f.exited?.get(scope.terminalId);
+    if (priorExit) onExit(priorExit);
   });
 }
 
@@ -80,6 +100,7 @@ async function fixture(t) {
   const services = [];
   const cleanup = [];
   const bus = new EventEmitter();
+  const exited = new Map();
   t.after(async () => {
     await Promise.allSettled(cleanup.map((close) => close()));
     await Promise.allSettled(services.map((service) => service.dispose()));
@@ -111,11 +132,28 @@ async function fixture(t) {
     { windowsHide: true });
   const options = { stateDir, sessionDatabase, helperPath };
   function start(notify) {
-    const service = createTerminalService({ ...options, notify: (event) => { if (event.type === "output") bus.emit("output", event); notify?.(event); } });
+    const service = createTerminalService({ ...options, notify: (event) => {
+      if (event.type === "output") bus.emit("output", event);
+      else if (event.type === "exit") {
+        if (event.terminalId) exited.set(event.terminalId, event);
+        bus.emit("exit", event);
+      } else if (event.type === "error" && event.tab?.terminalId) {
+        const exitEvent = { terminalId: event.tab.terminalId, state: event.tab.state, exitCode: event.tab.exitCode, error: event.error };
+        exited.set(event.tab.terminalId, exitEvent);
+        bus.emit("exit", exitEvent);
+      } else if (event.type === "state" && event.tab?.terminalId && ["closed", "failed", "interrupted"].includes(event.tab.state)) {
+        const exitEvent = { terminalId: event.tab.terminalId, state: event.tab.state, exitCode: event.tab.exitCode };
+        exited.set(event.tab.terminalId, exitEvent);
+        bus.emit("exit", exitEvent);
+      } else if (event.type === "state" && event.tab?.terminalId && (event.tab.state === "starting" || event.tab.state === "running")) {
+        exited.delete(event.tab.terminalId);
+      }
+      notify?.(event);
+    } });
     services.push(service);
     return service;
   }
-  return { root, repo, sessions, options, start, git, cleanup, bus };
+  return { root, repo, sessions, options, start, git, cleanup, bus, exited };
 }
 
 test("native terminal control verifies the AppContainer ready frame and exact acknowledgements", async () => {
