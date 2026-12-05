@@ -87,15 +87,22 @@ export function ComputeHudPopover({ open, locale, onClose }: ComputeHudPopoverPr
 
     void api.getPrivacyMode().then(
       (next) => {
-        if (active && (next === "air-gapped" || next === "hybrid" || next === "cloud")) setMode(next);
+        if (!active) return;
+        const resolved: PrivacyMode = next === "air-gapped" || next === "hybrid" || next === "cloud" ? next : "cloud";
+        setMode(resolved);
+        if (resolved !== "cloud") {
+          void api.gpuSnapshot().then(
+            (snap) => { if (active && snap) setGpu(snap as unknown as GpuSnapshotView); },
+            () => undefined,
+          );
+          void api.setGpuWatch(true).catch(() => undefined);
+        } else {
+          setGpu(null);
+          void api.setGpuWatch(false).catch(() => undefined);
+        }
       },
       () => undefined,
     );
-    void api.gpuSnapshot().then(
-      (snap) => { if (active && snap) setGpu(snap as unknown as GpuSnapshotView); },
-      () => undefined,
-    );
-    void api.setGpuWatch(true).catch(() => undefined);
     void runScan();
 
     const stopGpu = api.onGpuUpdate((snap) => {
@@ -104,6 +111,16 @@ export function ComputeHudPopover({ open, locale, onClose }: ComputeHudPopoverPr
     const stopPrivacy = api.onPrivacyChanged((payload) => {
       if (active && (payload?.mode === "air-gapped" || payload?.mode === "hybrid" || payload?.mode === "cloud")) {
         setMode(payload.mode);
+        if (payload.mode === "cloud") {
+          setGpu(null);
+          void api.setGpuWatch(false).catch(() => undefined);
+        } else {
+          void api.setGpuWatch(true).catch(() => undefined);
+          void api.gpuSnapshot().then(
+            (snap) => { if (active && snap) setGpu(snap as unknown as GpuSnapshotView); },
+            () => undefined,
+          );
+        }
       }
     });
     const stopReport = window.beichen?.onContextReport?.((report) => {
@@ -134,6 +151,16 @@ export function ComputeHudPopover({ open, locale, onClose }: ComputeHudPopoverPr
     if (!api || busyMode || next === mode) return;
     setBusyMode(true);
     setMode(next);
+    if (next === "cloud") {
+      setGpu(null);
+      void api.setGpuWatch(false).catch(() => undefined);
+    } else {
+      void api.setGpuWatch(true).catch(() => undefined);
+      void api.gpuSnapshot().then(
+        (snap) => { if (snap) setGpu(snap as unknown as GpuSnapshotView); },
+        () => undefined,
+      );
+    }
     try {
       const res = await api.setPrivacyMode(next);
       if (res?.mode === "air-gapped" || res?.mode === "hybrid" || res?.mode === "cloud") {
@@ -179,7 +206,7 @@ export function ComputeHudPopover({ open, locale, onClose }: ComputeHudPopoverPr
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="chud-head">
-          <h2 className="chud-title">
+          <h2 className="chud-title" title={copy.shortcutHint}>
             <Cpu size={15} strokeWidth={1.75} aria-hidden="true" />
             <span>{copy.title}</span>
           </h2>
@@ -222,13 +249,15 @@ export function ComputeHudPopover({ open, locale, onClose }: ComputeHudPopoverPr
         <div className="chud-section">
           <div className="chud-section-head">
             <span className="chud-label">{copy.vramTitle}</span>
-            {primaryGpu ? (
+            {mode !== "cloud" && primaryGpu ? (
               <span className="chud-muted">
                 {(primaryGpu.usedMb / 1024).toFixed(1)} / {(primaryGpu.totalMb / 1024).toFixed(1)} GB · {copy.vramFree((primaryGpu.freeMb / 1024).toFixed(1))}
               </span>
             ) : null}
           </div>
-          {primaryGpu ? (
+          {mode === "cloud" ? (
+            <p className="chud-muted" data-vram-paused="cloud">{copy.vramPausedCloud}</p>
+          ) : primaryGpu ? (
             <>
               <div className="chud-vram-track" role="progressbar" aria-valuenow={vramPct} aria-valuemin={0} aria-valuemax={100}>
                 <div className={vramClass} style={{ width: `${vramPct}%` }} />

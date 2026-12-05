@@ -148,7 +148,7 @@ export function CustomApiManager({
         <p className="wb-setting-description" data-airgap-preset-shield="true">
           <Lock size={12} aria-hidden="true" />{" "}
           {locale === "zh"
-            ? "纯本地离线模式已隐藏云端与中转预设，仅允许接入本机回环地址（127.0.0.1 / localhost）。"
+            ? "纯本地离线模式已隐藏云端与中转预设，仅允许接入本机回环地址 127.0.0.1 或 localhost。"
             : "Air-Gapped mode hides cloud and relay presets. Only loopback (127.0.0.1 / localhost) endpoints are allowed."}
         </p>
       ) : pendingPresets.length ? (
@@ -180,18 +180,19 @@ export function CustomApiManager({
                 <small>{entry.modelName || entry.modelId} · {entry.api}</small>
                 <em>{entry.baseUrl}</em>
               </div>
-              <span className="custom-api-key-state"><KeyRound size={11} />{entry.useApiKey ? t("encryptedKey") : t("keylessApi")}</span>
+              <span className="custom-api-key-state"><KeyRound size={14} strokeWidth={1.75} aria-hidden="true" />{entry.useApiKey ? t("encryptedKey") : t("keylessApi")}</span>
               <div className="custom-api-actions">
-                <button type="button" title={t("editCustomApi")} onClick={() => beginEdit(entry)}><Pencil size={13} /></button>
+                <button type="button" className="wb-icon-btn" aria-label={t("editCustomApi")} title={t("editCustomApi")} onClick={() => beginEdit(entry)}><Pencil size={14} strokeWidth={1.75} aria-hidden="true" /></button>
                 <button
                   type="button"
-                  className="danger"
+                  className="wb-icon-btn danger"
+                  aria-label={locale === "zh" ? "删除" : "Delete"}
                   title={locale === "zh" ? "删除" : "Delete"}
                   onClick={() => {
                     const confirmed = window.confirm(locale === "zh" ? `删除自定义 API“${entry.name}”？` : `Delete custom API “${entry.name}”?`);
                     if (confirmed) void onDelete(entry.providerId);
                   }}
-                ><Trash2 size={13} /></button>
+                ><Trash2 size={14} strokeWidth={1.75} aria-hidden="true" /></button>
               </div>
             </article>
           ))}

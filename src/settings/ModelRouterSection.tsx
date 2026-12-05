@@ -26,7 +26,7 @@ const COPY = {
     inherit: "跟随主模型",
     localTag: "本地",
     purposes: {
-      side_chat: { label: "侧边问答 (/btw)", desc: "边聊快问与只读查证时优先使用的模型" },
+      side_chat: { label: "侧边问答 (/btw)", desc: "侧边问答与只读查证时优先使用的模型" },
       title: { label: "会话标题生成", desc: "为新会话自动归纳简短标题" },
       compaction: { label: "上下文压缩", desc: "压缩长对话摘要时使用的模型" },
       fast_query: { label: "快速检索与辅助", desc: "轻量分类、提取与辅助查询任务" },
@@ -35,7 +35,7 @@ const COPY = {
     timeoutDesc: "达到超时或返回 429/5xx 时，自动切换到下一个回退模型。",
     timeoutOption: (sec: number) => `${sec} 秒`,
     fallbackLabel: "自动回退链",
-    fallbackDesc: "主路由不可用、超时或触发限流时，按以下顺序依次回退（最后自动兜底主模型）。",
+    fallbackDesc: "主路由不可用、超时或触发限流时，按以下顺序依次回退，最后自动兜底主模型。",
     fallbackEmpty: "尚未添加回退模型；失败时将直接回退到当前主模型。",
     addFallbackPlaceholder: "选择要加入回退链的模型",
     addFallback: "添加回退",
@@ -305,22 +305,13 @@ export default function ModelRouterSection({ locale, providers, models }: ModelR
         stack
         disabled={!config.enabled}
       >
-        <div style={{ display: "grid", gap: "8px", width: "100%" }}>
+        <div className="wb-router-fallbacks">
           {config.fallbacks.length ? (
-            <ol style={{ display: "grid", gap: "6px", margin: 0, padding: 0, listStyle: "none" }}>
+            <ol className="wb-router-fallback-list">
               {config.fallbacks.map((target, index) => (
                 <li
                   key={`${target.provider}:${target.modelId}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                    padding: "6px 8px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--wb-border)",
-                    fontSize: "13px",
-                  }}
+                  className="wb-router-fallback-item"
                 >
                   <span>{index + 1}. {labelForTarget(target)}</span>
                   <div className="wb-inline-controls">
@@ -359,7 +350,7 @@ export default function ModelRouterSection({ locale, providers, models }: ModelR
               ))}
             </ol>
           ) : (
-            <p className="wb-setting-empty" style={{ margin: 0 }}>{copy.fallbackEmpty}</p>
+            <p className="wb-setting-empty wb-router-note">{copy.fallbackEmpty}</p>
           )}
           <div className="wb-inline-controls">
             <Select
@@ -378,8 +369,8 @@ export default function ModelRouterSection({ locale, providers, models }: ModelR
               {copy.addFallback}
             </button>
           </div>
-          {notice ? <p className="wb-setting-empty" role="status" style={{ margin: 0 }}>{notice}</p> : null}
-          {error ? <p className="wb-error" role="alert" style={{ margin: 0 }}>{error}</p> : null}
+          {notice ? <p className="wb-setting-empty wb-router-note" role="status">{notice}</p> : null}
+          {error ? <p className="wb-error wb-router-note" role="alert">{error}</p> : null}
         </div>
       </SettingRow>
     </SettingSection>

@@ -165,19 +165,7 @@
 }
 
 .amb-qc-select {
-  height: 30px;
   min-width: 180px;
-  padding: 0 10px;
-  color: var(--wb-text);
-  background: var(--wb-canvas);
-  border: 1px solid var(--wb-strong-border, var(--wb-border));
-  border-radius: var(--wb-radius-sm, 6px);
-  font: 400 13px/1 var(--wb-font-ui);
-}
-
-.amb-qc-select:focus-visible {
-  outline: 2px solid var(--wb-focus);
-  outline-offset: 2px;
 }
 
 /* ---------- File Editor Conflict Diff Banner & Dialog ---------- */
@@ -202,12 +190,29 @@
   min-width: 0;
 }
 
+dialog.wb-modal:has(.amb-conflict-dialog) {
+  width: min(820px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(82vh, 720px);
+  overflow: hidden;
+}
+
+dialog.wb-modal:has(.amb-conflict-dialog) .wb-modal-body {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+}
+
 .amb-conflict-dialog {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: min(760px, 88vw);
-  max-width: 92vw;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .amb-conflict-header {
@@ -216,6 +221,12 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.amb-conflict-header > div {
+  min-width: 0;
+  flex: 1 1 240px;
 }
 
 .amb-conflict-summary {

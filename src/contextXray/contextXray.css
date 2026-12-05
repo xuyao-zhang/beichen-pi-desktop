@@ -31,6 +31,11 @@
   letter-spacing: 0;
 }
 
+.wb-xray-backdrop .wb-xray-popover[tabindex="-1"]:focus,
+.wb-xray-backdrop .wb-xray-popover[tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 .wb-xray-header {
   display: flex;
   align-items: center;
@@ -92,6 +97,15 @@
   cursor: pointer;
   transition: opacity var(--wb-motion-fast, 120ms) var(--wb-ease-enter),
     transform var(--wb-motion-fast, 120ms) var(--wb-ease-enter);
+}
+
+.wb-xray-seg:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.wb-xray-seg:focus-visible {
+  outline: var(--wb-focus-width, 2px) solid var(--wb-focus);
+  outline-offset: 2px;
 }
 
 .wb-xray-seg[data-zone="zone0"] {

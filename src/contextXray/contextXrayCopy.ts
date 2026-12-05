@@ -36,7 +36,7 @@ const COPY = {
     kvWarnMessage: "此块位于 KV 缓存边界上方，改动将重建缓存前缀，下轮首字响应可能变慢。",
     kvWarnProceed: "确认继续",
     kvWarnCancel: "取消",
-    maskSuccess: (count: number, saved: string) => `已可逆掩码 ${count} 个旧输出，节省约 ${saved} tokens（原始历史 100% 保留）。`,
+    maskSuccess: (count: number, saved: string) => `已可逆掩码 ${count} 个旧输出，节省约 ${saved} tokens，原始历史 100% 保留。`,
     restoreSuccess: "已无损还原全部上下文指令。",
     localFreeCost: "本地免费 · $0",
     nonDestructiveHint: "所有操作均非破坏性，绝不修改原始会话记录。",

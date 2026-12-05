@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "../types.ts";
 import { EmptyState } from "../design/EmptyState.tsx";
+import { PaneSelect } from "../design/MenuSelect.tsx";
 import { Switch } from "../settings/controls/Switch.tsx";
 import { memoryCopyOf } from "./memoryCopy.ts";
 import {
@@ -370,17 +371,18 @@ export default function MemoryPanel({ locale, cwd, placement = "customize" }: Me
           ))}
         </div>
 
-        <select
+        <PaneSelect
           className="mem-select"
-          aria-label={copy.kindFilterLabel}
+          label={copy.kindFilterLabel}
+          field="memory-kind-filter"
           value={kindFilter}
-          onChange={(event) => setKindFilter(event.target.value as MemoryKind | "all")}
+          onChange={(value) => setKindFilter(value as MemoryKind | "all")}
         >
           <option value="all">{copy.kinds.all}</option>
           {MEMORY_KINDS.map((kind) => (
             <option key={kind} value={kind}>{copy.kinds[kind]}</option>
           ))}
-        </select>
+        </PaneSelect>
       </div>
 
       {error ? <div className="mem-error" role="alert">{error}</div> : null}
@@ -413,17 +415,18 @@ export default function MemoryPanel({ locale, cwd, placement = "customize" }: Me
                 if (event.key === "Enter") void refreshPreview(previewPrompt, previewBudget);
               }}
             />
-            <select
+            <PaneSelect
               className="mem-select"
-              aria-label={copy.previewBudgetLabel}
+              label={copy.previewBudgetLabel}
+              field="memory-preview-budget"
               value={previewBudget}
-              onChange={(event) => setPreviewBudget(Number(event.target.value))}
+              onChange={(value) => setPreviewBudget(Number(value))}
             >
               <option value={600}>600</option>
               <option value={900}>900</option>
               <option value={1200}>1200</option>
               <option value={1800}>1800</option>
-            </select>
+            </PaneSelect>
             <button
               type="button"
               className="wb-btn wb-btn--secondary"
@@ -508,59 +511,67 @@ export default function MemoryPanel({ locale, cwd, placement = "customize" }: Me
           <div className="mem-field-grid">
             <div className="mem-field">
               <label htmlFor={`${baseId}-scope`}>{copy.fieldScope}</label>
-              <select
+              <PaneSelect
                 id={`${baseId}-scope`}
                 className="mem-select"
+                label={copy.fieldScope}
+                field="memory-scope"
                 value={draft.scope}
-                onChange={(event) => setDraft({ ...draft, scope: event.target.value as MemoryScope })}
+                onChange={(value) => setDraft({ ...draft, scope: value as MemoryScope })}
               >
                 {hasCwd ? <option value="project">{copy.scopes.project}</option> : null}
                 <option value="global">{copy.scopes.global}</option>
-              </select>
+              </PaneSelect>
             </div>
 
             <div className="mem-field">
               <label htmlFor={`${baseId}-tier`}>{copy.fieldTier}</label>
-              <select
+              <PaneSelect
                 id={`${baseId}-tier`}
                 className="mem-select"
+                label={copy.fieldTier}
+                field="memory-tier"
                 value={draft.tier}
-                onChange={(event) => setDraft({ ...draft, tier: event.target.value as MemoryTier })}
+                onChange={(value) => setDraft({ ...draft, tier: value as MemoryTier })}
               >
                 {MEMORY_TIERS.map((tier) => (
                   <option key={tier} value={tier}>{copy.tiers[tier]}</option>
                 ))}
-              </select>
+              </PaneSelect>
             </div>
 
             <div className="mem-field">
               <label htmlFor={`${baseId}-kind`}>{copy.fieldKind}</label>
-              <select
+              <PaneSelect
                 id={`${baseId}-kind`}
                 className="mem-select"
+                label={copy.fieldKind}
+                field="memory-kind"
                 value={draft.kind}
-                onChange={(event) => setDraft({ ...draft, kind: event.target.value as MemoryKind })}
+                onChange={(value) => setDraft({ ...draft, kind: value as MemoryKind })}
               >
                 {MEMORY_KINDS.map((kind) => (
                   <option key={kind} value={kind}>{copy.kinds[kind]}</option>
                 ))}
-              </select>
+              </PaneSelect>
             </div>
 
             <div className="mem-field">
               <label htmlFor={`${baseId}-conf`}>{copy.fieldConfidence}</label>
-              <select
+              <PaneSelect
                 id={`${baseId}-conf`}
                 className="mem-select"
+                label={copy.fieldConfidence}
+                field="memory-confidence"
                 value={String(draft.confidence)}
-                onChange={(event) => setDraft({ ...draft, confidence: Number(event.target.value) })}
+                onChange={(value) => setDraft({ ...draft, confidence: Number(value) })}
               >
                 <option value="1">100%</option>
                 <option value="0.9">90%</option>
                 <option value="0.8">80%</option>
                 <option value="0.7">70%</option>
                 <option value="0.5">50%</option>
-              </select>
+              </PaneSelect>
             </div>
           </div>
 
@@ -740,26 +751,28 @@ export default function MemoryPanel({ locale, cwd, placement = "customize" }: Me
                 {linkingFromId === node.id ? (
                   <div className="mem-link-inline" data-memory-link-form="">
                     <div className="mem-link-row">
-                      <select
+                      <PaneSelect
                         className="mem-select"
-                        aria-label={copy.linkRelationLabel}
+                        label={copy.linkRelationLabel}
+                        field="memory-link-relation"
                         value={linkRelation}
-                        onChange={(event) => setLinkRelation(event.target.value)}
+                        onChange={(value) => setLinkRelation(value)}
                       >
                         {MEMORY_RELATIONS.map((rel) => (
                           <option key={rel} value={rel}>{copy.relations[rel] ?? rel}</option>
                         ))}
-                      </select>
-                      <select
+                      </PaneSelect>
+                      <PaneSelect
                         className="mem-select"
-                        aria-label={copy.linkTargetLabel}
+                        label={copy.linkTargetLabel}
+                        field="memory-link-target"
                         value={linkTargetId}
-                        onChange={(event) => setLinkTargetId(event.target.value)}
+                        onChange={(value) => setLinkTargetId(value)}
                       >
                         {otherCandidates.map((candidate) => (
                           <option key={candidate.id} value={candidate.id}>{candidate.title}</option>
                         ))}
-                      </select>
+                      </PaneSelect>
                     </div>
                     <div className="mem-form-actions">
                       <button

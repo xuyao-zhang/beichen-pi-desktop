@@ -80,6 +80,8 @@ export function BranchDagScrubber({ open, locale, onClose, onSwitched }: BranchD
 
   useEffect(() => {
     if (!open) return;
+    // Branch DAG and Arena are mutually exclusive overlays.
+    window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "arena", open: false } }));
     setError(null);
     setCompareResult(null);
     void loadTree();

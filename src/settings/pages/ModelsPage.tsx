@@ -179,19 +179,25 @@ export default function ModelsPage(props: SettingsPageProps) {
         </SettingBlock>
       </SettingSection>
 
-      <Suspense fallback={null}>
-        <DeferredLocalRadarSection locale={locale} busy={props.busy} />
-      </Suspense>
+      <div data-setting="models.privacyMode">
+        <div data-setting="models.localRadar">
+          <Suspense fallback={null}>
+            <DeferredLocalRadarSection locale={locale} busy={props.busy} />
+          </Suspense>
+        </div>
+      </div>
 
-      <Suspense fallback={null}>
-        <DeferredModelRouterSection
-          locale={locale}
-          providers={props.providers}
-          models={props.models}
-          activeProvider={props.config.provider}
-          activeModelId={props.config.modelId}
-        />
-      </Suspense>
+      <div data-setting="models.router">
+        <Suspense fallback={null}>
+          <DeferredModelRouterSection
+            locale={locale}
+            providers={props.providers}
+            models={props.models}
+            activeProvider={props.config.provider}
+            activeModelId={props.config.modelId}
+          />
+        </Suspense>
+      </div>
 
       <SettingSection title={zh ? "回复风格" : "Response profile"}
         description={zh ? "决定智能体怎样汇报进度，以及回合结束后保留多少思考。" : "How the agent reports progress, and how much reasoning it keeps after a turn."}>
