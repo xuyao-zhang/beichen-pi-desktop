@@ -11,6 +11,7 @@
 
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { getActivePrivacyGate } = require("../local-compute/privacy-gate.cjs");
 const { capture, isCurrent } = require("../workbench-control-authority.cjs");
 const { createProjectSetService } = require("../project-set/service.cjs");
 const { createProjectFolderPicker, registerProjectSetIpc } = require("../project-set/ipc.cjs");
@@ -165,15 +166,19 @@ function installProjectEnvironmentDesktop({
   // Run context and explicit network policy for the composer header.
   async function networkView(scope) {
     if (!scope.worktree) return { policy: "blocked", granted: "blocked", supported: false, reason: "network_policy_managed_worktree_required" };
+    const privacyGate = getActivePrivacyGate();
     const host = getPowerShellHost();
     const current = await host.networkPolicy({ sessionId: scope.sessionId, cwd: scope.cwd }).catch((error) =>
       ({ policy: "blocked", granted: "blocked", reason: "network_policy_unreadable", detail: String(error?.message ?? "").slice(0, 300) }));
-    const { policy, granted, grantId, capabilitySid } = current;
+    const { granted, grantId, capabilitySid } = current;
+    const airGapLocked = Boolean(privacyGate && privacyGate.resolveSandboxNetwork("internet-client") !== "internet-client");
+    const policy = airGapLocked ? "blocked" : current.policy;
     // A grant the native host cannot honour is reported, never silently applied.
-    const reason = scope.mode === "plan" ? "network_policy_plan_read_only" : current.reason === "network_policy_unreadable" ? current.reason :
-      granted === "internet-client" && policy !== "internet-client" ? "network_policy_native_unavailable" : undefined;
+    const reason = airGapLocked ? "airgap_sandbox_network_locked" : scope.mode === "plan" ? "network_policy_plan_read_only" :
+      current.reason === "network_policy_unreadable" ? current.reason :
+        granted === "internet-client" && policy !== "internet-client" ? "network_policy_native_unavailable" : undefined;
     return { policy, granted, ...(grantId ? { grantId } : {}), ...(capabilitySid ? { capabilitySid } : {}),
-      supported: process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
+      supported: !airGapLocked && process.platform === "win32" && process.arch === "x64" && scope.mode !== "plan",
       ...(reason ? { reason } : {}), ...(current.detail || (reason && current.reason && current.reason !== reason) ?
         { detail: String(current.detail ?? current.reason).slice(0, 300) } : {}) };
   }
@@ -237,6 +242,10 @@ function installProjectEnvironmentDesktop({
       if (input.policy === "internet-client" && scope.mode === "plan") throw issue("network_policy_plan_read_only");
       if (input.policy === "internet-client" && life(record)?.stop) throw issue("project_environment_scope_changed");
       if (input.policy === "internet-client") {
+        const privacyGate = getActivePrivacyGate();
+        if (privacyGate && privacyGate.resolveSandboxNetwork(input.policy) !== "internet-client") {
+          throw issue("airgap_sandbox_network_locked");
+        }
         const native = await getPowerShellHost().getNetworkCapabilities();
         if (!native?.internetClient) throw issue("network_policy_native_unavailable");
       }

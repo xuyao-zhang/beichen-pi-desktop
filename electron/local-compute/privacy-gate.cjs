@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { readState, writeJsonAtomic } = require("../config/atomic-json.cjs");
 const { isLoopbackUrl, isLoopbackTarget } = require("./local-compat.cjs");
@@ -22,6 +23,55 @@ function getActivePrivacyGate() {
 function setActivePrivacyGate(gate) {
   if (gate) globalThis[GLOBAL_PRIVACY_KEY] = gate;
   else delete globalThis[GLOBAL_PRIVACY_KEY];
+}
+
+function resolveModelTargetWithBaseUrl(target, { readAppSettings, piAgentDir } = {}) {
+  const provider = typeof target?.provider === "string" ? target.provider.trim() : "";
+  const modelId = typeof target?.modelId === "string" ? target.modelId.trim() : "";
+  let baseUrl = typeof target?.baseUrl === "string" ? target.baseUrl.trim() : "";
+
+  if (!baseUrl && typeof readAppSettings === "function" && (provider || modelId)) {
+    try {
+      const settings = readAppSettings();
+      const apis = Array.isArray(settings?.customApis) ? settings.customApis : [];
+      const found = apis.find((api) =>
+        api && ((provider && api.providerId === provider) || (!provider && modelId && api.modelId === modelId)),
+      );
+      if (typeof found?.baseUrl === "string" && found.baseUrl.trim()) {
+        baseUrl = found.baseUrl.trim();
+      }
+    } catch {
+      // Best-effort custom API lookup.
+    }
+  }
+
+  if (!baseUrl && provider) {
+    try {
+      const agentDir = piAgentDir || process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+      const modelsPath = path.join(agentDir, "models.json");
+      if (fs.existsSync(modelsPath)) {
+        const parsed = JSON.parse(fs.readFileSync(modelsPath, "utf8"));
+        const entry = parsed?.providers?.[provider];
+        if (entry && typeof entry === "object") {
+          const model = Array.isArray(entry.models)
+            ? entry.models.find((m) => m?.id === modelId) || entry.models[0]
+            : null;
+          const candidate = model?.baseUrl || entry.baseUrl;
+          if (typeof candidate === "string" && candidate.trim()) {
+            baseUrl = candidate.trim();
+          }
+        }
+      }
+    } catch {
+      // Best-effort models.json lookup.
+    }
+  }
+
+  return {
+    ...(provider ? { provider } : {}),
+    ...(modelId ? { modelId } : {}),
+    ...(baseUrl ? { baseUrl } : {}),
+  };
 }
 
 /**
@@ -214,4 +264,5 @@ module.exports = {
   createPrivacyGate,
   getActivePrivacyGate,
   setActivePrivacyGate,
+  resolveModelTargetWithBaseUrl,
 };

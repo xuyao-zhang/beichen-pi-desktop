@@ -610,6 +610,8 @@ const PiBackend = createPiBackendClass({
   resolveSandboxHelper, pluginPiContributions,
   getProjectEnvironment: () => domains.projectEnvironment,
   getWorktreeArchiveIpc: () => worktreeArchiveIpc,
+  readAppSettings,
+  PI_AGENT_DIR,
 });
 
 function makeBackend(record, config) {
@@ -640,7 +642,8 @@ function makeBackend(record, config) {
     bindProjectEnv: (backend) => workspaceToolsEnabled(backend.config)
       ? composeBindings(domains.projectEnvironment.bindBackend(record, backend), domains.delegation.bindBackend(record, backend),
         permissionModes().bindBackend(record, backend), domains.browserCheck.bindBackend(record, backend),
-        wave2Domains?.bindBackend(record, backend), wave4Domains?.bindBackend(record, backend)) : undefined,
+        wave2Domains?.bindBackend(record, backend), wave4Domains?.bindBackend(record, backend))
+      : wave4Domains?.localCompute?.bindBackend?.(record, backend),
     documents: nativeDocuments(config),
   });
 }
@@ -922,34 +925,41 @@ ipcMain.handle("app:set-restore-last-session", (_event, enabled) => {
   return next;
 });
 
-wave2Domains = installWave2Domains({
-  ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
-  readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
-  projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
-});
-
-wave3Domains = installWave3Domains({
-  app, BrowserWindow, globalShortcut, ipcMain, dialog, shell, userData: app.getPath("userData"),
-  recordForEvent, windows, readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
-  projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
-  preloadPath: path.join(__dirname, "preload.cjs"), devServerUrl: process.env.VITE_DEV_SERVER_URL,
-  distIndexPath: path.join(ROOT_DIR, "dist", "index.html"), pluginHost: () => pluginHost,
-  focusMainWindow: () => {
-    const open = [...windows.values()].filter((r) => !r.closed && !r.window.isDestroyed());
-    if (open.length) { singleInstance.focusWindow(open.at(-1).window); return open.at(-1); }
-    return undefined;
-  },
-});
-
-wave4Domains = installWave4Domains({
-  app, ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
-  readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey, pathsEqual, readJson,
-  projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
-  piAgentDir: PI_AGENT_DIR, sessionDatabasePath, workspaceStateDirectory, ensureBackend,
-  getWorkbench: () => getWorkbench(), getWorkbenchRuntime: () => workbenchRuntime, getModelRuntime,
-  getWave2Domains: () => wave2Domains, isShuttingDown: () => appShutdownStarted,
-  resolveNodeRuntime, resolvePiCli, resolveContextExtension, resolveSideChatResource, configuredChildEnvironment,
-});
+function installWaveDomains() {
+  if (!wave2Domains) {
+    wave2Domains = installWave2Domains({
+      ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
+      readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
+      projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+    });
+  }
+  if (!wave3Domains) {
+    wave3Domains = installWave3Domains({
+      app, BrowserWindow, globalShortcut, ipcMain, dialog, shell, userData: app.getPath("userData"),
+      recordForEvent, windows, readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey,
+      projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+      preloadPath: path.join(__dirname, "preload.cjs"), devServerUrl: process.env.VITE_DEV_SERVER_URL,
+      distIndexPath: path.join(ROOT_DIR, "dist", "index.html"), pluginHost: () => pluginHost,
+      focusMainWindow: () => {
+        const open = [...windows.values()].filter((r) => !r.closed && !r.window.isDestroyed());
+        if (open.length) { singleInstance.focusWindow(open.at(-1).window); return open.at(-1); }
+        return undefined;
+      },
+    });
+  }
+  if (!wave4Domains) {
+    wave4Domains = installWave4Domains({
+      app, ipcMain, dialog, shell, userData: app.getPath("userData"), recordForEvent, windows,
+      readAppSettings, writeAppSettings, canonicalCwd: canonicalCwdKey, pathsEqual, readJson,
+      projectTrust: () => domains.projectEnvironment.trust, workspaceToolsEnabled, unpackedPath, rootDir: ROOT_DIR,
+      piAgentDir: PI_AGENT_DIR, sessionDatabasePath, workspaceStateDirectory, ensureBackend,
+      getWorkbench: () => getWorkbench(), getWorkbenchRuntime: () => workbenchRuntime, getModelRuntime,
+      clearModelRuntime: () => { modelRuntimePromise = undefined; },
+      getWave2Domains: () => wave2Domains, isShuttingDown: () => appShutdownStarted,
+      resolveNodeRuntime, resolvePiCli, resolveContextExtension, resolveSideChatResource, configuredChildEnvironment,
+    });
+  }
+}
 
 function pluginRouteFor(config) {
   return config?.routeTier !== "light" && config?.surface !== "chatgpt" && workspaceToolsEnabled(config);
@@ -989,6 +999,7 @@ try {
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  installWaveDomains();
   if (app.isPackaged) Menu.setApplicationMenu(null);
   let forkArgs;
   try { forkArgs = parseForkArgs(process.argv); }
@@ -1092,9 +1103,7 @@ const appShutdown = createShutdown({
       { name: "workspace index close", run: () => workspaceIndex?.close() },
       { name: "ecosystem", run: () => ecosystemRuntime?.close() },
       { name: "plugin host", run: () => pluginHost?.dispose() },
-      { name: "wave2 domains", run: () => wave2Domains?.dispose() },
       { name: "wave3 domains", run: () => wave3Domains?.dispose() },
-      { name: "wave4 domains", run: () => wave4Domains?.dispose() },
     );
     for (const record of windows.values()) {
       steps.push({
@@ -1111,15 +1120,17 @@ const appShutdown = createShutdown({
   },
   release: [
     ...domains.releaseSteps,
+    { name: "wave2 domains", run: () => wave2Domains?.dispose() },
+    { name: "wave4 domains", run: () => wave4Domains?.dispose() },
     { name: "workbench store", run: () => workbenchRuntime?.store.close() },
     { name: "session storage", run: () => session?.defaultSession && flushSessionStorage(session.defaultSession) },
   ],
   quit: () => { allowQuitAfterBackendStop = true; app.quit(); },
 });
 
-app.on("will-quit", () => {
+app.on("quit", (_event, exitCode) => {
   if (!allowQuitAfterBackendStop) return;
-  setImmediate(() => app.exit(typeof process.exitCode === "number" ? process.exitCode : 0));
+  setImmediate(() => app.exit(typeof process.exitCode === "number" ? process.exitCode : (typeof exitCode === "number" ? exitCode : 0)));
 });
 app.on("before-quit", (event) => {
   if (allowQuitAfterBackendStop) return;

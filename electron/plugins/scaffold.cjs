@@ -337,11 +337,23 @@ function materializeDraftCompanions(tempDir, manifest) {
   }
 }
 
+function readPackageVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+    if (typeof pkg.version === "string" && pkg.version) return pkg.version;
+  } catch {
+    // Fallback below.
+  }
+  return "2.0.0";
+}
+
+const DEFAULT_APP_VERSION = readPackageVersion();
+
 /**
  * Validates a raw JSON manifest draft string using the real `validateManifest` engine.
  * Returns `{ valid: boolean, errors: Array<{ pointer: string, message: string }> }`.
  */
-function validatePluginDraft(manifestJson, { appVersion = "1.9.0" } = {}) {
+function validatePluginDraft(manifestJson, { appVersion = DEFAULT_APP_VERSION } = {}) {
   if (typeof manifestJson !== "string" || !manifestJson.trim()) {
     return { valid: false, errors: [{ pointer: "/", message: "Manifest JSON must be a non-empty string." }] };
   }
@@ -380,7 +392,7 @@ function validatePluginDraft(manifestJson, { appVersion = "1.9.0" } = {}) {
  * Scaffolds a new plugin from a starter template (or customized manifestJson),
  * validates it with the real `validateManifest`, and installs it into the user plugins folder.
  */
-function scaffoldPlugin(input, { userRoot, appVersion = "1.9.0", registry, context = {}, refresh } = {}) {
+function scaffoldPlugin(input, { userRoot, appVersion = DEFAULT_APP_VERSION, registry, context = {}, refresh } = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, error: "Invalid scaffold request." };
   }

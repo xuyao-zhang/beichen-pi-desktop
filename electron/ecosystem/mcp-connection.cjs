@@ -1,6 +1,17 @@
 "use strict";
 
+const fs = require("node:fs");
 const path = require("node:path");
+
+function readPackageVersion() {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+    if (typeof pkg.version === "string" && pkg.version) return pkg.version;
+  } catch {
+    // Fallback below.
+  }
+  return "2.0.0";
+}
 
 const { checkedEndpoint, expandTemplate } = require("./server-config.cjs");
 const { ImportError, directStat } = require("./source-files.cjs");
@@ -9,7 +20,7 @@ const { privateWebEnvironment } = require("../private-environment.cjs");
 const MAX_FRAME_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_BYTES = 48 * 1024 * 1024;
 const MAX_CREDENTIAL_CHARS = 16_384;
-const CLIENT_INFO = { name: "beichen-workbench", version: "1.9.0" };
+const CLIENT_INFO = { name: "beichen-workbench", version: readPackageVersion() };
 const RESERVED_HEADERS = /^(?:accept|accept-encoding|connection|content-length|content-type|host|last-event-id|mcp-(?:method|name|protocol-version|session-id)|origin|proxy-.+|transfer-encoding)$/i;
 
 function withAbort(promise, signal) {

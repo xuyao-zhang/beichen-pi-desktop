@@ -121,11 +121,12 @@ function findKvBoundaryIndex(messageEntries) {
   return lastUserIdx;
 }
 
-function blockTitleForMessage(msg, targetPath) {
+function blockTitleForMessage(msg, targetPath, locale = "en") {
+  const isZh = locale === "zh";
   if (msg.role === "user") {
     const text = extractMessageText(msg);
-    if (MEMORY_TAG_PATTERN.test(text)) return "Prompt + injected memory";
-    return concise(text, 72) || "User prompt";
+    if (MEMORY_TAG_PATTERN.test(text)) return isZh ? "提示词与注入记忆" : "Prompt + injected memory";
+    return concise(text, 72) || (isZh ? "用户输入" : "User prompt");
   }
   if (msg.role === "assistant") {
     const text = extractMessageText(msg);
@@ -133,16 +134,18 @@ function blockTitleForMessage(msg, targetPath) {
     const calls = Array.isArray(msg.content)
       ? msg.content.filter((b) => isRecord(b) && b.type === "toolCall").map((b) => b.name).filter(Boolean)
       : [];
-    return calls.length ? `Tool calls (${calls.join(", ")})` : "Assistant reply";
+    return calls.length
+      ? (isZh ? `工具调用（${calls.join(", ")}）` : `Tool calls (${calls.join(", ")})`)
+      : (isZh ? "助手回复" : "Assistant reply");
   }
   if (msg.role === "toolResult" || msg.role === "bashExecution") {
     const tool = msg.role === "bashExecution" ? "bash" : (typeof msg.toolName === "string" && msg.toolName ? msg.toolName : "tool");
-    return targetPath ? `${tool} · ${targetPath}` : `${tool} output`;
+    return targetPath ? `${tool} · ${targetPath}` : (isZh ? `${tool} 输出` : `${tool} output`);
   }
   if (msg.role === "compactionSummary" || msg.role === "branchSummary") {
-    return "Compaction summary";
+    return isZh ? "压缩摘要" : "Compaction summary";
   }
-  return String(msg.role || "Message");
+  return String(msg.role || (isZh ? "消息" : "Message"));
 }
 
 function inspectContextSnapshot({
@@ -157,9 +160,11 @@ function inspectContextSnapshot({
   modelId = "",
   isLocalModel = false,
   baseUrl = "",
+  locale = "en",
   protectLastTurns = 2,
   minChars = OBSERVATION_MASK_MIN_CHARS,
 } = {}) {
+  const isZh = locale === "zh";
   const safeWindow = Number.isFinite(contextWindow) && contextWindow > 0 ? Math.round(contextWindow) : DEFAULT_CONTEXT_WINDOW;
   const directives = isRecord(ledger?.directives) ? ledger.directives : {};
   const messageEntries = (entries || []).filter(
@@ -191,7 +196,7 @@ function inspectContextSnapshot({
       role: "system",
       toolName: null,
       targetPath: "",
-      title: "System rules & sorted tool schemas",
+      title: isZh ? "系统规则与排序后的工具定义" : "System rules & sorted tool schemas",
       preview: `SHA-256 ${zone0Hash}`,
       rawTokens: computedZone0,
       activeTokens: computedZone0,
@@ -267,7 +272,7 @@ function inspectContextSnapshot({
       role,
       toolName: msg.role === "bashExecution" ? "bash" : (typeof msg.toolName === "string" ? msg.toolName : null),
       targetPath,
-      title: blockTitleForMessage(msg, targetPath),
+      title: blockTitleForMessage(msg, targetPath, locale),
       preview: concise(text, 140),
       rawTokens,
       activeTokens,

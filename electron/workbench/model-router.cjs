@@ -198,30 +198,33 @@ function createModelRouter({ filePath, onChanged, resolveMetadata, getPrivacyGat
     const primary = normalizeTarget(input.primary, { preserveEndpoint: true });
     const gate = resolveGate();
     const airGapped = Boolean(gate && typeof gate.isAirGapped === "function" && gate.isAirGapped());
-    const allowedByPrivacy = (candidate) => !airGapped || (candidate && isLoopbackTarget(candidate));
+    const filterByPrivacy = (candidates) => {
+      const present = candidates.filter(Boolean);
+      if (!airGapped) return present;
+      if (typeof gate.filterRouteCandidates === "function") {
+        return gate.filterRouteCandidates(present);
+      }
+      return present.filter((candidate) => isLoopbackTarget(candidate));
+    };
+    const allowedByPrivacy = (candidate) => Boolean(candidate) && filterByPrivacy([candidate]).length > 0;
 
     const buildChain = (chosen, includePrimaryAtEnd) => {
       const seen = new Set();
       if (chosen) seen.add(targetKey(chosen));
-      const chain = [];
+      const candidates = [];
       if (config.enabled) {
         for (const item of config.fallbacks) {
           const key = targetKey(item);
           if (seen.has(key)) continue;
-          const enriched = enrich(item);
-          if (!allowedByPrivacy(enriched)) continue;
           seen.add(key);
-          chain.push(enriched);
+          candidates.push(enrich(item));
         }
       }
       if (includePrimaryAtEnd && primary && !seen.has(targetKey(primary))) {
-        const enrichedPrimary = enrich(primary);
-        if (allowedByPrivacy(enrichedPrimary)) {
-          seen.add(targetKey(primary));
-          chain.push(enrichedPrimary);
-        }
+        seen.add(targetKey(primary));
+        candidates.push(enrich(primary));
       }
-      return chain;
+      return filterByPrivacy(candidates);
     };
 
     if (config.enabled) {
@@ -252,7 +255,7 @@ function createModelRouter({ filePath, onChanged, resolveMetadata, getPrivacyGat
     }
 
     if (config.enabled && config.fallbacks.length > 0) {
-      const allowedFallbacks = config.fallbacks.map((item) => enrich(item)).filter(allowedByPrivacy);
+      const allowedFallbacks = filterByPrivacy(config.fallbacks.map((item) => enrich(item)));
       if (allowedFallbacks.length > 0) {
         const [first, ...rest] = allowedFallbacks;
         return {

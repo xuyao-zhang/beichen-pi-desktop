@@ -40,7 +40,7 @@ function registerWindowAndShellIpc({
   });
 
   ipcMain.handle("shell:show-item", (_event, filePath) => {
-    if (typeof filePath !== "string" || !path.isAbsolute(filePath)) return false;
+    if (typeof filePath !== "string" || !path.isAbsolute(filePath) || /^\\\\/.test(filePath) || /^\/\//.test(filePath)) return false;
     shell.showItemInFolder(filePath);
     return true;
   });

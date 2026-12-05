@@ -30,7 +30,13 @@ function resolveAppVersion(ctx) {
   } catch {
     // Fallback below.
   }
-  return "1.9.0";
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+    if (typeof pkg.version === "string" && pkg.version) return pkg.version;
+  } catch {
+    // Fallback below.
+  }
+  return "2.0.0";
 }
 
 function installPluginScaffoldIpc(ctx) {

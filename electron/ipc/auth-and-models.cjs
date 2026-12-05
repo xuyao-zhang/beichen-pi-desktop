@@ -1,5 +1,7 @@
 "use strict";
 
+const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
+
 function createAuthAndModelsService({
   ipcMain,
   crypto,
@@ -38,6 +40,18 @@ function createAuthAndModelsService({
   revokeAssistScope,
   revokeRecordDomains,
 }) {
+  function assertPrivacyModelAllowed(target) {
+    const gate = getActivePrivacyGate();
+    if (!gate?.isAirGapped?.()) return;
+    const resolved = resolveModelTargetWithBaseUrl(target, { readAppSettings });
+    const check = gate.assertModelAllowed(resolved);
+    if (!check?.allowed) {
+      throw Object.assign(new Error(check?.reason || "Air-Gapped privacy mode blocks non-loopback models."), {
+        code: check?.code || "airgap_cloud_model_blocked",
+      });
+    }
+  }
+
   async function performBackendRestart(record, patch) {
     const preferencePatch = {
       ...(Object.hasOwn(patch, "contextPolicy") ? { contextPolicy: normalizeContextPolicy(patch.contextPolicy) } : {}),
@@ -71,6 +85,11 @@ function createAuthAndModelsService({
       thinkingLevel = patch.thinkingLevel || state?.thinkingLevel || thinkingLevel;
       if (preferencesOnly) model = state?.model;
     }
+
+    const candidateProvider = Object.hasOwn(patch, "provider") ? patch.provider : (model?.provider || record.config.provider);
+    const candidateModelId = Object.hasOwn(patch, "modelId") ? patch.modelId : (model?.id || record.config.modelId);
+    const candidateBaseUrl = Object.hasOwn(patch, "baseUrl") ? patch.baseUrl : record.config.baseUrl;
+    assertPrivacyModelAllowed({ provider: candidateProvider, modelId: candidateModelId, baseUrl: candidateBaseUrl });
 
     closeSideChatForRecord(record);
     revokeAssistScope(record);
@@ -168,7 +187,21 @@ function createAuthAndModelsService({
     if (typeof provider !== "string" || !provider || typeof modelId !== "string" || !modelId) {
       throw new Error("模型参数无效");
     }
-    const backend = ensureBackend(record);
+    assertPrivacyModelAllowed({ provider, modelId });
+    const prevProvider = record.config.provider;
+    const prevModelId = record.config.modelId;
+    if (!record.backend && getActivePrivacyGate()?.isAirGapped?.()) {
+      record.config.provider = provider;
+      record.config.modelId = modelId;
+    }
+    let backend;
+    try {
+      backend = ensureBackend(record);
+    } catch (error) {
+      record.config.provider = prevProvider;
+      record.config.modelId = prevModelId;
+      throw error;
+    }
     const assertIdle = () => assertRuntimeSelectionIdle(record, backend);
     assertIdle();
     if (record.config.provider !== provider || record.config.modelId !== modelId) closeSideChatForRecord(record);
@@ -219,6 +252,15 @@ function createAuthAndModelsService({
 
     const providerId = existing?.providerId || `${CUSTOM_PROVIDER_PREFIX}${crypto.randomUUID().slice(0, 12)}`;
     const normalized = normalizeCustomApiInput(input, { providerId });
+    const privacyGate = getActivePrivacyGate();
+    if (privacyGate?.isAirGapped?.()) {
+      const apiCheck = privacyGate.assertCustomApiAllowed(normalized);
+      if (!apiCheck?.allowed) {
+        throw Object.assign(new Error(apiCheck?.reason || "Air-Gapped mode blocks non-loopback custom API."), {
+          code: apiCheck?.code || "airgap_cloud_preset_blocked",
+        });
+      }
+    }
     let encryptedApiKey = existing?.encryptedApiKey || "";
     if (normalized.useApiKey) {
       if (normalized.apiKey) encryptedApiKey = encryptCustomApiKey(normalized.apiKey);
@@ -344,6 +386,12 @@ function createAuthAndModelsService({
   }
 
   async function beginAuthFlow(record, providerId, type) {
+    const privacyGate = getActivePrivacyGate();
+    if (privacyGate?.isAirGapped?.()) {
+      throw Object.assign(new Error("纯本地离线（Air-Gapped）模式下已禁用云端账号登录。"), {
+        code: "airgap_auth_blocked",
+      });
+    }
     const runtime = await getModelRuntime();
     const controller = new AbortController();
     const sender = record.window.webContents;

@@ -86,10 +86,7 @@ function installMemoryDomain(ctx) {
     watcher = null;
   }
 
-  function resolveCwd(event, input) {
-    if (input && typeof input.cwd === "string" && path.isAbsolute(input.cwd)) {
-      return input.cwd;
-    }
+  function resolveCwd(event) {
     const record = typeof recordForEvent === "function" ? recordForEvent(event) : null;
     const recordCwd = record?.config?.cwd;
     return typeof recordCwd === "string" && path.isAbsolute(recordCwd) ? recordCwd : "";

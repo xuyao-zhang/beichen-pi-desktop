@@ -175,6 +175,8 @@ function installContextXrayDomain(ctx) {
   async function inspectForEvent(event) {
     const active = await resolveActiveSessionContext(event);
     const ledger = active.sessionId ? readDirectiveLedger(xrayDir, active.sessionId) : null;
+    const rawLocale = active.record?.uiLocale ?? active.record?.config?.locale;
+    const locale = rawLocale === "zh" ? "zh" : "en";
     return inspectContextSnapshot({
       sessionId: active.sessionId,
       entries: active.entries,
@@ -186,6 +188,7 @@ function installContextXrayDomain(ctx) {
       modelId: active.modelId,
       baseUrl: active.baseUrl,
       isLocalModel: active.isLocalModel,
+      locale,
     });
   }
 
@@ -242,9 +245,7 @@ function installContextXrayDomain(ctx) {
 
     ipcMain.handle("context-xray:hybrid-memory", async (event, input = {}) => {
       const record = typeof recordForEvent === "function" ? recordForEvent(event) : null;
-      const cwd = typeof input?.cwd === "string" && path.isAbsolute(input.cwd)
-        ? input.cwd
-        : (typeof record?.config?.cwd === "string" ? record.config.cwd : "");
+      const cwd = typeof record?.config?.cwd === "string" ? record.config.cwd : "";
       const query = typeof input?.query === "string" ? input.query : "";
       const scope = input?.scope || "all";
       const limit = Number.isInteger(input?.limit) ? input.limit : 12;

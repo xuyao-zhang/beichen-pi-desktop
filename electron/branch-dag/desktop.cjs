@@ -196,6 +196,19 @@ function installBranchDagDomain(ctx) {
     return inspectForRecord(record);
   });
 
+  function assertRecordUnchanged(record, backend) {
+    if (record.closed || record.window?.isDestroyed?.() || record.backend !== backend) {
+      throw new Error("branch_dag_session_changed");
+    }
+  }
+
+  function runWithReplace(workbench, record, operation) {
+    if (workbench && typeof workbench.replace === "function") {
+      return workbench.replace(record, operation);
+    }
+    return operation();
+  }
+
   ipcMain.handle("branch-dag:switch", async (event, nodeId) => {
     if (ctx.isShuttingDown?.()) throw new Error("app_shutting_down");
     if (!isSafeNodeId(nodeId)) throw new Error("branch_dag_invalid_node_id");
@@ -205,37 +218,43 @@ function installBranchDagDomain(ctx) {
     const { workbench, backend, state, timeline } = live;
     if (state.isStreaming || state.isCompacting) throw new Error("branch_dag_session_busy");
 
-    const tree = await inspectForRecord(record);
-    const target = tree.nodes.find((n) => n.id === nodeId);
-    if (!target) throw new Error("branch_dag_node_not_found");
+    return runWithReplace(workbench, record, async () => {
+      assertRecordUnchanged(record, backend);
+      const tree = await inspectForRecord(record);
+      assertRecordUnchanged(record, backend);
+      const target = tree.nodes.find((n) => n.id === nodeId);
+      if (!target) throw new Error("branch_dag_node_not_found");
 
-    if (target.externalSession && target.sessionId && target.sessionId !== state.sessionId) {
-      if (!workbench?.switchSession) throw new Error("branch_dag_switch_unavailable");
-      await workbench.switchSession(record, target.sessionId);
+      if (target.externalSession && target.sessionId && target.sessionId !== state.sessionId) {
+        if (!workbench?.switchSession) throw new Error("branch_dag_switch_unavailable");
+        await workbench.switchSession(record, target.sessionId);
+        const nextTree = await inspectForRecord(record);
+        emitChanged(record, { reason: "switch", nodeId, sessionId: nextTree.sessionId });
+        return { ok: true, switchedNodeId: nodeId, activeLeafId: nextTree.activeLeafId, sessionId: nextTree.sessionId, tree: nextTree };
+      }
+
+      if (!state.sessionFile) throw new Error("branch_dag_session_file_unavailable");
+      const existingIds = new Set((timeline?.entries || []).map((e) => e.id).filter(Boolean));
+      const pointerEntry = {
+        type: "custom",
+        customType: CUSTOM_BRANCH_HEAD,
+        id: generateEntryId(existingIds),
+        parentId: target.rawEntryId,
+        timestamp: new Date().toISOString(),
+        data: { switchedTo: target.rawEntryId },
+      };
+      await appendSessionEntriesAtomic(
+        state.sessionFile,
+        { sessionId: state.sessionId, cwd: record.config?.cwd },
+        [pointerEntry],
+      );
+      assertRecordUnchanged(record, backend);
+      await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
+      assertRecordUnchanged(record, backend);
       const nextTree = await inspectForRecord(record);
       emitChanged(record, { reason: "switch", nodeId, sessionId: nextTree.sessionId });
       return { ok: true, switchedNodeId: nodeId, activeLeafId: nextTree.activeLeafId, sessionId: nextTree.sessionId, tree: nextTree };
-    }
-
-    if (!state.sessionFile) throw new Error("branch_dag_session_file_unavailable");
-    const existingIds = new Set((timeline?.entries || []).map((e) => e.id).filter(Boolean));
-    const pointerEntry = {
-      type: "custom",
-      customType: CUSTOM_BRANCH_HEAD,
-      id: generateEntryId(existingIds),
-      parentId: target.rawEntryId,
-      timestamp: new Date().toISOString(),
-      data: { switchedTo: target.rawEntryId },
-    };
-    await appendSessionEntriesAtomic(
-      state.sessionFile,
-      { sessionId: state.sessionId, cwd: record.config?.cwd },
-      [pointerEntry],
-    );
-    await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
-    const nextTree = await inspectForRecord(record);
-    emitChanged(record, { reason: "switch", nodeId, sessionId: nextTree.sessionId });
-    return { ok: true, switchedNodeId: nodeId, activeLeafId: nextTree.activeLeafId, sessionId: nextTree.sessionId, tree: nextTree };
+    });
   });
 
   ipcMain.handle("branch-dag:fork", async (event, nodeId) => {
@@ -282,38 +301,46 @@ function installBranchDagDomain(ctx) {
     const live = await readLiveSession(record);
     if (!live?.state?.sessionId) throw new Error("branch_dag_session_unavailable");
     const { workbench, backend, state, timeline } = live;
+    if (state.isStreaming || state.isCompacting) throw new Error("branch_dag_session_busy");
 
-    const tree = await inspectForRecord(record);
-    const target = tree.nodes.find((n) => n.id === nodeId);
-    if (!target) throw new Error("branch_dag_node_not_found");
-    if (target.active) throw new Error("branch_dag_cannot_prune_active");
+    return runWithReplace(workbench, record, async () => {
+      assertRecordUnchanged(record, backend);
+      const tree = await inspectForRecord(record);
+      assertRecordUnchanged(record, backend);
+      const target = tree.nodes.find((n) => n.id === nodeId);
+      if (!target) throw new Error("branch_dag_node_not_found");
+      if (target.active) throw new Error("branch_dag_cannot_prune_active");
 
-    if (target.externalSession && target.sessionId && workbench?.updateSession) {
-      await workbench.updateSession(target.sessionId, { archived: true });
+      if (target.externalSession && target.sessionId && workbench?.updateSession) {
+        await workbench.updateSession(target.sessionId, { archived: true });
+        assertRecordUnchanged(record, backend);
+        const nextTree = await inspectForRecord(record);
+        emitChanged(record, { reason: "prune", nodeId, sessionId: nextTree.sessionId });
+        return { ok: true, prunedNodeId: nodeId, tree: nextTree };
+      }
+
+      if (!state.sessionFile) throw new Error("branch_dag_session_file_unavailable");
+      const existingIds = new Set((timeline?.entries || []).map((e) => e.id).filter(Boolean));
+      const pruneEntry = {
+        type: "custom",
+        customType: CUSTOM_BRANCH_PRUNE,
+        id: generateEntryId(existingIds),
+        parentId: timeline?.leafId ?? null,
+        timestamp: new Date().toISOString(),
+        data: { prunedNodeId: target.rawEntryId },
+      };
+      await appendSessionEntriesAtomic(
+        state.sessionFile,
+        { sessionId: state.sessionId, cwd: record.config?.cwd },
+        [pruneEntry],
+      );
+      assertRecordUnchanged(record, backend);
+      await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
+      assertRecordUnchanged(record, backend);
       const nextTree = await inspectForRecord(record);
       emitChanged(record, { reason: "prune", nodeId, sessionId: nextTree.sessionId });
       return { ok: true, prunedNodeId: nodeId, tree: nextTree };
-    }
-
-    if (!state.sessionFile) throw new Error("branch_dag_session_file_unavailable");
-    const existingIds = new Set((timeline?.entries || []).map((e) => e.id).filter(Boolean));
-    const pruneEntry = {
-      type: "custom",
-      customType: CUSTOM_BRANCH_PRUNE,
-      id: generateEntryId(existingIds),
-      parentId: timeline?.leafId ?? null,
-      timestamp: new Date().toISOString(),
-      data: { prunedNodeId: target.rawEntryId },
-    };
-    await appendSessionEntriesAtomic(
-      state.sessionFile,
-      { sessionId: state.sessionId, cwd: record.config?.cwd },
-      [pruneEntry],
-    );
-    await backend.command({ type: "switch_session", sessionPath: state.sessionFile }, 15_000);
-    const nextTree = await inspectForRecord(record);
-    emitChanged(record, { reason: "prune", nodeId, sessionId: nextTree.sessionId });
-    return { ok: true, prunedNodeId: nodeId, tree: nextTree };
+    });
   });
 
   return {

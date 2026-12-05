@@ -71,9 +71,15 @@ function installAmbientDesktopDomain(ctx) {
     return undefined;
   }
 
+  function isPrimingUrl(webContents) {
+    if (!webContents || typeof webContents.getURL !== "function") return false;
+    const url = webContents.getURL();
+    return !url || url === "about:blank";
+  }
+
   function flushPendingDeepLinks(targetWindow) {
     if (disposed || !targetWindow || targetWindow.isDestroyed?.()) return;
-    if (targetWindow.webContents.isLoading?.()) return;
+    if (targetWindow.webContents.isLoading?.() || isPrimingUrl(targetWindow.webContents)) return;
     while (pendingDeepLinks.length > 0) {
       const next = pendingDeepLinks.shift();
       try {
@@ -86,14 +92,28 @@ function installAmbientDesktopDomain(ctx) {
 
   function attachWindowFlush(targetWindow) {
     if (!targetWindow || targetWindow.isDestroyed?.() || hookedWindows.has(targetWindow)) return;
+    const wc = targetWindow.webContents;
+    if (!wc) return;
     hookedWindows.add(targetWindow);
-    targetWindow.webContents?.once?.("did-finish-load", () => {
+    const detach = () => {
+      if (typeof wc.removeListener === "function") wc.removeListener("did-finish-load", listener);
+      else if (typeof wc.off === "function") wc.off("did-finish-load", listener);
+    };
+    const listener = () => {
+      if (disposed || targetWindow.isDestroyed?.()) {
+        detach();
+        return;
+      }
+      if (isPrimingUrl(wc)) return;
+      detach();
       // Allow React's useAmbientListeners effect one tick to mount before flushing cold-start deep links.
       const timer = setTimeout(() => {
         if (!disposed) flushPendingDeepLinks(targetWindow);
       }, 150);
       if (typeof timer.unref === "function") timer.unref();
-    });
+    };
+    if (typeof wc.on === "function") wc.on("did-finish-load", listener);
+    else wc.once?.("did-finish-load", listener);
   }
 
   function deliverDeepLink(parsed) {
@@ -103,7 +123,7 @@ function installAmbientDesktopDomain(ctx) {
       pendingDeepLinks.push(parsed);
       return true;
     }
-    if (targetWindow.webContents.isLoading?.()) {
+    if (targetWindow.webContents.isLoading?.() || isPrimingUrl(targetWindow.webContents)) {
       pendingDeepLinks.push(parsed);
       attachWindowFlush(targetWindow);
       return true;

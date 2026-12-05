@@ -74,7 +74,7 @@ class PiStderrReader {
   buffer = "";
   discarding = false;
 
-  consume(chunk, onReport, onDiagnostic) {
+  consume(chunk, onReport, onDiagnostic, onLine) {
     let offset = 0;
     while (offset < chunk.length) {
       const newline = chunk.indexOf("\n", offset);
@@ -91,6 +91,7 @@ class PiStderrReader {
       const line = this.buffer.replace(/\r$/, "");
       this.buffer = "";
       this.discarding = false;
+      if (line.trim()) onLine?.(line);
       if (line.trimStart().startsWith(REPORT_TAG)) {
         const report = parseContextReport(line);
         if (report) onReport(report);
@@ -101,8 +102,9 @@ class PiStderrReader {
     }
   }
 
-  finish(onDiagnostic) {
+  finish(onDiagnostic, onLine) {
     const line = this.buffer.trim();
+    if (line) onLine?.(line);
     if (line && !line.startsWith(REPORT_TAG) && !REPORT_TAG.startsWith(line)) onDiagnostic(line);
     this.buffer = "";
     this.discarding = false;

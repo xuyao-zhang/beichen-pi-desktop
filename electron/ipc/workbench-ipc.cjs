@@ -1,5 +1,8 @@
 "use strict";
 
+const { getActivePrivacyGate, resolveModelTargetWithBaseUrl } = require("../local-compute/privacy-gate.cjs");
+const AIRGAP_PROMPT_COMMANDS = new Set(["prompt", "steer", "follow_up"]);
+
 function registerWorkbenchIpc({
   app,
   ipcMain,
@@ -213,6 +216,21 @@ function registerWorkbenchIpc({
     const record = recordForEvent(event);
     // r2-safety: a window may send only the Pi commands it needs, with their known fields.
     assertRendererCommand(payload);
+    if (AIRGAP_PROMPT_COMMANDS.has(payload?.type)) {
+      const gate = getActivePrivacyGate();
+      if (gate?.isAirGapped?.()) {
+        const target = resolveModelTargetWithBaseUrl(
+          { provider: record.config?.provider, modelId: record.config?.modelId, baseUrl: record.config?.baseUrl },
+          { readAppSettings },
+        );
+        const check = gate.assertModelAllowed(target);
+        if (!check?.allowed) {
+          throw Object.assign(new Error(check?.reason || "Air-Gapped privacy mode blocks non-loopback models."), {
+            code: check?.code || "airgap_cloud_model_blocked",
+          });
+        }
+      }
+    }
     if (record.config.surface === "codex" && payload?.type === "prompt" && workflowCommandIntent(payload.message)) {
       throw new Error("请在工作流面板中审核此工作流命令。");
     }

@@ -159,7 +159,12 @@ function installWave4Domains(ctx) {
 
   function observeEvent(record, backend, channel, payload) {
     if (backend !== record?.backend || channel !== "pi:event" || !payload) return;
-    if (payload.type === "turn_end" || payload.type === "agent_settled") {
+    try {
+      receipts?.observeEvent?.(record, payload);
+    } catch {
+      // Receipts never interfere with live Pi turns.
+    }
+    if (payload.type === "agent_settled") {
       try {
         receipts?.recordTurn?.(record, payload);
       } catch {

@@ -63,6 +63,7 @@ function installLocalComputeDomain(ctx = {}) {
     readAppSettings,
     writeAppSettings,
     readJson,
+    clearModelRuntime,
   } = ctx;
 
   const baseDir = userData || path.join(process.cwd(), ".beichen-local-compute");
@@ -113,7 +114,13 @@ function installLocalComputeDomain(ctx = {}) {
     if (typeof readAppSettings === "function" && typeof writeAppSettings === "function") {
       const existingSettings = readAppSettings() || {};
       const existingList = Array.isArray(existingSettings.customApis) ? existingSettings.customApis : [];
-      const managedIds = existingList.map((item) => item?.providerId).filter(Boolean);
+      const managedIds = [
+        ...new Set([
+          ...(Array.isArray(existingSettings.managedCustomProviderIds) ? existingSettings.managedCustomProviderIds : []),
+          ...existingList.map((item) => item?.providerId).filter(Boolean),
+          providerId,
+        ]),
+      ];
       const entryRecord = {
         ...normalized,
         updatedAt: Date.now(),
@@ -125,6 +132,12 @@ function installLocalComputeDomain(ctx = {}) {
       writeAppSettings((prev) => ({
         ...(prev || {}),
         customApis: nextEntries,
+        managedCustomProviderIds: [
+          ...new Set([
+            ...(Array.isArray(prev?.managedCustomProviderIds) ? prev.managedCustomProviderIds : []),
+            providerId,
+          ]),
+        ],
       }));
 
       if (piAgentDir) {
@@ -134,13 +147,14 @@ function installLocalComputeDomain(ctx = {}) {
           : (() => {
               try { return JSON.parse(fs.readFileSync(modelsFile, "utf8")); } catch { return {}; }
             })();
-        const merged = mergeManagedProviders(existingModels, nextEntries, [...managedIds, providerId]);
+        const merged = mergeManagedProviders(existingModels, nextEntries, managedIds);
         fs.mkdirSync(path.dirname(modelsFile), { recursive: true });
         writeJsonAtomic(modelsFile, merged, { backup: false });
       }
       // Ensure keyless env placeholder is populated so Pi CLI resolves $BEICHEN_CUSTOM_API_*
       const envName = envNameForProvider(providerId);
       if (!process.env[envName]) process.env[envName] = "local-no-key";
+      if (typeof clearModelRuntime === "function") clearModelRuntime();
     }
 
     gpu.setLocalActive(true);

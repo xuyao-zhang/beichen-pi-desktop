@@ -1,9 +1,13 @@
 "use strict";
 
+const fs = require("node:fs/promises");
+const path = require("node:path");
 const { workspaceRoot, issue } = require("./scope.cjs");
 const { attachUniversalPaths, estimateTokens } = require("./universal.cjs");
 const { pathsEqual } = require("../runtime-utils.cjs");
 const { validSessionId } = require("../workbench/sessions.cjs");
+
+const MAX_PICKED_GRANTS_PER_WINDOW = 256;
 
 async function bindDocumentRecord({ record, workbench, backend, authorizeRecord }) {
   authorizeRecord(record);
@@ -37,8 +41,36 @@ async function bindDocumentRecord({ record, workbench, backend, authorizeRecord 
 function registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService, authorizeRecord = () => {}, bindRecord, prepareResult }) {
   const controller = new AbortController();
   const pending = new Set();
+  const pickedGrantsBySender = new Map();
   let service;
   function runtime() { return service ??= createService(); }
+  function grantKeyFor(event, record) {
+    return record?.window?.webContents?.id ?? event?.sender?.id ?? event?.sender ?? record;
+  }
+  function getGrants(key) {
+    let grants = pickedGrantsBySender.get(key);
+    if (!grants) {
+      grants = new Set();
+      pickedGrantsBySender.set(key, grants);
+    }
+    return grants;
+  }
+  async function recordPickedPaths(key, paths) {
+    const grants = getGrants(key);
+    for (const rawPath of paths) {
+      if (typeof rawPath !== "string" || !rawPath.trim()) continue;
+      const resolved = path.resolve(rawPath);
+      const canonical = await fs.realpath(resolved).catch(() => resolved);
+      for (const candidate of [resolved, canonical]) {
+        grants.delete(candidate);
+        grants.add(candidate);
+      }
+      while (grants.size > MAX_PICKED_GRANTS_PER_WINDOW) {
+        const oldest = grants.values().next().value;
+        grants.delete(oldest);
+      }
+    }
+  }
   async function showDialog(record, options) {
     if (!dialog || typeof dialog.showOpenDialog !== "function") throw issue("dialog_unavailable");
     const owner = record?.window && !record.window.isDestroyed?.() ? record.window : undefined;
@@ -48,29 +80,34 @@ function registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService, a
     "documents:read": (root, input) => runtime().read(root, input, { signal: controller.signal }),
     "documents:attachment": (_root, input) => runtime().previewAttachment(input, { signal: controller.signal }),
     "documents:pdf-source": (root, input) => runtime().readPdfSource(root, input, { signal: controller.signal }),
-    "documents:attach-universal": (root, input) => {
+    "documents:attach-universal": (root, input, _record, grantKey) => {
+      const allowedPaths = pickedGrantsBySender.get(grantKey) ?? new Set();
       const current = runtime();
       if (typeof current.attachUniversal === "function") {
-        return current.attachUniversal(root, input, { signal: controller.signal });
+        return current.attachUniversal(root, input, { signal: controller.signal, allowedPaths });
       }
       if (!input || typeof input !== "object" || Array.isArray(input) || !Array.isArray(input.paths)) {
         throw issue("request_invalid");
       }
-      return attachUniversalPaths(input.paths, { workspaceRoot: root, signal: controller.signal });
+      return attachUniversalPaths(input.paths, { workspaceRoot: root, allowedPaths, signal: controller.signal });
     },
-    "documents:pick-files": async (root, _input, record) => {
+    "documents:pick-files": async (root, _input, record, grantKey) => {
       const picked = await showDialog(record, {
         properties: ["openFile", "multiSelections"],
         defaultPath: root,
       });
-      return picked?.canceled || !Array.isArray(picked?.filePaths) ? [] : picked.filePaths;
+      const files = picked?.canceled || !Array.isArray(picked?.filePaths) ? [] : picked.filePaths;
+      if (files.length) await recordPickedPaths(grantKey, files);
+      return files;
     },
-    "documents:pick-folder": async (root, _input, record) => {
+    "documents:pick-folder": async (root, _input, record, grantKey) => {
       const picked = await showDialog(record, {
         properties: ["openDirectory"],
         defaultPath: root,
       });
-      return picked?.canceled || !Array.isArray(picked?.filePaths) || !picked.filePaths.length ? null : picked.filePaths[0];
+      const folder = picked?.canceled || !Array.isArray(picked?.filePaths) || !picked.filePaths.length ? null : picked.filePaths[0];
+      if (folder) await recordPickedPaths(grantKey, [folder]);
+      return folder;
     },
     "documents:estimate-tokens": (_root, input) => {
       const current = runtime();
@@ -100,7 +137,7 @@ function registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService, a
         const root = await workspaceRoot(active);
         await assertCurrent();
         scope?.assertBound();
-        const result = await operation(root, input, record);
+        const result = await operation(root, input, record, grantKeyFor(event, record));
         await assertCurrent();
         scope?.assertBound();
         return prepareResult && scope ? prepareResult(scope, result) : result;
@@ -118,6 +155,7 @@ function registerDocumentIpc({ ipcMain, dialog, recordForEvent, createService, a
 
   return async () => {
     controller.abort();
+    pickedGrantsBySender.clear();
     for (const name of Object.keys(operations)) ipcMain.removeHandler(name);
     await Promise.allSettled(pending);
     await service?.close();
