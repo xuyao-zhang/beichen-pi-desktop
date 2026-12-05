@@ -57,7 +57,7 @@ export function buildPlanPrompt(task: string, locale: Locale): string {
   const goal = task.trim();
   if (locale === "zh") {
     return [
-      "当前会话已进入只读规划模式（Plan Mode）。请只读调研以下任务，勿修改文件或执行写入命令：",
+      "当前会话已进入只读规划模式。请只读调研以下任务，勿修改文件或执行写入命令：",
       "",
       `任务目标：\n${goal}`,
       "",

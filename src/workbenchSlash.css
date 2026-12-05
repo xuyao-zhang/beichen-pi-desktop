@@ -14,7 +14,7 @@
   border: 1px solid var(--wb-strong-border);
   border-radius: var(--wb-radius-md);
   box-shadow: var(--wb-shadow-pop, 0 8px 30px rgba(0, 0, 0, .18));
-  animation: wb-layer-in var(--wb-duration, 160ms) var(--wb-ease, ease-out);
+  isolation: isolate;
 }
 .wb-slash-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .wb-slash-group + .wb-slash-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--wb-border); }
@@ -35,7 +35,7 @@
   border-radius: var(--wb-radius-sm);
   cursor: pointer;
 }
-.wb-slash-option:hover,
+.wb-slash-option:hover { background: var(--wb-hover); }
 .wb-slash-option code {
   color: var(--wb-text);
   font: 600 12px/1.4 var(--wb-font-mono, var(--wb-mono));

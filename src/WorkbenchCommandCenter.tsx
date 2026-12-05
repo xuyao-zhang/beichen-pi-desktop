@@ -80,7 +80,7 @@ const WAVE4_PREFIX_SPECS: readonly QuickPrefixSpec[] = [
     zh: {
       label: "切换纯本地离线模式",
       detail: "> airgap · 阻断云端 API 与联网工具",
-      peek: "在纯本地 Air-Gap 与智能混合模式之间一键切换；离线模式下将锁定所有非回环出网请求。",
+      peek: "在纯本地离线与智能混合模式之间一键切换；离线模式下将锁定所有非回环出网请求。",
     },
     en: {
       label: "Toggle Air-Gap local mode",
@@ -93,7 +93,7 @@ const WAVE4_PREFIX_SPECS: readonly QuickPrefixSpec[] = [
     token: "radar",
     wave4Action: "local-radar",
     icon: Radar,
-    shortcut: "Ctrl+Shift+G",
+    shortcut: "Ctrl+Alt+G",
     zh: {
       label: "扫描本机推理引擎",
       detail: "> radar · 探测 Ollama / llama.cpp / LM Studio / vLLM",

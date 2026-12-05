@@ -55,7 +55,7 @@ export const WORKBENCH_SHORTCUTS: readonly ShortcutBinding[] = [
   { id: "permission-mode", group: "run", chords: [{ key: "m", mod: true, shift: true }], leavesTerminal: true },
   { id: "side-chat", group: "run", chords: [{ key: ";", code: "Semicolon", mod: true }] },
   { id: "model-menu", group: "run", chords: [{ key: "i", code: "KeyI", mod: true, shift: true }] },
-  { id: "compute-hud", group: "run", chords: [{ key: "g", code: "KeyG", mod: true, shift: true }] },
+  { id: "compute-hud", group: "run", chords: [{ key: "g", code: "KeyG", mod: true, alt: true }] },
   { id: "context-xray", group: "run", chords: [{ key: "x", code: "KeyX", mod: true, shift: true }] },
   { id: "arena", group: "run", chords: [{ key: "a", code: "KeyA", mod: true, shift: true }] },
   { id: "terminal", group: "layout", chords: [{ key: "`", code: "Backquote", mod: true }] },

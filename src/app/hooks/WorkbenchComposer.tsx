@@ -326,7 +326,7 @@ export function WorkbenchComposer(p: WorkbenchComposerProps) {
               onConnect={() => openSettingsTab("models")}
             /> : null}
             {prefs["interface.composer.tokenRate"] ? <span className="wb-composer-rate token-rate">{tokenRate.toFixed(1)} tok/s</span> : null}
-            {prefs["interface.composer.context"] ? <ContextRing locale={locale} percent={contextPercent}
+            {prefs["interface.composer.context"] ? <ContextRing locale={locale} shell={shell} percent={contextPercent}
               percentText={contextPercent == null ? undefined : formatContextShare(contextPercent, locale)}
               used={contextTokens} limit={contextWindow} rate={tokenRate} meter={contextMeter} pinRequest={usagePin} alwaysShow={isCompacting}
               onOpenDetails={fullCode ? () => openInspectorTab("details") : undefined}

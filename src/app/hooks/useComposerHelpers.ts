@@ -55,6 +55,7 @@ export function useLazySlashMenu({
     btw?: boolean;
     "grill-me"?: boolean;
     generative_ui?: boolean;
+    arena?: () => void;
     plan?: boolean;
     swarm?: boolean;
     "run-workflow"?: boolean;

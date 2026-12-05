@@ -112,7 +112,14 @@ export async function executeComposerSubmit(params: ComposerSubmitParams) {
   if (message) promptHistory.record(message);
   const codeSurface = configRef.current?.surface === "codex";
 
-  if (codeSurface && /^\/plan(?:\s|$)/i.test(message)) {
+  if (codeSurface && /^\/arena(?:\s|$)/i.test(message)) {
+    setInput("");
+    window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "arena", open: true } }));
+    return;
+  }
+
+  // Bare `/plan` toggles live read-only Plan permission mode; `/plan <goal>` routes to Workflow Planner when available.
+  if (codeSurface && (/^\/plan$/i.test(message) || (!workflowApi && /^\/plan\s+\S/i.test(message)))) {
     const { handlePlanSlashCommand } = await import("../../workbench/planCommand");
     const planResult = await handlePlanSlashCommand(message, {
       locale,

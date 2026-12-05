@@ -5,6 +5,7 @@ import { KeyHints } from "./design/KeyHints.tsx";
 import type { Locale } from "./types";
 import { verifiedReferences, type WorkbenchMentionDraft, type WorkbenchReference } from "./workbenchMentionState";
 import type { WorkbenchMentionController } from "./WorkbenchMentions";
+import "./workbenchMentions.css";
 
 // The @ popup and the reference chips load on first use (their icons stay out of the entry bundle).
 const labels = {

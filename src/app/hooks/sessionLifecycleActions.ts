@@ -199,6 +199,7 @@ export async function newSessionAction(ctx: SessionLifecycleContext) {
 }
 
 export async function selectSessionAction(ctx: SessionLifecycleContext, session: SessionInfo) {
+  if (ctx.switching) return;
   if (!session.path && session.id === ctx.sessionStats?.sessionId) return;
   try {
     ctx.setSwitching(true);

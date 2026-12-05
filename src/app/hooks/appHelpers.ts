@@ -89,12 +89,12 @@ export function friendlyModelError(raw: unknown, locale: Locale) {
   if (code === "401") return zh ? "模型认证失败，错误码 401。请重新连接 API 或订阅。" : "Model authentication failed (401). Reconnect the API or subscription.";
   if (code === "403") return zh ? "服务商拒绝了这次请求，错误码 403。请换用有权限的项目或服务商。" : "The provider denied the request (403). Use an authorized project or provider.";
   if (code === "404") return zh ? "所选模型已不可用，错误码 404。请换一个服务商当前支持的模型。" : "The selected model is unavailable (404). Choose a model the provider supports now.";
-  if (code === "408") return zh ? "模型服务响应超时（HTTP 408），请重试或切换其他模型。" : "Model provider timed out (HTTP 408). Retry or switch to another model.";
+  if (code === "408") return zh ? "模型服务响应超时，错误码 408，请重试或切换其他模型。" : "Model provider timed out (HTTP 408). Retry or switch to another model.";
   if (code && code.startsWith("5")) return zh
     ? `模型服务返回 ${code} 错误，请稍后重试或切换其他模型。`
     : `Model provider returned HTTP ${code}. Retry in a moment or switch to another model.`;
   if (code && code.startsWith("4")) return zh
-    ? `模型服务拒绝了请求（HTTP ${code}），请检查输入或切换其他模型。`
+    ? `模型服务拒绝了请求，错误码 ${code}，请检查输入或切换其他模型。`
     : `Model provider rejected the request (HTTP ${code}). Check your input or switch to another model.`;
   if (/^\s*[\[{<]/.test(value) || /"(?:error|message|type|status)"\s*:/.test(value)) {
     return zh ? "模型服务返回错误，请展开详情查看原始响应。" : "The model provider returned an error. Open Details to view the raw response.";

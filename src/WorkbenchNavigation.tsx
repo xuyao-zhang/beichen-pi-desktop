@@ -16,7 +16,7 @@ import { attentionCopy } from "./sessionAttentionCopy";
 import { dedupeSidebarSessions, type SessionAttention } from "./sessionAttention";
 import type { Locale, WorkbenchSession, WorkbenchSessionPatch } from "./types";
 import { ShellMenuButton, type ShellMenuItem } from "./shell/ShellMenu";
-import { shellCopy } from "./shell/shellCopy";
+import type { ShellCopy } from "./shell/shellCopy";
 import "./workbenchAttention.css";
 import "./sidebar.css";
 
@@ -87,11 +87,12 @@ function relativeTime(timestamp: number, locale: Locale, now: number) {
  * Uses list-level event delegation and a single on-demand row menu to keep DOM listener density O(1).
  */
 export const WorkbenchNavigation = memo(function WorkbenchNavigation({
-  text, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy,
+  text, shell, locale, cwd, visible, sessions, sessionId, query, loading, error, archived, canArchive, busy,
   onQuery, onArchive, onNew, onNewManaged, onNewWindow, onWorkspace, onOpen, onOptions, onPatch, revision = 0, onOpenHit, onRestoreHit,
   statusFor, attention, excludeSessionIds, views, newShortcut, onSettings, onSettingsWarm, settingsShortcut, onCustomize, customizeActive, connection, page,
 }: {
   text: WorkbenchText;
+  shell: ShellCopy;
   locale: Locale;
   cwd: string;
   visible: boolean;
@@ -130,7 +131,7 @@ export const WorkbenchNavigation = memo(function WorkbenchNavigation({
   connection?: { state: "none" | "starting" | "error"; label: string };
   page?: "settings" | "customize" | "agents";
 }) {
-  const copy = shellCopy(locale);
+  const copy = shell;
   const controls = NAV_CONTROLS_COPY[locale];
   const list = useRef<HTMLDivElement>(null);
   const located = useRef<string | undefined>(undefined);

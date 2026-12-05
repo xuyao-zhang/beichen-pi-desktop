@@ -63,9 +63,12 @@ function rank(command: SlashCommand, query: string) {
 export function slashSections(commands: readonly SlashCommand[], query: string, limit = 60): SlashSection[] {
   const seen = new Set<string>();
   const scored: { command: SlashCommand; score: number; order: number }[] = [];
+  const needle = query.trim().toLocaleLowerCase();
+  const showInternalDiagnostics = needle.startsWith("beichen");
   commands.forEach((command, order) => {
     const key = command.name.toLocaleLowerCase();
     if (!command.name || seen.has(key)) return;
+    if (command.group === "extension" && /^beichen[-_:]/i.test(key) && !showInternalDiagnostics) return;
     seen.add(key);
     const score = rank(command, query);
     if (score >= 0) scored.push({ command, score, order });
@@ -145,6 +148,8 @@ const BUILTIN_SLASH = [
     description: { en: "Run a saved workflow", zh: "运行已保存的工作流" } },
   { name: "generative_ui", group: "collaborate", mode: "insert", argumentHint: { en: "<what to debug>", zh: "<要调试的内容>" },
     description: { en: "Have the agent build interactive debug controls as an artifact", zh: "让智能体生成可交互的调试控件交付物" } },
+  { name: "arena", group: "collaborate", mode: "run",
+    description: { en: "Compare two models side by side", zh: "双模型同屏对比回答" } },
   { name: "mission", group: "workflow", mode: "run",
     description: { en: "Switch between Code and Agents", zh: "在编码视图与智能体之间切换" } },
   { name: "changes", group: "workspace", mode: "run", aliases: ["diff"],

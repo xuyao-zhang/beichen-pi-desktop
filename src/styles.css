@@ -1114,10 +1114,9 @@ button:disabled {
 
 .settings-panel > header span {
   color: var(--wb-meta);
-  font-family: "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
   font-size: 12px;
   letter-spacing: 0;
-  text-transform: uppercase;
 }
 
 .settings-panel h2 {
@@ -1589,7 +1588,7 @@ button:disabled {
 }
 
 .profile-setting-card strong {
-  font-family: "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
   font-size: 12px;
   letter-spacing: 0;
 }
@@ -1601,10 +1600,9 @@ button:disabled {
 
 .profile-setting-card em {
   color: var(--wb-meta);
-  font-family: "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
   font-size: 12px;
   font-style: normal;
-  text-transform: uppercase;
 }
 
 .modal-backdrop {
@@ -1852,7 +1850,7 @@ button:disabled {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-family: "Bahnschrift", "Segoe UI", sans-serif;
+  font-family: var(--wb-font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1893,7 +1891,8 @@ button:disabled {
 
 .context-ring > span {
   color: var(--muted);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1904,7 +1903,8 @@ button:disabled {
   padding: 0 7px;
   place-items: center;
   color: var(--muted);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
+  font-size: 12px;
   background: transparent;
   border: 0;
   border-radius: var(--wb-radius-sm);
@@ -2198,7 +2198,9 @@ button:disabled {
 .token-hero-ring strong {
   margin-top: -5px;
   color: var(--wb-text);
-  font: 21px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
+  font-size: 21px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2239,7 +2241,9 @@ button:disabled {
   grid-column: 1;
   overflow: hidden;
   color: var(--wb-text);
-  font: 13px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
 
@@ -2298,7 +2302,8 @@ button:disabled {
 
 .token-section-heading > span {
   color: var(--wb-muted);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2347,7 +2352,8 @@ button:disabled {
 
 .token-legend-grid strong {
   color: var(--wb-muted);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2367,7 +2373,9 @@ button:disabled {
 .token-summary-row strong,
 .run-meta-row strong {
   color: var(--wb-text);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .latest-usage-grid {
@@ -2390,7 +2398,8 @@ button:disabled {
 .latest-usage-grid strong {
   overflow: hidden;
   color: var(--wb-text);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
@@ -2417,7 +2426,9 @@ button:disabled {
 .cost-breakdown-grid strong {
   overflow: hidden;
   color: var(--wb-muted);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
 
@@ -2436,7 +2447,9 @@ button:disabled {
 
 .run-chart-copy > strong {
   color: var(--wb-text);
-  font: 20px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
+  font-size: 20px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2448,8 +2461,10 @@ button:disabled {
 
 .run-chart-copy > em {
   color: var(--wb-meta);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-ui);
+  font-size: 12px;
   font-style: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .rate-sparkline {
@@ -2502,7 +2517,9 @@ button:disabled {
 
 .activity-grid strong {
   color: var(--wb-text);
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .token-popover-notes {
@@ -2567,7 +2584,8 @@ button:disabled {
 
 .context-report-metrics dd {
   margin: 3px 0 0;
-  font: 12px "Bahnschrift", sans-serif;
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 

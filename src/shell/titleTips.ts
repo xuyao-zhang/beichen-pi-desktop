@@ -81,16 +81,19 @@ export function installTitleTips(doc: Document = document): () => void {
     });
   }
 
-  const observer = new win.MutationObserver((records) => {
-    for (const record of records) {
-      if (record.type === "attributes" && record.target instanceof win.Element) sweep(record.target);
-      for (const node of record.addedNodes) if (node instanceof win.Element) sweep(node);
+  const MODAL_SELECTOR = 'dialog[open], [role="dialog"], .wb-modal[open], .pl-scrim, .wb-rules-backdrop, .wb-first-run-layer';
+  const isBlockedByModal = (target: HTMLElement | null): boolean => {
+    if (!target) return false;
+    const modals = doc.querySelectorAll<HTMLElement>(MODAL_SELECTOR);
+    if (!modals.length) return false;
+    for (let i = modals.length - 1; i >= 0; i -= 1) {
+      const modal = modals[i];
+      if (modal.offsetParent === null && getComputedStyle(modal).position !== "fixed") continue;
+      return !modal.contains(target);
     }
-  });
-  observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });
-  sweep(doc.documentElement);
+    return false;
+  };
 
-  // The hint: one bubble under (or over) the control, after a short rest, closed by a press, key, scroll or leaving.
   let anchor: HTMLElement | null = null;
   let bubble: HTMLElement | null = null;
   let timer: number | undefined;
@@ -100,17 +103,39 @@ export function installTitleTips(doc: Document = document): () => void {
     bubble?.remove();
     bubble = null;
   };
+
+  const observer = new win.MutationObserver((records) => {
+    let sawModal = false;
+    for (const record of records) {
+      if (record.type === "attributes" && record.target instanceof win.Element) {
+        if (record.attributeName === "title") sweep(record.target);
+        if (record.attributeName === "open") sawModal = true;
+      }
+      for (const node of record.addedNodes) {
+        if (node instanceof win.Element) {
+          sweep(node);
+          if (node.matches?.(MODAL_SELECTOR) || node.querySelector?.(MODAL_SELECTOR)) sawModal = true;
+        }
+      }
+    }
+    if (sawModal) { hide(); anchor = null; }
+  });
+  observer.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title", "open"] });
+  sweep(doc.documentElement);
+
+  // The hint: one bubble under (or over) the control, after a short rest, closed by a press, key, scroll, resize, modal or leaving.
   const show = () => {
     timer = undefined;
     const text = anchor?.isConnected ? original.get.call(anchor, TIP) : null;
-    if (!anchor || !text) return;
+    if (!anchor || !text || isBlockedByModal(anchor)) return;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     bubble = doc.createElement("div");
     bubble.className = "wb-title-tip";
     original.set.call(bubble, "aria-hidden", "true");
     bubble.textContent = text;
     // The design tokens (and the theme) live on the shell root, so the hint goes inside it.
     (anchor.closest(".app-shell") ?? doc.body).append(bubble);
-    const rect = anchor.getBoundingClientRect();
     const size = bubble.getBoundingClientRect();
     const left = Math.min(Math.max(MARGIN, rect.left + rect.width / 2 - size.width / 2), Math.max(MARGIN, win.innerWidth - MARGIN - size.width));
     const below = rect.bottom + GAP + size.height <= win.innerHeight - MARGIN;
@@ -141,6 +166,11 @@ export function installTitleTips(doc: Document = document): () => void {
   };
   const enter = (event: Event) => {
     const next = findAnchor(event);
+    if (next && isBlockedByModal(next)) {
+      hide();
+      anchor = null;
+      return;
+    }
     if (next === anchor) return;
     hide();
     anchor = next;
@@ -152,19 +182,24 @@ export function installTitleTips(doc: Document = document): () => void {
     hide();
     anchor = null;
   };
-  const dismiss = () => hide();
+  const dismiss = () => { hide(); anchor = null; };
   const events: Array<[string, EventListener]> = [
-    ["pointerover", enter], ["pointermove", enter], ["pointerout", leave], ["pointerdown", dismiss], ["keydown", dismiss],
-    ["wheel", dismiss], ["contextmenu", dismiss], ["dragstart", dismiss], ["scroll", dismiss],
+    ["pointerover", enter], ["pointermove", enter], ["pointerout", leave], ["pointerdown", dismiss], ["mousedown", dismiss],
+    ["click", dismiss], ["keydown", dismiss], ["wheel", dismiss], ["contextmenu", dismiss], ["dragstart", dismiss],
+    ["scroll", dismiss], ["visibilitychange", dismiss],
   ];
   for (const [name, handler] of events) doc.addEventListener(name, handler, { capture: true, passive: true });
   win.addEventListener("blur", dismiss);
+  win.addEventListener("resize", dismiss);
+  win.addEventListener("beichen:wave4-command", dismiss);
 
   return () => {
     observer.disconnect();
     hide();
     for (const [name, handler] of events) doc.removeEventListener(name, handler, { capture: true });
     win.removeEventListener("blur", dismiss);
+    win.removeEventListener("resize", dismiss);
+    win.removeEventListener("beichen:wave4-command", dismiss);
     proto.setAttribute = original.set;
     proto.removeAttribute = original.remove;
     proto.getAttribute = original.get;

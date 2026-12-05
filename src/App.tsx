@@ -15,7 +15,6 @@ import { useWorkbenchLayout, WorkbenchSeparator } from "./WorkbenchControls";
 import { switchThemeAtomically } from "./themeSwitch";
 import { WorkbenchNavigation } from "./WorkbenchNavigation";
 import { TitleBar } from "./shell/TitleBar";
-import { shellCopy } from "./shell/shellCopy";
 import type { CustomizeTab } from "./customize/CustomizePage";
 import type { TranscriptViewportHandle } from "./transcript/WorkbenchTranscriptViewport";
 import type { WorkspaceSourceRequest } from "./WorkbenchFileEditor";
@@ -32,7 +31,6 @@ import { WorkbenchErrorBoundary } from "./WorkbenchErrorBoundary";
 import { useProjectReferences, useRunContext } from "./WorkbenchRunContext";
 import type { WorkbenchPermissionMode } from "./permissionTypes";
 import { rewindEscapeTap } from "./rewindState";
-import { workbenchText } from "./workbenchCopy";
 import { useSessionAttention } from "./useSessionAttention";
 import { useDraftRecovery } from "./draftRecovery";
 import { adjacentTurn, turnKey } from "./turnNavigation";
@@ -60,7 +58,7 @@ import {
 } from "./app/deferredUi";
 import { usePluginSnapshot } from "./plugins/usePlugins.ts";
 import {
-  emptyIndexSearch, FailedTurnActions, retry, sortThinkingLevels, useVisitedInspector,
+  emptyIndexSearch, FailedTurnActions, realModelId, retry, sortThinkingLevels, useVisitedInspector,
 } from "./app/hooks/appHelpers";
 import { AppBootScreen } from "./app/hooks/AppBootScreen";
 import { usePiEventStream } from "./app/hooks/usePiEventStream";
@@ -238,6 +236,7 @@ export default function App() {
   const findReturnFocus = useRef<HTMLElement | null>(null);
   const paneUndoRef = useRef<number | undefined>(undefined);
   const sendRef = useRef<() => void>(() => undefined);
+  const sessionLoadSeqRef = useRef(0);
 
   const command = useCallback(<T,>(payload: Record<string, unknown>) => window.beichen.command(payload) as Promise<T>, []);
   const replaceAttachments = useCallback((next: Attachment[]) => {
@@ -245,8 +244,21 @@ export default function App() {
     setAttachments(next);
   }, []);
 
-  const [ui, setUi] = useState<import("./app/appCopy").UICopy | null>(null);
-  useEffect(() => { void import("./app/appCopy").then((module) => setUi(module.UI)); }, []);
+  const [copyModules, setCopyModules] = useState<{
+    ui: import("./app/appCopy").UICopy;
+    workbenchText: typeof import("./workbenchCopy").workbenchText;
+    shellCopy: typeof import("./shell/shellCopy").shellCopy;
+  } | null>(null);
+  useEffect(() => {
+    void Promise.all([
+      import("./app/appCopy"),
+      import("./workbenchCopy"),
+      import("./shell/shellCopy"),
+    ]).then(([appMod, wbMod, shellMod]) =>
+      setCopyModules({ ui: appMod.UI, workbenchText: wbMod.workbenchText, shellCopy: shellMod.shellCopy }),
+    );
+  }, []);
+  const ui = copyModules?.ui ?? null;
   const t = useCallback<Translate>((key) => ui?.[locale][key] ?? "", [locale, ui]);
 
   const workbench = config?.surface === "codex";
@@ -263,8 +275,8 @@ export default function App() {
 
   const promptHistory = usePromptHistory(bootstrap?.platform === "win32" ? (config?.cwd ?? "").toLowerCase() : config?.cwd ?? "", setInput);
   const undoNotice = useUndoNotice();
-  const wb = workbenchText(locale);
-  const shell = shellCopy(locale);
+  const wb = copyModules?.workbenchText(locale);
+  const shell = copyModules?.shellCopy(locale);
   const attentionText = attentionCopy(locale);
   const toggleDensity = () => setPreference("appearance.density", prefs["appearance.density"] === "compact" ? "comfortable" : "compact");
 
@@ -382,7 +394,21 @@ export default function App() {
   }, []);
 
   const activeProfile = useMemo(() => profiles.find((profile) => profile.id === config?.profile) || profiles[0], [profiles, config?.profile]);
-  const activeModel = useMemo(() => engineModels.find((model) => model.provider === config?.provider && model.id === config?.modelId), [engineModels, config?.provider, config?.modelId]);
+  const activeModel = useMemo<ModelInfo | undefined>(() => {
+    const matched = engineModels.find((model) => model.provider === config?.provider && model.id === config?.modelId);
+    if (matched) return matched;
+    const configuredId = realModelId(config?.modelId);
+    if (configuredId) {
+      return engineModels.find((model) => model.id === configuredId)
+        ?? { id: configuredId, provider: config?.provider || "", name: configuredId, reasoning: false, input: [] };
+    }
+    const lastModelMsg = [...messages].reverse().find((m) => m.role === "assistant" && realModelId(typeof m.model === "string" ? m.model : undefined));
+    if (lastModelMsg?.model) {
+      return engineModels.find((m) => m.id === lastModelMsg.model && (!lastModelMsg.provider || m.provider === lastModelMsg.provider))
+        ?? { id: lastModelMsg.model, provider: lastModelMsg.provider || "", name: lastModelMsg.model, reasoning: false, input: [] };
+    }
+    return undefined;
+  }, [engineModels, config?.provider, config?.modelId, messages]);
   const thinkingOptions = useMemo(() => {
     const levels = thinkingLevel && thinkingLevel !== "—" ? [...availableThinkingLevels, thinkingLevel] : availableThinkingLevels;
     return sortThinkingLevels(levels.length ? levels : ["off"]);
@@ -395,6 +421,7 @@ export default function App() {
   }, [sessions, sessionSearch]);
 
   const loadEngineState = useCallback(async () => {
+    const seq = ++sessionLoadSeqRef.current;
     const [stateData, messageData, modelData, commandData, levelData, statsData, tree] = await retry(() =>
       Promise.all([
         command<any>({ type: "get_state" }),
@@ -406,6 +433,7 @@ export default function App() {
         readWorkbenchTree(),
       ]),
     );
+    if (seq !== sessionLoadSeqRef.current) return;
     const availableModels = (modelData?.models || []).map((model: any) => ({
       id: model.id, provider: model.provider, name: model.name || model.id,
       reasoning: Boolean(model.reasoning), input: model.input || [],
@@ -433,13 +461,16 @@ export default function App() {
   }, [command, readWorkbenchTree]);
 
   const refreshAfterRun = useCallback(async () => {
+    const seq = ++sessionLoadSeqRef.current;
     try {
-      const [messageData, statsData, nextSessions, tree] = await Promise.all([
+      const [messageData, statsData, nextSessions, tree, stateData] = await Promise.all([
         command<any>({ type: "get_messages" }),
         command<any>({ type: "get_session_stats" }),
         window.beichen.listSessions(),
         readWorkbenchTree(),
+        command<any>({ type: "get_state" }).catch(() => null),
       ]);
+      if (seq !== sessionLoadSeqRef.current) return;
       const serverMessages: AgentMessage[] = messageData?.messages || [];
       setMessages((current) => {
         const lastCurrent = current[current.length - 1];
@@ -455,11 +486,22 @@ export default function App() {
       });
       setContextPercent(statsData?.contextUsage?.percent ?? null);
       setContextTokens(statsData?.contextUsage?.tokens ?? null);
-      setContextWindow(statsData?.contextUsage?.contextWindow ?? null);
+      setContextWindow(statsData?.contextUsage?.contextWindow ?? stateData?.model?.contextWindow ?? null);
       setSessionStats(statsData || null);
       setSessions(nextSessions);
       setWorkbenchTree(tree);
       setWorkbenchRevision((value) => value + 1);
+      const currentConfig = configRef.current;
+      if (stateData?.model && currentConfig) {
+        const merged = {
+          ...currentConfig,
+          provider: stateData.model.provider,
+          modelId: stateData.model.id,
+          thinkingLevel: stateData?.thinkingLevel || currentConfig.thinkingLevel || "off",
+        };
+        configRef.current = merged;
+        setConfig(merged);
+      }
       resetLiveOutput();
     } catch (error) {
       setToast(error instanceof Error ? error.message : "刷新会话失败");
@@ -520,6 +562,10 @@ export default function App() {
     setMaxPane(null);
     window.requestAnimationFrame(() => composerRef.current?.focus());
   }, []);
+  const handleWave4Prompt = useCallback((text: string) => {
+    setInput(text);
+    focusComposer();
+  }, [setInput, focusComposer]);
   const openInspectorTab = useCallback((tab: InspectorTab | ConfigureTab) => {
     if (isConfigureTab(tab)) {
       if (tab === "web") { openSettingsTab("web"); return; }
@@ -545,7 +591,7 @@ export default function App() {
   }, [artifactsAvailable, maxPane, openInspectorTab, settingsOpen, workbenchView]);
 
   const lifecycle = useSessionLifecycle({
-    locale, attachmentLimitText: t("attachmentLimit"), attachmentReadErrorText: t("attachmentReadError"), noForkPointText: wb.noForkPoint,
+    locale, attachmentLimitText: t("attachmentLimit"), attachmentReadErrorText: t("attachmentReadError"), noForkPointText: wb?.noForkPoint ?? "",
     configRef, setConfig, switching, setSwitching, stopping, setStopping, isStreaming, setIsStreaming,
     isCompacting, setIsCompacting, routeRestoring, setRouteRestoring, busy, canCreateManaged, lifecycleApi,
     documentsApi, indexScope, permissionStatus, planDialog, extensionDialog, setExtensionDialog, workbenchTree,
@@ -582,7 +628,7 @@ export default function App() {
     restoreFullAfterLightRef, restoreRouteRef, pluginRuntimeRef, pluginCommandsRef, promptHistory, permissionStatus,
     changePermissionModeRef, workflowApi, setWorkflowIntent, setWorkbenchView, setMaxPane, setCodeReviewIntent,
     openInspectorTab, operatorApi, sideChatApi, showSideChat, rewindAvailable, showRewind, compactSession,
-    readWorkbenchTree, sessionStats, setWorkbenchTree, requestWorkbenchFork, noForkPointLabel: wb.noForkPoint,
+    readWorkbenchTree, sessionStats, setWorkbenchTree, requestWorkbenchFork, noForkPointLabel: wb?.noForkPoint ?? "",
     composerAssistApi, quoteDraftRef, replaceQuoteDraft, workspaceIndex, runContextApi, projectRefs, restartWith,
     transcriptViewport, setMessages, sendPromptCommand, setToast,
   });
@@ -617,7 +663,7 @@ export default function App() {
   useEffect(() => { if (terminalVisible) setTerminalFocusRequest((current) => current || 1); }, [terminalVisible]);
 
   const workbenchTurns = transcriptSnapshot.turns;
-  const sessionTitle = resolveSessionTitle(sessionStats?.sessionId, [navigationData.sessions, sessions], workbenchTurns[0]?.label ?? wb.newSession);
+  const sessionTitle = resolveSessionTitle(sessionStats?.sessionId, [navigationData.sessions, sessions], workbenchTurns[0]?.label ?? wb?.newSession ?? "");
   const liveSessionRow = workbench && !workbenchArchived && !sessionSearch.trim() && sessionStats?.sessionId
     && !navigationData.sessions.some((session) => session.id === sessionStats.sessionId)
     ? { id: sessionStats.sessionId, path: "", title: sessionTitle, cwd: config?.cwd ?? "", updatedAt: Date.now(), pinned: false, archived: false } : undefined;
@@ -645,7 +691,7 @@ export default function App() {
   } = actions;
 
   useShellWindowEffects({
-    config, bootstrap, theme, pluginThemeId: pluginTheme?.id, prefs, reviewFilesAvailable,
+    config, bootstrap, theme, appearance, pluginThemeId: pluginTheme?.id, prefs, reviewFilesAvailable,
     openIndexSource, openMissionTask, openSettingsTab, setCustomizeTab, setWorkbenchView,
     setMaxPane, setInput, focusComposer,
   });
@@ -798,7 +844,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [config, bootstrap]);
 
-  if (!config || !bootstrap || !ui) {
+  if (!config || !bootstrap || !ui || !wb || !shell) {
     return <AppBootScreen theme={theme} locale={locale} appearance={appearance} backendStatus={backendStatus} bootSlow={bootSlow} />;
   }
 
@@ -839,7 +885,7 @@ export default function App() {
         if (panel) focusedPaneRef.current = panel as WorkbenchPane;
       }}
     >
-      <TitleBar locale={locale} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
+      <TitleBar locale={locale} shell={shell} navigation={navigationVisible} onToggleNavigation={toggleNavigation}
         title={settingsOpen ? (locale === "zh" ? "设置" : "Settings") : customizeVisible ? shell.customizeTitle : secondaryViewVisible ? shell.agents
           : chrome.chatSurface ? (sessions.find((session) => session.id === sessionStats?.sessionId)?.title ?? wb.chat) : sessionTitle}
         editable={workbench && !pageChrome} onRename={chrome.renameSession}
@@ -871,7 +917,7 @@ export default function App() {
           updateWorkbenchLayout((layout) => ({ ...layout, inspectorSide: event.clientX < left + width / 2 ? "start" : "end" }));
         }}
       >
-        <WorkbenchNavigation text={wb} locale={locale} cwd={config.cwd} visible={navigationVisible}
+        <WorkbenchNavigation text={wb} shell={shell} locale={locale} cwd={config.cwd} visible={navigationVisible}
           sessions={workbench ? sidebarSessions : chrome.chatSessions} sessionId={sessionStats?.sessionId} query={sessionSearch}
           loading={workbench ? navigationData.loading : false} error={workbench ? navigationData.error : ""}
           archived={workbench && workbenchArchived} canArchive={workbench && Boolean(window.beichen.listWorkbenchSessions && chrome.updateSession)}
@@ -1001,7 +1047,7 @@ export default function App() {
               workbenchRevision={workbenchRevision} workbenchTone={workbenchTone} inspectorVisible={inspectorVisible}
               onClosePane={(pane, label) => {
                 if (pane === "side-chat") { dismissSideChat(); return; }
-                const closedMsg = locale === "zh" ? `已关闭${label}` : `Closed ${label}`;
+                const closedMsg = locale === "zh" ? `已关闭“${label}”。` : `Closed “${label}”.`;
                 paneUndoRef.current = undoNotice.show(closedMsg, () => {
                   if (closedPanelsRef.current.at(-1) === pane) restorePanel();
                 });
@@ -1109,7 +1155,7 @@ export default function App() {
       /></Suspense> : null}
       {workbench ? <Suspense fallback={null}><DeferredWave4Overlays
         locale={locale}
-        onPrompt={(text) => { setInput(text); focusComposer(); }}
+        onPrompt={handleWave4Prompt}
         onRefresh={refreshWorkbenchViews}
         onOpenSettings={openSettingsTab}
       /></Suspense> : null}

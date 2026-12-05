@@ -67,7 +67,7 @@ const strings = {
     graphPanHint: "拖动画布平移，点击带源码标记的节点跳转源码",
     zoomIn: "放大", zoomOut: "缩小", zoomReset: "重置缩放", zoomFit: "适应视图",
     canvasSandboxBadge: "沙箱隔离 · CSP",
-    canvasCspDetail: "独立不透明源沙箱（仅允许脚本执行，禁止同源、联网与父级访问）。",
+    canvasCspDetail: "独立不透明源沙箱，仅允许脚本执行，禁止同源、联网与父级访问。",
     canvasReload: "重新加载沙箱", canvasViewSource: "查看源码", canvasCopyHtml: "复制源码",
     canvasExpand: "展开视图", canvasCollapse: "收起视图",
     canvasLoadingMcp: "正在加载 MCP 界面资源…", canvasMcpUnavailable: "当前环境不支持 MCP 界面资源。",

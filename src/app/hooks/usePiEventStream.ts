@@ -5,8 +5,21 @@ import { parseSettledApproval } from "../../permissionParse";
 import { EMPTY_STEERING_QUEUE, steeringQueueFromEvent } from "./steeringHelpers";
 import type { SteeringQueue } from "../../sessionControlsTypes";
 import { accumulateReportedTokens, isTerminalBackendStatus } from "../../uiUtils";
-import { recordFirstToken, recordTurnSettled, recordTurnStart } from "../../sessionDetails/turnTelemetryStore";
 import type { WorkbenchPane, WorkbenchView } from "../../workbenchState";
+
+type TurnTelemetryModule = typeof import("../../sessionDetails/turnTelemetryStore");
+let telemetryModule: TurnTelemetryModule | null = null;
+let telemetryPromise: Promise<TurnTelemetryModule> | null = null;
+function withTelemetry(fn: (mod: TurnTelemetryModule) => void) {
+  if (telemetryModule) { fn(telemetryModule); return; }
+  if (!telemetryPromise) {
+    telemetryPromise = import("../../sessionDetails/turnTelemetryStore").then((mod) => {
+      telemetryModule = mod;
+      return mod;
+    });
+  }
+  void telemetryPromise.then(fn, () => undefined);
+}
 import type {
   AgentMessage,
   AuthPromptRequest,
@@ -136,10 +149,11 @@ export function usePiEventStream({
     const offPi = window.beichen.onPiEvent((payload) => {
       const event = payload as any;
       switch (event.type) {
-        case "agent_start":
+        case "agent_start": {
           runSettledRef.current = false;
-          runMetricsRef.current = { startedAt: performance.now(), estimatedTokens: 0, actualTokens: 0 };
-          recordTurnStart({ at: runMetricsRef.current.startedAt });
+          const startedAt = performance.now();
+          runMetricsRef.current = { startedAt, estimatedTokens: 0, actualTokens: 0 };
+          withTelemetry((mod) => mod.recordTurnStart({ at: startedAt }));
           setTokenRate(0);
           setRunTokens(0);
           setRunElapsed(0);
@@ -148,6 +162,7 @@ export function usePiEventStream({
           setIsStreaming(true);
           resetLiveOutput();
           break;
+        }
         case "message_start":
           if (event.message?.role === "assistant") {
             liveStore.start({
@@ -171,7 +186,8 @@ export function usePiEventStream({
             typeof event.assistantMessageEvent?.delta === "string" &&
             (event.assistantMessageEvent.type === "text_delta" || event.assistantMessageEvent.type === "thinking_delta")
           ) {
-            recordFirstToken();
+            const firstTokenAt = performance.now();
+            withTelemetry((mod) => mod.recordFirstToken(firstTokenAt));
             runMetricsRef.current.estimatedTokens += estimateTokenCount(event.assistantMessageEvent.delta);
           }
           break;
@@ -184,10 +200,16 @@ export function usePiEventStream({
             });
             liveStore.clear();
             if (isErrorAssistant(event.message)) {
-              recordTurnSettled({ outputTokens: event.message?.usage?.output ?? runMetricsRef.current.actualTokens, usage: event.message?.usage, error: true });
+              const out = event.message?.usage?.output ?? runMetricsRef.current.actualTokens;
+              const usage = event.message?.usage;
+              const settledAt = performance.now();
+              withTelemetry((mod) => mod.recordTurnSettled({ at: settledAt, outputTokens: out, usage, error: true }));
               settleRunMetrics();
             } else if (event.message?.usage) {
-              recordTurnSettled({ outputTokens: event.message.usage.output ?? runMetricsRef.current.actualTokens, usage: event.message.usage });
+              const out = event.message.usage.output ?? runMetricsRef.current.actualTokens;
+              const usage = event.message.usage;
+              const settledAt = performance.now();
+              withTelemetry((mod) => mod.recordTurnSettled({ at: settledAt, outputTokens: out, usage }));
             }
           }
           if (typeof event.message?.usage?.output === "number") {
@@ -227,6 +249,15 @@ export function usePiEventStream({
           const lastAssistant = Array.isArray(event.messages)
             ? [...event.messages].reverse().find((message: any) => message?.role === "assistant")
             : undefined;
+          if (lastAssistant?.model && configRef.current && (configRef.current.modelId !== lastAssistant.model || (lastAssistant.provider && configRef.current.provider !== lastAssistant.provider))) {
+            const merged = {
+              ...configRef.current,
+              ...(lastAssistant.provider ? { provider: lastAssistant.provider } : {}),
+              modelId: lastAssistant.model,
+            };
+            configRef.current = merged;
+            setConfig(merged);
+          }
           if (isErrorAssistant(lastAssistant)) {
             setMessages((current) => {
               const responseId = lastAssistant.responseId;
@@ -252,14 +283,17 @@ export function usePiEventStream({
             }
           }
           break;
-        case "agent_settled":
-          recordTurnSettled({ outputTokens: runMetricsRef.current.actualTokens || runMetricsRef.current.estimatedTokens });
+        case "agent_settled": {
+          const out = runMetricsRef.current.actualTokens || runMetricsRef.current.estimatedTokens;
+          const settledAt = performance.now();
+          withTelemetry((mod) => mod.recordTurnSettled({ at: settledAt, outputTokens: out }));
           settleRunMetrics();
           if (!runSettledRef.current) {
             runSettledRef.current = true;
             settleRef.current();
           }
           break;
+        }
         case "queue_update":
           setSteeringQueue(steeringQueueFromEvent(event));
           break;
@@ -300,8 +334,19 @@ export function usePiEventStream({
     });
 
     const offContextReport = window.beichen.onContextReport(setContextReport);
+    let bootCompleted = false;
+    let sawRestarting = false;
     const offStatus = window.beichen.onBackendStatus((status) => {
       setBackendStatus(status);
+      if (status.state === "starting" && bootCompleted) {
+        sawRestarting = true;
+        return;
+      }
+      if (status.state === "ready" && bootCompleted && sawRestarting) {
+        sawRestarting = false;
+        void loadEngineState().catch(() => undefined);
+        return;
+      }
       if (!isTerminalBackendStatus(status.state)) return;
 
       setIsStreaming(false);
@@ -342,6 +387,7 @@ export function usePiEventStream({
         setSecurityNoticeAccepted(data.securityNoticeAccepted);
         if (data.firstRunPending) setFirstRunOpen(true);
         await loadEngineState();
+        bootCompleted = true;
         setSessions(await window.beichen.listSessions());
       } catch (error) {
         setToast(error instanceof Error ? error.message : "北辰 Pi 启动失败");

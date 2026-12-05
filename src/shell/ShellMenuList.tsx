@@ -28,8 +28,17 @@ export function ShellMenuList({ items, label, onClose, className = "", autoFocus
       const host = ref.current?.closest(".shell-menu-host") ?? ref.current;
       if (host && !host.contains(event.target as Node)) close.current(false);
     };
+    const dismiss = () => close.current(false);
     window.addEventListener("pointerdown", outside, true);
-    return () => window.removeEventListener("pointerdown", outside, true);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("beichen:open-inspector-tab", dismiss);
+    window.addEventListener("beichen:wave4-command", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("beichen:open-inspector-tab", dismiss);
+      window.removeEventListener("beichen:wave4-command", dismiss);
+    };
   }, []);
   return <div ref={ref} role="menu" aria-label={label} className={`wb-menu shell-menu ${className}`} data-workbench-overlay=""
     onKeyDown={(event) => {

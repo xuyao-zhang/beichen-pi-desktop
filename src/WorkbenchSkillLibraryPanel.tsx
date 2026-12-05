@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { BookOpen, Download, Play, RefreshCw, Square, Upload, X } from "lucide-react";
+import { BookOpen, Download, Play, RefreshCw, Sparkles, Square, Upload, X } from "lucide-react";
 import type { Locale } from "./types";
 import type { SkillChoice, SkillDescriptor, SkillLibraryApi, SkillLibraryView, SkillPackPreview, SkillPreview } from "./skillLibraryTypes";
 import "./workbenchSkillLibrary.css";
@@ -13,7 +13,7 @@ const copy = {
     discovery: "读取当前目录及上层的 .agents/skills 和 .claude/skills，止于仓库根目录。只读取名称与说明，打开时才读取完整指令。",
     empty: "当前项目没有已授权的技能。", disabled: "启用后才会读取当前项目的技能目录。", preview: "查看指令", close: "关闭预览",
     overshadowed: "存在同名优先项", agents: "AGENTS 技能", claude: "Claude 技能", pack: "团队包", snapshot: "已授权导入",
-    imports: "现有授权快照", adopt: "加入当前项目", export: "导出所选技能", import: "打开团队包", add: "确认导入",
+    imports: "现有授权快照", adopt: "加入当前项目", export: "导出所选技能", import: "打开团队包", distill: "从当前会话提炼技能", add: "确认导入",
     cancel: "取消", resources: "可按需读取的资料", review: "核验团队包", fileCount: "个文件", selected: "选择导出",
     question: "给独立会话的问题", run: "在独立会话运行", running: "技能会话运行中…", result: "技能会话结果", stop: "停止",
     isolation: "点击运行后才会用当前模型创建新的只读 Pi 会话。会话从零条消息开始，只能读取这个技能的资料，不会改动当前对话。",
@@ -38,7 +38,7 @@ const copy = {
     discovery: "Reads .agents/skills and .claude/skills from this directory up to the repository root. Only names and descriptions are read until you open a skill.",
     empty: "This project has no authorized skills.", disabled: "Enable the project sources to read its skills.", preview: "Review instructions", close: "Close preview",
     overshadowed: "Another source takes precedence", agents: "AGENTS skill", claude: "Claude skill", pack: "Team pack", snapshot: "Authorized import",
-    imports: "Authorized snapshots", adopt: "Add to this project", export: "Export selected skills", import: "Open team pack", add: "Confirm import",
+    imports: "Authorized snapshots", adopt: "Add to this project", export: "Export selected skills", import: "Open team pack", distill: "Distill from session", add: "Confirm import",
     cancel: "Cancel", resources: "On-demand resources", review: "Verified team pack", fileCount: "files", selected: "Select for export",
     question: "Question for the separate session", run: "Run in separate session", running: "Skill session running…", result: "Skill session result", stop: "Stop",
     isolation: "Only Run creates a fresh read-only Pi session with the current model. It starts with zero messages, can read only this skill's resources and leaves this conversation unchanged.",
@@ -215,15 +215,21 @@ export function WorkbenchSkillLibraryPanel({ api, locale, scopeKey, active = tru
         }} />{text.allow}</span>
         <small>{text.discovery}</small>
       </label>
-      {data.sharingAvailable ? <div className="wb-skill-actions">
-        <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("import", api.previewImport,
-          (value) => setPack(value ? { scope: scopeKey, value } : undefined))}><Upload size={13} aria-hidden="true" />{text.import}</button>
-        <button className="wb-btn" type="button" disabled={Boolean(task) || !choices.length} title={choices.length ? undefined : text.none}
-          onClick={() => void invoke("export", () => api.export({ choices }), (saved) => {
-            if (saved) setMessage({ scope: scopeKey, value: { text: `${text.saved} · ${saved.filename} · ${size(saved.bytes, locale)}` } });
-          })}><Download size={13} aria-hidden="true" />{text.export}</button>
-        <small aria-live="polite">{choices.length ? text.chosen(choices.length) : text.none}</small>
-      </div> : null}
+      <div className="wb-skill-actions">
+        <button className="wb-btn" type="button" data-testid="skill-distill-trigger" disabled={Boolean(task)}
+          onClick={() => window.dispatchEvent(new CustomEvent("beichen:wave4-command", { detail: { action: "skill-distill", open: true } }))}>
+          <Sparkles size={13} aria-hidden="true" />{text.distill}
+        </button>
+        {data.sharingAvailable ? <>
+          <button className="wb-btn" type="button" disabled={Boolean(task)} onClick={() => void invoke("import", api.previewImport,
+            (value) => setPack(value ? { scope: scopeKey, value } : undefined))}><Upload size={13} aria-hidden="true" />{text.import}</button>
+          <button className="wb-btn" type="button" disabled={Boolean(task) || !choices.length} title={choices.length ? undefined : text.none}
+            onClick={() => void invoke("export", () => api.export({ choices }), (saved) => {
+              if (saved) setMessage({ scope: scopeKey, value: { text: `${text.saved} · ${saved.filename} · ${size(saved.bytes, locale)}` } });
+            })}><Download size={13} aria-hidden="true" />{text.export}</button>
+          <small aria-live="polite">{choices.length ? text.chosen(choices.length) : text.none}</small>
+        </> : null}
+      </div>
       {imported ? <section className="wb-skill-box wb-skill-pack" aria-label={text.review}>
         <strong>{text.review}</strong><code>{imported.filename}</code>
         <ul>{imported.skills.map((skill) => <li key={skill.version}>
